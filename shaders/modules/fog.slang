@@ -13,14 +13,17 @@ namespace fog
 {
     /// Below this, the optical depth takes its limit for a level ray (the height term's ratio is 1).
     static const float LEVEL_RAY_EPSILON = 1e-4;
-    /// Exponents are clamped to this: beyond it the fog is fully opaque, or absent, either way.
+    /// Exponents are clamped to this, so the exponentials stay finite: beyond it the fog is fully opaque (far below its
+    /// height), or absent (far above). A ray with both ends beyond it on one side has equal exponentials and takes the level
+    /// ray's limit, just as opaque, or absent: their difference, 0, would be no fog on either side.
     static const float MAX_EXPONENT = 80.0;
 
     /// The fog's optical depth between the camera at 'cameraPosition' and 'worldPosition': the integral of
     /// density * exp(-heightFalloff * (z - height)) along the ray, from 'startDistance' along it to the point. With
     /// startZ the ray's height where the fog starts, length the ray's length from there and dz its rise over it, that is
     /// density * exp(-heightFalloff * (startZ - height)) * length * (1 - exp(-heightFalloff * dz)) / (heightFalloff * dz),
-    /// written as the difference of the two ends' exponentials so a ray far below or above the fog stays finite.
+    /// written as the difference of the two ends' exponentials so a ray far below or above the fog stays finite. Its C++
+    /// twin is render_passes::detail::fogOpticalDepth (gpu_types.cppm), which the unit tests pin: change them together.
     public func opticalDepth(lighting::Fog fog, float3 cameraPosition, float3 worldPosition) -> float
     {
         let ray = worldPosition - cameraPosition;
@@ -33,9 +36,9 @@ namespace fog
         let dz = direction.z * rayLength;
         let falloffRise = fog.heightFalloff * dz;
         let start = exp(clamp(-fog.heightFalloff * (startZ - fog.height), -MAX_EXPONENT, MAX_EXPONENT));
-        if (abs(falloffRise) < LEVEL_RAY_EPSILON)
-            return fog.density * start * rayLength;
         let end = exp(clamp(-fog.heightFalloff * (startZ + dz - fog.height), -MAX_EXPONENT, MAX_EXPONENT));
+        if (abs(falloffRise) < LEVEL_RAY_EPSILON || start == end)
+            return fog.density * start * rayLength;
         return fog.density * rayLength * (start - end) / falloffRise;
     }
 

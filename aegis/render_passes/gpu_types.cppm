@@ -691,4 +691,29 @@ inline constexpr float minDirectRoughness{ 0.089f };
     const float denominator = (nDotH * nDotH) * (alpha2 - 1.0f) + 1.0f;
     return alpha2 / (math::pi<float> * denominator * denominator);
 }
+
+/// @brief modules/fog.slang's LEVEL_RAY_EPSILON.
+inline constexpr float fogLevelRayEpsilon{ 1e-4f };
+/// @brief modules/fog.slang's MAX_EXPONENT.
+inline constexpr float fogMaxExponent{ 80.0f };
+
+/// @brief The C++ twin of fog::opticalDepth (modules/fog.slang), so tests can pin it: the optical depth of the height fog
+///        in 'lighting' (its fog members) between the camera at 'cameraPosition' and 'worldPosition'. Change them together.
+[[nodiscard]] inline auto fogOpticalDepth(const LightingUniforms& lighting, const math::Float3& cameraPosition, const math::Float3& worldPosition) -> float
+{
+    const auto ray = worldPosition - cameraPosition;
+    const float distance = math::length(ray);
+    const float rayLength = std::max(distance - lighting.fogStartDistance, 0.0f);
+    if (rayLength <= 0.0f)
+        return 0.0f;
+    const auto direction = ray / distance;
+    const float startZ = cameraPosition.z + direction.z * lighting.fogStartDistance;
+    const float dz = direction.z * rayLength;
+    const float falloffRise = lighting.fogHeightFalloff * dz;
+    const float start = std::exp(std::clamp(-lighting.fogHeightFalloff * (startZ - lighting.fogHeight), -fogMaxExponent, fogMaxExponent));
+    const float end = std::exp(std::clamp(-lighting.fogHeightFalloff * (startZ + dz - lighting.fogHeight), -fogMaxExponent, fogMaxExponent));
+    if (std::abs(falloffRise) < fogLevelRayEpsilon || start == end)
+        return lighting.fogDensity * start * rayLength;
+    return lighting.fogDensity * rayLength * (start - end) / falloffRise;
+}
 }
