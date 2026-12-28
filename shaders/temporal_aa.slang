@@ -1,5 +1,6 @@
 import modules.bindless;
 import modules.common;
+import modules.depth;
 
 // Temporal anti-aliasing: blends this frame's jittered "SceneColor" with the previous frame's "TemporalColor",
 // reprojected by the motion of the closest surface around the pixel, or of the sky where there is none, and clipped to
@@ -17,9 +18,6 @@ struct PushConstants
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
-
-// "Depth" where nothing opaque was drawn: the sky, and whatever blended surfaces cover it, which write no depth.
-static const float CLEARED_DEPTH = 1.0;
 
 func rgbToYCoCg(float3 color) -> float3
 {
@@ -125,11 +123,11 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     let pixel = int2(dispatchID.xy);
     let current = sceneColor[dispatchID.xy].rgb;
 
-    // The 3x3 neighbourhood: its colour moments in YCoCg, and the texel of the closest surface (depth is 0 near).
+    // The 3x3 neighbourhood: its colour moments in YCoCg, and the texel of the closest surface.
     float3 moment1 = float3(0.0);
     float3 moment2 = float3(0.0);
     int2 closest = pixel;
-    float closestDepth = 2.0;
+    float closestDepth = depth::FAR;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
@@ -139,7 +137,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
             moment1 += color;
             moment2 += color * color;
             let texelDepth = depthMap.Load(int3(texel, 0)).r;
-            if (texelDepth < closestDepth)
+            if (depth::isNearer(texelDepth, closestDepth))
             {
                 closestDepth = texelDepth;
                 closest = texel;
@@ -152,7 +150,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     bool hasHistory = push.historyWeight > 0.0;
     // No surface around the pixel wrote a motion vector: the sky's own. Its position comes from 'pixel', not 'uv': a
     // second use of 'uv' changes how a driver rounds 'uv - motion' for the surfaces.
-    if (hasHistory && closestDepth >= CLEARED_DEPTH)
+    if (hasHistory && depth::isCleared(closestDepth))
         hasHistory = skyMotion(push.camera, float2(2 * pixel + 1) / float2(size) - 1.0, motion);
     let previousUv = uv - motion;
     // Off-screen history is gone: the current frame alone.

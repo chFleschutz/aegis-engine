@@ -1,10 +1,11 @@
 import modules.bindless;
+import modules.depth;
 import modules.fog;
 import modules.lighting;
 
-// Draws the environment cube behind everything: depth is forced to 1 and tested less-or-equal
-// against the G-buffer depth, so only pixels no geometry covered receive the sky. The sky is seen through the view's
-// fog at the far plane's distance along each direction, so the horizon fades into the fog as distant geometry does.
+// Draws the environment cube behind everything: depth is forced to the far plane's and tested nearer-or-equal against
+// the G-buffer depth, so only pixels no geometry covered receive the sky. The sky is seen through the view's fog at the
+// far plane's distance along each direction, so the horizon fades into the fog as distant geometry does.
 
 struct PushConstants
 {
@@ -40,7 +41,7 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
 {
     let position = CORNERS[INDICES[vertexID]];
     float4 clipPos = mul(push.viewProjection, float4(position, 1.0));
-    output.position = clipPos.xyww; // z = w: maximum depth
+    output.position = float4(clipPos.xy, depth::FAR * clipPos.w, clipPos.w); // On the far plane after the divide by w
     output.localPos = position;
 }
 

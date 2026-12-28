@@ -61,23 +61,25 @@ func vertexMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID, ou
     var clipA = mul(push.camera->projection, viewA);
     var clipB = mul(push.camera->projection, viewB);
 
-    // Cut the segment at the near plane (clip z 0): an end behind it has no place on screen to widen the line from
-    if (clipA.z < 0.0 && clipB.z < 0.0)
+    // Cut the segment at the near plane: an end behind it has no place on screen to widen the line from
+    let distanceA = depth::nearPlaneDistance(clipA);
+    let distanceB = depth::nearPlaneDistance(clipB);
+    if (distanceA < 0.0 && distanceB < 0.0)
     {
         output.position = float4(2.0, 2.0, 2.0, 1.0); // Every corner on one point outside the view: nothing draws
         output.viewDepth = 0.0;
         output.across = 0.0;
         return;
     }
-    if (clipA.z < 0.0)
+    if (distanceA < 0.0)
     {
-        let t = clipA.z / (clipA.z - clipB.z);
+        let t = distanceA / (distanceA - distanceB);
         viewA = lerp(viewA, viewB, t);
         clipA = lerp(clipA, clipB, t);
     }
-    else if (clipB.z < 0.0)
+    else if (distanceB < 0.0)
     {
-        let t = clipB.z / (clipB.z - clipA.z);
+        let t = distanceB / (distanceB - distanceA);
         viewB = lerp(viewB, viewA, t);
         clipB = lerp(clipB, clipA, t);
     }

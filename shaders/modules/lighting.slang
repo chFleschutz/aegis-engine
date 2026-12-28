@@ -2,6 +2,7 @@ module lighting;
 
 import modules.bindless;
 import modules.constants;
+import modules.depth;
 import modules.pbr;
 import modules.surface;
 
@@ -260,7 +261,7 @@ namespace lighting
         float4 clip = mul(cascade.viewProjection, float4(position + N * offset, 1.0));
         float3 ndc = clip.xyz / clip.w;
         float2 uv = ndc.xy * 0.5 + 0.5;
-        if (any(uv < 0.0) || any(uv > 1.0) || ndc.z > 1.0)
+        if (any(uv < 0.0) || any(uv > 1.0) || depth::isPastFarPlane(ndc.z))
             return 1.0;
 
         let map = bindless::texture2DArray(lighting->shadow.map.image);
@@ -333,7 +334,7 @@ namespace lighting
             return 1.0;
         float3 ndc = clip.xyz / clip.w;
         float2 local = ndc.xy * 0.5 + 0.5;
-        if (any(local < 0.0) || any(local > 1.0) || ndc.z > 1.0)
+        if (any(local < 0.0) || any(local > 1.0) || depth::isPastFarPlane(ndc.z))
             return 1.0;
         return atlasShadow(lighting, light.shadowRegion, local, ndc.z);
     }
@@ -370,7 +371,7 @@ namespace lighting
         if (clip.w <= 0.0)
             return 1.0;
         float3 ndc = clip.xyz / clip.w;
-        if (ndc.z > 1.0)
+        if (depth::isPastFarPlane(ndc.z))
             return 1.0;
         return atlasShadow(lighting, shadow->faceRegions[face], saturate(ndc.xy * 0.5 + 0.5), ndc.z);
     }
@@ -492,9 +493,9 @@ namespace lighting
             // The tile's corner in normalized device coordinates, which run from -1 to 1 across the view, y down.
             float cornerX = -1.0 + 2.0 * float(x + (corner & 1)) / float(CLUSTER_TILES_X);
             float cornerY = -1.0 + 2.0 * float(y + (corner >> 1)) / float(CLUSTER_TILES_Y);
-            // Along the edge through the corner from the near plane (depth 0) to the far plane (depth 1).
-            float3 nearPlane = unproject(inverseProjection, cornerX, cornerY, 0.0);
-            float3 farPlane = unproject(inverseProjection, cornerX, cornerY, 1.0);
+            // Along the edge through the corner from the near plane to the far plane.
+            float3 nearPlane = unproject(inverseProjection, cornerX, cornerY, depth::NEAR);
+            float3 farPlane = unproject(inverseProjection, cornerX, cornerY, depth::FAR);
             float from = slice == 0 ? 0.0 : saturate((sliceNear + nearPlane.z) / (nearPlane.z - farPlane.z));
             float to = slice + 1 == CLUSTER_SLICES ? 1.0 : saturate((sliceFar + nearPlane.z) / (nearPlane.z - farPlane.z));
             float3 first = lerp(nearPlane, farPlane, from);

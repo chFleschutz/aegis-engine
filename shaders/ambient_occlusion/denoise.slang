@@ -43,7 +43,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
 
     let centerDepth = depthMap.Load(int3(pixel, 0)).r;
     let centerNormal = normals[pixel].xyz;
-    if (centerDepth >= 1.0 || dot(centerNormal, centerNormal) < 1e-8)
+    if (depth::isCleared(centerDepth) || dot(centerNormal, centerNormal) < 1e-8)
     {
         output[pixel] = float4(noisy.Load(int3(pixel, 0)).r);
         return;
@@ -63,7 +63,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
         {
             let neighbour = clamp(pixel + int2(x, y), int2(0), int2(size) - 1);
             let neighbourDepth = depthMap.Load(int3(neighbour, 0)).r;
-            if (neighbourDepth >= 1.0)
+            if (depth::isCleared(neighbourDepth))
                 continue;
             let position = depth::viewPositionFromDepth((float2(neighbour) + 0.5) / float2(size), neighbourDepth, inverseProjection);
             let planeDistance = abs(dot(viewNormal, position - center));
