@@ -248,7 +248,8 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
     }
     cmd.transitionImageLayout(view(mipCount - 1), computeStorage, computeRead);
 
-    // Back up: each mip is rewritten from the one below.
+    // Back up: each mip blends in the one below, so mip 0 ends as the average of all mips. The transition to
+    // computeStorage keeps what the way down left in the mip.
     cmd.bindPipeline(*m_upsample);
     for (auto mip = mipCount - 1; mip > 0; --mip)
     {
@@ -257,6 +258,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
             .output = storage(mip - 1),
             .input = sampled(mip),
             .filterScale = m_settings.upsampleScale,
+            .share = detail::bloomUpsampleShare(mipCount - mip),
         });
         dispatchMip(mip - 1);
         cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);

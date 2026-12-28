@@ -1,12 +1,14 @@
 import modules.bindless;
 
-// Bloom, step 3: each mip becomes a 3x3 tent-filtered upsample of the one below, back up to mip 0.
+// Bloom, step 3: back up to mip 0, each mip blends in a 3x3 tent-filtered upsample of the one below, which already
+// averages every mip under it. Mip 0 ends as the plain average of all mips.
 
 struct PushConstants
 {
-    bindless::StorageImageDescriptor output; // Mip n
+    bindless::StorageImageDescriptor output; // Mip n, read and rewritten
     bindless::TextureDescriptor input;       // Mip n + 1, clamped
     float filterScale;
+    float share; // Of mip n + 1 in the result (render_passes::detail::bloomUpsampleShare)
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -44,6 +46,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     //        | 1 2 1 |
     // 1/16 * | 2 4 2 |
     //        | 1 2 1 |
-    float3 bloomColor = (a + c + g + i) * 0.0625 + (b + d + f + h) * 0.125 + e * 0.25;
-    outputImage[dispatchID.xy] = float4(bloomColor, 1.0);
+    float3 below = (a + c + g + i) * 0.0625 + (b + d + f + h) * 0.125 + e * 0.25;
+    float3 own = outputImage[dispatchID.xy].rgb;
+    outputImage[dispatchID.xy] = float4(lerp(own, below, push.share), 1.0);
 }

@@ -93,9 +93,9 @@ private:
     const rhi::Pipeline* m_average{ nullptr };
 };
 
-/// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into
-///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the view's
-///        (FrameScene::View::postProcess).
+/// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into "Bloom", which
+///        PostProcessingPass adds back. Mip 0 holds the result, the average of all mips: the small ones give a wide
+///        veil, the large ones a tight glow. The threshold is the view's (FrameScene::View::postProcess).
 class BloomPass : public render_graph::RenderPass
 {
 public:

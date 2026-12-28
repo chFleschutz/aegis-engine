@@ -381,6 +381,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     )
 
     # Three billboards, one of each blend (#1095): a textured one, one that blooms and a beam, on both paths.
+    # The blooming one has a glow that falls off from its edge (#1107).
     aegis_add_device_test(
         aegis-test-scene-billboards
         ARGS --headless --scene --billboards --frames 120
