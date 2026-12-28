@@ -466,13 +466,14 @@ TEST_SUITE("render_passes::gpu_types")
 
     TEST_CASE("TemporalAaConstants matches temporal_aa.slang")
     {
-        CHECK(offsetof(TemporalAaConstants, output) == 0);
-        CHECK(offsetof(TemporalAaConstants, sceneColor) == 4);
-        CHECK(offsetof(TemporalAaConstants, depth) == 8);
-        CHECK(offsetof(TemporalAaConstants, motion) == 12);
-        CHECK(offsetof(TemporalAaConstants, history) == 16);
-        CHECK(offsetof(TemporalAaConstants, historyWeight) == 24);
-        CHECK(sizeof(TemporalAaConstants) == 28);
+        CHECK(offsetof(TemporalAaConstants, camera) == 0);
+        CHECK(offsetof(TemporalAaConstants, output) == 8);
+        CHECK(offsetof(TemporalAaConstants, sceneColor) == 12);
+        CHECK(offsetof(TemporalAaConstants, depth) == 16);
+        CHECK(offsetof(TemporalAaConstants, motion) == 20);
+        CHECK(offsetof(TemporalAaConstants, history) == 24);
+        CHECK(offsetof(TemporalAaConstants, historyWeight) == 32);
+        CHECK(sizeof(TemporalAaConstants) == 40); // The shader's block ends at 36; C++ pads to the pointer's alignment
     }
 
     TEST_CASE("PointLightConstants matches point_light.slang")
@@ -591,6 +592,84 @@ TEST_SUITE("render_passes::detail::motionVector")
         const auto motion = motionVector({ 1.0f, -0.5f, 0.5f, 2.0f }, { -2.0f, 1.0f, 0.5f, 4.0f });
         CHECK(motion.x == doctest::Approx(0.5f));
         CHECK(motion.y == doctest::Approx(-0.25f));
+    }
+}
+
+TEST_SUITE("render_passes::detail::skyMotion")
+{
+    using aegis::render_passes::FrameScene;
+    using aegis::render_passes::detail::makeCameraData;
+    using aegis::render_passes::detail::motionVector;
+    using aegis::render_passes::detail::skyMotion;
+
+    const auto perspective = math::perspective(math::radians(60.0f), 1.5f, 0.1f, 100.0f);
+    const math::Float3 position{ 3.0f, -2.0f, 1.0f };
+    const math::Float3 forward = math::normalize(math::Float3{ 0.2f, 1.0f, 0.1f });
+
+    auto cameraAt(const math::Float3& location, const math::Float3& direction, const math::Float4x4& projection) -> FrameScene::Camera
+    {
+        return { .view = math::viewMatrix(location, direction), .projection = projection, .position = location };
+    }
+
+    // The CameraData of a frame through 'camera' after one through 'previous', jittered as while anti-aliasing runs.
+    auto frameAfter(const FrameScene::Camera& previous, const FrameScene::Camera& camera)
+    {
+        return makeCameraData(camera, { 0.001f, -0.002f }, previous.projection * previous.view);
+    }
+
+    TEST_CASE("a turn moves the sky as it moves a very distant point")
+    {
+        const auto previous = cameraAt(position, forward, perspective);
+        // Off-centre too, as a view whose frustum isn't symmetric
+        auto offCentre = perspective;
+        offCentre[0, 2] = 0.2f;
+        offCentre[1, 2] = -0.1f;
+        for (const auto& projection : { perspective, offCentre })
+        {
+            const auto camera = cameraAt(position, math::normalize(forward + math::Float3{ 0.05f, 0.0f, -0.03f }), projection);
+            const auto data = frameAfter(previous, camera);
+            for (const math::Float2 ndc : { math::Float2{ 0.0f, 0.0f }, math::Float2{ -0.8f, -0.6f }, math::Float2{ 0.8f, 0.4f } })
+            {
+                // The world direction seen at 'ndc': back through the whole view-projection, from a depth in front.
+                const auto unprojected = math::inverse(data.viewProjection) * math::Float4{ ndc, 0.5f, 1.0f };
+                const auto direction = math::normalize(math::Float3{ unprojected } / unprojected.w - position);
+                const math::Float4 distant{ position + direction * 1.0e6f, 1.0f };
+                const auto expected = motionVector(data.viewProjection * distant, data.previousViewProjection * distant);
+
+                const auto motion = skyMotion(data, ndc);
+                REQUIRE(motion.has_value());
+                CHECK(math::length(expected) > 0.01f);
+                CHECK(motion->x == doctest::Approx(expected.x).epsilon(1e-3));
+                CHECK(motion->y == doctest::Approx(expected.y).epsilon(1e-3));
+            }
+        }
+    }
+
+    TEST_CASE("a move alone, a still camera and a cut give no motion")
+    {
+        const auto camera = cameraAt(position, forward, perspective);
+        const auto moved = frameAfter(cameraAt(position - math::Float3{ 5.0f, 1.0f, 2.0f }, forward, perspective), camera);
+        const auto still = frameAfter(camera, camera);
+        const auto cut = makeCameraData(camera, { 0.001f, -0.002f });
+        for (const math::Float2 ndc : { math::Float2{ 0.0f, 0.0f }, math::Float2{ -1.0f, 1.0f }, math::Float2{ 0.6f, -0.4f } })
+        {
+            for (const auto& data : { moved, still, cut })
+                CHECK(skyMotion(data, ndc) == math::Float2{ 0.0f, 0.0f });
+        }
+    }
+
+    TEST_CASE("a direction behind last frame's camera has no history")
+    {
+        const auto data = frameAfter(cameraAt(position, math::Float3{} - forward, perspective), cameraAt(position, forward, perspective));
+        CHECK_FALSE(skyMotion(data, { 0.0f, 0.0f }).has_value());
+        CHECK_FALSE(skyMotion(data, { -0.6f, 0.8f }).has_value());
+    }
+
+    TEST_CASE("an orthographic camera's sky has no motion")
+    {
+        const auto orthographic = math::orthographic(4.0f, 3.0f, 0.1f, 100.0f);
+        const auto data = frameAfter(cameraAt(position, { 1.0f, 0.0f, 0.0f }, orthographic), cameraAt(position, forward, orthographic));
+        CHECK(skyMotion(data, { -0.4f, 0.2f }) == math::Float2{ 0.0f, 0.0f });
     }
 }
 

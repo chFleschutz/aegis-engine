@@ -17,6 +17,8 @@ export namespace aegis::render_passes
 ///        clips it to the current frame's 3x3 neighbourhood (variance clipping in YCoCg) and blends it with the
 ///        current colour, weighted by luminance. History that reprojects off-screen is dropped, and the history weight
 ///        is zero (detail::historyWeight) while "TemporalColor" is fresh, on the view's camera cut and while disabled.
+///        Where the whole window is sky, which writes no motion vectors, the motion is the camera's turn since the last
+///        frame ("CameraData", detail::skyMotion); blended surfaces and billboards in front of the sky share it.
 class TemporalAaPass : public render_graph::RenderPass
 {
 public:
@@ -47,6 +49,7 @@ private:
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
     std::uint32_t m_view;
+    render_graph::ResourceId m_cameraData;
     render_graph::ResourceId m_sceneColor;
     render_graph::ResourceId m_depth;
     render_graph::ResourceId m_motion;
