@@ -726,6 +726,39 @@ TEST_SUITE("render_passes::detail::distanceAttenuation")
     }
 }
 
+TEST_SUITE("render_passes::detail::normalDistribution")
+{
+    using aegis::render_passes::detail::minDirectRoughness;
+    using aegis::render_passes::detail::normalDistribution;
+
+    TEST_CASE("the highlight's peak never falls as the surface gets smoother")
+    {
+        float rougher = normalDistribution(1.0f, 1.0f);
+        CHECK(rougher == doctest::Approx(1.0f / math::pi<float>));
+        for (int step = 99; step >= 0; --step)
+        {
+            const float peak = normalDistribution(1.0f, static_cast<float>(step) / 100.0f);
+            CHECK(peak >= rougher);
+            rougher = peak;
+        }
+    }
+
+    TEST_CASE("a mirror's highlight is finite, that of the smallest roughness direct light uses")
+    {
+        const float peak = normalDistribution(1.0f, 0.0f);
+        CHECK(std::isfinite(peak));
+        CHECK(peak == normalDistribution(1.0f, minDirectRoughness));
+        CHECK(peak == doctest::Approx(5073.0f).epsilon(0.01));
+    }
+
+    TEST_CASE("a smoother surface's highlight is narrower")
+    {
+        // 5 degrees off the peak
+        const float nDotH = std::cos(math::radians(5.0f));
+        CHECK(normalDistribution(nDotH, 0.1f) < normalDistribution(nDotH, 0.3f));
+    }
+}
+
 TEST_SUITE("render_passes::detail::makeSkyBoxViewProjection")
 {
     using aegis::render_passes::detail::makeSkyBoxViewProjection;
