@@ -266,7 +266,7 @@ TEST_SUITE("math::projection")
         }
     }
 
-    TEST_CASE("perspective maps near to depth 0, far to depth 1 and up to negative y")
+    TEST_CASE("perspective maps near to nearDepth, far to farDepth and up to negative y")
     {
         const float near = 0.1f;
         const float far = 100.0f;
@@ -275,8 +275,8 @@ TEST_SUITE("math::projection")
             const auto clip = projection * math::Float4{ view, 1.0f };
             return Float3{ clip } / clip.w;
         };
-        CHECK(ndc(Float3{ 0.0f, 0.0f, -near }).z == oracle::near(0.0, 1e-5));
-        CHECK(ndc(Float3{ 0.0f, 0.0f, -far }).z == oracle::near(1.0, 1e-5));
+        CHECK(ndc(Float3{ 0.0f, 0.0f, -near }).z == oracle::near(math::nearDepth, 1e-5));
+        CHECK(ndc(Float3{ 0.0f, 0.0f, -far }).z == oracle::near(math::farDepth, 1e-5));
         CHECK(ndc(Float3{ 0.0f, 1.0f, -1.0f }).y < 0.0f);
     }
 

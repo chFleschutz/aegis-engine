@@ -162,8 +162,8 @@ TEST_SUITE("render_passes::detail::makeCameraData")
             const auto back = toWorld(unproject(data.inverseJitteredProjection, math::Float3{ math::Vector<double, 3>{ clip } / clip.w }));
             CHECK(math::length(back - point) < 0.001f);
         }
-        // The cleared depth (1: nothing drawn) unprojects to a finite point on the far plane, never NaN or infinity.
-        const auto far = toWorld(unproject(data.inverseJitteredProjection, { 0.5f, -0.5f, 1.0f }));
+        // The cleared depth (nothing drawn) unprojects to a finite point on the far plane, never NaN or infinity.
+        const auto far = toWorld(unproject(data.inverseJitteredProjection, { 0.5f, -0.5f, math::farDepth }));
         CHECK(std::isfinite(far.x));
         CHECK(std::isfinite(far.y));
         CHECK(std::isfinite(far.z));

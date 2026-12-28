@@ -100,7 +100,7 @@ auto LightingPass::createResources(render_graph::ResourcePool& pool) -> std::exp
                                                               .mipmapMode = rhi::SamplerMipmapMode::Nearest,
                                                               .addressMode = rhi::SamplerAddressMode::ClampToEdge,
                                                               .maxAnisotropy = 1.0f,
-                                                              .compare = rhi::CompareOp::LessOrEqual,
+                                                              .compare = nearerOrEqualDepth,
                                                           });
         if (!sampler)
             return std::unexpected{ sampler.error() };
@@ -450,14 +450,14 @@ auto bucket(float value, std::uint32_t count) -> std::uint32_t
 auto clusterDepthRange(const math::Float4x4& projection) -> math::Float2
 {
     const auto inverseProjection = math::inverse(projection);
-    const float near = std::max(-unproject(inverseProjection, 0.0f, 0.0f, 0.0f).z, 1e-4f);
+    const float near = std::max(-unproject(inverseProjection, 0.0f, 0.0f, math::nearDepth).z, 1e-4f);
     const float far = std::max(std::min(viewFarDistance(projection), lightClusterFar), near * 1.001f);
     return { near, far };
 }
 
 auto viewFarDistance(const math::Float4x4& projection) -> float
 {
-    const float farPlane = -unproject(math::inverse(projection), 0.0f, 0.0f, 1.0f).z;
+    const float farPlane = -unproject(math::inverse(projection), 0.0f, 0.0f, math::farDepth).z;
     // A projection without a far plane puts it at infinity (or past it, a NaN); the fog needs a distance it can integrate
     return std::isfinite(farPlane) ? std::clamp(farPlane, 0.0f, maxViewFarDistance) : maxViewFarDistance;
 }
@@ -493,9 +493,9 @@ auto clusterBounds(const math::Float4x4& inverseProjection, std::uint32_t cluste
     {
         for (const float cornerY : { ndc(y, lightClusterTilesY), ndc(y + 1, lightClusterTilesY) })
         {
-            // Along the edge through the corner from the near plane (depth 0) to the far plane (depth 1).
-            const auto nearPlane = unproject(inverseProjection, cornerX, cornerY, 0.0f);
-            const auto farPlane = unproject(inverseProjection, cornerX, cornerY, 1.0f);
+            // Along the edge through the corner from the near plane to the far plane.
+            const auto nearPlane = unproject(inverseProjection, cornerX, cornerY, math::nearDepth);
+            const auto farPlane = unproject(inverseProjection, cornerX, cornerY, math::farDepth);
             const auto along = [&](float distance) {
                 return std::clamp((distance + nearPlane.z) / (nearPlane.z - farPlane.z), 0.0f, 1.0f);
             };

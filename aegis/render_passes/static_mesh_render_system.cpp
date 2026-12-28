@@ -210,7 +210,7 @@ auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::
             .name = name,
             .colorAttachments = attachments,
             .depthAttachment = m_depthAttachment,
-            .depth = { .test = true, .write = state.depthWrite },
+            .depth = { .test = true, .write = state.depthWrite, .compareOp = nearerDepth },
             .cullMode = state.cullMode,
             .frontFace = state.frontFace,
         },

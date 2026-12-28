@@ -12,6 +12,7 @@ export import aegis.render_passes.scene;
 export import :ambient_occlusion;
 export import :debug_lines;
 export import :default_graph;
+export import :depth;
 export import :draw_order;
 export import :forward_pass;
 export import :geometry_pass;

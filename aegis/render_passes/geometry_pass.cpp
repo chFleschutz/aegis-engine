@@ -16,7 +16,7 @@ auto addShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
             // Each spot and point shadow view clears its own tile too; this clears the tiles no view draws, and gives the atlas
             // its first layout.
             frameInfo.cmd.beginRendering({
-                .depthAttachment = rhi::Attachment::depth(pool.texture(atlas).view, rhi::ClearDepthStencil{ 1.0f, 0 }),
+                .depthAttachment = rhi::Attachment::depth(pool.texture(atlas).view, rhi::ClearDepthStencil{ math::farDepth, 0 }),
             });
             frameInfo.cmd.endRendering();
         };
@@ -141,7 +141,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
     const auto area = depthArea(m_tile, pool.extent(m_depth));
     cmd.beginRendering({
         .colorAttachments = colorAttachments,
-        .depthAttachment = rhi::Attachment::depth(pool.attachmentView(m_depth), rhi::ClearDepthStencil{ 1.0f, 0 }),
+        .depthAttachment = rhi::Attachment::depth(pool.attachmentView(m_depth), rhi::ClearDepthStencil{ math::farDepth, 0 }),
         .area = area,
     });
     cmd.setViewport(area);

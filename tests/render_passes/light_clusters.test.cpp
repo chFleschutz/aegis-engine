@@ -59,10 +59,10 @@ TEST_SUITE("render_passes::lightClusters")
 
     TEST_CASE("a projection without a far plane has the largest far distance")
     {
-        // An infinite far plane: depth reaches 1 only at infinity
+        // An infinite far plane, the near one at 0.1 m: depth reaches farDepth only at infinity
         auto infinite = projection;
-        infinite[2, 2] = -1.0f;
-        infinite[2, 3] = -0.1f;
+        infinite[2, 2] = -math::farDepth;
+        infinite[2, 3] = (math::nearDepth - math::farDepth) * 0.1f;
         CHECK(viewFarDistance(infinite) == maxViewFarDistance);
     }
 

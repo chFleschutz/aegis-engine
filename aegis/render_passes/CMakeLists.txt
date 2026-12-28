@@ -27,6 +27,7 @@ target_sources(
                 ambient_occlusion.cppm
                 debug_lines.cppm
                 default_graph.cppm
+                depth.cppm
                 draw_order.cppm
                 forward_pass.cppm
                 geometry_pass.cppm
