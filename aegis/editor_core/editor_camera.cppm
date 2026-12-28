@@ -98,7 +98,7 @@ public:
 
     /// @brief The world-to-view matrix (right handed, looking along -Z in view space).
     [[nodiscard]] auto view() const -> math::Float4x4;
-    /// @brief The perspective projection with depth range [0, 1] and Vulkan's flipped y, as the renderer uses.
+    /// @brief The perspective projection with depth 1 at `near` to 0 at `far` and Vulkan's flipped y, as the renderer uses.
     [[nodiscard]] auto projection(float aspect) const -> math::Float4x4;
     /// @brief The ray through 'ndc' (-1 to 1, y up) of a view with 'aspect' (width / height).
     [[nodiscard]] auto ray(const math::Float2& ndc, float aspect) const -> Ray;

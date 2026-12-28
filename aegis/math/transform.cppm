@@ -184,11 +184,13 @@ template<std::floating_point T>
 }
 
 /// @brief The depth `perspective` and `orthographic` give a point on the near plane, after the divide by w
-/// @note Compare depths through the names built on these two (aegis/render_passes/depth.cppm,
+/// @note Depth runs backwards, from 1 at the near plane to 0 at the far one: the divide crowds distant points together
+///       at the far plane's depth, and a float tells them apart only near 0 (docs/adr/0022-depth-is-reversed.md).
+///       Compare depths through the names built on these two (aegis/render_passes/depth.cppm,
 ///       shaders/modules/depth.slang) rather than with < or std::min: they say which end is near
-inline constexpr float nearDepth{ 0.0f };
+inline constexpr float nearDepth{ 1.0f };
 /// @brief The depth `perspective` and `orthographic` give a point on the far plane; what a depth target is cleared to
-inline constexpr float farDepth{ 1.0f };
+inline constexpr float farDepth{ 0.0f };
 
 /// @brief A right handed perspective projection into Vulkan clip space: depth nearDepth at `near` to farDepth at `far`,
 /// y down
@@ -201,8 +203,8 @@ template<std::floating_point T>
     auto projection = Matrix<T, 4, 4>::zero();
     projection[0, 0] = T{ 1 } / (aspect * tanHalfFovY);
     projection[1, 1] = T{ -1 } / tanHalfFovY;
-    projection[2, 2] = far / (near - far);
-    projection[2, 3] = -(far * near) / (far - near);
+    projection[2, 2] = near / (far - near);
+    projection[2, 3] = (far * near) / (far - near);
     projection[3, 2] = T{ -1 };
     return projection;
 }
@@ -216,8 +218,8 @@ template<std::floating_point T>
     auto projection = Matrix<T, 4, 4>::identity();
     projection[0, 0] = T{ 1 } / halfWidth;
     projection[1, 1] = T{ -1 } / halfHeight;
-    projection[2, 2] = T{ -1 } / (far - near);
-    projection[2, 3] = (T{ 0 } - near) / (far - near); // +0 at near = 0, as the hand-written sun shadow projection had
+    projection[2, 2] = T{ 1 } / (far - near);
+    projection[2, 3] = far / (far - near);
     return projection;
 }
 }
