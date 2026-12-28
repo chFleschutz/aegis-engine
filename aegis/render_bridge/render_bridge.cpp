@@ -667,12 +667,15 @@ auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -
 auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess
 {
     const bool switched = t >= 0.5f;
-    // A side without a table has none to show: its intensity counts as 0, and the other side's table is the result's
+    // A side without a table has none to show: its intensity counts as 0
     const bool fromLut = from.colorLut != assets::AssetRef<assets::Texture>{};
     const bool toLut = to.colorLut != assets::AssetRef<assets::Texture>{};
-    const auto& colorLut = fromLut && toLut ? (switched ? to.colorLut : from.colorLut) : (toLut ? to.colorLut : from.colorLut);
     const float fromIntensity = fromLut || !toLut ? from.colorLutIntensity : 0.0f;
     const float toIntensity = toLut || !fromLut ? to.colorLutIntensity : 0.0f;
+    // The table that contributes more, so one an earlier blend faded out doesn't come back with the next one's intensity
+    const float fromContribution = fromLut ? fromIntensity * (1.0f - t) : 0.0f;
+    const float toContribution = toLut ? toIntensity * t : 0.0f;
+    const bool lutSwitched = fromContribution == toContribution ? switched : toContribution > fromContribution;
     return PostProcess{
         .toneMapping = switched ? to.toneMapping : from.toneMapping,
         .exposureMode = switched ? to.exposureMode : from.exposureMode,
@@ -691,7 +694,7 @@ auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -
         .colorFilter = math::lerp(from.colorFilter, to.colorFilter, t),
         .contrast = std::lerp(from.contrast, to.contrast, t),
         .saturation = std::lerp(from.saturation, to.saturation, t),
-        .colorLut = colorLut,
+        .colorLut = lutSwitched ? to.colorLut : from.colorLut,
         .colorLutIntensity = std::lerp(fromIntensity, toIntensity, t),
         .vignetteIntensity = std::lerp(from.vignetteIntensity, to.vignetteIntensity, t),
         .vignetteSmoothness = std::lerp(from.vignetteSmoothness, to.vignetteSmoothness, t),
