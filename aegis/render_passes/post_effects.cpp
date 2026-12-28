@@ -16,6 +16,7 @@ TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations,
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
     m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::storageReadCompute) },
     // Depth and motion are fetched texel by texel (Texture2D::Load): a depth format has no storage view.
     m_depth{ declarations.addReference(names::depth, render_graph::access::sampledCompute) },
@@ -60,6 +61,7 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
     const auto& cmd = frameInfo.cmd;
     cmd.bindPipeline(*m_pipeline);
     cmd.pushConstants(TemporalAaConstants{
+        .camera = pool.bufferAddress(m_cameraData),
         .output = pool.storageDescriptor(m_temporalColor),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
         .depth = pool.sampledDescriptor(m_depth),

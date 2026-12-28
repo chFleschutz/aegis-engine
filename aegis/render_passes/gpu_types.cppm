@@ -564,6 +564,7 @@ struct BloomThresholdConstants
 /// @brief temporal_aa.slang
 struct TemporalAaConstants
 {
+    rhi::DeviceAddress camera;          // CameraData: the camera's turn moves the sky (detail::skyMotion)
     rhi::StorageImageDescriptor output; // This frame's "TemporalColor"
     rhi::StorageImageDescriptor sceneColor;
     rhi::SampledImageDescriptor depth;
@@ -630,6 +631,27 @@ export namespace aegis::render_passes::detail
     const math::Float2 current{ currentClip.x / currentClip.w, currentClip.y / currentClip.w };
     const math::Float2 previous{ previousClip.x / previousClip.w, previousClip.y / previousClip.w };
     return (current - previous) * 0.5f;
+}
+
+/// @brief The C++ twin of temporal_aa.slang's skyMotion, so tests can pin it: how far the sky at 'ndc' (normalized
+///        device coordinates: -1 to 1 across the view, y down) moved on screen since the last frame, as motionVector.
+///        Only the camera's turn moves it, not its move; none if the direction was behind last frame's camera. An
+///        orthographic camera's sky never moves. The shader compares the two clip positions first, so that a still
+///        camera's sky has exactly no motion on every driver; here equal ones subtract to zero by themselves.
+[[nodiscard]] inline auto skyMotion(const CameraData& camera, math::Float2 ndc) -> std::optional<math::Float2>
+{
+    if (camera.projection[3, 3] == 1.0f)
+        return math::Float2{};
+
+    // The direction through the pixel: in view space at z = -1, where w is 1, then through the view's rotation.
+    const auto& projection = camera.projection;
+    const math::Float3 viewDirection{ (ndc.x + projection[0, 2]) / projection[0, 0], (ndc.y + projection[1, 2]) / projection[1, 1], -1.0f };
+    const math::Float4 direction{ math::transpose(math::Float3x3{ camera.view }) * viewDirection, 0.0f };
+
+    const auto previousClip = camera.previousViewProjection * direction;
+    if (previousClip.w <= 0.0f)
+        return std::nullopt;
+    return motionVector(camera.viewProjection * direction, previousClip);
 }
 
 // The C++ twins of the light falloff and the highlight in lighting::shade (PBR::distanceAttenuation, PBR::coneAttenuation

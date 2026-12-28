@@ -311,6 +311,7 @@ public:
 
     // checks/motion_vectors.cpp
     auto verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::string>;
+    auto verifySkyReprojection() -> std::expected<void, std::string>;
 
     // checks/skinning.cpp
     auto verifySkinning(bool gpuDriven) -> std::expected<void, std::string>;
