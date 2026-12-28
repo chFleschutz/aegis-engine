@@ -1,8 +1,8 @@
 import modules.bindless;
+import modules.depth;
 
-// One mip of a main view's depth pyramid (render_passes::DepthPyramidPass): each texel holds the largest depth (the
-// farthest: depth is 0 near) of the texels it covers in the level below, "Depth" for mip 0. A texel covers 2x2 of
-// them; on an odd extent the last column or row also covers the one left over, so no texel below is left out.
+// One mip of a main view's depth pyramid (render_passes::DepthPyramidPass): each texel holds the farthest depth of
+// the texels it covers in the level below, "Depth" for mip 0. A texel covers 2x2 of them; on an odd extent the last column or row also covers the one left over, so no texel below is left out.
 
 struct PushConstants
 {
@@ -30,11 +30,11 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     let first = min(dispatchID.xy * 2, inputSize - 1);
     let last = select(dispatchID.xy == outputSize - 1, inputSize - 1, min(first + 1, inputSize - 1));
 
-    float farthest = 0.0;
+    float farthest = depth::NEAR;
     for (uint y = first.y; y <= last.y; ++y)
     {
         for (uint x = first.x; x <= last.x; ++x)
-            farthest = max(farthest, input.Load(int3(int2(x, y), 0)).r);
+            farthest = depth::farthest(farthest, input.Load(int3(int2(x, y), 0)).r);
     }
     output[dispatchID.xy] = float4(farthest, 0.0, 0.0, 0.0);
 }

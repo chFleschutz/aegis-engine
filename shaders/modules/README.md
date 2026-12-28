@@ -92,6 +92,11 @@ lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the s
 given the block in their push constants. A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only
 dims what covers nothing (an additive sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
 
+`modules/depth.slang` says which way depth runs (`depth::NEAR`, `depth::FAR`) and turns a view's "Depth" back into
+positions. Compare, reduce and clear-test depths through its functions (`isCleared`, `isNearer`, `nearest`, `farthest`,
+`nearPlaneDistance`, `isPastFarPlane`), never with a literal, `<` or `min`: a depth taken the wrong way round draws a wrong
+image without an error. The C++ side is `math::nearDepth`, `math::farDepth` and `aegis/render_passes/depth.cppm`.
+
 ## Techniques and surface shaders
 
 A material draws through its material template's surface shader (`surfaces/<name>.slang`), which implements

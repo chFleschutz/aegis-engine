@@ -5,6 +5,7 @@ aegis_add_test(
         color_grading.test.cpp
         debug_lines.test.cpp
         default_graph.test.cpp
+        depth.test.cpp
         draw_order.test.cpp
         frame_data.test.cpp
         frame_scene_source.test.cpp

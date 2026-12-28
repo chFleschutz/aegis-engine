@@ -22,7 +22,7 @@ export namespace aegis::render_passes::detail
 // pin it. Change them together.
 
 /// @brief Where a bounding sphere lands on screen (occlusion::ScreenBounds): the rectangle the corners of its box project
-///        to, in uv (0 to 1 across the view, y down), and the nearest depth of those corners (depth is 0 near).
+///        to, in uv (0 to 1 across the view, y down), and the nearest depth of those corners.
 struct ScreenBounds
 {
     math::Float2 uvMin;
@@ -272,7 +272,7 @@ private:
 
 /// @brief Reduces a main view's "Depth" into its depth pyramid "DepthPyramid" (R32F, a frame texture of half the view's
 ///        extent with a full mip chain, detail::depthPyramidExtents), which occlusion culling tests bounds against. Each
-///        texel holds the largest depth (the farthest: depth is 0 near) of the texels it covers in the level below,
+///        texel holds the farthest depth of the texels it covers in the level below,
 ///        "Depth" for mip 0; an odd last row or column folds into the edge texels, so no texel is left out. One dispatch
 ///        per mip; it moves each mip between storage write and shader read itself and ends with the whole image in the
 ///        storage-write state it declares, so the graph's barrier to the next access covers every mip.

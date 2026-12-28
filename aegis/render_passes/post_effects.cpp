@@ -285,7 +285,7 @@ auto PointLightRenderSystem::createResources(PipelineLibrary& pipelines, rhi::De
             .name = "PointLights",
             .colorAttachments = blended,
             .depthAttachment = targets.depthAttachment,
-            .depth = { .test = true, .write = false },
+            .depth = { .test = true, .write = false, .compareOp = nearerDepth },
             .cullMode = rhi::CullMode::None,
         });
     if (!pipeline)

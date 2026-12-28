@@ -74,7 +74,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     // The cleared depth: nothing opaque was drawn there, and the cleared G-buffer's zero normal can't be shaded. The
     // background is black, seen through the fog at the far plane; the forward pass draws a sky over it. A view mode shows
     // the G-buffer alone, so it stays black.
-    if (pixelDepth >= 1.0)
+    if (depth::isCleared(pixelDepth))
     {
         float3 background = float3(0.0);
         if (push.uniforms->viewMode == 0)

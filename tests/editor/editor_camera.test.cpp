@@ -59,7 +59,7 @@ TEST_SUITE("editor::EditorCamera")
         CHECK(near(math::Float3{ view * math::Float4{ camera.forward(), 0.0f } }, math::Float3{ 0.0f, 0.0f, -1.0f }));
     }
 
-    TEST_CASE("the projection flips y and maps near and far to depth 0 and 1")
+    TEST_CASE("the projection flips y and maps near and far to the ends of the depth range")
     {
         const EditorCamera camera = originCamera();
         const math::Float4x4 projection = camera.projection(2.0f);
@@ -68,8 +68,8 @@ TEST_SUITE("editor::EditorCamera")
             const math::Float4 clip = projection * math::Float4{ 0.0f, 0.0f, -distance, 1.0f };
             return clip.z / clip.w;
         };
-        CHECK(depth(camera.near) == doctest::Approx(0.0f));
-        CHECK(depth(camera.far) == doctest::Approx(1.0f));
+        CHECK(depth(camera.near) == doctest::Approx(math::nearDepth));
+        CHECK(depth(camera.far) == doctest::Approx(math::farDepth));
     }
 
     TEST_CASE("flying moves along the view at the speed")

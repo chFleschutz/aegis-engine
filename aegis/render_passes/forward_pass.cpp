@@ -110,7 +110,7 @@ auto SkyBoxRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device
             .name = "SkyBox",
             .colorAttachments = targets.colorAttachments,
             .depthAttachment = targets.depthAttachment,
-            .depth = { .test = true, .write = false, .compareOp = rhi::CompareOp::LessOrEqual },
+            .depth = { .test = true, .write = false, .compareOp = nearerOrEqualDepth },
             .cullMode = rhi::CullMode::Front, // Seen from inside
         });
     if (!pipeline)

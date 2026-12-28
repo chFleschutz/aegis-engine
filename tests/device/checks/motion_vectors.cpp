@@ -359,7 +359,7 @@ auto Harness::verifySkyReprojection() -> std::expected<void, std::string>
                     stripes[texel] = static_cast<float>(step) / 1024.0f - 0.5f;
                     for (std::size_t channel = 0; channel < 4; ++channel)
                         colors[texel * 4 + channel] = static_cast<std::uint16_t>(0x3C00 + step);
-                    depths[texel] = held ? 0.5f : 1.0f; // 1: the cleared depth, the sky's
+                    depths[texel] = held ? 0.5f : math::farDepth; // The sky's is the cleared depth
                 }
             }
             const auto& buffer = m_device->get(*upload);

@@ -94,7 +94,7 @@ void DebugLines::frustum(const math::Float4x4& inverseViewProjection, math::Floa
     std::array<math::Float3, 8> corners;
     for (std::uint32_t i = 0; i < corners.size(); ++i)
     {
-        const math::Float4 clip{ (i & 1) != 0 ? 1.0f : -1.0f, (i & 2) != 0 ? 1.0f : -1.0f, (i & 4) != 0 ? 1.0f : 0.0f, 1.0f };
+        const math::Float4 clip{ (i & 1) != 0 ? 1.0f : -1.0f, (i & 2) != 0 ? 1.0f : -1.0f, (i & 4) != 0 ? math::farDepth : math::nearDepth, 1.0f };
         const auto world = inverseViewProjection * clip;
         corners[i] = world.xyz() / world.w;
     }

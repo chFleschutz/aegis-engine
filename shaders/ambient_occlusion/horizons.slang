@@ -74,7 +74,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     // The cleared depth: nothing opaque was drawn there, nothing to occlude.
     let centerDepth = bindless::texture2D(push.depth).Load(int3(pixel, 0)).r;
     let worldNormal = bindless::storage2D(push.normal)[pixel].xyz;
-    if (centerDepth >= 1.0 || dot(worldNormal, worldNormal) < 1e-8)
+    if (depth::isCleared(centerDepth) || dot(worldNormal, worldNormal) < 1e-8)
     {
         output[pixel] = float4(1.0);
         return;

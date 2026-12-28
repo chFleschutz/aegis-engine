@@ -173,8 +173,9 @@ TEST_SUITE("render_passes::DebugLines")
                 const auto ndc = clip.xyz() / clip.w;
                 CHECK(std::abs(ndc.x) == doctest::Approx(1.0f).epsilon(1e-3));
                 CHECK(std::abs(ndc.y) == doctest::Approx(1.0f).epsilon(1e-3));
-                CHECK((std::abs(ndc.z) < 1e-3f || std::abs(ndc.z - 1.0f) < 1e-3f));
-                farEnds += ndc.z > 0.5f ? 1 : 0;
+                const bool atFar = std::abs(ndc.z - math::farDepth) < 1e-3f;
+                CHECK((atFar || std::abs(ndc.z - math::nearDepth) < 1e-3f));
+                farEnds += atFar ? 1 : 0;
             }
         }
         CHECK(farEnds == 12); // Four far edges (8 ends) and the four edges from near to far (4 ends)
