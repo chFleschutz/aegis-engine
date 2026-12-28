@@ -97,7 +97,8 @@ and it shares no `area/*` label with an
 issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
 --limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
 None left: while a session of yours runs, or an issue waits only for an area another milestone is
-working, wait (d); otherwise go to step 3 if nothing is parked, else **pause**.
+working, wait (d); with no issue left open, go to step 3; otherwise **pause**, naming what holds each
+open issue (parked, or blocked by #<n> of another milestone).
 
 **b. Sync main.** If `origin/main` has commits the milestone branch lacks
 (`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in your worktree: `git fetch origin
