@@ -87,11 +87,17 @@ Add each blocker as a native relation, by its database id rather than its number
     gh api repos/{owner}/{repo}/issues/<blocker> --jq .id
     gh api --method POST repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by -F issue_id=<id>
 
-Check each with `gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[].number'`.
+Once all are added, read every issue's relations back with
+`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[].number'` and compare them with
+the list the owner approved: add a missing one, and report one the list doesn't have.
 
 Create or update a milestone, with its description in a file:
 
     gh api --method POST repos/{owner}/{repo}/milestones -f title="<title>" -F description=@<file>
     gh api --method PATCH repos/{owner}/{repo}/milestones/<number> -F description=@<file>
+
+After the read-back, when the milestone waits for another, rewrite the description's **Waits for:** line
+with the issue numbers: each awaited milestone, why, and the relations that carry the wait
+(`M60: #1092 and #1093 are blocked by #1107, #1108, ...`).
 
 Leave issues unassigned, since the assignee means started. Report the URLs of what you created.

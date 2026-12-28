@@ -92,8 +92,8 @@ and nothing else: a card to start, a parked issue, a pause, and the milestone PR
 
 ## 2. Each issue
 **a. Pick.** The next issue is open, unassigned, not parked, and every issue blocking it is closed
-(`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`;
-"Waits for" lines in the milestone or issue count too), and it shares no `area/*` label with an
+(`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`),
+and it shares no `area/*` label with an
 issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
 --limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
 None left: while a session of yours runs, or an issue waits only for an area another milestone is
