@@ -74,7 +74,7 @@ func integrateBRDF(float NdotV, float roughness) -> float2
         {
             float G = geometrySmith(NdotV, NdotL, roughness);
             float G_Vis = (G * VdotH) / max(NdotH * NdotV, constants::EPSILON);
-            float Fc = pow(1.0 - VdotH, 5.0);
+            float Fc = pow(saturate(1.0 - VdotH), 5.0);
 
             A += (1.0 - Fc) * G_Vis;
             B += Fc * G_Vis;
@@ -96,6 +96,6 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     if (any(dispatchID.xy >= imageSize))
         return;
 
-    float2 uv = float2(dispatchID.xy) / float2(imageSize);
+    float2 uv = (float2(dispatchID.xy) + 0.5) / float2(imageSize);
     lut[dispatchID.xy] = float4(integrateBRDF(uv.x, uv.y), 0.0, 0.0);
 }
