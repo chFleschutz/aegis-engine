@@ -121,7 +121,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
         return;
 
     let sceneColor = bindless::storage2D(push.sceneColor);
-    let depth = bindless::texture2D(push.depth);
+    let depthMap = bindless::texture2D(push.depth);
     let pixel = int2(dispatchID.xy);
     let current = sceneColor[dispatchID.xy].rgb;
 
@@ -138,7 +138,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
             let color = rgbToYCoCg(sceneColor[uint2(texel)].rgb);
             moment1 += color;
             moment2 += color * color;
-            let texelDepth = depth.Load(int3(texel, 0)).r;
+            let texelDepth = depthMap.Load(int3(texel, 0)).r;
             if (texelDepth < closestDepth)
             {
                 closestDepth = texelDepth;

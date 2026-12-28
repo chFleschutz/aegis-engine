@@ -231,11 +231,11 @@ namespace lighting
     public func shadowCascade(Lighting* lighting, float3 position) -> CascadeSelection
     {
         let count = lighting->shadow.cascadeCount;
-        float depth = dot(position - lighting->cameraPosition.xyz, lighting->shadow.cameraForward.xyz);
+        float distance = dot(position - lighting->cameraPosition.xyz, lighting->shadow.cameraForward.xyz);
         CascadeSelection selection;
         selection.cascade = 0;
         selection.blend = 0.0;
-        while (selection.cascade < count && depth > lighting->shadow.cascades[selection.cascade].splitFar)
+        while (selection.cascade < count && distance > lighting->shadow.cascades[selection.cascade].splitFar)
             selection.cascade++;
         if (selection.cascade == count)
             return selection;
@@ -243,7 +243,7 @@ namespace lighting
         float near = selection.cascade == 0 ? 0.0 : lighting->shadow.cascades[selection.cascade - 1].splitFar;
         float far = lighting->shadow.cascades[selection.cascade].splitFar;
         float band = max((far - near) * lighting->shadow.blend, constants::EPSILON);
-        selection.blend = saturate((depth - (far - band)) / band);
+        selection.blend = saturate((distance - (far - band)) / band);
         return selection;
     }
 
@@ -295,9 +295,9 @@ namespace lighting
         return lit;
     }
 
-    /// How much light reaches the point at 'local' (0 to 1 across the tile) and 'depth' through the tile 'region' of the
-    /// shadow atlas: 3x3 comparison taps, kept inside the tile so its neighbours don't bleed in.
-    func atlasShadow(Lighting* lighting, float4 region, float2 local, float depth) -> float
+    /// How much light reaches the point at 'local' (0 to 1 across the tile) and 'pointDepth' through the tile 'region' of
+    /// the shadow atlas: 3x3 comparison taps, kept inside the tile so its neighbours don't bleed in.
+    func atlasShadow(Lighting* lighting, float4 region, float2 local, float pointDepth) -> float
     {
         let map = bindless::texture2D(lighting->shadowAtlas.image);
         let comparison = bindless::comparisonSampler(lighting->shadowAtlas.sampler);
@@ -312,7 +312,7 @@ namespace lighting
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
-                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), depth);
+                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), pointDepth);
         }
         return lit / 9.0;
     }
@@ -325,9 +325,9 @@ namespace lighting
         if (lighting->atlasShadows == 0 || light.shadowRegion.z <= 0.0)
             return 1.0;
 
-        float depth = max(dot(position - light.position, light.direction), 0.0);
+        float distance = max(dot(position - light.position, light.direction), 0.0);
         float NdotL = saturate(dot(N, L));
-        float offset = light.shadowBias * light.shadowTexelSize * depth * (1.0 + 2.0 * (1.0 - NdotL));
+        float offset = light.shadowBias * light.shadowTexelSize * distance * (1.0 + 2.0 * (1.0 - NdotL));
         float4 clip = mul(light.shadowViewProjection, float4(position + N * offset, 1.0));
         if (clip.w <= 0.0)
             return 1.0;
@@ -363,9 +363,9 @@ namespace lighting
         PointShadow* shadow = &lighting->pointShadows[light.pointShadow];
         float3 toPoint = position - light.position;
         uint face = pointShadowFace(toPoint);
-        float depth = abs(toPoint[face / 2]);
+        float distance = abs(toPoint[face / 2]);
         float NdotL = saturate(dot(N, L));
-        float offset = shadow->bias * shadow->texelSize * depth * (1.0 + 2.0 * (1.0 - NdotL));
+        float offset = shadow->bias * shadow->texelSize * distance * (1.0 + 2.0 * (1.0 - NdotL));
         float4 clip = mul(shadow->faceViewProjections[face], float4(position + N * offset, 1.0));
         if (clip.w <= 0.0)
             return 1.0;
