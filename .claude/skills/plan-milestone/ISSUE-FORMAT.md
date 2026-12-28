@@ -24,9 +24,14 @@ Branch `<kind>/<slug>` · size <S|M|L>
 
 **Hazards:** <what the implementer must know before starting; drop the line if there are none. A claim about a third-party library's behaviour cites its vendored source under `external/`, checked there>
 
-**Done when:** <conditions someone can check>
+**Done when:** <conditions a session can show>
 
-**Verification:** <the checks beyond AGENTS.md's default ones, or "defaults">
+**Verification:**
+The session runs:
+- `<command>`: <the observation that passes: an exit code, a line of output, what its screenshot shows>
+
+Needs the owner:
+- `<command>`: <what to do by hand, and what to see or hear>
 ```
 
 - **Problem** for a bug: what happens, what should happen instead, and the smallest reproduction (an
@@ -42,10 +47,22 @@ Branch `<kind>/<slug>` · size <S|M|L>
 - **Hazards** for a repro or test that can hang the GPU (it freezes the machine, so it runs only with the
   owner's OK, as in [`diagnose`](../diagnose/SKILL.md); write "OK to run" when the owner gave it), a
   public API it breaks (naming it here approves the break).
+- **Done when** holds only conditions that the default checks or a "The session runs" line can show.
+  The default checks are AGENTS.md's "Verify each commit" and, for what the diff itself shows (a doc
+  that says something), `/implement`'s spec check. What only the owner can check stands under "Needs
+  the owner": a list for the review, never a condition of the PR. A check that must pass before the
+  merge is rewritten until a session can run it, or the issue gets `needs-design`.
 - **Verification** names only what AGENTS.md's "Verify each commit" doesn't already require of every
-  PR (building clean, `ctest -LE device`, the full `ctest`): a `--screenshot` to look at, a windowed
-  run, a resize, a timing before and after, a forced failure. With nothing beyond those, write
-  `defaults`.
+  PR (building clean, `ctest -LE device`, the full `ctest`), sorted by who can run it:
+  - **The session runs** what ends by itself and passes or fails by something it can read: an exit
+    code, output, a screenshot it looks at, a timing. A windowed run that ends by itself
+    (`aegis-test --frames 600`, `tools/capture-window.ps1`) belongs here and gives the issue
+    `needs-gpu`.
+  - **Needs the owner** holds what takes a hand on a device, an ear, or a judgement of how it feels.
+
+  A check with both parts becomes a line in each list. Each line reads on its own: the whole command,
+  the setup it needs (a file to write first, a gamepad), and what passes. Drop a list with nothing in
+  it; with both empty, write `**Verification:** defaults`.
 
 ## Outline body
 
@@ -67,7 +84,7 @@ The full body is written before work on it starts.
 - `size/S`, `size/M` or `size/L`, as the labels define them (`gh label list --search size`);
 - `area/*` when the issue sits in one area, from `gh label list`; two issues of one area don't run in
   parallel;
-- `needs-gpu` when the verification needs a real GPU (the reference images, a windowed run or Windows
+- `needs-gpu` when a check the session runs needs a real GPU (the reference images, a windowed run or Windows
   input, which CI's lavapipe job doesn't cover and cloud sessions can't run);
 - `needs-design` for an open decision only the owner can make;
 - `idea` for an unplanned nice-to-have, which stays in the backlog (no milestone).
