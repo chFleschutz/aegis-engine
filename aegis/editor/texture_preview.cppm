@@ -11,7 +11,7 @@ export namespace aegis::editor
 [[nodiscard]] auto formatChannels(rhi::Format format) -> render_passes::InspectChannels;
 
 /// @brief Sets what a texture of 'format' shows at first: its colors (formatChannels without alpha, so a one-channel
-///        format shows as grey) of mip 0 and layer 0 in [0, 1], or for a depth format in [0.9, 1], where most of a
+///        format shows as grey) of mip 0 and layer 0 in [0, 1], or for a depth format in [0, 0.1], where most of a
 ///        perspective camera's depth lies. Leaves the name.
 void resetInspection(render_passes::TextureInspection& inspection, rhi::Format format);
 

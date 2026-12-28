@@ -205,7 +205,7 @@ TEST_SUITE("math::viewMatrix")
 
 TEST_SUITE("math::projection")
 {
-    TEST_CASE_TEMPLATE("perspective is glm's perspectiveRH_ZO with y flipped", T, float, double)
+    TEST_CASE_TEMPLATE("perspective is glm's perspectiveRH_ZO with y flipped and near and far swapped", T, float, double)
     {
         const double tolerance = oracle::tolerance<T> * 10.0;
         std::mt19937 rng{ 445 };
@@ -216,11 +216,11 @@ TEST_SUITE("math::projection")
             const T aspect = T{ 0.25 } + math::abs(oracle::randomScalar<T>(rng)) / T{ 2 };
             const T near = T{ 0.01 } + math::abs(oracle::randomScalar<T>(rng));
             const T far = near + T{ 1 } + math::abs(oracle::randomScalar<T>(rng)) * T{ 100 };
-            oracle::checkMat(math::perspective<T>(fovY, aspect, near, far), flipY(glm::perspectiveRH_ZO(fovY, aspect, near, far)), tolerance);
+            oracle::checkMat(math::perspective<T>(fovY, aspect, near, far), flipY(glm::perspectiveRH_ZO(fovY, aspect, far, near)), tolerance);
         }
     }
 
-    TEST_CASE_TEMPLATE("orthographic is glm's orthoRH_ZO of a centred box with y flipped", T, float, double)
+    TEST_CASE_TEMPLATE("orthographic is glm's orthoRH_ZO of a centred box with y flipped and near and far swapped", T, float, double)
     {
         const double tolerance = oracle::tolerance<T> * 10.0;
         std::mt19937 rng{ 445 };
@@ -232,7 +232,7 @@ TEST_SUITE("math::projection")
             const T near = oracle::randomScalar<T>(rng);
             const T far = near + T{ 1 } + math::abs(oracle::randomScalar<T>(rng)) * T{ 10 };
             oracle::checkMat(math::orthographic<T>(halfWidth, halfHeight, near, far),
-                flipY(glm::orthoRH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight, near, far)), tolerance);
+                flipY(glm::orthoRH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight, far, near)), tolerance);
         }
     }
 
@@ -266,8 +266,10 @@ TEST_SUITE("math::projection")
         }
     }
 
-    TEST_CASE("perspective maps near to nearDepth, far to farDepth and up to negative y")
+    TEST_CASE("perspective maps near to nearDepth, 1, far to farDepth, 0, and up to negative y")
     {
+        CHECK(math::nearDepth == 1.0f);
+        CHECK(math::farDepth == 0.0f);
         const float near = 0.1f;
         const float far = 100.0f;
         const auto projection = math::perspective<float>(math::radians(60.0f), 16.0f / 9.0f, near, far);
@@ -287,11 +289,8 @@ TEST_SUITE("math::projection")
         auto expected = Float4x4::identity();
         expected[0, 0] = 1.0f / halfWidth;
         expected[1, 1] = -1.0f / halfWidth;
-        expected[2, 2] = -1.0f / depth;
-        expected[2, 3] = 0.0f;
-        const auto projection = math::orthographic<float>(halfWidth, halfWidth, 0.0f, depth);
-        CHECK(projection == expected);
-        // +0, not -0, so the sun shadow projection keeps its bits when it moves onto the builder
-        CHECK_FALSE(std::signbit(projection[2, 3]));
+        expected[2, 2] = 1.0f / depth;
+        expected[2, 3] = 1.0f;
+        CHECK(math::orthographic<float>(halfWidth, halfWidth, 0.0f, depth) == expected);
     }
 }

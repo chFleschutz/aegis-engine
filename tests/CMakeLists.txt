@@ -578,7 +578,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(aegis-test-inspect-normal ARGS --headless --inspect Main/Normal)
     aegis_add_device_test(
         aegis-test-inspect-depth
-        ARGS --headless --inspect Main/Depth --inspect-range 0.9 1
+        ARGS --headless --inspect Main/Depth --inspect-range 0 0.1
     )
     aegis_add_device_test(
         aegis-test-inspect-shadow-map
