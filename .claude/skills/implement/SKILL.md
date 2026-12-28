@@ -194,12 +194,15 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   - **Try it** has one entry per "Needs the owner" line of the issue, its command complete enough to
     paste in a checkout of the branch. With no such line, its one entry is the command, test,
     reference image or doc that shows the change. Keep the heading alone on its line and **Notes**
-    after it: afterhours shows the owner what stands between the two.
-  - Drop **Before merging** when empty, and **Real GPU** when no code changed. **Notes** always
-    keeps its **Spec check:** line: `tools/merge-into-milestone.sh` refuses a body without it.
+    after it: afterhours, the runner that starts these sessions unattended, shows the owner what
+    stands between the two.
+  - Drop **Before merging** when empty, and **Real GPU** when no code changed. A milestone run, whose
+    PR goes into `milestone/*`, keeps **Real GPU** all the same: with no code changed the line reads
+    `**Real GPU:** not needed, docs only`. **Notes** always keeps its **Spec check:** line.
+    `tools/merge-into-milestone.sh` refuses a body that lacks one of the two.
   - Leave out what the page already shows: build and format results, CI checks, test counts, the
-    command list, a file-by-file tour of the diff, and approaches tried and dropped (unless one
-    explains a decision).
+    commands of AGENTS.md's "Verify each commit", a file-by-file tour of the diff, and approaches
+    tried and dropped (unless one explains a decision).
 
 ## 6. CI, then hand over
 - **In the Claude desktop app** (its PR tools are loaded): bind the PR with them, read its CI there
