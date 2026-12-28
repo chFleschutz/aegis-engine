@@ -524,7 +524,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(BloomUpsampleConstants, output) == 0);
         CHECK(offsetof(BloomUpsampleConstants, input) == 4);
         CHECK(offsetof(BloomUpsampleConstants, filterScale) == 12);
-        CHECK(sizeof(BloomUpsampleConstants) == 16);
+        CHECK(offsetof(BloomUpsampleConstants, share) == 16);
+        CHECK(sizeof(BloomUpsampleConstants) == 20);
     }
 
     TEST_CASE("the IBL constants match ibl/*.slang")
@@ -752,5 +753,30 @@ TEST_SUITE("render_passes::detail::toGpuTransform")
         model[0, 0] = -1.0f;
         model[1, 1] = -1.0f;
         CHECK(toGpuTransform(model).flags == InstanceFlags::None);
+    }
+}
+
+TEST_SUITE("render_passes::bloom")
+{
+    using aegis::render_passes::detail::bloomUpsampleShare;
+
+    TEST_CASE("every bloom mip weighs the same in mip 0")
+    {
+        for (const std::uint32_t mipCount : { 1u, 2u, 6u })
+        {
+            CAPTURE(mipCount);
+            // As BloomPass goes back up: the mip above keeps the rest of the share, everything gathered so far gets it.
+            std::vector<float> weights(mipCount, 0.0f);
+            weights.back() = 1.0f;
+            for (auto mip = mipCount - 1; mip > 0; --mip)
+            {
+                const float share = bloomUpsampleShare(mipCount - mip);
+                for (auto& weight : weights)
+                    weight *= share;
+                weights[mip - 1] += 1.0f - share;
+            }
+            for (const float weight : weights)
+                CHECK(weight == doctest::Approx(1.0f / static_cast<float>(mipCount)));
+        }
     }
 }

@@ -588,6 +588,7 @@ struct BloomUpsampleConstants
     rhi::StorageImageDescriptor output;
     rhi::TextureDescriptor input;
     float filterScale;
+    float share; // detail::bloomUpsampleShare
 };
 
 /// @brief ibl/equirect_to_cube.slang
@@ -715,5 +716,14 @@ inline constexpr float fogMaxExponent{ 80.0f };
     if (std::abs(falloffRise) < fogLevelRayEpsilon || start == end)
         return lighting.fogDensity * start * rayLength;
     return lighting.fogDensity * rayLength * (start - end) / falloffRise;
+}
+
+/// @brief How much of the mip below goes into the mip BloomPass upsamples into (bloom/upsample.slang blends the two),
+///        when the mip below already averages 'gathered' mips, itself included: 1 for the smallest mip. The own mip
+///        then counts as much as each of those, so mip 0 ends as the plain average of all mips. A running average
+///        stays within a half float where the sum of six very bright mips would not.
+[[nodiscard]] constexpr auto bloomUpsampleShare(std::uint32_t gathered) -> float
+{
+    return static_cast<float>(gathered) / static_cast<float>(gathered + 1);
 }
 }
