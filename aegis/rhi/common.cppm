@@ -193,7 +193,7 @@ enum class BlendMode
 {
     None,          // Overwrite
     Alpha,         // Straight alpha: src * srcAlpha + dst * (1 - srcAlpha)
-    Additive,      // src + dst
+    Additive,      // src * srcAlpha + dst; the attachment's alpha stays
     Premultiplied, // Premultiplied alpha: src + dst * (1 - srcAlpha)
 };
 

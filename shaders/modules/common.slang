@@ -84,14 +84,17 @@ namespace common
         public float3 center;
         public float radius;
 
-        /// The radius grows by the largest axis scale: the length of the longest basis vector, a
-        /// column of the matrix (mat[i] is row i).
+        /// The radius grows by an upper bound of the matrix's largest scale, exact without shear: the twin of
+        /// math::maxScale, from the matrix's columns (mat[i] is row i).
         public func transform(float4x4 mat) -> BoundingSphere
         {
-            let scaleX = length(float3(mat[0][0], mat[1][0], mat[2][0]));
-            let scaleY = length(float3(mat[0][1], mat[1][1], mat[2][1]));
-            let scaleZ = length(float3(mat[0][2], mat[1][2], mat[2][2]));
-            let maxScale = max(scaleX, max(scaleY, scaleZ));
+            let x = float3(mat[0][0], mat[1][0], mat[2][0]);
+            let y = float3(mat[0][1], mat[1][1], mat[2][1]);
+            let z = float3(mat[0][2], mat[1][2], mat[2][2]);
+            let xy = abs(dot(x, y));
+            let xz = abs(dot(x, z));
+            let yz = abs(dot(y, z));
+            let maxScale = sqrt(max(dot(x, x) + xy + xz, max(dot(y, y) + xy + yz, dot(z, z) + xz + yz)));
             return BoundingSphere(mul(mat, float4(center, 1.0)).xyz, radius * maxScale);
         }
     }

@@ -44,6 +44,7 @@ target_sources(
                 screen_passes.cppm
                 shader.cppm
                 skinning_pass.cppm
+                sprite_render_system.cppm
                 static_mesh_render_system.cppm
                 texture_inspect.cppm
                 ui_pass.cppm
@@ -66,6 +67,7 @@ target_sources(
         screen_passes.cpp
         shader.cpp
         skinning_pass.cpp
+        sprite_render_system.cpp
         static_mesh_render_system.cpp
         texture_inspect.cpp
         ui_pass.cpp

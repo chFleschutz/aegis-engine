@@ -50,13 +50,30 @@ struct PipelineKey
     };
 };
 
+/// @brief Whether a material of alpha mode 'mode' blends with what is behind it (straight alpha, additive or
+///        premultiplied), so the forward technique draws it.
+[[nodiscard]] constexpr auto blends(assets::AlphaMode mode) noexcept -> bool
+{
+    switch (mode)
+    {
+    case assets::AlphaMode::Opaque:
+    case assets::AlphaMode::Mask:
+        return false;
+    case assets::AlphaMode::Blend:
+    case assets::AlphaMode::Additive:
+    case assets::AlphaMode::Premultiplied:
+        return true;
+    }
+    return false;
+}
+
 /// @brief The fixed-function state of a pipeline that its key decides: rhi::Pipeline::GraphicsDesc's cull mode, front
 ///        face and depth writes, and the blend of every color attachment.
 struct PipelineState
 {
     rhi::CullMode cullMode{ rhi::CullMode::Back };
     rhi::FrontFace frontFace{ rhi::FrontFace::CounterClockwise };
-    rhi::BlendMode blend{ rhi::BlendMode::None };
+    rhi::BlendMode blend{ rhi::BlendMode::None }; // Forward: Alpha, Additive or Premultiplied, by the alpha mode
     bool depthWrite{ true };
 
     auto operator==(const PipelineState&) const -> bool = default;
@@ -64,8 +81,8 @@ struct PipelineState
 
 /// @brief The state a pipeline of 'key' is created with. The G-buffer holds surfaces, never a blend of them, and the
 ///        depth technique has no color to blend, so neither blends whatever the variant's alpha mode. The forward
-///        technique blends with straight alpha and tests depth without writing it, so what it draws hides nothing
-///        drawn after it.
+///        technique blends as the variant's alpha mode says (straight alpha, additive or premultiplied) and tests
+///        depth without writing it, so what it draws hides nothing drawn after it.
 [[nodiscard]] constexpr auto pipelineState(const PipelineKey& key) noexcept -> PipelineState
 {
     PipelineState state{ .cullMode = key.variant.cullMode, .frontFace = key.frontFace };
@@ -76,6 +93,10 @@ struct PipelineState
         break;
     case Technique::Forward:
         state.blend = rhi::BlendMode::Alpha;
+        if (key.variant.alphaMode == assets::AlphaMode::Additive)
+            state.blend = rhi::BlendMode::Additive;
+        else if (key.variant.alphaMode == assets::AlphaMode::Premultiplied)
+            state.blend = rhi::BlendMode::Premultiplied;
         state.depthWrite = false;
         break;
     }
@@ -119,14 +140,14 @@ struct PipelineState
     -> bool
 {
     return batch.instanceCount > 0 && batch.variant.materialTemplate->type() == type &&
-           batch.variant.alphaMode != assets::AlphaMode::Blend;
+           !blends(batch.variant.alphaMode);
 }
 
 /// @brief Whether the forward technique draws 'batch': it has instances and blends, whatever its template's
 ///        MaterialType. Blended batches cast no shadows: the depth technique draws the G-buffer's batches only.
 [[nodiscard]] inline auto drawsForward(const DrawBatch& batch) -> bool
 {
-    return batch.instanceCount > 0 && batch.variant.alphaMode == assets::AlphaMode::Blend;
+    return batch.instanceCount > 0 && blends(batch.variant.alphaMode);
 }
 
 /// @brief Whether a pass of 'technique' draws 'batch': drawsForward for the forward technique, drawsInGBuffer (with

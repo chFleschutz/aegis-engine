@@ -85,6 +85,8 @@ constexpr auto alphaModes = std::to_array<std::pair<const char*, assets::AlphaMo
     { "Opaque", assets::AlphaMode::Opaque },
     { "Mask", assets::AlphaMode::Mask },
     { "Blend", assets::AlphaMode::Blend },
+    { "Additive", assets::AlphaMode::Additive },
+    { "Premultiplied", assets::AlphaMode::Premultiplied },
 });
 constexpr auto cullModes = std::to_array<std::pair<const char*, rhi::CullMode>>({
     { "Back", rhi::CullMode::Back },

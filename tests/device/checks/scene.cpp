@@ -9,6 +9,7 @@ import std;
 import aegis.assets;
 import aegis.engine;
 import aegis.math;
+import aegis.particles;
 import aegis.paths;
 import aegis.render_bridge;
 import aegis.render_graph;
@@ -255,6 +256,14 @@ const PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
+// --billboards, --particles: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
+const PostProcess spriteSettings{
+    .exposure = 0.3f,
+    .bloomIntensity = 2.0f,
+    .bloomThreshold = 2.0f,
+    .bloomSoftThreshold = 0.0f,
+};
+
 // --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
 const PostProcess colorGradingSettings = [] {
     auto settings = postProcessSettings;
@@ -265,6 +274,10 @@ const PostProcess colorGradingSettings = [] {
     settings.vignetteIntensity = 0.85f;
     return settings;
 }();
+
+// --view-model: how far the wall and the middle of the cube that reaches through it are from the main camera, in meters:
+// at the default depth scale even the cube's near end, about 0.45 m away, is drawn beyond the camera's near plane of 0.1.
+constexpr float viewModelWallDistance{ 0.7f };
 
 // --fog: thick enough at the helmet, 3 m away, to tint it, opaque towards the horizon and thinning above it, with a
 // glow towards the sun (fogSunYaw, fogSunPitch).
@@ -458,6 +471,26 @@ public:
             if (auto verified = verifyBlended(frame); !verified)
                 m_result.errors.push_back(std::format("Blended material check failed: {}", verified.error()));
         }
+        if (m_options.billboards && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyBillboards(frame.frameGraph); !verified)
+                m_result.errors.push_back(std::format("Billboard check failed: {}", verified.error()));
+        }
+        if (m_options.particles && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyParticles(frame.frameGraph); !verified)
+                m_result.errors.push_back(std::format("Particle check failed: {}", verified.error()));
+        }
+        if (m_options.viewModel && m_frame == 1)
+        {
+            if (auto added = addViewModel(frame); !added)
+                m_result.errors.push_back(std::format("Adding the view model failed: {}", added.error()));
+        }
+        if (m_options.viewModel && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyViewModel(frame); !verified)
+                m_result.errors.push_back(std::format("View model check failed: {}", verified.error()));
+        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -644,6 +677,20 @@ private:
             }
             else
                 m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
+        }
+        if (m_options.billboards)
+        {
+            if (auto added = addBillboards(registry, library); !added)
+                m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
+            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
+                registry.add<PostProcess>(camera, spriteSettings);
+        }
+        if (m_options.particles)
+        {
+            if (auto added = addParticleEmitters(registry, library); !added)
+                m_result.errors.push_back(std::format("Adding the particle emitters failed: {}", added.error()));
+            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
+                registry.add<PostProcess>(camera, spriteSettings);
         }
         if (m_options.autoExposure)
         {
@@ -895,10 +942,17 @@ private:
         return {};
     }
 
+    // The alpha mode of --blend's cubes.
+    auto blendedAlphaMode() const -> assets::AlphaMode
+    {
+        return m_options.blendAdditive ? assets::AlphaMode::Additive : assets::AlphaMode::Blend;
+    }
+
     // --blend, in the second frame (the camera has its global transform): two cubes of half-transparent, blended PBR
     // materials between the camera and the helmet, an orange one and a blue one, added in that order. The blue one sits
     // behind the orange one (--blend-swap: in front of it), covering part of it, so the last frame shows the far cube
     // through the near one and the helmet through both, composed correctly only if the far cube draws first.
+    // --blend-additive: the cubes add their light instead, so the helmet and each other brighten in any order.
     auto addBlendedCubes(FrameContext& frame) -> std::expected<void, std::string>
     {
         auto& registry = frame.world.registry();
@@ -930,7 +984,7 @@ private:
                 if (auto set = material->setParameter(std::string{ name }, value); !set)
                     return std::unexpected{ assets::describe(set.error()) };
             }
-            material->setAlphaMode(assets::AlphaMode::Blend);
+            material->setAlphaMode(blendedAlphaMode());
 
             auto cube = instantiateLoaded(frame.world, assets::engine::cube);
             if (!cube)
@@ -959,8 +1013,8 @@ private:
         if (!m_blended)
             return std::unexpected{ "no blended cube was added" };
         const auto variant = m_blended->variant();
-        if (variant.alphaMode != assets::AlphaMode::Blend)
-            return std::unexpected{ "the cube's material does not blend" };
+        if (variant.alphaMode != blendedAlphaMode())
+            return std::unexpected{ "the cube's material does not blend as it was set to" };
         if (!frame.instances(frame.world).batchId(variant))
             return std::unexpected{ "no draw batch holds the blended cube" };
         if (!hasForwardPipeline(frame.frameGraph, variant))
@@ -968,6 +1022,224 @@ private:
         if (hasGeometryPipeline(frame.frameGraph, variant))
             return std::unexpected{ "the G-buffer pass has a pipeline for the blended cube" };
         std::println("Blended material verified: drawn by the forward pass, not into the G-buffer");
+        return {};
+    }
+
+    // --billboards: one billboard of each blend between the main camera (at Y -3, looking along +Y) and the helmet. On the
+    // left a green icon, cut out by its texture's alpha; over the helmet's dark visor an orange square bright enough to
+    // bloom; below them a blue beam, half covering, whose entity's forward axis runs from the lower left, near the camera,
+    // to the right, up and away.
+    static auto addBillboards(world::Registry& registry, AssetLibrary& library) -> std::expected<void, std::string>
+    {
+        constexpr std::string_view iconPath{ "ui/goal_icon.png" };
+        const auto icon = library.store().find(assets::AssetStore::projectRoot, iconPath);
+        if (!icon)
+            return std::unexpected{ std::format("no asset at {} in the project's content", iconPath) };
+
+        const auto add = [&](std::string_view name, const Transform& transform, Billboard billboard) {
+            const auto entity = registry.create(std::string{ name }, transform.location, transform.rotation, transform.scale);
+            registry.add<Billboard>(entity, std::move(billboard));
+            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
+        };
+        add("Icon", { .location = { -0.75f, -1.4f, 0.4f } },
+            {
+                .texture = library.load<assets::Texture>(*icon),
+                .color = { 0.1f, 1.0f, 0.2f, 0.9f },
+                .size = { 0.6f, 0.6f },
+            });
+        add("Glow", { .location = { 0.0f, -1.4f, 0.22f } },
+            {
+                .color = { 1.0f, 0.25f, 0.02f, 1.0f },
+                .intensity = 6.0f,
+                .size = { 0.2f, 0.2f },
+                .blend = SpriteBlend::Additive,
+            });
+        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(-65.0f)) *
+                            math::Quat::fromAxisAngle(math::world::right<float>, math::radians(20.0f));
+        add("Beam", { .location = { 0.0f, -1.5f, -0.45f }, .rotation = turned, .scale = { 1.0f, 1.5f, 1.0f } },
+            {
+                .color = { 0.05f, 0.3f, 1.0f, 0.5f },
+                .size = { 0.06f, 1.0f },
+                .facing = BillboardFacing::Axis,
+                .blend = SpriteBlend::Premultiplied,
+            });
+        return {};
+    }
+
+    // The sprites the forward pass drew in the frame before.
+    static auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<std::span<const render_passes::SpriteData>, std::string>
+    {
+        for (const auto* pass : frameGraph.passes())
+        {
+            const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
+            if (!forward)
+                continue;
+            for (const auto& system : forward->renderSystems())
+            {
+                if (const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get()))
+                    return sprites->sprites();
+            }
+        }
+        return std::unexpected{ "no forward pass draws sprites" };
+    }
+
+    // --billboards, in the last frame: the forward pass drew all three, the icon with its texture.
+    static auto verifyBillboards(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        const auto drawn = drawnSprites(frameGraph);
+        if (!drawn)
+            return std::unexpected{ drawn.error() };
+        const auto textured = std::ranges::count_if(*drawn, [](const auto& sprite) { return sprite.textured != 0; });
+        if (drawn->size() != 3 || textured != 1)
+            return std::unexpected{ std::format("{} sprites are drawn, {} of them textured, not 3 and 1", drawn->size(), textured) };
+        std::println("Billboards verified: 3 sprites drawn by the forward pass, 1 textured");
+        return {};
+    }
+
+    // --particles: between the main camera (at Y -3, looking along +Y) and the helmet, two emitters pointing up. On the left
+    // smoke, which grows and fades as it rises, each puff a quarter of a ring-shaped icon: a 2x2 flipbook; on the right
+    // sparks, stretched along their flight, a burst and a stream that gravity turns around.
+    static auto addParticleEmitters(world::Registry& registry, AssetLibrary& library) -> std::expected<void, std::string>
+    {
+        constexpr std::string_view texturePath{ "ui/goal_icon.png" };
+        const auto texture = library.store().find(assets::AssetStore::projectRoot, texturePath);
+        if (!texture)
+            return std::unexpected{ std::format("no asset at {} in the project's content", texturePath) };
+
+        const auto up = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(90.0f));
+        const auto add = [&](std::string_view name, const math::Float3& location, particles::ParticleEmitter emitter) {
+            const auto entity = registry.create(std::string{ name }, location, up);
+            registry.add<particles::ParticleEmitter>(entity, std::move(emitter));
+            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
+        };
+        add("Smoke", { -0.8f, -1.2f, -0.6f },
+            {
+                .rate = 24.0f,
+                .lifetime = 0.9f,
+                .lifetimeVariation = 0.1f,
+                .speed = 1.2f,
+                .speedVariation = 0.2f,
+                .radius = 0.05f,
+                .texture = library.load<assets::Texture>(*texture), // Ready at once, so the smoke starts in the first frame
+                .startColor = { 0.02f, 0.02f, 0.02f, 1.0f },
+                .endColor = { 0.1f, 0.1f, 0.1f, 0.0f },
+                .startSize = 0.12f,
+                .endSize = 0.6f,
+                .flipbookColumns = 2,
+                .flipbookRows = 2,
+                .seed = 1,
+            });
+        add("Sparks", { 0.8f, -1.2f, -0.5f },
+            {
+                .rate = 60.0f,
+                .burst = 40,
+                .lifetime = 1.2f,
+                .lifetimeVariation = 0.1f,
+                .speed = 3.5f,
+                .speedVariation = 0.3f,
+                .coneAngle = math::radians(12.0f),
+                .acceleration = { 0.0f, 0.0f, -7.0f },
+                .blend = SpriteBlend::Additive,
+                .startColor = { 1.0f, 0.6f, 0.15f, 1.0f },
+                .endColor = { 1.0f, 0.1f, 0.02f, 0.5f },
+                .intensity = 8.0f,
+                .startSize = 0.015f,
+                .endSize = 0.01f,
+                .stretch = 0.03f,
+                .seed = 2,
+            });
+        return {};
+    }
+
+    // --particles, in the last frame: the forward pass drew particles of both emitters, the smoke's with its texture.
+    static auto verifyParticles(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        const auto drawn = drawnSprites(frameGraph);
+        if (!drawn)
+            return std::unexpected{ drawn.error() };
+        const auto smoke = std::ranges::count_if(*drawn, [](const auto& sprite) { return sprite.textured != 0; });
+        const auto sparks = std::ssize(*drawn) - smoke;
+        if (smoke < 10 || sparks < 40)
+            return std::unexpected{ std::format("{} smoke and {} spark sprites are drawn, not at least 10 and 40", smoke, sparks) };
+        std::println("Particles verified: {} smoke and {} spark sprites drawn by the forward pass", smoke, sparks);
+        return {};
+    }
+
+    // --view-model, in the second frame: a grey wall viewModelWallDistance ahead of the main camera, and below the camera
+    // in the hierarchy an orange cube with a ViewModel, turned, that reaches through the wall. Drawn where it is, the
+    // wall would cut it. Both are static, as the camera is.
+    auto addViewModel(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        auto& registry = frame.world.registry();
+        const auto camera = frame.world.mainCamera();
+        if (!camera)
+            return std::unexpected{ "the scene has no main camera" };
+
+        const auto add = [&](const Transform& transform, const math::Float3& albedo) -> std::expected<world::Entity, std::string> {
+            const auto material = frame.assets.createMaterial();
+            if (!material)
+                return std::unexpected{ describe(material.error()) };
+            if (auto set = (*material)->setParameter("albedo", albedo); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+            if (auto set = (*material)->setParameter("roughness", 0.6f); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+            const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            if (!cube)
+                return std::unexpected{ describe(cube.error()) };
+            if (auto attached = registry.setParent(*cube, camera); !attached)
+                return std::unexpected{ std::string{ world::describe(attached.error()) } };
+            registry.get<Transform>(*cube) = transform;
+            for (const auto entity : subtree(registry, *cube))
+            {
+                if (registry.has<MeshRenderer>(entity))
+                    registry.get<MeshRenderer>(entity).material = *material;
+                registry.markStaticDirty(entity);
+            }
+            return *cube;
+        };
+
+        // The camera's forward is +Y, its up +Z
+        const auto wall = add({ .location = { 0.1f, viewModelWallDistance, 0.0f }, .scale = { 0.6f, 0.02f, 0.5f } }, math::Float3{ 0.4f });
+        if (!wall)
+            return std::unexpected{ wall.error() };
+        const auto turned = math::Quat::fromEuler(math::Float3{ math::radians(20.0f), 0.0f, math::radians(30.0f) });
+        const auto held = add({ .location = { 0.1f, viewModelWallDistance, -0.06f }, .rotation = turned, .scale = { 0.1f, 0.45f, 0.1f } },
+            math::Float3{ 1.0f, 0.25f, 0.02f });
+        if (!held)
+            return std::unexpected{ held.error() };
+        registry.add<ViewModel>(*held);
+        m_viewModel = *held;
+        return {};
+    }
+
+    // --view-model, in the last frame: the cube's instance is a dynamic one, drawn nearer to the camera than the wall.
+    auto verifyViewModel(const FrameContext& frame) const -> std::expected<void, std::string>
+    {
+        if (!m_viewModel)
+            return std::unexpected{ "no view model was added" };
+        auto& registry = frame.world.registry();
+        const auto& store = frame.instances(frame.world);
+        const auto camera = registry.get<GlobalTransform>(frame.world.mainCamera());
+        std::size_t checked{ 0 };
+        for (const auto entity : subtree(registry, m_viewModel))
+        {
+            if (!registry.has<RenderInstance>(entity))
+                continue;
+            const auto id = registry.get<RenderInstance>(entity).id;
+            if (!id)
+                return std::unexpected{ "the cube has no instance" };
+            if (!store.isDynamic(*id))
+                return std::unexpected{ "the cube's instance is static, so it would not follow the camera" };
+            const math::Float3 drawn{ store.get(*id).model.column(3) };
+            const float distance = math::dot(drawn - camera.location(), camera.forward());
+            const float expected = ViewModel{}.depthScale * viewModelWallDistance;
+            if (std::abs(distance - expected) > 1e-4f)
+                return std::unexpected{ std::format("the cube is drawn {} m from the camera, not {} m", distance, expected) };
+            ++checked;
+        }
+        if (checked == 0)
+            return std::unexpected{ "the cube has no mesh renderer" };
+        std::println("View model verified: drawn as a dynamic instance at {} times its distance, in front of the wall", ViewModel{}.depthScale);
         return {};
     }
 
@@ -2096,6 +2368,7 @@ private:
     math::Float3 m_saveLocation;                                           // --save-game: its saved location
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
+    world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
     world::World* m_second{ nullptr };                                     // --worlds: the second world, from the same scene file
     std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.

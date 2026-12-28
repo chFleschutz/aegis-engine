@@ -840,6 +840,7 @@
     use    Main/DirectionalShadowMap Sampled(Fragment)
     use    ShadowAtlas Sampled(Fragment)
     use    Main/SceneColor ColorAttachment
+    create Main/Sprites HostWrite
     barrier Main/Depth: Sampled(Compute) -> DepthRead
     barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
     barrier ShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
@@ -1030,6 +1031,7 @@ resources
     Main/LightIndices: buffer
     Main/SceneColor: texture RGBA16_SFLOAT
     Main/LightingUniforms: buffer, host written
+    Main/Sprites: buffer, host written
     Main/TemporalColor: texture RGBA16_SFLOAT, history pair
     Main/ExposureHistogram: buffer
     Main/Exposure: texture R32_SFLOAT, persistent

@@ -10,8 +10,88 @@ import aegis.render_bridge;
 import aegis.render_passes.scene;
 import aegis.world;
 
-// Meshes and materials need a device, so these renderers draw nothing: the cases check what the bridge
-// reports to the world, and that a renderer without a mesh or material never reaches the store.
+// Meshes need a device, so most of these renderers draw nothing: the cases check what the bridge
+// reports to the world, and that a renderer without a mesh or material never reaches the store. The ones that check
+// what is stored draw standInMesh().
+
+namespace
+{
+namespace math = aegis::math;
+
+// A pointer to zeroed memory in place of a mesh, which needs a device to be created: the store reads only that it is
+// there, its bounds and that it has no skin weights, and nothing destroys it as a mesh.
+auto standInMesh() -> std::shared_ptr<aegis::assets::StaticMesh>
+{
+    using aegis::assets::StaticMesh;
+    struct alignas(StaticMesh) Memory
+    {
+        std::array<std::byte, sizeof(StaticMesh)> bytes{};
+    };
+    const auto memory = std::make_shared<Memory>();
+    return { memory, reinterpret_cast<StaticMesh*>(memory->bytes.data()) };
+}
+
+// A world with a main camera 3 m behind the origin and a bridge that follows it
+struct BridgedWorld
+{
+    aegis::world::World world;
+    aegis::render_passes::InstanceStore store;
+    aegis::InstanceBridge bridge{ store };
+    aegis::AssetCache cache;
+    std::uint64_t lastId{ 0 }; // Of the cache's assets
+    aegis::world::Entity camera;
+
+    BridgedWorld()
+    {
+        world.addSystem<aegis::world::TransformSystem>();
+        world.addSystem<aegis::world::CameraSystem>();
+        bridge.connect(world.registry());
+        camera = world.registry().create("Camera", { 0.0f, -3.0f, 0.0f });
+        world.registry().add<aegis::Camera>(camera);
+        world.setMainCamera(camera);
+    }
+
+    // The mesh renderer a mesh of its own and a material make
+    auto renderer() -> aegis::MeshRenderer
+    {
+        using namespace aegis::assets;
+        const AssetId mesh{ ++lastId };
+        const AssetId material{ ++lastId };
+        return {
+            .mesh = cache.fill<StaticMesh>(mesh, standInMesh()),
+            .material = cache.fill<Material>(material, Material::create(std::make_shared<const MaterialTemplate>())),
+        };
+    }
+
+    auto update(aegis::world::UpdateMode mode = aegis::world::UpdateMode::Play) -> void
+    {
+        world.update(0.0f, mode);
+        bridge.sync();
+    }
+
+    [[nodiscard]] auto drawn(aegis::world::Entity entity) -> math::Float3x4
+    {
+        return store.get(world.registry().get<aegis::RenderInstance>(entity).id.value()).model;
+    }
+
+    [[nodiscard]] auto dynamic(aegis::world::Entity entity) -> bool
+    {
+        return store.isDynamic(world.registry().get<aegis::RenderInstance>(entity).id.value());
+    }
+
+    // The rows of the entity's own global transform
+    [[nodiscard]] auto own(aegis::world::Entity entity) -> math::Float3x4
+    {
+        return aegis::render_passes::detail::toModelRows(world.registry().get<aegis::GlobalTransform>(entity).matrix);
+    }
+
+    // The rows of the entity's transform through its ViewModel
+    [[nodiscard]] auto held(aegis::world::Entity entity) -> math::Float3x4
+    {
+        return aegis::render_passes::detail::toModelRows(aegis::viewModelTransform(world.registry(), entity).matrix);
+    }
+};
+}
 
 TEST_SUITE("render_bridge::InstanceBridge")
 {
@@ -316,6 +396,185 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(warnings[0].contains("'mirrored'"));
         CHECK(warnings[0].contains("'wrist'"));
         CHECK(store.instanceCount() == 0);
+    }
+
+    TEST_CASE("a renderer below a ViewModel is dynamic and drawn through it in a world that began in Play")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        const auto fixed = scene.create("Static part");
+        const auto moving = scene.create("Dynamic part");
+        const auto wall = scene.create("Wall");
+        REQUIRE(scene.setParent(fixed, weapon));
+        REQUIRE(scene.setParent(moving, weapon));
+        scene.add<aegis::DynamicTag>(moving);
+        scene.add<aegis::ViewModel>(weapon);
+        for (const auto entity : { fixed, moving, wall })
+            scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+
+        bridged.world.begin();
+        bridged.update();
+        for (const auto entity : { fixed, moving })
+        {
+            CHECK(bridged.dynamic(entity));
+            CHECK(bridged.drawn(entity) == bridged.held(entity));
+            CHECK_FALSE(bridged.drawn(entity) == bridged.own(entity));
+        }
+        CHECK_FALSE(bridged.dynamic(wall));
+        CHECK(bridged.drawn(wall) == bridged.own(wall));
+        CHECK(bridged.bridge.staticReadCount() == 1);
+
+        // It follows the camera, with no change of its own
+        const auto before = bridged.drawn(fixed);
+        scene.get<aegis::Transform>(bridged.camera).location.y = -4.0f;
+        scene.markStaticDirty(bridged.camera);
+        bridged.update();
+        CHECK_FALSE(bridged.drawn(fixed) == before);
+        CHECK(bridged.drawn(fixed) == bridged.held(fixed));
+
+        // A play the editor paused keeps it applied
+        bridged.update(aegis::world::UpdateMode::Edit);
+        CHECK(bridged.drawn(fixed) == bridged.held(fixed));
+        CHECK_FALSE(bridged.drawn(fixed) == bridged.own(fixed));
+    }
+
+    TEST_CASE("a renderer below a ViewModel is drawn where it is in a world that began in Edit")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        scene.add<aegis::ViewModel>(weapon);
+        scene.add<aegis::MeshRenderer>(weapon, bridged.renderer());
+
+        bridged.world.begin(aegis::world::UpdateMode::Edit);
+        bridged.update(aegis::world::UpdateMode::Edit);
+        CHECK(bridged.drawn(weapon) == bridged.own(weapon));
+        CHECK_FALSE(bridged.dynamic(weapon));
+    }
+
+    TEST_CASE("a world without a main camera draws a renderer below a ViewModel unchanged")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        scene.add<aegis::ViewModel>(weapon);
+        scene.add<aegis::MeshRenderer>(weapon, bridged.renderer());
+        scene.destroy(bridged.camera);
+
+        bridged.world.begin();
+        bridged.update();
+        CHECK(bridged.drawn(weapon) == bridged.own(weapon));
+    }
+
+    TEST_CASE("removing a ViewModel, or taking a renderer from under it, puts the renderer back")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        const auto part = scene.create("Part");
+        const auto moving = scene.create("Dynamic part");
+        const auto dropped = scene.create("Dropped part");
+        for (const auto entity : { part, moving, dropped })
+        {
+            REQUIRE(scene.setParent(entity, weapon));
+            scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        }
+        scene.add<aegis::DynamicTag>(moving);
+        bridged.world.begin();
+        bridged.update();
+        CHECK_FALSE(bridged.dynamic(part));
+
+        // Added while the world runs
+        scene.add<aegis::ViewModel>(weapon);
+        bridged.update();
+        for (const auto entity : { part, moving, dropped })
+        {
+            CHECK(bridged.dynamic(entity));
+            CHECK_FALSE(bridged.drawn(entity) == bridged.own(entity));
+        }
+
+        REQUIRE(scene.removeParent(dropped));
+        bridged.update();
+        CHECK_FALSE(bridged.dynamic(dropped));
+        CHECK(bridged.drawn(dropped) == bridged.own(dropped));
+        CHECK(bridged.dynamic(part));
+
+        scene.remove<aegis::ViewModel>(weapon);
+        bridged.update();
+        for (const auto entity : { part, moving })
+            CHECK(bridged.drawn(entity) == bridged.own(entity));
+        CHECK_FALSE(bridged.dynamic(part));
+        CHECK(bridged.dynamic(moving));
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 0);
+    }
+
+    TEST_CASE("a renderer below a ViewModel stays dynamic when its DynamicTag goes and when its renderer is replaced")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        scene.add<aegis::ViewModel>(weapon);
+        scene.add<aegis::DynamicTag>(weapon);
+        scene.add<aegis::MeshRenderer>(weapon, bridged.renderer());
+        bridged.world.begin();
+        bridged.update();
+        CHECK(bridged.dynamic(weapon));
+
+        scene.remove<aegis::DynamicTag>(weapon);
+        bridged.update();
+        CHECK(bridged.dynamic(weapon));
+        CHECK(bridged.drawn(weapon) == bridged.held(weapon));
+        // The tag came and went between two syncs
+        scene.add<aegis::DynamicTag>(weapon);
+        scene.remove<aegis::DynamicTag>(weapon);
+        bridged.update();
+        CHECK(bridged.dynamic(weapon));
+
+        scene.remove<aegis::MeshRenderer>(weapon);
+        scene.add<aegis::MeshRenderer>(weapon, bridged.renderer());
+        bridged.update();
+        CHECK(bridged.store.instanceCount() == 1);
+        CHECK(bridged.dynamic(weapon));
+        CHECK(bridged.drawn(weapon) == bridged.held(weapon));
+
+        scene.destroy(weapon);
+        bridged.update();
+        CHECK(bridged.store.instanceCount() == 0);
+    }
+
+    TEST_CASE("a skinned renderer below a ViewModel is drawn at its Pose entity's transform through it")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        // The pose stands outside the ViewModel: the renderer's own parents decide
+        auto skeleton = std::make_shared<aegis::assets::Skeleton>();
+        skeleton->joints = { { .name = "hand" } };
+        const auto rig = scene.create("Rig", { 0.2f, -2.0f, 0.0f });
+        auto& pose = scene.add<aegis::animation::Pose>(rig);
+        pose.builtFor = skeleton;
+        pose.matrices = { math::Float4x4::identity() };
+        const auto weapon = scene.create("Weapon", { 0.0f, 5.0f, 0.0f });
+        const auto hands = scene.create("Hands");
+        REQUIRE(scene.setParent(hands, weapon));
+        scene.add<aegis::ViewModel>(weapon);
+        const auto drawnWith = bridged.renderer();
+        auto& renderer = scene.add<aegis::animation::SkinnedMeshRenderer>(hands);
+        renderer.mesh = drawnWith.mesh;
+        renderer.material = drawnWith.material;
+        renderer.pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
+
+        bridged.world.begin();
+        bridged.update();
+        const auto model = [&] { return bridged.store.get(scene.get<aegis::SkinnedRenderInstance>(hands).id.value()).model; };
+        const auto through = aegis::viewModelTransform(scene, hands, scene.get<aegis::GlobalTransform>(rig));
+        CHECK(model() == aegis::render_passes::detail::toModelRows(through.matrix));
+        CHECK_FALSE(model() == bridged.own(rig));
+
+        scene.remove<aegis::ViewModel>(weapon);
+        bridged.update();
+        CHECK(model() == bridged.own(rig));
     }
 
     TEST_CASE("a disconnected bridge no longer reports changes")

@@ -38,13 +38,6 @@ auto transformPoint(const math::Float3x4& rows, const math::Float3& point) -> ma
     const math::Float4 homogeneous{ point, 1.0f };
     return { math::dot(rows.row(0), homogeneous), math::dot(rows.row(1), homogeneous), math::dot(rows.row(2), homogeneous) };
 }
-
-// The longest column of the 3x3 part of 'rows': how much it grows a sphere's radius at most.
-auto largestScale(const math::Float3x4& rows) -> float
-{
-    const math::Float3x3 linear{ rows };
-    return std::max({ math::length(linear.column(0)), math::length(linear.column(1)), math::length(linear.column(2)) });
-}
 }
 
 namespace detail
@@ -84,7 +77,7 @@ auto skinnedBoundingSphere(std::span<const math::Float3x4> palette, const assets
         const math::Float3 bindPosition{ math::affineInverse(joint.inverseBind).column(3) };
         const assets::BoundingSphere sphere{
             .center = transformPoint(palette[index], bindPosition),
-            .radius = joint.radius * largestScale(palette[index]),
+            .radius = joint.radius * math::maxScale(math::Float3x3{ palette[index] }),
         };
         low = math::min(low, sphere.center - math::Float3{ sphere.radius });
         high = math::max(high, sphere.center + math::Float3{ sphere.radius });

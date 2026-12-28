@@ -6,9 +6,7 @@ namespace aegis::editor
 {
 auto transformSphere(const Sphere& local, const math::Float4x4& transform) -> Sphere
 {
-    const float scale = std::max({ math::length(math::Float3{ transform.column(0) }), math::length(math::Float3{ transform.column(1) }),
-        math::length(math::Float3{ transform.column(2) }) });
-    return { .center = math::Float3{ transform * math::Float4{ local.center, 1.0f } }, .radius = local.radius * scale };
+    return { .center = math::Float3{ transform * math::Float4{ local.center, 1.0f } }, .radius = local.radius * math::maxScale(math::Float3x3{ transform }) };
 }
 
 auto enclose(const Sphere& a, const Sphere& b) -> Sphere

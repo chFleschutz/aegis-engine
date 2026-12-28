@@ -12,6 +12,7 @@ using aegis::assets::MaterialTemplate;
 using aegis::assets::MaterialType;
 using aegis::assets::MaterialVariant;
 using aegis::render_graph::ErrorCode;
+using aegis::render_passes::blends;
 using aegis::render_passes::DrawBatch;
 using aegis::render_passes::drawsBatch;
 using aegis::render_passes::drawsForward;
@@ -27,6 +28,8 @@ using aegis::render_passes::techniqueShader;
 using aegis::rhi::BlendMode;
 using aegis::rhi::CullMode;
 using aegis::rhi::FrontFace;
+
+constexpr std::array blendingModes{ AlphaMode::Blend, AlphaMode::Additive, AlphaMode::Premultiplied };
 
 auto makeKey() -> PipelineKey
 {
@@ -60,6 +63,17 @@ TEST_SUITE("render_passes::techniqueShader")
     }
 }
 
+TEST_SUITE("render_passes::blends")
+{
+    TEST_CASE("the straight alpha, additive and premultiplied modes blend, opaque and masked do not")
+    {
+        CHECK_FALSE(blends(AlphaMode::Opaque));
+        CHECK_FALSE(blends(AlphaMode::Mask));
+        for (const auto mode : blendingModes)
+            CHECK(blends(mode));
+    }
+}
+
 TEST_SUITE("render_passes::pipelineState")
 {
     TEST_CASE("the default variant culls back faces with counter-clockwise front faces and no blend")
@@ -85,8 +99,11 @@ TEST_SUITE("render_passes::pipelineState")
     TEST_CASE("the G-buffer blends nothing, even for a blended variant")
     {
         auto key = makeKey();
-        key.variant.alphaMode = AlphaMode::Blend;
-        CHECK(pipelineState(key).blend == BlendMode::None);
+        for (const auto mode : blendingModes)
+        {
+            key.variant.alphaMode = mode;
+            CHECK(pipelineState(key).blend == BlendMode::None);
+        }
     }
 
     TEST_CASE("the depth technique blends nothing and keeps the variant's cull mode")
@@ -106,6 +123,17 @@ TEST_SUITE("render_passes::pipelineState")
         key.variant.cullMode = CullMode::None;
         key.frontFace = FrontFace::Clockwise;
         CHECK(pipelineState(key) == PipelineState{ .cullMode = CullMode::None, .frontFace = FrontFace::Clockwise, .blend = BlendMode::Alpha, .depthWrite = false });
+    }
+
+    TEST_CASE("the forward technique blends as the variant's alpha mode says, writing no depth")
+    {
+        auto key = makeKey();
+        key.technique = Technique::Forward;
+        for (const auto& [alphaMode, blend] : { std::pair{ AlphaMode::Blend, BlendMode::Alpha }, std::pair{ AlphaMode::Additive, BlendMode::Additive }, std::pair{ AlphaMode::Premultiplied, BlendMode::Premultiplied } })
+        {
+            key.variant.alphaMode = alphaMode;
+            CHECK(pipelineState(key) == PipelineState{ .blend = blend, .depthWrite = false });
+        }
     }
 
     TEST_CASE("the G-buffer and depth techniques write depth")
@@ -161,11 +189,14 @@ TEST_SUITE("render_passes::drawsBatch")
             CHECK(drawsBatch(Technique::Depth, makeBatch(mode)));
             CHECK_FALSE(drawsBatch(Technique::Forward, makeBatch(mode)));
         }
-        CHECK_FALSE(drawsInGBuffer(makeBatch(AlphaMode::Blend)));
-        CHECK(drawsForward(makeBatch(AlphaMode::Blend)));
-        CHECK(drawsBatch(Technique::Forward, makeBatch(AlphaMode::Blend)));
-        CHECK_FALSE(drawsBatch(Technique::GBuffer, makeBatch(AlphaMode::Blend)));
-        CHECK_FALSE(drawsBatch(Technique::Depth, makeBatch(AlphaMode::Blend)));
+        for (const auto mode : blendingModes)
+        {
+            CHECK_FALSE(drawsInGBuffer(makeBatch(mode)));
+            CHECK(drawsForward(makeBatch(mode)));
+            CHECK(drawsBatch(Technique::Forward, makeBatch(mode)));
+            CHECK_FALSE(drawsBatch(Technique::GBuffer, makeBatch(mode)));
+            CHECK_FALSE(drawsBatch(Technique::Depth, makeBatch(mode))); // Casts no shadow
+        }
     }
 
     TEST_CASE("the forward technique draws a blended batch whatever its material type, but none without instances")

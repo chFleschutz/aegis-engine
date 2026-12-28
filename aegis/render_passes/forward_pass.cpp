@@ -17,6 +17,8 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
     m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::access::shaderRead) },
     m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) },
+    m_sprites{ declarations.addBuffer(names::sprites, render_graph::access::hostWrite,
+        { .size = sizeof(SpriteData) * initialSpriteCapacity, .perFrame = true }) },
     m_lightingSettings{ lighting }
 {
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
@@ -39,16 +41,37 @@ auto ForwardPass::createResources(render_graph::ResourcePool& pool) -> std::expe
     return m_renderSystems.createResources(m_pipelines, pool.device(), { colorAttachments, pool.format(m_depth) });
 }
 
-auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
+auto ForwardPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
-    return m_renderSystems.prepare(m_scene.current());
+    if (auto prepared = m_renderSystems.prepare(m_scene.current()); !prepared)
+        return prepared;
+    if (const auto sprites = preparedSprites(); !sprites.empty())
+    {
+        if (auto grown = pool.reserveBuffer(m_sprites, static_cast<std::uint32_t>(sprites.size()), sizeof(SpriteData)); !grown)
+            return std::unexpected{ std::move(grown.error()) };
+    }
+    return {};
+}
+
+auto ForwardPass::preparedSprites() const -> std::span<const SpriteData>
+{
+    for (const auto& system : m_renderSystems.systems())
+    {
+        if (const auto* sprites = dynamic_cast<const SpriteRenderSystem*>(system.get()))
+            return sprites->sprites();
+    }
+    return {};
 }
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // A view mode's channel shows the G-buffer alone: no sky, blended surfaces or billboards over it
+    // A view mode's channel shows the G-buffer alone: no sky, blended surfaces, billboards or sprites over it
     if (m_lightingSettings && m_lightingSettings->viewMode != LightingViewMode::SceneColor)
         return;
+
+    // This frame's copy, which no frame in flight reads; prepare grew it to the sprites.
+    if (const auto sprites = preparedSprites(); !sprites.empty())
+        pool.write(m_sprites, std::as_bytes(sprites));
 
     const auto& cmd = frameInfo.cmd;
     std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
@@ -67,6 +90,7 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .lighting = pool.bufferAddress(m_lighting),
+        .sprites = pool.bufferAddress(m_sprites),
         .viewCamera = camera,
         .view = camera ? camera->view : math::Float4x4::identity(),
         .frustum = camera ? std::optional{ render_graph::Frustum::extractFrom(camera->projection * camera->view) } : std::nullopt,

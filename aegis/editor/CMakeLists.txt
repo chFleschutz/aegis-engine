@@ -13,6 +13,7 @@ target_link_libraries(
         aegis-render-graph
         aegis-render-passes
     PRIVATE
+        aegis-animation # What a ViewModel moves (viewport.cpp)
         aegis-asset-library # The inspector's asset slots
         aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets

@@ -26,6 +26,27 @@ struct aegis::reflect::EnumNames<aegis::ExposureMode>
     });
 };
 
+// The save-file names of Billboard's facing
+export template<>
+struct aegis::reflect::EnumNames<aegis::BillboardFacing>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::BillboardFacing>>({
+        { "Camera", aegis::BillboardFacing::Camera },
+        { "Axis", aegis::BillboardFacing::Axis },
+    });
+};
+
+// The save-file names of Billboard's blend
+export template<>
+struct aegis::reflect::EnumNames<aegis::SpriteBlend>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::SpriteBlend>>({
+        { "Alpha", aegis::SpriteBlend::Alpha },
+        { "Additive", aegis::SpriteBlend::Additive },
+        { "Premultiplied", aegis::SpriteBlend::Premultiplied },
+    });
+};
+
 // An entity reference field holds the StableId value of the entity it names
 export template<>
 struct aegis::reflect::EntityFieldTraits<aegis::EntityRef>

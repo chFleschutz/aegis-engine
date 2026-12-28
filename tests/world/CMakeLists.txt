@@ -10,6 +10,7 @@ aegis_add_test(
         stable_id.test.cpp
         transform_system.test.cpp
         types.test.cpp
+        view_model.test.cpp
     LIBS aegis-world aegis-reflect aegis-core aegis-math
 )
 

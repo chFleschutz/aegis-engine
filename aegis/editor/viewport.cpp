@@ -10,6 +10,7 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.animation;
 import aegis.core;
 import aegis.math;
 import aegis.reflect;
@@ -77,7 +78,7 @@ constexpr float selectedBoundsAlpha{ 0.6f };
 constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
 constexpr float blendShellAlpha{ 0.4f };
 
-// The local bounds of the entity's mesh in world space; none without a loaded mesh.
+// The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform); none without a loaded mesh.
 auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
 {
     if (!registry.has<MeshRenderer, GlobalTransform>(entity))
@@ -86,7 +87,17 @@ auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optiona
     if (!mesh)
         return std::nullopt;
     const auto& bounds = mesh->bounds();
-    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, registry.get<GlobalTransform>(entity).matrix);
+    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, viewModelTransform(registry, entity).matrix);
+}
+
+// Where an entity without a mesh of its own shows: as a ViewModel draws it if it or something below it is drawn through
+// one, else its global transform, where lights, cameras and particles stay.
+auto shownLocation(const world::Registry& registry, world::Entity entity) -> math::Float3
+{
+    const bool drawn = std::ranges::any_of(registry.subtree(entity), [&](world::Entity below) {
+        return registry.has<MeshRenderer>(below) || registry.has<animation::SkinnedMeshRenderer>(below) || registry.has<Billboard>(below);
+    });
+    return drawn ? viewModelTransform(registry, entity).location() : registry.get<GlobalTransform>(entity).location();
 }
 
 // Corner brackets around 'box' in the accent at 'alpha', over a dark outline, 'width' pixels wide at 100%.
@@ -453,7 +464,7 @@ void Viewport::focusSelection(const EditorContext& editor)
     {
         auto bounds = meshBounds(registry, root);
         if (!bounds && registry.has<GlobalTransform>(root))
-            bounds = Sphere{ .center = registry.get<GlobalTransform>(root).location(), .radius = pointFocusRadius };
+            bounds = Sphere{ .center = shownLocation(registry, root), .radius = pointFocusRadius };
         if (bounds)
             framed = framed ? enclose(*framed, *bounds) : *bounds;
     }

@@ -148,6 +148,7 @@
     use    Edit/LightClusters ShaderRead
     use    Edit/LightIndices ShaderRead
     use    Edit/SceneColor ColorAttachment
+    create Edit/Sprites HostWrite
     barrier Edit/Depth: Sampled(Compute) -> DepthRead
     barrier Edit/SceneColor: StorageWrite(Compute) -> ColorAttachment
 16. Edit/Temporal AA
@@ -322,6 +323,7 @@
     use    Play/LightClusters ShaderRead
     use    Play/LightIndices ShaderRead
     use    Play/SceneColor ColorAttachment
+    create Play/Sprites HostWrite
     barrier Play/Depth: Sampled(Compute) -> DepthRead
     barrier Play/SceneColor: StorageWrite(Compute) -> ColorAttachment
 32. Play/Temporal AA
@@ -388,6 +390,7 @@ resources
     Edit/LightIndices: buffer
     Edit/SceneColor: texture RGBA16_SFLOAT
     Edit/LightingUniforms: buffer, host written
+    Edit/Sprites: buffer, host written
     Edit/TemporalColor: texture RGBA16_SFLOAT, history pair
     Edit/ExposureHistogram: buffer
     Edit/Exposure: texture R32_SFLOAT, persistent
@@ -412,6 +415,7 @@ resources
     Play/LightIndices: buffer
     Play/SceneColor: texture RGBA16_SFLOAT
     Play/LightingUniforms: buffer, host written
+    Play/Sprites: buffer, host written
     Play/TemporalColor: texture RGBA16_SFLOAT, history pair
     Play/ExposureHistogram: buffer
     Play/Exposure: texture R32_SFLOAT, persistent

@@ -236,6 +236,36 @@ TEST_SUITE("math::projection")
         }
     }
 
+    TEST_CASE("maxScale is the longest column without shear")
+    {
+        const auto rotation = Quat::fromEuler(Float3{ 0.4f, -0.7f, 1.1f });
+        const auto model = math::transformMatrix(Float3{ 5.0f, 6.0f, 7.0f }, rotation, Float3{ 1.0f, -3.0f, 2.0f });
+        CHECK(math::maxScale(math::Float3x3{ model }) == oracle::near(3.0, 1e-5));
+        CHECK(math::maxScale(math::Float3x3{ Float4x4::identity() }) == 1.0f);
+    }
+
+    TEST_CASE("maxScale holds every vector a sheared matrix lengthens")
+    {
+        // Turned by 45 degrees, then scaled along one axis: both columns in the plane are sqrt(5) long, the scale is 3
+        const auto turned = math::transformMatrix(Float3{ 0.0f }, Quat::fromAxisAngle(Float3{ 0.0f, 0.0f, 1.0f }, math::radians(45.0f)), Float3{ 1.0f });
+        const auto stretch = math::transformMatrix(Float3{ 0.0f }, Quat::identity(), Float3{ 3.0f, 1.0f, 1.0f });
+        const auto sheared = math::Float3x3{ stretch * turned };
+        CHECK(math::length(sheared.column(0)) < 2.5f);
+        CHECK(math::maxScale(sheared) == oracle::near(3.0, 1e-5));
+
+        // Bounds the growth of any direction, whatever the shear
+        std::mt19937 rng{ 7 };
+        for (int i = 0; i < 200; ++i)
+        {
+            const auto first = math::transformMatrix(Float3{ 0.0f }, randomRotation<float>(rng), randomScale<float>(rng));
+            const auto second = math::transformMatrix(Float3{ 0.0f }, randomRotation<float>(rng), randomScale<float>(rng));
+            const auto linear = math::Float3x3{ first * second };
+            const float bound = math::maxScale(linear) * 1.0001f;
+            for (int j = 0; j < 20; ++j)
+                CHECK(math::length(linear * math::normalize(oracle::randomVector<Float3>(rng))) <= bound);
+        }
+    }
+
     TEST_CASE("perspective maps near to depth 0, far to depth 1 and up to negative y")
     {
         const float near = 0.1f;

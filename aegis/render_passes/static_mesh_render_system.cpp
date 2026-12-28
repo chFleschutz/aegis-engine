@@ -153,6 +153,7 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
                 .mesh = constants.mesh,
                 .material = constants.material,
                 .lighting = context.lighting,
+                .alphaMode = instances.batches()[instance.drawBatch].variant.alphaMode,
             });
         }
         else

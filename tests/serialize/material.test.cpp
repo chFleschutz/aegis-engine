@@ -100,7 +100,7 @@ TEST_SUITE("serialize::material")
 
     TEST_CASE("round-trips every alpha and cull mode")
     {
-        for (const auto alphaMode : { AlphaMode::Opaque, AlphaMode::Mask, AlphaMode::Blend })
+        for (const auto alphaMode : { AlphaMode::Opaque, AlphaMode::Mask, AlphaMode::Blend, AlphaMode::Additive, AlphaMode::Premultiplied })
         {
             for (const auto cullMode : { CullMode::Back, CullMode::None, CullMode::Front })
             {

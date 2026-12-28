@@ -34,8 +34,8 @@ struct PickIcon
     float radius{ 0.0f };
 };
 
-/// @brief 'local' (in a mesh's space) moved into world space by 'transform': the radius grows with the largest
-///        axis scale, so the sphere still holds the mesh.
+/// @brief 'local' (in a mesh's space) moved into world space by 'transform': the radius grows by its largest
+///        scale (math::maxScale), so the sphere still holds the mesh.
 [[nodiscard]] auto transformSphere(const Sphere& local, const math::Float4x4& transform) -> Sphere;
 
 /// @brief The smallest sphere that holds both 'a' and 'b'.
