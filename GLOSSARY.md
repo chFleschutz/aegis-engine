@@ -108,7 +108,7 @@ One short-lived point of a particle emitter: a position, a velocity, an age and 
 _Avoid_: sprite (what it is drawn as)
 
 **Post-process volume**:
-An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, an enum switches at half weight, and a color lookup table switches where the next one contributes more (its intensity times its weight).
+An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, an enum switches at half weight, and a color lookup table switches where the volume's contributes more (its intensity times the weight) than the one before it (its intensity times the rest; no table contributes 0).
 _Avoid_: post-process zone, post-process area, override volume
 
 **View**:
