@@ -10,7 +10,8 @@ import modules.surface;
 // (modules/lighting.slang), with each pixel's light cluster. While the view's ambient occlusion pass runs, the material's
 // ambient occlusion is multiplied by its "AmbientOcclusion" (ambient_occlusion/horizons.slang), so the product dims the
 // image-based light, and the AmbientOcclusion view mode shows it. Every pixel, lit or unlit, is seen through the view's
-// fog (fog::apply); a view mode shows its channel unfogged.
+// fog (fog::apply); a view mode shows its channel unfogged. Where nothing opaque drew there is nothing to shade: the
+// background is black, fogged like the rest.
 
 struct PushConstants
 {
@@ -68,18 +69,24 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
 
     int2 pixel = int2(dispatchThreadID.xy);
     float pixelDepth = bindless::texture2D(push.depth).Load(int3(pixel, 0)).r;
-    // A view mode shows the G-buffer alone, without the sky the forward pass draws: black where nothing opaque drew
-    if (push.uniforms->viewMode != 0 && pixelDepth >= 1.0)
+    float2 uv = (float2(pixel) + 0.5) / float2(outputSize);
+    let position = depth::worldPositionFromDepth(uv, pixelDepth, push.camera);
+    // The cleared depth: nothing opaque was drawn there, and the cleared G-buffer's zero normal can't be shaded. The
+    // background is black, seen through the fog at the far plane; the forward pass draws a sky over it. A view mode shows
+    // the G-buffer alone, so it stays black.
+    if (pixelDepth >= 1.0)
     {
-        sceneColorMap[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+        float3 background = float3(0.0);
+        if (push.uniforms->viewMode == 0)
+            background = fog::apply(background, position, push.uniforms);
+        sceneColorMap[pixel] = float4(background, 1.0);
         return;
     }
 
     float4 arm = bindless::storage2D(push.arm)[pixel];
-    float2 uv = (float2(pixel) + 0.5) / float2(outputSize);
 
     lighting::SurfacePoint point;
-    point.position = depth::worldPositionFromDepth(uv, pixelDepth, push.camera);
+    point.position = position;
     point.normal = bindless::storage2D(push.normal)[pixel].xyz;
     point.albedo = bindless::storage2D(push.albedo)[pixel].xyz;
     point.ambientOcclusion = arm.x;
