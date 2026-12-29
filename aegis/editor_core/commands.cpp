@@ -78,20 +78,19 @@ auto idOf(world::Registry& registry, world::Entity entity) -> std::optional<Stab
     return entity ? std::optional{ registry.get<StableId>(entity) } : std::nullopt;
 }
 
-auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    return registry.has<Parent>(entity) ? registry.get<Parent>(entity).entity : world::Entity{};
-}
-
 // The entity's index among its parent's children; 0 for a root.
 auto indexOf(world::Registry& registry, world::Entity entity) -> std::size_t
 {
-    const auto parent = parentOf(registry, entity);
+    const auto parent = registry.parent(entity);
     if (!parent)
         return 0;
     std::size_t index = 0;
-    for (auto child = registry.get<Children>(parent).first; child && child != entity; child = registry.get<Siblings>(child).next)
+    for (const auto child : registry.children(parent))
+    {
+        if (child == entity)
+            break;
         ++index;
+    }
     return index;
 }
 
@@ -307,7 +306,7 @@ auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity ent
     if (!scene)
         return std::unexpected{ scene.error() };
     return perform(world, history,
-        SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, parentOf(registry, entity)), .index = indexOf(registry, entity), .destroy = true });
+        SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, registry.parent(entity)), .index = indexOf(registry, entity), .destroy = true });
 }
 
 auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<std::vector<world::Entity>, Error>
@@ -335,7 +334,7 @@ auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<con
     };
     for (std::size_t i = 0; i < roots.size(); ++i)
     {
-        const auto parent = parentOf(registry, roots[i]);
+        const auto parent = registry.parent(roots[i]);
         const auto index = indexOf(registry, roots[i]) + 1;
         auto copy = serialize::instantiate(registry, world.types, renamed[i], parent, index, serialize::EntityIds::Keep, world.prepare);
         if (!copy)
@@ -741,7 +740,7 @@ auto moveEntity(const EditWorld& world, UndoStack& history, world::Entity entity
             return makeError(world::HierarchyError::Cycle, "cannot move the entity into its own subtree");
     }
 
-    const auto oldParent = parentOf(registry, entity);
+    const auto oldParent = registry.parent(entity);
     const HierarchyPlace oldPlace{ .parent = idOf(registry, oldParent), .index = indexOf(registry, entity), .transform = registry.get<Transform>(entity) };
     HierarchyPlace newPlace{ .parent = idOf(registry, parent), .index = parent ? index : 0, .transform = oldPlace.transform };
     if (parent != oldParent) // A reorder keeps the local Transform as it is
@@ -760,10 +759,10 @@ auto moveEntityBeside(const EditWorld& world, UndoStack& history, world::Entity 
         return makeError(ErrorCode::MissingEntity, "the target entity is null or destroyed");
     if (sibling == entity)
         return {};
-    const auto parent = parentOf(registry, sibling);
+    const auto parent = registry.parent(sibling);
     auto index = indexOf(registry, sibling) + (after ? 1 : 0);
     // moveEntity counts the index without the entity itself
-    if (parent && registry.valid(entity) && parentOf(registry, entity) == parent && indexOf(registry, entity) < index)
+    if (parent && registry.valid(entity) && registry.parent(entity) == parent && indexOf(registry, entity) < index)
         --index;
     return moveEntity(world, history, entity, parent, index);
 }

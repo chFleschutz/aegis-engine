@@ -28,7 +28,7 @@ auto matchesAndAncestors(world::Registry& registry, std::string_view filter) -> 
             continue;
         // Up to the first ancestor that is kept already: its own ancestors are
         for (auto node = entity; node && kept.insert(registry.get<StableId>(node).value).second;)
-            node = registry.has<Parent>(node) ? registry.get<Parent>(node).entity : world::Entity{};
+            node = registry.parent(node);
     }
     return kept;
 }
@@ -40,7 +40,7 @@ auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>
     for (const auto handle : registry.view<StableId>()) // From the newest entity to the oldest
     {
         const world::Entity entity{ handle };
-        if (!registry.has<Parent>(entity) || !registry.get<Parent>(entity).entity)
+        if (!registry.parent(entity))
             roots.push_back(entity);
     }
     std::ranges::reverse(roots);
@@ -75,7 +75,7 @@ auto entityKind(const world::Registry& registry, world::Entity entity) -> Entity
         return EntityKind::SceneInstance;
     if (registry.has<scripting::Scripts>(entity) && !registry.get<scripting::Scripts>(entity).entries.empty())
         return EntityKind::Scripted;
-    if (registry.has<Children>(entity) && registry.get<Children>(entity).count > 0)
+    if (!std::ranges::empty(registry.children(entity)))
         return EntityKind::Group;
     return EntityKind::Empty;
 }
@@ -110,7 +110,7 @@ auto entityRefLabel(const world::Registry& registry, std::uint64_t id) -> Entity
 auto parentPath(const world::Registry& registry, world::Entity entity) -> std::string
 {
     std::vector<std::string> names;
-    for (auto node = registry.get<Parent>(entity).entity; node; node = registry.get<Parent>(node).entity)
+    for (auto node = registry.parent(entity); node; node = registry.parent(node))
         names.push_back(slotName(registry, node));
     std::string path;
     for (const auto& name : names | std::views::reverse)
@@ -166,23 +166,20 @@ auto hierarchyRows(world::Registry& registry, const NodeOpen& isOpen, std::strin
         stack.pop_back();
 
         const auto id = registry.get<StableId>(entity);
-        bool hasChildren = false;
-        if (registry.has<Children>(entity))
-        {
-            for (auto child = registry.get<Children>(entity).first; child && !hasChildren; child = registry.get<Siblings>(child).next)
-                hasChildren = listed(child);
-        }
+        const bool hasChildren = std::ranges::any_of(registry.children(entity), listed);
         const bool open = hasChildren && (filtered || isOpen(id));
         rows.push_back({ .id = id, .entity = entity, .depth = depth, .hasChildren = hasChildren, .open = open });
         if (!open)
             continue;
 
-        // Pushed from the last child back, so the first child is popped first
-        for (auto child = registry.get<Children>(entity).last; child; child = registry.get<Siblings>(child).prev)
+        // Pushed first to last and then reversed, so the first child is popped first
+        const auto pushed = stack.size();
+        for (const auto child : registry.children(entity))
         {
             if (listed(child))
                 stack.push_back({ child, depth + 1 });
         }
+        std::ranges::reverse(stack.begin() + static_cast<std::ptrdiff_t>(pushed), stack.end());
     }
     return rows;
 }
@@ -216,7 +213,7 @@ auto rowIndex(std::span<const HierarchyRow> rows, StableId id) -> std::optional<
 auto ancestorIds(world::Registry& registry, world::Entity entity) -> std::vector<StableId>
 {
     std::vector<StableId> ancestors;
-    for (auto node = registry.get<Parent>(entity).entity; node; node = registry.get<Parent>(node).entity)
+    for (auto node = registry.parent(entity); node; node = registry.parent(node))
         ancestors.push_back(registry.get<StableId>(node));
     return ancestors;
 }
@@ -239,8 +236,6 @@ auto rangeSelection(std::span<const HierarchyRow> rows, StableId from, StableId 
 
 auto selectedRoots(world::Registry& registry, const Selection& selection) -> std::vector<world::Entity>
 {
-    const auto parentOf = [&registry](world::Entity entity) { return registry.has<Parent>(entity) ? registry.get<Parent>(entity).entity : world::Entity{}; };
-
     std::unordered_set<std::uint64_t> selected;
     for (const auto id : selection.ids())
         selected.insert(id.value);
@@ -255,7 +250,7 @@ auto selectedRoots(world::Registry& registry, const Selection& selection) -> std
             continue;
         std::vector<std::uint64_t> chain;
         bool covered = false;
-        for (auto node = parentOf(entity); node && !covered; node = parentOf(node))
+        for (auto node = registry.parent(entity); node && !covered; node = registry.parent(node))
         {
             const auto value = registry.get<StableId>(node).value;
             covered = selected.contains(value);
