@@ -120,18 +120,6 @@ auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> s
     return {};
 }
 
-// The whole of 'file', or why it can't be read
-auto readTextFile(const std::filesystem::path& file) -> std::expected<std::string, std::string>
-{
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return std::unexpected{ std::format("cannot open '{}'", file.string()) };
-    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    if (stream.bad())
-        return std::unexpected{ std::format("cannot read '{}'", file.string()) };
-    return text;
-}
-
 // Writes what a file writer of aegis.serialize gave to 'file' in the save folder, which it creates if needed; or why it
 // can't, with the file as it was
 auto writeSaveFile(const std::filesystem::path& file, const std::expected<std::string, serialize::Error>& text) -> std::expected<void, std::string>
@@ -616,7 +604,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!file)
         return std::unexpected{ std::move(file.error()) };
     // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
-    auto text = readTextFile(*file);
+    auto text = core::readText(*file);
     if (!text)
         return failed(std::move(text.error()));
     auto saveGame = serialize::parseSaveGame(*text, m_types);
@@ -665,7 +653,7 @@ void Engine::readPlayerData()
             log::warn("The player data '{}' starts with its defaults: {}", type.name, why);
             return false;
         };
-        const auto text = readTextFile(*file);
+        const auto text = core::readText(*file);
         if (!text)
             return failed(text.error());
         const auto skipped = serialize::readPlayerData(*text, type, object);
@@ -729,7 +717,7 @@ void Engine::readInputBindings()
     if (!fileExists(file))
         return;
     const auto ignored = [](std::string_view why) { log::warn("The player's input bindings are ignored: {}", why); };
-    const auto text = readTextFile(file);
+    const auto text = core::readText(file);
     if (!text)
         return ignored(text.error());
     std::vector<SkippedBindings> skipped;
