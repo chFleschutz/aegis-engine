@@ -6,8 +6,9 @@ import :context;
 import :error;
 import :hierarchy;
 
-// The edits of the selected entities (Selection), for the menus and shortcuts. Without a world or a selection each
-// returns success and changes nothing. A failure is returned, for the caller to log.
+// The edits of the selected entities (Selection), for the menus and shortcuts. Without a world each changes nothing and
+// returns success (canUnpackSelected: false). Those that act on the selection do the same when it is empty; pasteText
+// needs none and then pastes root entities. A failure is returned, for the caller to log.
 export namespace aegis::editor
 {
 /// @brief Duplicates the selected roots (selectedRoots, through duplicateEntities) as one undo entry and selects the
@@ -17,7 +18,7 @@ auto duplicateSelected(EditorContext& editor) -> std::expected<void, Error>;
 
 /// @brief Destroys the selected roots (selectedRoots) and their descendants as one undo entry (destroyEntities) and
 ///        clears the selection, also after a failure.
-/// @return The first root's failure; that root is skipped and the others are still destroyed
+/// @return The first failure; a root that fails is skipped and the others are still destroyed
 auto destroySelected(EditorContext& editor) -> std::expected<void, Error>;
 
 /// @brief The selected roots (selectedRoots) as subtrees text for the clipboard (copySubtrees, serialize::writeSubtrees);
@@ -27,7 +28,8 @@ auto destroySelected(EditorContext& editor) -> std::expected<void, Error>;
 
 /// @brief copySelected, then destroySelected, as one undo entry ("Cut 3 entities"); an empty text, and nothing
 ///        destroyed, for an empty selection.
-/// @return Why the copy failed (nothing destroyed then), or destroySelected's failure
+/// @return Why the copy failed (nothing destroyed then), or destroySelected's failure (the text is lost then, and the
+///         roots that were destroyed are the one undo entry)
 [[nodiscard]] auto cutSelected(EditorContext& editor) -> std::expected<std::string, Error>;
 
 /// @brief Whether 'text' holds subtrees to paste (serialize::parseSubtrees, at least one).
@@ -45,6 +47,6 @@ auto pasteText(EditorContext& editor, std::string_view text) -> std::expected<vo
 
 /// @brief Unpacks the scene instances the selected roots hold (those that canUnpack, through unpackInstances) as one
 ///        undo entry.
-/// @return The first holder's failure; that holder is skipped and the others are still unpacked
+/// @return The first failure; a holder that fails is skipped and the others are still unpacked
 auto unpackSelected(EditorContext& editor) -> std::expected<void, Error>;
 }

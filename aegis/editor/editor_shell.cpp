@@ -251,7 +251,8 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
             .message = std::format("--editor-panels names drawer panels ({}) or 'all', got '{}'", drawers, name) } };
     }
     m_engine = &engine;
-    m_context.setTypes(engine.types()); // The UI documents' unsaved changes are compared through them
+    // The edits are recorded through the types, and the UI documents' unsaved changes are compared through them
+    m_context.setTypes(engine.types());
     // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
     // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
     // documents, which publishUiDocuments gives to their asset slots

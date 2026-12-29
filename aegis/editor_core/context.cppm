@@ -90,8 +90,9 @@ public:
     [[nodiscard]] auto shownUiDocument() const -> std::uint64_t { return m_shownUiDocument; }
     void showUiDocument(std::uint64_t document) { m_shownUiDocument = document; }
 
-    /// @brief The game's type registry, which the UI documents are captured and compared through; the shell sets it at
-    ///        startup. Without it, unsaved() leaves the UI documents out.
+    /// @brief The game's type registry, which the edits are recorded through (edits()) and the UI documents are captured
+    ///        and compared through; the shell sets it at startup. Without it, unsaved() leaves the UI documents out and
+    ///        edits() asserts.
     void setTypes(const reflect::TypeRegistry& types) { m_types = &types; }
     [[nodiscard]] auto types() const -> const reflect::TypeRegistry* { return m_types; }
 

@@ -3,7 +3,6 @@ import std;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
-import aegis.reflect;
 import aegis.ui;
 import aegis.world;
 
