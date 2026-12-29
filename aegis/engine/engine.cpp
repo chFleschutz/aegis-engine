@@ -947,7 +947,6 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
 {
     assert(!m_started && "Engine::start: runs once, before run()");
     m_started = true;
-    m_appliesPlayerSettings = start.playerSettings;
     const auto* game = start.game;
     // Each step's error keeps its code; what failed goes before its message
     const auto failed = [](std::string_view what, EngineError error) {
@@ -960,6 +959,7 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
         if (auto registered = registerGameTypes(types(), *game); !registered)
             return std::unexpected{ std::move(registered.error()) };
     }
+    m_appliesPlayerSettings = start.playerSettings;
     // Of the types registered by now, and before the game's world setup, which may read it
     m_gameState.emplace(m_types);
     readPlayerData();
