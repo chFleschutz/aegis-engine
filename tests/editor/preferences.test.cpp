@@ -33,6 +33,12 @@ void write(const std::filesystem::path& file, std::string_view text)
     std::ofstream stream{ file, std::ios::binary };
     stream.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
+
+auto read(const std::filesystem::path& file) -> std::string
+{
+    std::ifstream stream{ file, std::ios::binary };
+    return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+}
 }
 
 TEST_SUITE("editor::EditorPreferences")
@@ -87,6 +93,20 @@ TEST_SUITE("editor::EditorPreferences")
         CHECK(loaded->recentProjects == saved.recentProjects);
     }
 
+    TEST_CASE("are saved as JSON indented by two spaces, with one line end after it")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        REQUIRE(aegis::editor::savePreferences({}, file));
+
+        // Not the whole text: it would name every preference
+        const auto text = read(file);
+        CHECK(text.starts_with("{\n  \""));
+        CHECK(text.ends_with("\n}\n"));
+        CHECK_FALSE(text.ends_with("\n\n"));
+        CHECK_FALSE(text.contains('\r'));
+    }
+
     TEST_CASE("loads the defaults when the file does not exist")
     {
         TempFolder folder;
@@ -127,6 +147,39 @@ TEST_SUITE("editor::EditorPreferences")
         write(file, "{ not json");
 
         CHECK_FALSE(aegis::editor::loadPreferences(file));
+    }
+
+    TEST_CASE("reports a file that is not valid as a JSON error that names the file")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        write(file, "{ not json");
+
+        const auto loaded = aegis::editor::loadPreferences(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+        CHECK(loaded.error().message.starts_with(std::format("'{}': ", file.string())));
+    }
+
+    TEST_CASE("reports an empty file as a JSON error, unlike a missing one")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        write(file, "");
+
+        const auto loaded = aegis::editor::loadPreferences(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+    }
+
+    TEST_CASE("reports a file that cannot be opened by its path as it was given")
+    {
+        TempFolder folder; // A folder where the file should be: it exists and is no file to open
+
+        const auto loaded = aegis::editor::loadPreferences(folder.path());
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::FileFailed);
+        CHECK(loaded.error().message == std::format("cannot open '{}'", folder.path().string()));
     }
 
     TEST_CASE("puts out-of-range values back into range when loading")

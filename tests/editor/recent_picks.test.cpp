@@ -37,6 +37,12 @@ void write(const std::filesystem::path& file, std::string_view text)
     stream.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
+auto read(const std::filesystem::path& file) -> std::string
+{
+    std::ifstream stream{ file, std::ios::binary };
+    return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+}
+
 auto action(std::string id) -> PalettePick
 {
     return { .kind = PaletteKind::Action, .key = std::move(id) };
@@ -90,6 +96,18 @@ TEST_SUITE("editor::RecentPicks")
         CHECK(*loaded == saved);
     }
 
+    TEST_CASE("are saved as JSON indented by two spaces, with one line end after it")
+    {
+        TempFolder folder;
+        const auto file = aegis::editor::recentPicksPath(folder.path());
+        const RecentPicks saved{ .picks = { { .kind = PaletteKind::Scene, .key = "scenes/sponza.scene" }, action("view.palette") } };
+        REQUIRE(aegis::editor::saveRecentPicks(saved, file));
+        CHECK(read(file) == "{\n  \"picks\": [\n"
+                            "    {\n      \"kind\": \"scene\",\n      \"key\": \"scenes/sponza.scene\"\n    },\n"
+                            "    {\n      \"kind\": \"action\",\n      \"key\": \"view.palette\"\n    }\n"
+                            "  ]\n}\n");
+    }
+
     TEST_CASE("has no picks when the file does not exist")
     {
         TempFolder folder;
@@ -122,5 +140,38 @@ TEST_SUITE("editor::RecentPicks")
         const auto file = folder.path() / "recent_picks.json";
         write(file, "{ not json");
         CHECK_FALSE(aegis::editor::loadRecentPicks(file));
+    }
+
+    TEST_CASE("reports a picks file that is not valid as a JSON error that names the file")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "recent_picks.json";
+        write(file, "{ not json");
+
+        const auto loaded = aegis::editor::loadRecentPicks(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+        CHECK(loaded.error().message.starts_with(std::format("'{}': ", file.string())));
+    }
+
+    TEST_CASE("reports an empty picks file as a JSON error, unlike a missing one")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "recent_picks.json";
+        write(file, "");
+
+        const auto loaded = aegis::editor::loadRecentPicks(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+    }
+
+    TEST_CASE("reports a picks file that cannot be opened by its path as it was given")
+    {
+        TempFolder folder; // A folder where the file should be: it exists and is no file to open
+
+        const auto loaded = aegis::editor::loadRecentPicks(folder.path());
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::FileFailed);
+        CHECK(loaded.error().message == std::format("cannot open '{}'", folder.path().string()));
     }
 }
