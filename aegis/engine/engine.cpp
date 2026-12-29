@@ -407,8 +407,9 @@ auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
     return quitting;
 }
 
-void Engine::runSceneRequests(std::span<world::World* const> quitting)
+auto Engine::runSceneRequests(std::span<world::World* const> quitting, bool waitForAssets) -> bool
 {
+    bool waited = false;
     for (const auto& [world, scene] : m_sceneChanges.takeSceneRequests())
     {
         // Both refusals come before the world is touched
@@ -420,8 +421,11 @@ void Engine::runSceneRequests(std::span<world::World* const> quitting)
                 changed = std::unexpected{ describe(loaded.error()) };
                 log::error("Failed to change the scene: {}", changed.error());
             }
-            else if (m_desc.waitForStartupAssets)
-                waitForAssets();
+            else if (waitForAssets)
+            {
+                this->waitForAssets();
+                waited = true;
+            }
         }
         world->registry().events().emit(scripting::SceneChangeFinished{
             .scene = scene,
@@ -429,6 +433,7 @@ void Engine::runSceneRequests(std::span<world::World* const> quitting)
             .message = changed ? std::string{} : std::move(changed.error()),
         });
     }
+    return waited;
 }
 
 void Engine::runLoadRequests()
@@ -1247,7 +1252,8 @@ void Engine::runShell(float deltaSeconds)
         applyPlayerSettings();
     // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
     const auto quitting = runQuitRequests(frame);
-    runSceneRequests(quitting);
+    if (runSceneRequests(quitting, m_desc.waitForStartupAssets))
+        m_waitForPipelines = true; // As after every wait for assets (waitForAssets)
     runLoadRequests();
     m_shell->onFrame(frame);
     m_presentation->endFrame();

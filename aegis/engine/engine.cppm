@@ -1005,7 +1005,9 @@ private:
     /// @brief Runs the scene changes the worlds' scripts asked for (ScriptContext::loadScene), at the safe point, each
     ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
     ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
-    void runSceneRequests(std::span<world::World* const> quitting);
+    ///        With 'waitForAssets' (AppDesc::waitForStartupAssets) it waits for the assets of each scene that loaded.
+    /// @return Whether it waited for assets: the next frame's prepare then waits for its pipelines (m_waitForPipelines).
+    auto runSceneRequests(std::span<world::World* const> quitting, bool waitForAssets) -> bool;
     /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
     ///        with a SaveGameFinished in its world.
     void runLoadRequests();
