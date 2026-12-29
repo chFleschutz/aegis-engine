@@ -10,6 +10,7 @@ import aegis.world;
 import :actions;
 import :palette;
 import :panel;
+import :session;
 import :texture_preview;
 import :viewport;
 import :workspace;
@@ -80,7 +81,7 @@ public:
     [[nodiscard]] auto canClose() -> bool override;
     void onShutdown() override;
 
-    [[nodiscard]] auto context() -> EditorContext& { return m_context; }
+    [[nodiscard]] auto context() -> EditorContext& { return m_session.context(); }
 
 private:
     /// @brief Fills the frame's reply, at the end of onFrame, once the UI is built:
@@ -97,115 +98,13 @@ private:
     void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
-    /// @brief The editing session's part of onStartup: gives the context the game's types, the asset library's hooks
-    ///        and the engine's world, names 'startupScene' (the scene file Engine::start loaded; none is a new scene) as
-    ///        the open document and offers its recovery. Reads the project's recent scenes and keeps its autosaves
-    ///        (neither when headless or without a project) and reads the user's preferences (not when headless).
-    void start(Engine& engine, std::optional<assets::AssetId> startupScene);
-    /// @brief The start of a frame, before the panels draw: follows the engine's main world in edit mode, takes the
-    ///        asset reloads (pollAssets), prunes the selections and autosaves when it is time.
-    void beginFrame(FrameContext& frame);
-    /// @brief The end of a frame, once the panels are drawn: publishes the edited UI documents and asks for the worlds'
-    ///        updates (updateWorlds).
-    void endFrame(FrameContext& frame);
-    /// @brief Whether the panels draw now: while they do, no world may be created, replaced or destroyed (run,
-    ///        startPlay, stopPlay and restoreAutosave assert it).
-    void setPanelsDrawing(bool drawing);
-    /// @brief Performs the actions the scene document asks for (SceneDocument::takeAction), once the panels are drawn.
-    void runSceneActions(FrameContext& frame);
-    void run(const SceneAction& action, FrameContext& frame);
-    /// @brief The document's scene (none for a new scene) as an asset ID.
-    [[nodiscard]] auto currentScene() const -> std::optional<assets::AssetId>;
-    /// @brief The file of the document's scene; empty for a new scene, or one that is not in 'database'.
-    [[nodiscard]] auto currentSceneFile(const assets::AssetDatabase& database) const -> std::filesystem::path;
-    /// @brief Writes the edited material files and skeletons' sidecars, then the edit world to the open scene file, or
-    ///        opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
-    ///        action.
-    void save(FrameContext& frame);
-    /// @brief The file-changed prompt's Overwrite: writes the edit world over the scene's file as it is on disk now
-    ///        (SceneDocument::overwrite).
-    void overwrite(FrameContext& frame);
-    /// @brief Don't Save: reverts the material files, the skeletons' sockets and the UI documents to their files as
-    ///        saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
-    void discardChanges(FrameContext& frame);
-    /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
-    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
-    ///        loaded assets of the files that changed (AssetLibrary::reload). Each frame it takes the reloads that
-    ///        published at the last safe point (AssetLibrary::takeReloaded), and with them what reload changed at once
-    ///        (applyReloaded).
-    void pollAssets(FrameContext& frame);
-    /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
-    ///        worlds read their static sets again, and the documents of reloaded material files, skeletons and UI documents
-    ///        read them.
-    void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
-    /// @brief The Material panel's documents of the reloaded 'materials': one without unsaved edits reads its file
-    ///        again; one with them keeps them, puts them back on the reloaded material and warns.
-    void reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials);
-    /// @brief Writes the material files with unsaved changes (MaterialDocuments::unsaved); false if one failed (logged).
-    [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;
-    /// @brief Reverts the material files with unsaved changes and their loaded materials to the files as saved (Don't Save).
-    void revertMaterials(FrameContext& frame);
-    /// @brief The Skeleton panel's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
-    ///        without unsaved edits takes the sockets of the new skeleton; one with them keeps them, puts them on the new
-    ///        skeleton and warns. A skeleton the reload removed (it failed to load) leaves its document read-only, its
-    ///        unsaved edits dropped with a warning. Each reads its read-only reason again (skeletonReadOnlyReason).
-    void reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons);
-    /// @brief Writes the sockets of the skeletons with unsaved changes (SkeletonDocuments::unsaved) to their models'
-    ///        sidecars, each read again first and written once through assets::ProjectStore::writeSidecar, which records
-    ///        it in the database, so nothing reloads; false if one failed (logged), as for a sidecar not in the written
-    ///        form.
-    [[nodiscard]] auto saveSkeletons(FrameContext& frame) -> bool;
-    /// @brief Reverts the skeletons with unsaved changes and their loaded skeletons to the sockets as saved (Don't Save).
-    void revertSkeletons(FrameContext& frame);
-    /// @brief Opens the UI document file 'asset' (EditorContext::requestOpenUiDocument): reads and parses it against the
-    ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), and names it
-    ///        as the one the UI Document panel shows. False for a file that can't be read or parsed, which is logged (with
-    ///        its line) and not opened.
-    [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool;
-    /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
-    ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document
-    ///        rebuilds its tree, in the edit and the play world (UiCanvasSystem).
-    void publishUiDocuments(FrameContext& frame);
-    /// @brief The open UI documents among the reloaded 'documents': one without unsaved edits takes the reloaded document
-    ///        from its slot; one with them keeps them, is published over the reloaded file and warns. Prunes the control
-    ///        selection.
-    void reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents);
-    /// @brief Writes the UI documents with unsaved changes (EditedUiDocuments::unsaved), atomically, in their canonical
-    ///        layout; false if one failed (logged; it stays dirty).
-    [[nodiscard]] auto saveUiDocuments(FrameContext& frame) -> bool;
-    /// @brief Reverts the UI documents with unsaved changes to their files as saved (Don't Save); publishUiDocuments
-    ///        shows the reverted trees.
-    void revertUiDocuments(FrameContext& frame);
-    /// @brief Drops the selected controls that are no longer in their document.
-    void pruneControlSelection();
-    /// @brief Writes the edit world to the scene's file, which must be in the asset database (SceneDocument::save,
-    ///        SceneDocument::overwrite); a failure is logged.
-    void writeScene(FrameContext& frame);
-    /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
-    auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
     void drawFileMenu(FrameContext& frame);
     void drawOpenRecentMenu(FrameContext& frame);
-    /// @brief A recent scene: its path in the project's content folder and its asset ID.
-    struct RecentScene
-    {
-        std::string path;
-        assets::AssetId scene;
-    };
-    /// @brief The project's recent scenes, the most recent first; one that is gone is dropped from the list, which is
-    ///        then saved.
-    [[nodiscard]] auto recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>;
-    /// @brief Puts the open scene first in the recent scenes, if it is a file of the project.
-    void rememberScene(const assets::AssetDatabase& database);
-    void saveRecentScenes();
     /// @brief Opens the command palette with 'query' typed; while the game has the input, it releases it first.
     void openPalette(FrameContext& frame, std::string_view query = {});
     void drawSaveAsPopup(FrameContext& frame);
     void drawUnsavedPrompt(FrameContext& frame);
     void drawFileChangedPrompt(FrameContext& frame);
-    /// @brief The open scene's file name ("Untitled" for a new scene).
-    [[nodiscard]] auto sceneFileName() const -> std::string;
-    /// @brief sceneFileName, with a '*' while the scene has unsaved changes.
-    [[nodiscard]] auto sceneName() const -> std::string;
     /// @brief The window title: the scene's name and the editor's.
     void updateTitle();
     void buildActions();
@@ -230,22 +129,6 @@ private:
     void drawSceneName(FrameContext& frame);
     /// @brief Runs the action 'id' if it can run now; a deferred one once the panels have drawn (ActionRegistry::run).
     void runAction(std::string_view id, FrameContext& frame);
-    /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene), after
-    ///        an autosave of the edit world; a world that can't be copied is logged and nothing plays. Not while the
-    ///        panels draw: play.toggle is deferred. A gizmo drag still going is ended before it (Viewport::endGizmoDrag).
-    void startPlay(FrameContext& frame);
-    /// @brief Destroys the play world and restores the cursor. Not while the panels draw: play.toggle is deferred.
-    void stopPlay(FrameContext& frame);
-    /// @brief Whether a play session runs: the panels show a play world (EditorContext::playing, the one store of it).
-    [[nodiscard]] auto playing() const -> bool { return m_context.playing(); }
-    /// @brief Stopped, or whether the play session is playing or paused.
-    [[nodiscard]] auto playState() const -> PlaySession::State { return m_play.state(); }
-    /// @brief The play world while a play session runs (the world the context shows then), else null; the engine owns it.
-    [[nodiscard]] auto playWorld() const -> world::World*;
-    /// @brief Pauses the play session, or resumes a paused one; nothing while stopped.
-    void togglePause();
-    /// @brief Runs one frame of a paused play session; nothing unless paused.
-    void stepPlay();
     /// @brief --editor-edit-ui: asks to open the UI document at that path, whose UI mode follows as drawUi opens it;
     ///        false, logging the failure, for a path that is no UI document of the project.
     auto requestEditUi(FrameContext& frame) -> bool;
@@ -254,10 +137,6 @@ private:
     /// @brief --editor-edit-skeleton: asks the Skeleton panel to show that skeleton; false, logging the failure, for an
     ///        ID that is no skeleton of the project.
     auto requestEditSkeleton(FrameContext& frame) -> bool;
-    /// @brief Selects the first entity created with that Name, or warns that there is none (--editor-select).
-    void selectByName(std::string_view name);
-    /// @brief Asks for this frame's updates: the edit world in edit mode, or the play world.
-    void updateWorlds(FrameContext& frame);
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
     ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
     void drawStatusBar(FrameContext& frame);
@@ -283,73 +162,45 @@ private:
     [[nodiscard]] auto keyHints() const -> std::vector<KeyHint>;
     /// @brief 'hints' between 'left' and 'right' (window x), centered; none when they don't fit.
     static void drawKeyHints(const std::vector<KeyHint>& hints, float left, float right);
-    void savePreferencesIfChanged();
-    /// @brief Writes the edit world to the open scene's autosave (SceneDocument::autosave); a failure is logged.
-    void autosave(FrameContext& frame);
-    /// @brief Shows the recovery bar when the open scene has an autosave newer than its file; hides it otherwise.
-    void offerRecovery(const assets::AssetDatabase& database);
     /// @brief The recovery bar's text, Restore and Discard; the viewport draws it above its image.
     void drawRecoveryBar();
-    /// @brief Opens the autosave 'file' as the open scene: its file and ID stay, it is unsaved, its history empty.
-    void restoreAutosave(const std::filesystem::path& file, FrameContext& frame);
 
-    /// @brief What play and the scene actions tell the viewport and the workspace.
-    struct Hooks
-    {
-        std::function<void()> playStarted;  ///< At the end of a startPlay that started a play session
-        std::function<void()> playStopped;  ///< At the end of a stopPlay that stopped one, once the cursor is restored
-        std::function<void()> sceneClosing; ///< Before New, Open or Restore replaces the scene
-        std::function<void()> sceneOpened;  ///< After New or Open, not after Restore
-    };
-
-    EditorContext m_context;
-    Hooks m_hooks;
-    log::SinkId m_logSink{};
-    std::filesystem::path m_preferencesFile; // Empty keeps none
-    EditorPreferences m_savedPreferences;
+    EditorSession m_session; // First: the context the members below show and edit
     ActionRegistry m_actions;
     float m_contentScale{ 0.0f }; // As of the last style
     float m_uiScale{ 0.0f };
-    bool m_styleEditor{ false };        // ImGui's style editor window, in the Debug menu
-    bool m_demoWindow{ false };         // ImGui's demo window, in the Debug menu
-    std::string m_layoutFile;           // UTF-8; ImGui reads and writes the layout there. Empty keeps none.
-    std::filesystem::path m_recentFile; // Next to the layout; empty keeps none
-    RecentScenes m_recent;
+    bool m_styleEditor{ false }; // ImGui's style editor window, in the Debug menu
+    bool m_demoWindow{ false };  // ImGui's demo window, in the Debug menu
+    std::string m_layoutFile;    // UTF-8; ImGui reads and writes the layout there. Empty keeps none.
     Viewport m_viewport;
-    render_passes::DebugLines m_debugLines;         // The viewport's shapes, refilled each frame; outlives the frame graph
-    TexturePreview m_preview;                       // The Renderer panel's; outlives the frame graph and the panel
-    Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
+    render_passes::DebugLines m_debugLines;                   // The viewport's shapes, refilled each frame; outlives the frame graph
+    TexturePreview m_preview;                                 // The Renderer panel's; outlives the frame graph and the panel
+    Workspace m_workspace{ m_session.context(), m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
-    SceneDocument m_document{ m_context };
-    CommandPalette m_palette{ m_context, m_actions, m_workspace, [this](std::uint64_t scene) {
-                                 m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
+    CommandPalette m_palette{ m_session.context(), m_actions, m_workspace, [this](std::uint64_t scene) {
+                                 m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };
-    std::string m_saveAsPath;                              // What Save As shows
-    std::string m_fileError;                               // Why the last Save As or Reload failed, in its popup
-    std::string m_title;                                   // The window's, as last set
-    PlaySession m_play;                                    // Paused or stepping; whether it runs is the context's (playing)
-    bool m_playAfterFirstFrame{ false };                   // --editor-play
-    std::optional<int> m_stopAfter;                        // --editor-stop
-    int m_playedFrames{ 0 };                               // Of the play session, for --editor-stop
-    int m_stops{ 0 };                                      // Play sessions stopped, for --editor-stop
-    bool m_clickPlay{ false };                             // drawPlayButtons clicks Play or Stop at its next draw
-    bool m_drawing{ false };                               // While drawUi draws the panels: no world may be swapped
-    bool m_foldOnFirstFrame{ false };                      // --editor-fold
-    std::unique_ptr<StatisticsCheck> m_statisticsCheck;    // --editor-check-stats
-    std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
-    std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
-    bool m_editUiFailed{ false };                          // Its failure was logged
-    std::optional<std::uint64_t> m_editSkeleton;           // --editor-edit-skeleton's asset ID
-    bool m_editSkeletonRequested{ false };                 // The first frame asked the Skeleton panel to show it
-    bool m_editSkeletonFailed{ false };                    // Its failure was logged
-    bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
-    std::optional<std::uint32_t> m_graphBuilds;            // --editor-check-graph: the frame graphs built, as of the last frame
-    bool m_showTimings{ true };                            // Off with --editor-no-timings
-    std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
-    std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
-    bool m_assetsPolled{ false };                          // Whether a rescan finished since the start
-    std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it
-    bool m_clipboardSubtrees{ false };                     // Whether it holds subtrees
-    std::string m_assetPollError;                          // Why the last rescan failed, logged once while it fails
+    std::string m_saveAsPath;                           // What Save As shows
+    std::string m_fileError;                            // Why the last Save As or Reload failed, in its popup
+    std::string m_title;                                // The window's, as last set
+    bool m_playAfterFirstFrame{ false };                // --editor-play
+    std::optional<int> m_stopAfter;                     // --editor-stop
+    int m_playedFrames{ 0 };                            // Of the play session, for --editor-stop
+    int m_stops{ 0 };                                   // Play sessions stopped, for --editor-stop
+    bool m_clickPlay{ false };                          // drawPlayButtons clicks Play or Stop at its next draw
+    bool m_foldOnFirstFrame{ false };                   // --editor-fold
+    std::unique_ptr<StatisticsCheck> m_statisticsCheck; // --editor-check-stats
+    std::string m_editUi;                               // --editor-edit-ui's path; empty for none
+    std::optional<std::uint64_t> m_editUiAsset;         // Its asset ID, once the first frame asked to open it
+    bool m_editUiFailed{ false };                       // Its failure was logged
+    std::optional<std::uint64_t> m_editSkeleton;        // --editor-edit-skeleton's asset ID
+    bool m_editSkeletonRequested{ false };              // The first frame asked the Skeleton panel to show it
+    bool m_editSkeletonFailed{ false };                 // Its failure was logged
+    bool m_inspectCheck{ false };                       // --editor-inspect: the preview must have shown its texture
+    std::optional<std::uint32_t> m_graphBuilds;         // --editor-check-graph: the frame graphs built, as of the last frame
+    bool m_showTimings{ true };                         // Off with --editor-no-timings
+    std::vector<PassTime> m_passTimes;                  // recordFrameTimes's, kept for its capacity
+    std::string m_clipboardText;                        // As clipboardHoldsSubtrees last read it
+    bool m_clipboardSubtrees{ false };                  // Whether it holds subtrees
 };
 }

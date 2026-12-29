@@ -18,14 +18,12 @@ import aegis.paths;
 import aegis.reflect;
 import aegis.render_graph;
 import aegis.render_passes;
-import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 import :actions;
 import :edits;
 import :options;
 import :panels;
-import :session;
 import :statistics;
 import :theme;
 import :widgets;
@@ -41,17 +39,6 @@ auto projectDatabase(const AssetLibrary& library) -> const assets::AssetDatabase
 
 namespace
 {
-// How often the editor looks for changed asset files (hot reload): polling is portable, and a rescan rereads only
-// the files that changed.
-constexpr auto assetPollInterval = std::chrono::milliseconds{ 500 };
-
-// The file of 'scene'; empty for none, or one that is not in 'database'.
-auto sceneFile(const assets::AssetDatabase& database, std::optional<assets::AssetId> scene) -> std::filesystem::path
-{
-    const auto* entry = scene ? database.find(*scene) : nullptr;
-    return entry ? database.absolutePath(*entry) : std::filesystem::path{};
-}
-
 // A window over the whole display, behind the panels, so mouse events reach the editor everywhere.
 void beginMainWindow()
 {
@@ -169,22 +156,6 @@ auto layoutFile(const std::filesystem::path& project) -> std::string
     return std::string{ file.begin(), file.end() };
 }
 
-// The scene file at 'path' in one of the project's (writable) roots, if the database has it and it is still there.
-auto findProjectScene(const assets::AssetDatabase& database, std::string_view path) -> std::optional<assets::AssetId>
-{
-    for (std::size_t root = 0; root < database.roots().size(); ++root)
-    {
-        if (database.roots()[root].readOnly)
-            continue;
-        const auto id = database.find(root, path);
-        const auto* entry = id ? database.find(*id) : nullptr;
-        std::error_code error;
-        if (entry && entry->type == "Scene" && std::filesystem::exists(database.absolutePath(*entry), error))
-            return id;
-    }
-    return std::nullopt;
-}
-
 // Runs 'edit', an edit of the selected entities ('verb' names it: "delete"), and logs its failure about the entity that
 // was active before it: the edit may destroy or deselect it. Returns the text of an edit that gives one (Copy, Cut),
 // empty after a failure.
@@ -205,23 +176,20 @@ auto editSelection(EditorContext& editor, std::string_view verb, Edit&& edit)
 }
 
 EditorShell::EditorShell() :
-    m_hooks{
+    m_session{ EditorSession::Hooks{
         .playStarted = [this] {
             m_playedFrames = 0;
-            m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
+            m_viewport.leaveUiMode(m_session.context()); // UI mode is for edit mode
             m_viewport.setGameView(true);
-            m_workspace.play(m_context.preferences().fullViewportOnPlay); },
+            m_workspace.play(m_session.context().preferences().fullViewportOnPlay); },
         .playStopped = [this] {
             ++m_stops;
             m_viewport.setGameView(false);
             m_workspace.stop(); },
-        .sceneClosing = [this] { m_viewport.leaveUiMode(m_context); }, // Its canvas is in the scene being replaced
+        .sceneClosing = [this] { m_viewport.leaveUiMode(m_session.context()); }, // Its canvas is in the scene being replaced
         .sceneOpened = [this] { m_viewport.resetCamera(); },
-    }
+    } }
 {
-    // The console sees every message from here on, and the log still writes to stderr.
-    m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
-
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
     m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
@@ -240,10 +208,7 @@ EditorShell::EditorShell() :
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
 
-EditorShell::~EditorShell()
-{
-    log::removeSink(m_logSink);
-}
+EditorShell::~EditorShell() = default;
 
 auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError>
 {
@@ -307,87 +272,11 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     first.renderViews.push_back(m_viewport.firstView({ .width = target.x, .height = target.y }));
 
     // The world, the scene Engine::start loaded and the preferences, which the style below reads
-    start(engine, engine.startupScene());
+    m_session.start(engine, engine.startupScene());
     if (!options->select.empty())
-        selectByName(options->select);
+        m_session.selectByName(options->select);
     updateStyle();
     return {};
-}
-
-void EditorShell::start(Engine& engine, std::optional<assets::AssetId> startupScene)
-{
-    m_engine = &engine;
-    // The edits are recorded through the types, and the UI documents' unsaved changes are compared through them
-    m_context.setTypes(engine.types());
-    // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
-    // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
-    // documents, which publishUiDocuments gives to their asset slots
-    auto& library = engine.assets();
-    m_context.setAssetHooks(
-        resolveAssets(library),
-        [&library](const MaterialDocument& document) -> std::expected<void, Error> {
-            if (auto applied = library.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
-                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
-            return {};
-        },
-        [&library](const SkeletonDocument& document) -> std::expected<void, Error> {
-            if (auto set = library.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
-                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
-            return {};
-        });
-    m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made at startup
-    // The scene file Engine::start loaded is the document's; none starts with a new scene
-    m_document.opened(startupScene ? std::optional{ startupScene->value } : std::nullopt, readFileVersion(sceneFile(projectDatabase(engine.assets()), startupScene)));
-    // A headless run (a test, a screenshot) neither reads nor changes the project's recent scenes and autosaves.
-    if (!engine.headless() && !engine.project().empty())
-    {
-        m_recentFile = recentScenesPath(engine.project());
-        m_document.setAutosaveFolder(autosaveFolder(engine.project()));
-        if (auto loaded = loadRecentScenes(m_recentFile))
-            m_recent = std::move(*loaded);
-        else
-            log::warn("The recent scenes are reset: {}", describe(loaded.error()));
-    }
-    // Likewise the preferences: a headless run neither reads nor changes them.
-    if (!engine.headless())
-    {
-        m_preferencesFile = preferencesPath();
-        if (m_preferencesFile.empty())
-            log::warn("The editor preferences are not kept: no user config folder");
-        else if (auto loaded = loadPreferences(m_preferencesFile))
-            m_context.preferences() = std::move(*loaded);
-        else
-            log::warn("The editor preferences are reset: {}", describe(loaded.error()));
-        m_savedPreferences = m_context.preferences(); // What the file holds
-        if (!engine.project().empty())
-            m_context.preferences().addRecentProject(engine.project());
-        savePreferencesIfChanged();
-    }
-    rememberScene(projectDatabase(engine.assets()));
-    offerRecovery(projectDatabase(engine.assets()));
-}
-
-void EditorShell::beginFrame(FrameContext& frame)
-{
-    if (!m_context.playing())
-        m_context.setWorld(frame.world);
-    // Before the panels draw, so they show what was reloaded
-    pollAssets(frame);
-    m_context.selection().prune(m_context.world()->registry());
-    pruneControlSelection();
-    if (m_document.update(std::chrono::steady_clock::now()))
-        autosave(frame);
-}
-
-void EditorShell::endFrame(FrameContext& frame)
-{
-    publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
-    updateWorlds(frame);
-}
-
-void EditorShell::setPanelsDrawing(bool drawing)
-{
-    m_drawing = drawing;
 }
 
 void EditorShell::onShutdown()
@@ -405,8 +294,8 @@ void EditorShell::onShutdown()
     }
     if (m_editSkeletonRequested && !m_editSkeletonFailed)
     {
-        const auto* document = m_context.skeletons().find(*m_editSkeleton);
-        if (m_context.shownSkeleton() != *m_editSkeleton || !document)
+        const auto* document = m_session.context().skeletons().find(*m_editSkeleton);
+        if (m_session.context().shownSkeleton() != *m_editSkeleton || !document)
             log::error("Editor skeleton check failed: the Skeleton panel never showed {}", assets::AssetId{ *m_editSkeleton });
         else
             log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
@@ -429,7 +318,7 @@ void EditorShell::onShutdown()
         log::info("Editor graph check passed: the frame graph was built once, before the first frame");
     else if (m_graphBuilds)
         log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
-    savePreferencesIfChanged();
+    m_session.savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
     {
@@ -441,7 +330,7 @@ void EditorShell::onShutdown()
 
 auto EditorShell::canClose() -> bool
 {
-    return m_document.canClose();
+    return m_session.document().canClose();
 }
 
 void EditorShell::reply(ShellReply& reply) const
@@ -455,7 +344,7 @@ void EditorShell::reply(ShellReply& reply) const
         reply.capture = { .keyboard = m_actions.chordHeld() };
         reply.gameCursor = m_viewport.viewCursor();
     }
-    else if (m_context.playing())
+    else if (m_session.context().playing())
         reply.capture = { .keyboard = true, .mouse = true };
     else
     {
@@ -464,10 +353,10 @@ void EditorShell::reply(ShellReply& reply) const
     }
 
     // In play the visible canvases, the default
-    if (!m_context.playing())
+    if (!m_session.context().playing())
     {
         if (m_viewport.uiMode())
-            reply.shownCanvases = { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_context) };
+            reply.shownCanvases = { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_session.context()) };
         else if (!m_viewport.showsCanvases())
             reply.shownCanvases = { .kind = CanvasFilter::Kind::None };
     }
@@ -480,7 +369,7 @@ void EditorShell::reply(ShellReply& reply) const
 
 void EditorShell::onFrame(FrameContext& frame)
 {
-    beginFrame(frame);
+    m_session.beginFrame(frame);
 
     recordFrameTimes(frame);
 
@@ -495,31 +384,31 @@ void EditorShell::onFrame(FrameContext& frame)
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
         m_editUiFailed = true;
     }
-    endFrame(frame);
+    m_session.endFrame(frame);
     if (m_statisticsCheck)
-        m_statisticsCheck->onFrame(m_context, frame);
+        m_statisticsCheck->onFrame(m_session.context(), frame);
     if (m_graphBuilds)
         m_graphBuilds = frame.presentation.graphBuilds(); // This frame's follow of the views came before
     // --editor-play: the first frame shows edit mode; the next one clicks Play
     if (std::exchange(m_playAfterFirstFrame, false))
         m_clickPlay = true;
     // --editor-stop: once play has run that many frames, the next one clicks Stop
-    if (m_stopAfter && playing() && ++m_playedFrames == *m_stopAfter)
+    if (m_stopAfter && m_session.playing() && ++m_playedFrames == *m_stopAfter)
         m_clickPlay = true;
     updateTitle();
 
     // Not while a value is being dragged: that would write the file every frame
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-        savePreferencesIfChanged();
+        m_session.savePreferencesIfChanged();
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
-    m_viewport.drawShapes(m_context, m_debugLines);
+    m_viewport.drawShapes(m_session.context(), m_debugLines);
     reply(frame.reply);
 }
 
 void EditorShell::onQuitRequested(FrameContext& frame, world::World& world)
 {
-    if (&world == playWorld())
-        stopPlay(frame);
+    if (&world == m_session.playWorld())
+        m_session.stopPlay(frame);
 }
 
 void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
@@ -532,39 +421,39 @@ void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_pas
 void EditorShell::drawUi(FrameContext& frame)
 {
     const ScopeProfiler profiler{ "Editor UI" };
-    setPanelsDrawing(true);
+    m_session.setPanelsDrawing(true);
     updateStyle();
     ImGuizmo::BeginFrame();
 
-    const int tint = m_context.playing() ? pushPlayTint() : 0;
+    const int tint = m_session.context().playing() ? pushPlayTint() : 0;
     beginMainWindow();
     // --editor-fold: on the first frame, once ImGui read the layout file, which keeps the folded state too
     if (std::exchange(m_foldOnFirstFrame, false))
         m_workspace.foldInto(panels::inspector);
     m_workspace.drawDragTooltip(frame); // First, so a drop target's own tooltip replaces it
-    m_actions.handleShortcuts(frame, m_document, m_viewport.givesInputToGame());
-    if (m_context.renameRequested())
+    m_actions.handleShortcuts(frame, m_session.document(), m_viewport.givesInputToGame());
+    if (m_session.context().renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
-    if (m_context.controlRenameRequested())
+    if (m_session.context().controlRenameRequested())
         m_workspace.reveal(panels::uiDocument); // The control's row is there
-    if (m_context.materialRequested())
+    if (m_session.context().materialRequested())
     {
         m_workspace.reveal(panels::material); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::material).c_str());
     }
-    if (m_context.skeletonRequested())
+    if (m_session.context().skeletonRequested())
     {
         m_workspace.reveal(panels::skeleton); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::skeleton).c_str());
     }
-    if (const auto document = m_context.takeUiDocumentRequest(); document && openUiDocument(*document, frame))
+    if (const auto document = m_session.context().takeUiDocumentRequest(); document && m_session.openUiDocument(*document, frame))
     {
         // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
-        m_viewport.enterUiMode(m_context, *document);
+        m_viewport.enterUiMode(m_session.context(), *document);
         m_workspace.reveal(panels::uiDocument);
         ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
     }
-    if (m_context.revealRequested())
+    if (m_session.context().revealRequested())
     {
         m_workspace.reveal(panels::content);     // Out of full viewport, which hides the drawer
         m_workspace.showDrawer(panels::content); // It takes the request when it draws
@@ -575,15 +464,15 @@ void EditorShell::drawUi(FrameContext& frame)
         drawMenuBar(frame);
     m_workspace.drawLayout(frame);
     std::function<void()> bar;
-    if (m_document.recovery())
+    if (m_session.document().recovery())
         bar = [this] { drawRecoveryBar(); };
     std::function<void()> topBar;
     if (full)
         topBar = [this, &frame] { drawFullViewportBar(frame); };
-    m_viewport.draw(m_actions, m_context, frame, bar, topBar);
+    m_viewport.draw(m_actions, m_session.context(), frame, bar, topBar);
     m_workspace.drawOverlays(frame);
-    if (const auto scene = m_context.takeSceneRequest())
-        m_document.request({ .kind = SceneAction::Kind::Open, .scene = *scene });
+    if (const auto scene = m_session.context().takeSceneRequest())
+        m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = *scene });
     if (!m_workspace.fullViewport())
     {
         m_workspace.drawRail();
@@ -595,507 +484,16 @@ void EditorShell::drawUi(FrameContext& frame)
     drawUnsavedPrompt(frame);
     drawFileChangedPrompt(frame);
     // Once the panels and the popups are drawn: these create, replace or destroy the world they show
-    setPanelsDrawing(false);
+    m_session.setPanelsDrawing(false);
     m_actions.runDeferred(frame);
-    runSceneActions(frame);
+    m_session.runSceneActions(frame);
     ImGui::End();
     ImGui::PopStyleColor(tint);
 }
 
-void EditorShell::runSceneActions(FrameContext& frame)
-{
-    // A restore that fails asks to reopen the scene: that runs in the same frame
-    while (auto action = m_document.takeAction())
-        run(*action, frame);
-}
-
-void EditorShell::run(const SceneAction& action, FrameContext& frame)
-{
-    assert(!m_drawing && "A scene action replaces the world while the panels draw: run it from runSceneActions");
-    std::optional<std::uint64_t> opened;
-    std::optional<FileVersion> file;
-    if (action.kind != SceneAction::Kind::Quit)
-        m_hooks.sceneClosing();
-    switch (action.kind)
-    {
-    case SceneAction::Kind::Quit:
-        frame.engine.quit();
-        return;
-    case SceneAction::Kind::Restore:
-        restoreAutosave(action.autosave, frame);
-        return;
-    case SceneAction::Kind::New:
-        stopPlay(frame);
-        frame.engine.newScene();
-        break;
-    case SceneAction::Kind::Open:
-        stopPlay(frame);
-        file = readFileVersion(sceneFile(projectDatabase(frame.assets), assets::AssetId{ action.scene })); // Before the load reads it
-        if (auto loaded = frame.engine.loadScene(assets::AssetId{ action.scene }); loaded)
-        {
-            opened = action.scene;
-            // The editor keeps drawing while its assets arrive; a headless run (a test) renders them from the next frame
-            if (frame.engine.headless())
-                frame.engine.waitForAssets();
-        }
-        else
-            log::warn("Cannot open the scene: {}", describe(loaded.error()));
-        break;
-    }
-    m_document.opened(opened, opened ? file : std::nullopt);
-    rememberScene(projectDatabase(frame.assets));
-    m_hooks.sceneOpened();
-    offerRecovery(projectDatabase(frame.assets));
-}
-
-auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
-{
-    return m_document.scene().transform([](std::uint64_t scene) { return assets::AssetId{ scene }; });
-}
-
-auto EditorShell::currentSceneFile(const assets::AssetDatabase& database) const -> std::filesystem::path
-{
-    return sceneFile(database, currentScene());
-}
-
-void EditorShell::pollAssets(FrameContext& frame)
-{
-    // The reloads run in the background; the last safe point published these
-    const auto published = frame.assets.takeReloaded();
-    applyReloaded(frame, published.resync, published.reloaded);
-
-    // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
-    const auto now = std::chrono::steady_clock::now();
-    if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
-    {
-        m_nextAssetPoll = now + assetPollInterval;
-        frame.assets.beginRescan();
-    }
-    auto finished = frame.assets.finishRescan();
-    if (!finished)
-        return;
-    auto& changes = *finished;
-    if (!changes)
-    {
-        // A broken file stays broken until it is fixed: said once, not twice a second
-        auto message = describe(changes.error());
-        if (message != m_assetPollError)
-            log::warn("Cannot look for changed assets: {}", message);
-        m_assetPollError = std::move(message);
-        return;
-    }
-    m_assetPollError.clear();
-    const bool firstPoll = !std::exchange(m_assetsPolled, true);
-    if (changes->empty())
-        return;
-    m_context.assetsChanged();
-    // The editor's own saves are no change: the database records them (addFile)
-    const auto& database = projectDatabase(frame.assets);
-    const auto scene = currentScene();
-    const auto* entry = scene ? database.find(*scene) : nullptr;
-    if (entry && std::ranges::contains(changes->changed, assets::SourceFile{ .root = entry->root, .path = entry->path }))
-    {
-        // The first poll compares with the scan before Engine::start loaded the scene; onStartup read the file after it
-        if (firstPoll)
-            m_document.fileUnknown();
-        if (m_document.fileChanged(database.absolutePath(*entry)))
-            log::warn("'{}' changed on disk; the editor keeps the scene as it was opened, and Save asks before it overwrites the change", entry->path);
-    }
-    const auto reloaded = frame.assets.reload(*changes);
-    applyReloaded(frame, reloaded.resync, reloaded.reloaded);
-}
-
-void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
-{
-    if (resync)
-    {
-        // Static instances keep the mesh and material objects they read until their static set is read again
-        for (auto* world : { m_context.editWorld(), playWorld() })
-        {
-            if (world)
-                world->registry().invalidateStatic();
-        }
-    }
-    if (reloaded.empty())
-        return;
-    reloadMaterialDocuments(frame, reloaded);
-    reloadSkeletonDocuments(frame, reloaded);
-    reloadUiDocuments(frame, reloaded);
-}
-
-void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
-{
-    const auto& database = projectDatabase(frame.assets);
-    for (const auto material : materials)
-    {
-        auto* document = m_context.materials().find(material.value);
-        if (!document)
-            continue;
-        if (document->dirty())
-        {
-            // The loaded material is the file's now: the edits go back on it
-            if (auto applied = frame.assets.applyMaterialFile(material, document->file()); !applied)
-                log::warn("'{}' changed on disk, and its unsaved edits cannot be applied again: {}", document->path(), describe(applied.error()));
-            else
-                log::warn("'{}' changed on disk; the Material panel keeps its unsaved edits, which Save writes over the change", document->path());
-            continue;
-        }
-        const auto* entry = database.find(material);
-        const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
-        if (!text)
-        {
-            log::warn("'{}' changed on disk and cannot be read again; the Material panel shows it as it was", document->path());
-            continue;
-        }
-        auto file = serialize::parseMaterial(*text);
-        if (!file)
-        {
-            log::warn("'{}' changed on disk and does not parse ({}); the Material panel shows it as it was", document->path(), serialize::describe(file.error()));
-            continue;
-        }
-        document->reload(std::move(*file));
-    }
-}
-
-auto EditorShell::saveMaterials(FrameContext& frame) -> bool
-{
-    const auto& database = projectDatabase(frame.assets);
-    bool saved = true;
-    for (auto* document : m_context.materials().unsaved())
-    {
-        const auto* entry = database.find(assets::AssetId{ document->asset() });
-        if (!entry)
-        {
-            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
-            saved = false;
-            continue;
-        }
-        const auto text = serialize::writeMaterial(document->file());
-        if (!text)
-        {
-            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(text.error()));
-            saved = false;
-            continue;
-        }
-        // The database records the file as written, so the next poll does not reload what the material already shows
-        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
-        {
-            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
-            saved = false;
-            continue;
-        }
-        document->markSaved();
-    }
-    return saved;
-}
-
-void EditorShell::revertMaterials(FrameContext& frame)
-{
-    for (const auto material : m_context.materials().revert())
-    {
-        const auto* document = m_context.materials().find(material);
-        if (auto applied = frame.assets.applyMaterialFile(assets::AssetId{ material }, document->file()); !applied)
-            log::warn("Cannot revert '{}': {}", document->path(), describe(applied.error()));
-    }
-}
-
-void EditorShell::reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons)
-{
-    for (const auto id : skeletons)
-    {
-        auto* document = m_context.skeletons().find(id.value);
-        if (!document)
-            continue;
-        const auto skeleton = frame.assets.request<assets::Skeleton>(id); // Published: its slot is ready or failed
-        if (skeleton.state() != assets::AssetState::Ready)
-        {
-            if (document->markRemoved())
-                log::warn("'{}' no longer has the skeleton {}: its unsaved socket edits are dropped", document->path(), document->key());
-            continue;
-        }
-        document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
-        // Kept edits that match the disk now leave nothing unsaved
-        if (!document->reload(skeleton->sockets) || !document->dirty())
-            continue;
-        // The new skeleton has the sockets on disk: the edits go back on it
-        if (auto set = frame.assets.setSkeletonSockets(id, document->sockets()); !set)
-            log::warn("'{}' changed on disk, and the unsaved socket edits of {} cannot be applied again: {}", document->sidecarName(), document->key(),
-                describe(set.error()));
-        else if (!document->editable())
-            log::warn("'{}' changed on disk and is read-only now ({}): Save cannot write the unsaved socket edits of {}, so undo them or "
-                      "choose Don't Save",
-                document->sidecarName(), document->readOnlyReason(), document->key());
-        else
-            log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
-                document->sidecarName(), document->key());
-    }
-}
-
-auto EditorShell::saveSkeletons(FrameContext& frame) -> bool
-{
-    // One write per sidecar, with the sockets of each of its model's skeletons
-    std::map<std::uint64_t, std::vector<SkeletonDocument*>> byModel;
-    for (auto* document : m_context.skeletons().unsaved())
-        byModel[document->model()].push_back(document);
-    auto* project = frame.assets.projectStore();
-    bool saved = true;
-    for (const auto& [model, documents] : byModel)
-    {
-        const auto name = documents.front()->sidecarName();
-        // Read again: the library may have recorded new parts in it since the skeleton was opened
-        auto sidecar = frame.assets.modelSidecar(assets::AssetId{ model });
-        const auto* entry = project ? project->database().find(assets::AssetId{ model }) : nullptr;
-        if (!sidecar || !entry)
-        {
-            log::warn("Cannot save '{}': {}", name, sidecar ? std::string{ "the model is no longer in the project" } : describe(sidecar.error()));
-            saved = false;
-            continue;
-        }
-        if (!sidecar->keepReason.empty())
-        {
-            log::warn("Cannot save the sockets to '{}': {}", name, sidecar->keepReason);
-            saved = false;
-            continue;
-        }
-        for (const auto* document : documents)
-            document->writeTo(sidecar->sidecar);
-        // A copy: the write moves the database's entries
-        const assets::AssetEntry file = *entry;
-        if (auto written = project->writeSidecar(file, sidecar->sidecar); !written)
-        {
-            log::warn("Cannot save '{}': {}", name, assets::describe(written.error()));
-            saved = false;
-            continue;
-        }
-        for (auto* document : documents)
-            document->markSaved();
-    }
-    return saved;
-}
-
-void EditorShell::revertSkeletons(FrameContext& frame)
-{
-    for (const auto skeleton : m_context.skeletons().revert())
-    {
-        const auto* document = m_context.skeletons().find(skeleton);
-        if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ skeleton }, document->sockets()); !set)
-            log::warn("Cannot revert the sockets of '{}' {}: {}", document->path(), document->key(), describe(set.error()));
-    }
-}
-
-auto EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool
-{
-    auto& documents = m_context.uiDocuments();
-    if (!documents.find(asset))
-    {
-        const log::SubjectScope subject{ log::Subject::asset(asset) };
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(assets::AssetId{ asset });
-        if (!entry || entry->type != serialize::UiDocument::assetType)
-        {
-            log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
-            return false;
-        }
-        const auto text = core::readText(database.absolutePath(*entry));
-        if (!text)
-        {
-            log::warn("Cannot open '{}': the file cannot be read", entry->path);
-            return false;
-        }
-        // Against the game's types, which its controls may be of
-        const auto parsed = serialize::parseUiDocument(*text, frame.types);
-        if (!parsed)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
-            return false;
-        }
-        if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
-            return false;
-        }
-    }
-    m_context.showUiDocument(asset);
-    return true;
-}
-
-void EditorShell::publishUiDocuments(FrameContext& frame)
-{
-    for (auto* document : m_context.uiDocuments().all())
-    {
-        if (!document->unpublished())
-            continue;
-        // Said once per change, not every frame: the canvases keep showing the tree as last published
-        document->markPublished();
-        auto captured = document->capture(frame.types);
-        if (!captured)
-        {
-            log::warn("Cannot show the edits of '{}': {}", document->path(), describe(captured.error()));
-            continue;
-        }
-        (void)frame.assets.fill<serialize::UiDocument>(assets::AssetId{ document->asset() }, std::move(*captured));
-    }
-}
-
-void EditorShell::reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents)
-{
-    for (const auto asset : documents)
-    {
-        auto* document = m_context.uiDocuments().find(asset.value);
-        if (!document)
-            continue;
-        if (document->dirty(frame.types))
-        {
-            // The slot holds the file's document now: the edits go back over it
-            document->markChanged();
-            log::warn("'{}' changed on disk; the UI Document panel keeps its unsaved edits, which Save writes over the change", document->path());
-            continue;
-        }
-        const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
-        if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
-        {
-            log::warn("'{}' changed on disk and cannot be read again; the UI Document panel shows it as it was", document->path());
-            continue;
-        }
-        if (auto done = document->reload(*reloaded.get(), frame.types); !done)
-            log::warn("'{}' changed on disk and cannot be shown ({}); the UI Document panel shows it as it was", document->path(), describe(done.error()));
-    }
-    pruneControlSelection();
-}
-
-auto EditorShell::saveUiDocuments(FrameContext& frame) -> bool
-{
-    const auto& database = projectDatabase(frame.assets);
-    bool saved = true;
-    for (auto* document : m_context.uiDocuments().unsaved(frame.types))
-    {
-        const auto* entry = database.find(assets::AssetId{ document->asset() });
-        if (!entry)
-        {
-            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
-            saved = false;
-            continue;
-        }
-        auto text = document->text(frame.types);
-        if (!text)
-        {
-            log::warn("Cannot save '{}': {}", document->path(), describe(text.error()));
-            saved = false;
-            continue;
-        }
-        // The database records the file as written, so the next poll does not reload what the canvases already show
-        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
-        {
-            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
-            saved = false;
-            continue;
-        }
-        document->markSaved(std::move(*text));
-    }
-    return saved;
-}
-
-void EditorShell::revertUiDocuments(FrameContext& frame)
-{
-    if (auto reverted = m_context.uiDocuments().revert(frame.types); !reverted)
-        log::warn("Cannot revert the UI documents: {}", describe(reverted.error()));
-    pruneControlSelection();
-}
-
-void EditorShell::pruneControlSelection()
-{
-    auto& selection = m_context.controlSelection();
-    if (const auto* document = m_context.uiDocuments().find(selection.document()))
-        selection.prune(document->tree());
-}
-
-void EditorShell::save(FrameContext& frame)
-{
-    // Every file is tried, so one that fails doesn't keep the others unsaved
-    const bool materials = saveMaterials(frame);
-    const bool skeletons = saveSkeletons(frame);
-    const bool documents = saveUiDocuments(frame);
-    if (!materials || !skeletons || !documents)
-    {
-        m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
-        return;
-    }
-    if (m_document.save(currentSceneFile(projectDatabase(frame.assets))))
-        writeScene(frame);
-}
-
-void EditorShell::overwrite(FrameContext& frame)
-{
-    if (m_document.overwrite(currentSceneFile(projectDatabase(frame.assets))))
-        writeScene(frame);
-}
-
-void EditorShell::discardChanges(FrameContext& frame)
-{
-    revertMaterials(frame);   // The loaded materials show their files again
-    revertSkeletons(frame);   // And the loaded skeletons their sockets
-    revertUiDocuments(frame); // And the canvases their documents, once published
-    m_document.discard();
-}
-
-void EditorShell::writeScene(FrameContext& frame)
-{
-    const auto scene = currentScene();
-    const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
-    assert(entry && "SceneDocument asks to write only a scene that has a file");
-    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, scene->value);
-    // The database records the file as written, so the next poll does not take the save for a change
-    const auto written = text ? saveAssetFile(frame.assets, *entry, *text) : std::unexpected{ text.error() };
-    if (!written)
-    {
-        log::warn("Cannot save the scene: {}", describe(written.error()));
-        m_document.saveFailed();
-        return;
-    }
-    m_document.saved(fileVersion(*text));
-    rememberScene(projectDatabase(frame.assets));
-}
-
-auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>
-{
-    const auto path = sceneFilePath(typed);
-    if (!path)
-        return std::unexpected{ path.error() };
-    const auto& database = projectDatabase(frame.assets);
-    const auto file = database.roots().front().path / std::filesystem::path{ std::u8string{ path->begin(), path->end() } };
-    std::error_code error;
-    if (std::filesystem::exists(file, error))
-        return makeError(ErrorCode::FileExists, std::format("'{}' exists already", *path));
-    std::filesystem::create_directories(file.parent_path(), error);
-    if (error)
-        return makeError(ErrorCode::FileFailed, std::format("cannot create the folder of '{}': {}", *path, error.message()));
-    const auto id = assets::AssetId::generate();
-    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, id.value);
-    if (!text)
-        return std::unexpected{ text.error() };
-    const auto created = createAssetFile(frame.assets, *path, *text);
-    if (!created)
-        return std::unexpected{ created.error() };
-    m_document.savedAs(created->value, fileVersion(*text));
-    rememberScene(database);
-    return {};
-}
-
-auto EditorShell::sceneFileName() const -> std::string
-{
-    const auto scene = currentScene();
-    const auto* entry = scene && m_engine ? projectDatabase(m_engine->assets()).find(*scene) : nullptr;
-    return entry ? std::filesystem::path{ entry->path }.filename().string() : std::string{ "Untitled" };
-}
-
-auto EditorShell::sceneName() const -> std::string
-{
-    return std::format("{}{}", sceneFileName(), m_document.unsaved() ? "*" : "");
-}
-
 void EditorShell::updateTitle()
 {
-    auto title = std::format("{} - Aegis Editor", sceneName());
+    auto title = std::format("{} - Aegis Editor", m_session.sceneName());
     if (title == m_title || !m_engine)
         return;
     m_title = std::move(title);
@@ -1117,10 +515,10 @@ void EditorShell::drawFileMenu(FrameContext& frame)
 
 void EditorShell::drawOpenRecentMenu(FrameContext& frame)
 {
-    const auto recent = recentScenes(projectDatabase(frame.assets));
+    const auto recent = m_session.recentScenes(projectDatabase(frame.assets));
     if (!ImGui::BeginMenu("Open Recent", !recent.empty()))
         return;
-    const auto current = currentScene();
+    const auto current = m_session.currentScene();
     std::optional<assets::AssetId> chosen;
     for (const auto& [path, scene] : recent)
     {
@@ -1129,39 +527,7 @@ void EditorShell::drawOpenRecentMenu(FrameContext& frame)
     }
     ImGui::EndMenu();
     if (chosen)
-        m_document.request({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
-}
-
-auto EditorShell::recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>
-{
-    if (m_recent.prune([&database](std::string_view path) { return findProjectScene(database, path).has_value(); }))
-        saveRecentScenes();
-    std::vector<RecentScene> scenes;
-    scenes.reserve(m_recent.paths.size());
-    for (const auto& path : m_recent.paths)
-    {
-        if (const auto scene = findProjectScene(database, path))
-            scenes.push_back({ .path = path, .scene = *scene });
-    }
-    return scenes;
-}
-
-void EditorShell::rememberScene(const assets::AssetDatabase& database)
-{
-    const auto scene = currentScene();
-    const auto* entry = scene ? database.find(*scene) : nullptr;
-    if (!entry || database.roots()[entry->root].readOnly)
-        return;
-    m_recent.add(entry->path);
-    saveRecentScenes();
-}
-
-void EditorShell::saveRecentScenes()
-{
-    if (m_recentFile.empty())
-        return;
-    if (const auto saved = aegis::editor::saveRecentScenes(m_recent, m_recentFile); !saved)
-        log::warn("The recent scenes are not saved: {}", describe(saved.error()));
+        m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
 }
 
 void EditorShell::openPalette(FrameContext& frame, std::string_view query)
@@ -1177,9 +543,9 @@ void EditorShell::openPalette(FrameContext& frame, std::string_view query)
 
 void EditorShell::drawSaveAsPopup(FrameContext& frame)
 {
-    if (m_document.waiting() == SceneDocument::Wait::SaveAs && !ImGui::IsPopupOpen("Save Scene As"))
+    if (m_session.document().waiting() == SceneDocument::Wait::SaveAs && !ImGui::IsPopupOpen("Save Scene As"))
     {
-        const auto scene = currentScene();
+        const auto scene = m_session.currentScene();
         const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
         m_saveAsPath = entry ? entry->path : "scenes/untitled.scene";
         m_fileError.clear();
@@ -1197,7 +563,7 @@ void EditorShell::drawSaveAsPopup(FrameContext& frame)
     bool done = false;
     if (ImGui::Button("Save") || entered)
     {
-        if (auto saved = saveAs(frame, m_saveAsPath); saved)
+        if (auto saved = m_session.saveAs(frame, m_saveAsPath); saved)
             done = true;
         else
             m_fileError = describe(saved.error());
@@ -1205,7 +571,7 @@ void EditorShell::drawSaveAsPopup(FrameContext& frame)
     ImGui::SameLine();
     const bool cancelled = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
     if (cancelled)
-        m_document.cancel(); // A prompt's Save that went through Save As drops its action
+        m_session.document().cancel(); // A prompt's Save that went through Save As drops its action
     if (done || cancelled)
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
@@ -1213,69 +579,69 @@ void EditorShell::drawSaveAsPopup(FrameContext& frame)
 
 void EditorShell::drawUnsavedPrompt(FrameContext& frame)
 {
-    if (m_document.waiting() == SceneDocument::Wait::Prompt && !ImGui::IsPopupOpen("Unsaved Changes"))
+    if (m_session.document().waiting() == SceneDocument::Wait::Prompt && !ImGui::IsPopupOpen("Unsaved Changes"))
         ImGui::OpenPopup("Unsaved Changes");
     if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
     // The files Save writes besides the scene: the material files, the skeletons' sidecars, then the UI documents
     std::string files;
-    for (const auto* document : m_context.materials().unsaved())
+    for (const auto* document : m_session.context().materials().unsaved())
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
     std::set<std::uint64_t> models; // A sidecar once, whichever of its skeletons changed
-    for (const auto* document : m_context.skeletons().unsaved())
+    for (const auto* document : m_session.context().skeletons().unsaved())
     {
         if (models.insert(document->model()).second)
             files += std::format("{}{}", files.empty() ? "" : ", ", document->sidecarName());
     }
-    for (const auto* document : m_context.uiDocuments().unsaved(frame.types))
+    for (const auto* document : m_session.context().uiDocuments().unsaved(frame.types))
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
     if (files.empty())
         ImGui::TextUnformatted("The scene has unsaved changes. Save them first?");
     else
-        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_context.sceneUnsaved() ? "the scene, " : "", files.c_str());
+        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_session.context().sceneUnsaved() ? "the scene, " : "", files.c_str());
     ImGui::Spacing();
     if (ImGui::Button("Save"))
     {
         ImGui::CloseCurrentPopup();
-        save(frame); // Its action runs once saved, maybe through Save As; a failed save drops it
+        m_session.save(frame); // Its action runs once saved, maybe through Save As; a failed save drops it
     }
     ImGui::SameLine();
     if (ImGui::Button("Don't Save"))
     {
         ImGui::CloseCurrentPopup();
-        discardChanges(frame);
+        m_session.discardChanges(frame);
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
     {
         ImGui::CloseCurrentPopup();
-        m_document.cancel();
+        m_session.document().cancel();
     }
     ImGui::EndPopup();
 }
 
 void EditorShell::drawFileChangedPrompt(FrameContext& frame)
 {
-    if (m_document.waiting() == SceneDocument::Wait::FileChanged && !ImGui::IsPopupOpen("Scene Changed on Disk"))
+    if (m_session.document().waiting() == SceneDocument::Wait::FileChanged && !ImGui::IsPopupOpen("Scene Changed on Disk"))
     {
         m_fileError.clear();
         ImGui::OpenPopup("Scene Changed on Disk");
     }
     if (!ImGui::BeginPopupModal("Scene Changed on Disk", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    ImGui::TextUnformatted(fileChangedText(sceneFileName(), m_context.sceneUnsaved()).c_str());
+    ImGui::TextUnformatted(fileChangedText(m_session.sceneFileName(), m_session.context().sceneUnsaved()).c_str());
     if (!m_fileError.empty())
         ImGui::TextColored(theme::error, "%s", m_fileError.c_str());
     ImGui::Spacing();
     if (ImGui::Button("Overwrite"))
     {
         ImGui::CloseCurrentPopup();
-        overwrite(frame);
+        m_session.overwrite(frame);
     }
     ImGui::SameLine();
     if (ImGui::Button("Reload"))
     {
-        if (auto reloading = m_document.reload(currentSceneFile(projectDatabase(frame.assets)), frame.types); reloading)
+        if (auto reloading = m_session.document().reload(m_session.currentSceneFile(projectDatabase(frame.assets)), frame.types); reloading)
             ImGui::CloseCurrentPopup(); // The scene opens once the panels are drawn
         else
             m_fileError = describe(reloading.error());
@@ -1284,81 +650,9 @@ void EditorShell::drawFileChangedPrompt(FrameContext& frame)
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
     {
         ImGui::CloseCurrentPopup();
-        m_document.cancel();
+        m_session.document().cancel();
     }
     ImGui::EndPopup();
-}
-
-void EditorShell::updateWorlds(FrameContext& frame)
-{
-    auto* play = playWorld();
-    if (!play)
-    {
-        frame.update(frame.world, world::UpdateMode::Edit); // Moved entities update and particle emitters preview; nothing else plays
-        return;
-    }
-    // Paused, edits still show (as in the edit world), but nothing plays.
-    frame.update(*play, m_play.shouldUpdate() ? world::UpdateMode::Play : world::UpdateMode::Edit);
-    frame.render(*play);
-}
-
-auto EditorShell::playWorld() const -> world::World*
-{
-    return m_context.playing() ? m_context.world() : nullptr;
-}
-
-void EditorShell::togglePause()
-{
-    if (m_play.state() == PlaySession::State::Paused)
-        m_play.play();
-    else
-        m_play.pause();
-}
-
-void EditorShell::stepPlay()
-{
-    m_play.step();
-}
-
-void EditorShell::startPlay(FrameContext& frame)
-{
-    assert(!m_drawing && "Play creates a world while the panels draw: make its action deferred");
-    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
-    if (m_context.playing())
-        return;
-    // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
-    autosave(frame);
-    frame.engine.beginPlay(); // Before the world is set up: the game's setup may read the game state
-    auto& play = frame.engine.createWorld();
-    if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame.assets)); !copied)
-    {
-        log::warn("Cannot play: {}", describe(copied.error()));
-        frame.engine.destroyWorld(play);
-        return;
-    }
-    // So a script can start the scene again: from its file, as last saved
-    if (auto* changes = play.registry().context<scripting::SceneChanges>())
-        changes->setScene(play, currentScene());
-    m_context.undoStack().seal();
-    m_context.enterPlay(play);
-    m_play.play();
-    m_hooks.playStarted();
-    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
-}
-
-void EditorShell::stopPlay(FrameContext& frame)
-{
-    assert(!m_drawing && "Stop destroys a world while the panels draw: make its action deferred");
-    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
-    auto* play = playWorld();
-    if (!play)
-        return;
-    m_context.exitPlay();
-    frame.engine.destroyWorld(*play);
-    m_play.stop();
-    frame.engine.restoreCursor(); // The game may have hidden it
-    m_hooks.playStopped();
-    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
 }
 
 auto EditorShell::requestEditUi(FrameContext& frame) -> bool
@@ -1372,7 +666,7 @@ auto EditorShell::requestEditUi(FrameContext& frame) -> bool
         return false;
     }
     m_editUiAsset = id->value;
-    m_context.requestOpenUiDocument(id->value);
+    m_session.context().requestOpenUiDocument(id->value);
     return true;
 }
 
@@ -1384,64 +678,25 @@ auto EditorShell::requestEditSkeleton(FrameContext& frame) -> bool
         log::error("Editor skeleton check failed: {} is not a skeleton of the project", assets::AssetId{ *m_editSkeleton });
         return false;
     }
-    m_context.requestOpenSkeleton(*m_editSkeleton);
+    m_session.context().requestOpenSkeleton(*m_editSkeleton);
     return true;
 }
 
 auto EditorShell::uiModeCanvasLaidOut() const -> bool
 {
-    const auto entity = m_viewport.uiModeCanvas(m_context);
+    const auto entity = m_viewport.uiModeCanvas(m_session.context());
     if (!entity)
         return false;
-    const auto* tree = m_context.editWorld()->registry().get<UiCanvas>(entity).tree();
+    const auto* tree = m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree();
     return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
-}
-
-void EditorShell::selectByName(std::string_view name)
-{
-    auto& registry = m_context.world()->registry();
-    // The view runs from the newest entity to the oldest, so its last match is the first one created
-    std::optional<StableId> found;
-    for (const auto handle : registry.view<StableId>())
-    {
-        const world::Entity entity{ handle };
-        if (registry.has<Name>(entity) && registry.get<Name>(entity).name == name)
-            found = registry.get<StableId>(entity);
-    }
-    if (found)
-        m_context.selection().select(*found);
-    else
-        log::warn("--editor-select: no entity is called '{}'", name);
-}
-
-void EditorShell::savePreferencesIfChanged()
-{
-    auto& preferences = m_context.preferences();
-    if (m_preferencesFile.empty() || preferences == m_savedPreferences)
-        return;
-    preferences.clamp();
-    m_savedPreferences = preferences; // Also after a failure: it is reported once, not every frame
-    if (const auto saved = savePreferences(preferences, m_preferencesFile); !saved)
-        log::warn("The editor preferences are not saved: {}", describe(saved.error()));
-}
-
-void EditorShell::autosave(FrameContext& frame)
-{
-    if (auto written = m_document.autosave(frame.types, std::chrono::steady_clock::now()); !written)
-        log::warn("The scene is not autosaved: {}", describe(written.error()));
-}
-
-void EditorShell::offerRecovery(const assets::AssetDatabase& database)
-{
-    m_document.offerRecovery(currentSceneFile(database));
 }
 
 void EditorShell::drawRecoveryBar()
 {
     const auto* zone = std::chrono::current_zone();
-    const auto local = zone->to_local(std::chrono::clock_cast<std::chrono::system_clock>(m_document.recovery()->written));
+    const auto local = zone->to_local(std::chrono::clock_cast<std::chrono::system_clock>(m_session.document().recovery()->written));
     const auto today = std::chrono::floor<std::chrono::days>(zone->to_local(std::chrono::system_clock::now()));
-    const auto label = recoveryLabel(sceneFileName(), std::chrono::floor<std::chrono::seconds>(local), today);
+    const auto label = recoveryLabel(m_session.sceneFileName(), std::chrono::floor<std::chrono::seconds>(local), today);
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(theme::warning, "%s", theme::icons::recovery);
     ImGui::SameLine();
@@ -1450,40 +705,13 @@ void EditorShell::drawRecoveryBar()
     {
         const theme::AccentFillScope fill;
         if (ImGui::Button("Restore"))
-            m_document.restoreRecovery(); // Runs once the panels are drawn (runSceneActions)
+            m_session.document().restoreRecovery(); // Runs once the panels are drawn (runSceneActions)
     }
     ImGui::SetItemTooltip("Open the autosaved changes as the scene, unsaved");
     ImGui::SameLine();
     if (ImGui::Button("Discard"))
-        m_document.discardRecovery();
+        m_session.document().discardRecovery();
     ImGui::SetItemTooltip("Delete the autosave");
-}
-
-void EditorShell::restoreAutosave(const std::filesystem::path& file, FrameContext& frame)
-{
-    assert(!m_drawing && "Restore replaces the world while the panels draw: run it from runSceneActions");
-    const auto text = readAutosave(file);
-    if (!text)
-    {
-        log::warn("Cannot restore the autosave: {}", describe(text.error()));
-        return;
-    }
-    const auto scene = serialize::parseScene(*text, frame.types);
-    if (!scene)
-    {
-        log::warn("Cannot restore the autosave '{}': {}", file.string(), serialize::describe(scene.error()));
-        return;
-    }
-    stopPlay(frame);
-    frame.engine.newScene();
-    if (auto created = serialize::instantiate(frame.world.registry(), frame.types, *scene, resolveAssets(frame.assets)); !created)
-    {
-        // Nothing was created: the scene as its file has it again (runSceneActions reopens it), and the bar with it
-        log::warn("Cannot restore the autosave '{}': {}", file.string(), serialize::describe(created.error()));
-        m_document.restoreFailed();
-        return;
-    }
-    m_document.restored();
 }
 
 void EditorShell::drawStatusBar(FrameContext& frame)
@@ -1535,14 +763,14 @@ void EditorShell::recordFrameTimes(const FrameContext& frame)
     m_passTimes.clear();
     for (const auto& timing : frame.frameGraph.timings())
         m_passTimes.push_back({ .name = timing.name, .gpuMs = timing.gpuMs });
-    m_context.frameTimes().add(frameMs, cpuMs, m_passTimes);
+    m_session.context().frameTimes().add(frameMs, cpuMs, m_passTimes);
 }
 
 auto EditorShell::drawTimings(float right) -> float
 {
     // Rolling averages: the frame's time, the part of it the renderer did not wait for the GPU and the display (the
     // CPU's work), and the frame graph's passes on the GPU
-    const auto& times = m_context.frameTimes();
+    const auto& times = m_session.context().frameTimes();
     const double frameMs = times.average(FrameTime::Frame);
     const double fps = frameMs > 0.0 ? 1000.0 / frameMs : 0.0;
     const std::array slots{
@@ -1602,7 +830,7 @@ void EditorShell::drawPanelButtons()
         // The icon and the name, then each count after its icon in its level's color
         const std::string name{ panel->name() };
         std::vector<LabelPart> parts{ { panel->icon(), text, 0.0f }, { name, text, near } };
-        for (const auto& badge : panel->statusBadges(m_context))
+        for (const auto& badge : panel->statusBadges(m_session.context()))
         {
             const ImU32 color = theme::packed(badge.level == log::Level::Warn ? theme::warning : theme::error);
             parts.push_back({ badge.icon, color, apart });
@@ -1611,7 +839,7 @@ void EditorShell::drawPanelButtons()
         if (labelButton(name.c_str(), parts, m_workspace.drawers().isShown(name)))
             m_workspace.toggleDrawer(name);
         const auto action = m_actions.tooltip(panel->toggleAction());
-        const auto more = panel->statusTooltip(m_context);
+        const auto more = panel->statusTooltip(m_session.context());
         const auto tooltip = more.empty() ? action : std::format("{}\n{}", action, more);
         ImGui::SetItemTooltip("%s", tooltip.c_str());
     }
@@ -1667,12 +895,12 @@ void EditorShell::drawKeyHints(const std::vector<KeyHint>& hints, float left, fl
 
 auto EditorShell::selectionLabel() const -> std::string
 {
-    const auto entity = m_context.selectedEntity();
+    const auto entity = m_session.context().selectedEntity();
     if (!entity)
         return "No selection";
-    auto& registry = m_context.world()->registry();
+    auto& registry = m_session.context().world()->registry();
     std::string label = registry.has<Name>(entity) ? registry.get<Name>(entity).name : "Entity";
-    if (const auto count = m_context.selection().ids().size(); count > 1)
+    if (const auto count = m_session.context().selection().ids().size(); count > 1)
         label += std::format(" and {} more", count - 1);
     return label;
 }
@@ -1682,11 +910,11 @@ void EditorShell::buildActions()
     const auto chord = [](Key key, bool ctrl = true, bool shift = false, bool alt = false) { return Chord{ .key = key, .ctrl = ctrl, .shift = shift, .alt = alt }; };
     // The entity actions act on the entities only while the inspector shows them: with controls inspected, Delete or
     // Duplicate would reach entities out of view
-    const auto hasSelection = [this] { return m_context.inspected() == Inspected::Entities && static_cast<bool>(m_context.selectedEntity()); };
+    const auto hasSelection = [this] { return m_session.context().inspected() == Inspected::Entities && static_cast<bool>(m_session.context().selectedEntity()); };
     // Delete, Duplicate and Rename act on the selected controls while the inspector shows them: one action per chord, so
     // neither the Hierarchy nor the UI Document panel takes the other's shortcuts
-    const auto controlsInspected = [this] { return m_context.inspected() == Inspected::Controls; };
-    const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_context).empty(); };
+    const auto controlsInspected = [this] { return m_session.context().inspected() == Inspected::Controls; };
+    const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_session.context()).empty(); };
 
     m_actions.add({ .id = "file.new",
         .label = "New",
@@ -1694,27 +922,27 @@ void EditorShell::buildActions()
         .chord = chord(Key::N),
         .deferred = true,
         .whileTyping = true,
-        .run = [this](FrameContext&) { m_document.request({ .kind = SceneAction::Kind::New }); } });
+        .run = [this](FrameContext&) { m_session.document().request({ .kind = SceneAction::Kind::New }); } });
     // The command palette's scenes
     m_actions.add({ .id = "file.open", .label = "Open...", .icon = theme::icons::openScene, .chord = chord(Key::O), .whileTyping = true, .run = [this](FrameContext& frame) { openPalette(frame, ":"); } });
-    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .whileTyping = true, .run = [this](FrameContext& frame) { save(frame); } });
-    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .whileTyping = true, .run = [this](FrameContext&) { m_document.requestSaveAs(); } });
+    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .whileTyping = true, .run = [this](FrameContext& frame) { m_session.save(frame); } });
+    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .whileTyping = true, .run = [this](FrameContext&) { m_session.document().requestSaveAs(); } });
 
     m_actions.add({ .id = "edit.undo",
         .label = "Undo",
         .icon = theme::icons::undo,
         .chord = chord(Key::Z),
         .repeats = true,
-        .enabled = [this] { return m_context.undoStack().canUndo(); },
-        .run = [this](FrameContext&) { undoEdit(m_context); } });
+        .enabled = [this] { return m_session.context().undoStack().canUndo(); },
+        .run = [this](FrameContext&) { undoEdit(m_session.context()); } });
     m_actions.add({ .id = "edit.redo",
         .label = "Redo",
         .icon = theme::icons::redo,
         .chord = chord(Key::Y),
         .alternate = chord(Key::Z, true, true),
         .repeats = true,
-        .enabled = [this] { return m_context.undoStack().canRedo(); },
-        .run = [this](FrameContext&) { redoEdit(m_context); } });
+        .enabled = [this] { return m_session.context().undoStack().canRedo(); },
+        .run = [this](FrameContext&) { redoEdit(m_session.context()); } });
     // The system clipboard holds copied entities as subtrees text, so they paste into another scene or editor
     m_actions.add({ .id = "edit.copy",
         .label = "Copy",
@@ -1722,7 +950,7 @@ void EditorShell::buildActions()
         .chord = chord(Key::C),
         .enabled = hasSelection,
         .run = [this](FrameContext&) {
-            if (const auto text = editSelection(m_context, "copy", copySelected); !text.empty())
+            if (const auto text = editSelection(m_session.context(), "copy", copySelected); !text.empty())
                 ImGui::SetClipboardText(text.c_str());
         } });
     m_actions.add({ .id = "edit.cut",
@@ -1731,7 +959,7 @@ void EditorShell::buildActions()
         .chord = chord(Key::X),
         .enabled = hasSelection,
         .run = [this](FrameContext&) {
-            if (const auto text = editSelection(m_context, "cut", cutSelected); !text.empty())
+            if (const auto text = editSelection(m_session.context(), "cut", cutSelected); !text.empty())
                 ImGui::SetClipboardText(text.c_str());
         } });
     m_actions.add({ .id = "edit.paste",
@@ -1741,7 +969,7 @@ void EditorShell::buildActions()
         .enabled = [this] { return clipboardHoldsSubtrees(); },
         .run = [this](FrameContext&) {
             const char* text = ImGui::GetClipboardText();
-            editSelection(m_context, "paste", [text](EditorContext& editor) { return pasteText(editor, text ? text : ""); }); } });
+            editSelection(m_session.context(), "paste", [text](EditorContext& editor) { return pasteText(editor, text ? text : ""); }); } });
     m_actions.add({ .id = "edit.duplicate",
         .label = "Duplicate",
         .icon = theme::icons::duplicate,
@@ -1749,9 +977,9 @@ void EditorShell::buildActions()
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
         .run = [this, controlsInspected](FrameContext&) {
             if (controlsInspected())
-                duplicateSelectedControls(m_context);
+                duplicateSelectedControls(m_session.context());
             else
-                editSelection(m_context, "duplicate", duplicateSelected); } });
+                editSelection(m_session.context(), "duplicate", duplicateSelected); } });
     m_actions.add({ .id = "edit.delete",
         .label = "Delete",
         .icon = theme::icons::destroy,
@@ -1759,27 +987,27 @@ void EditorShell::buildActions()
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
         .run = [this, controlsInspected](FrameContext&) {
             if (controlsInspected())
-                deleteSelectedControls(m_context);
+                deleteSelectedControls(m_session.context());
             else
-                editSelection(m_context, "delete", destroySelected); } });
+                editSelection(m_session.context(), "delete", destroySelected); } });
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
-        .enabled = [this] { return m_context.inspected() == Inspected::Entities && canUnpackSelected(m_context); },
-        .run = [this](FrameContext&) { editSelection(m_context, "unpack", unpackSelected); } });
+        .enabled = [this] { return m_session.context().inspected() == Inspected::Entities && canUnpackSelected(m_session.context()); },
+        .run = [this](FrameContext&) { editSelection(m_session.context(), "unpack", unpackSelected); } });
     m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .icon = theme::icons::preferences, .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
     m_actions.add({ .id = "edit.rename",
         .label = "Rename",
         .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
-        .enabled = [this, hasSelection, controlsInspected] { return hasSelection() || (controlsInspected() && m_context.controlSelection().controls().size() == 1); },
-        .run = [this, controlsInspected](FrameContext&) { controlsInspected() ? m_context.requestControlRename() : m_context.requestRename(); } });
+        .enabled = [this, hasSelection, controlsInspected] { return hasSelection() || (controlsInspected() && m_session.context().controlSelection().controls().size() == 1); },
+        .run = [this, controlsInspected](FrameContext&) { controlsInspected() ? m_session.context().requestControlRename() : m_session.context().requestRename(); } });
     m_actions.add({ .id = "edit.focus",
         .label = "Focus",
         .icon = theme::icons::focus,
         .chord = chord(Key::F, false),
         .enabled = hasSelection,
-        .run = [this](FrameContext&) { m_context.requestFocus(); } });
+        .run = [this](FrameContext&) { m_session.context().requestFocus(); } });
 
     // The drawer panels' toggle actions, each named after its panel
     const std::array<std::pair<std::string_view, Chord>, 2> drawerChords{ { { "view.content", chord(Key::Space) }, { "view.console", chord(Key::Space, true, true) } } };
@@ -1810,33 +1038,33 @@ void EditorShell::buildActions()
         .deferred = true,
         .whileTyping = true,
         .run = [this](FrameContext& frame) {
-            if (playing())
+            if (m_session.playing())
             {
-                stopPlay(frame);
+                m_session.stopPlay(frame);
                 return;
             }
             // An edit still being dragged ends here, so the autosave on entering play holds it
-            m_viewport.endGizmoDrag(m_context);
-            startPlay(frame); } });
+            m_viewport.endGizmoDrag(m_session.context());
+            m_session.startPlay(frame); } });
     m_actions.add({ .id = "play.pause",
         .label = "Pause",
         .icon = theme::icons::pause,
         .chord = chord(Key::P, true, true),
         .whileTyping = true,
-        .enabled = [this] { return playing(); },
-        .run = [this](FrameContext&) { togglePause(); } });
+        .enabled = [this] { return m_session.playing(); },
+        .run = [this](FrameContext&) { m_session.togglePause(); } });
     m_actions.add({ .id = "play.step",
         .label = "Step",
         .icon = theme::icons::step,
         .chord = chord(Key::P, true, false, true),
-        .enabled = [this] { return playState() == PlaySession::State::Paused; },
-        .run = [this](FrameContext&) { stepPlay(); } });
+        .enabled = [this] { return m_session.playState() == PlaySession::State::Paused; },
+        .run = [this](FrameContext&) { m_session.stepPlay(); } });
     m_actions.add({ .id = "play.release",
         .label = "Release Input",
         .icon = theme::icons::releaseInput,
         .chord = chord(Key::F1, false, true),
         .whileTyping = true,
-        .enabled = [this] { return playing(); },
+        .enabled = [this] { return m_session.playing(); },
         .run = [this](FrameContext& frame) {
             m_viewport.releaseInput();
             frame.engine.restoreCursor(); } });
@@ -1845,7 +1073,7 @@ void EditorShell::buildActions()
 void EditorShell::updateStyle()
 {
     const float contentScale = m_engine->contentScale();
-    const float uiScale = m_context.preferences().uiScale;
+    const float uiScale = m_session.context().preferences().uiScale;
     if (contentScale == m_contentScale && uiScale == m_uiScale)
         return;
     m_contentScale = contentScale;
@@ -1893,8 +1121,8 @@ void EditorShell::drawMenuBar(FrameContext& frame)
 
     if (ImGui::BeginMenu("Edit"))
     {
-        m_actions.menuItem("edit.undo", frame, editLabel("Undo", m_context.undoStack().nextUndo(), m_context.undoStack().nextUndoTitle()));
-        m_actions.menuItem("edit.redo", frame, editLabel("Redo", m_context.undoStack().nextRedo(), m_context.undoStack().nextRedoTitle()));
+        m_actions.menuItem("edit.undo", frame, editLabel("Undo", m_session.context().undoStack().nextUndo(), m_session.context().undoStack().nextUndoTitle()));
+        m_actions.menuItem("edit.redo", frame, editLabel("Redo", m_session.context().undoStack().nextRedo(), m_session.context().undoStack().nextRedoTitle()));
         ImGui::Separator();
         m_actions.menuItem("edit.cut", frame);
         m_actions.menuItem("edit.copy", frame);
@@ -1910,7 +1138,7 @@ void EditorShell::drawMenuBar(FrameContext& frame)
 
     if (ImGui::BeginMenu("Entity"))
     {
-        drawCreateMenu(m_context, frame);
+        drawCreateMenu(m_session.context(), frame);
         ImGui::Separator();
         m_actions.menuItem("edit.focus", frame);
         ImGui::EndMenu();
@@ -1918,7 +1146,7 @@ void EditorShell::drawMenuBar(FrameContext& frame)
 
     if (ImGui::BeginMenu("Play"))
     {
-        const auto state = playState();
+        const auto state = m_session.playState();
         m_actions.menuItem("play.toggle", frame, state == PlaySession::State::Stopped ? "Play" : "Stop");
         m_actions.menuItem("play.pause", frame, state == PlaySession::State::Paused ? "Resume" : "Pause");
         m_actions.menuItem("play.step", frame);
@@ -2008,12 +1236,12 @@ auto EditorShell::editLabel(std::string_view verb, std::span<const Edit> edits, 
 {
     if (edits.empty())
         return std::string{ verb };
-    return std::format("{} {}", verb, entryTitle(edits, title, m_context.world()->registry()));
+    return std::format("{} {}", verb, entryTitle(edits, title, m_session.context().world()->registry()));
 }
 
 void EditorShell::drawSceneName(FrameContext& frame)
 {
-    const auto name = sceneName();
+    const auto name = m_session.sceneName();
     const auto& style = ImGui::GetStyle();
     const float right = ImGui::GetWindowWidth() - style.WindowPadding.x;
     const char* fold = m_workspace.folded() ? theme::icons::unfoldColumn : theme::icons::foldColumn;
@@ -2049,7 +1277,7 @@ void EditorShell::drawPlayControls(FrameContext& frame)
 {
     // The three buttons centered on the bar; the play state's label hangs off their right
     const auto& style = ImGui::GetStyle();
-    const char* toggle = playState() == PlaySession::State::Stopped ? theme::icons::play : theme::icons::stop;
+    const char* toggle = m_session.playState() == PlaySession::State::Stopped ? theme::icons::play : theme::icons::stop;
     float width = 6.0f * style.FramePadding.x + 2.0f * style.ItemSpacing.x;
     for (const char* icon : { toggle, theme::icons::pause, theme::icons::step })
         width += ImGui::CalcTextSize(icon).x;
@@ -2059,7 +1287,7 @@ void EditorShell::drawPlayControls(FrameContext& frame)
 
 void EditorShell::drawPlayButtons(FrameContext& frame)
 {
-    const auto state = playState();
+    const auto state = m_session.playState();
 
     // A small icon button that shows its action's name and shortcut; 'lit' colors the icon, 'filled' fills the button
     // with the play color instead.
@@ -2093,7 +1321,7 @@ void EditorShell::drawPlayButtons(FrameContext& frame)
     if (button(active ? theme::icons::stop : theme::icons::play, "play", "play.toggle", false, theme::text, active) || scripted)
         run("play.toggle");
     ImGui::SameLine(); // A menu bar lays its items out in a row by itself; full viewport's top bar doesn't
-    ImGui::BeginDisabled(!playing());
+    ImGui::BeginDisabled(!m_session.playing());
     if (button(theme::icons::pause, "pause", "play.pause", state == PlaySession::State::Paused, theme::accentHover))
         run("play.pause");
     ImGui::EndDisabled();
