@@ -128,7 +128,8 @@ shell before the game's `onStartup`. `Shell`, `GameShell`, `ShellReply` and `Fra
 `aegis.engine`, next to `Engine` (`aegis/engine/engine.cppm`).
 
 `Engine` itself creates the services, starts the game and runs the frame's steps in order. Three parts of its
-own do the rest, and neither a shell nor a game sees them; `Engine`'s functions for their jobs forward to them:
+own hold the input, the player's data and the worlds, and neither a shell nor a game sees them; `Engine`'s
+functions for their jobs forward to them:
 
 - `InputRouter` (`aegis/engine/input_router.cppm`): the one input the game reads, the window's or the headless
   one, and who gets it each frame (the shell's capture, the canvases, then the scripts).

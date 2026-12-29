@@ -106,7 +106,8 @@ public:
     ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
     ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
     ///        With 'waitForAssets' (AppDesc::waitForStartupAssets) it waits for the assets of each scene that loaded.
-    /// @return Whether it waited for assets: the next frame's prepare then waits for its pipelines.
+    /// @return Whether it waited for assets: the prepare that follows in the same frame then waits for its pipelines
+    ///         (Engine::runShell sets m_waitForPipelines).
     auto runSceneRequests(std::span<world::World* const> quitting, bool waitForAssets) -> bool;
     /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
     ///        with a SaveGameFinished in its world.
@@ -138,7 +139,9 @@ private:
     std::unique_ptr<scripting::SaveGames> m_saveGames; // What scripts save and load through: every world's registry context
     scripting::SceneChanges m_sceneChanges;            // What scripts change scenes and quit through: every world's registry context
     std::function<void(world::World&)> m_worldSetup;   // The game's systems
-    // The worlds last, so they go first: their entities hold assets and their registries point at the three above
+    // The worlds last, so they go first: their entities hold assets and their registries point at the spawner, the
+    // save games and the scene changes above. What else they point at (the input, the audio, the PlayerStore) is
+    // Engine's and outlives the host.
     Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
 };
 }
