@@ -6,6 +6,16 @@ import aegis.math;
 
 namespace aegis::render_passes
 {
+namespace
+{
+// Whether the view 'view' shades its point and spot lights by cluster this frame: LightCullingPass fills the clusters
+// and detail::packLighting hands them to the shader in exactly these cases, so no cluster is read unwritten.
+auto shadesByCluster(const FrameScene& scene, std::uint32_t view, std::uint32_t lightCapacity, bool clusteredLights) -> bool
+{
+    return clusteredLights && scene.camera(view) && detail::shadedLightCount(scene, lightCapacity) > 0;
+}
+}
+
 // Light update ---------------------------------------------------------------------------------------
 
 LightUpdatePass::LightUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
@@ -200,13 +210,12 @@ auto LightCullingPass::createResources(render_graph::ResourcePool& pool) -> std:
 
 auto LightCullingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // The lighting pass shades by cluster in the same cases (detail::packLighting), so no cluster is read unwritten.
     const auto& scene = m_scene.current();
-    const auto camera = scene.camera(m_view);
-    const auto lightCount = detail::shadedLightCount(scene, static_cast<std::uint32_t>(pool.bufferSize(m_lights) / sizeof(LightData)));
-    if (!m_settings.clusteredLights || !camera || lightCount == 0)
+    const auto lightCapacity = static_cast<std::uint32_t>(pool.bufferSize(m_lights) / sizeof(LightData));
+    if (!shadesByCluster(scene, m_view, lightCapacity, m_settings.clusteredLights))
         return;
 
+    const auto camera = scene.camera(m_view);
     const auto range = detail::clusterDepthRange(camera->projection);
     const auto& cmd = frameInfo.cmd;
     cmd.bindPipeline(*m_pipeline);
@@ -216,7 +225,7 @@ auto LightCullingPass::execute(render_graph::ResourcePool& pool, const render_gr
         .lights = pool.bufferAddress(m_lights),
         .clusters = pool.bufferAddress(m_clusters),
         .indices = pool.bufferAddress(m_indices),
-        .lightCount = lightCount,
+        .lightCount = detail::shadedLightCount(scene, lightCapacity),
         .near = range.x,
         .far = range.y,
     });
@@ -354,7 +363,7 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
         // The cascades split along the camera's axis, and the clusters slice along it.
         uniforms.cameraPosition = math::Float4{ camera->position, 1.0f };
         uniforms.cameraForward = math::Float4{ -math::Float3{ camera->view.row(2) }, 0.0f };
-        if (clusters && pointCount + spotCount > 0)
+        if (shadesByCluster(scene, view, lightCapacity, clusters.has_value()))
         {
             const auto range = clusterDepthRange(camera->projection);
             uniforms.lightClusters = clusters->clusters;
