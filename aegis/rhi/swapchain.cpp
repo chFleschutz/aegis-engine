@@ -1,6 +1,3 @@
-module;
-#include "GLFW/glfw3.h"
-
 module aegis.rhi;
 import std;
 import :swapchain;
