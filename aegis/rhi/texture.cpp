@@ -6,9 +6,11 @@ import aegis.rhi.types;
 
 namespace aegis::rhi
 {
-auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<Texture, Error>
+namespace
 {
-    auto image = device.createImage(Image::Desc{
+auto imageDesc(const Texture::Desc& desc) -> Image::Desc
+{
+    return {
         .name = desc.name,
         .type = desc.type,
         .extent = desc.extent,
@@ -16,24 +18,34 @@ auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<T
         .usage = desc.usage,
         .mipLevels = desc.mipLevels,
         .arrayLayers = desc.arrayLayers,
-    });
+    };
+}
+
+// 'mipLevels' is the image's resolved mip count: desc.mipLevels may be the fullMipChain sentinel. The usage is what
+// makes Device write the view's bindless descriptors; without it the texture is invisible to shaders.
+auto viewDesc(const Texture::Desc& desc, std::uint32_t mipLevels) -> ImageView::Desc
+{
+    return {
+        .name = desc.name,
+        .type = desc.viewType,
+        .range = ImageView::Range{
+            .baseMipLevel = 0,
+            .mipLevelCount = mipLevels,
+            .baseArrayLayer = 0,
+            .arrayLayerCount = desc.arrayLayers,
+        },
+        .usage = desc.usage,
+    };
+}
+}
+
+auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<Texture, Error>
+{
+    auto image = device.createImage(imageDesc(desc));
     if (!image)
         return std::unexpected{ image.error() };
 
-    // The resolved mip count: desc.mipLevels may be the fullMipChain sentinel. The usage is what makes
-    // Device write the view's bindless descriptors; without it the texture is invisible to shaders.
-    auto view = device.createImageView(*image,
-        ImageView::Desc{
-            .name = desc.name,
-            .type = desc.viewType,
-            .range = ImageView::Range{
-                .baseMipLevel = 0,
-                .mipLevelCount = device.get(*image).mipLevels(),
-                .baseArrayLayer = 0,
-                .arrayLayerCount = desc.arrayLayers,
-            },
-            .usage = desc.usage,
-        });
+    auto view = device.createImageView(*image, viewDesc(desc, device.get(*image).mipLevels()));
     if (!view)
         return std::unexpected{ view.error() };
 
@@ -42,30 +54,11 @@ auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<T
 
 auto recreateTexture(Device& device, const Texture& texture, const Texture::Desc& desc) -> std::expected<void, Error>
 {
-    auto image = device.replace(texture.image,
-        Image::Desc{
-            .name = desc.name,
-            .type = desc.type,
-            .extent = desc.extent,
-            .format = desc.format,
-            .usage = desc.usage,
-            .mipLevels = desc.mipLevels,
-            .arrayLayers = desc.arrayLayers,
-        });
+    auto image = device.replace(texture.image, imageDesc(desc));
     if (!image)
         return std::unexpected{ image.error() };
 
-    auto view = device.replace(texture.view,
-        *image,
-        ImageView::Desc{
-            .name = desc.name,
-            .type = desc.viewType,
-            .range = ImageView::Range{
-                .mipLevelCount = device.get(*image).mipLevels(),
-                .arrayLayerCount = desc.arrayLayers,
-            },
-            .usage = desc.usage,
-        });
+    auto view = device.replace(texture.view, *image, viewDesc(desc, device.get(*image).mipLevels()));
     if (!view)
         return std::unexpected{ view.error() };
     return {};
