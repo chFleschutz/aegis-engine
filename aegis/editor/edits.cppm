@@ -11,14 +11,11 @@ import aegis.world;
 // the edit history's steps.
 namespace aegis::editor
 {
-/// @brief Resolves the asset references of a component or field just written, through the frame's asset library: the
-///        PrepareField of the edits, the play copy and the scenes the editor instantiates.
-[[nodiscard]] auto resolveAssets(FrameContext& frame) -> PrepareField;
+/// @brief Resolves the asset references of a component or field just written, through 'assets' (kept by reference): the
+///        PrepareField of the edits (EditorContext::setAssetHooks), the play copy and the scenes the editor instantiates.
+[[nodiscard]] auto resolveAssets(AssetLibrary& assets) -> PrepareField;
 
-/// @brief The world the panels show (the edit world, or the play world while playing) as the edits see it; the asset library resolves the references of written components.
-///        Material edits change the context's material files and their loaded materials (AssetLibrary::applyMaterialFile);
-///        socket edits the context's skeletons and their loaded skeletons (AssetLibrary::setSkeletonSockets); control
-///        edits change the context's UI documents, which the shell publishes to their asset slots.
+/// @brief EditorContext::edits.
 [[nodiscard]] auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld;
 
 /// @brief Why the sockets of 'document' can't be edited in the editor (SkeletonDocument::readOnlyReason): the engine

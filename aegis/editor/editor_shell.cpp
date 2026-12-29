@@ -235,6 +235,22 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     }
     m_engine = &engine;
     m_context.setTypes(engine.types()); // The UI documents' unsaved changes are compared through them
+    // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
+    // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
+    // documents, which publishUiDocuments gives to their asset slots
+    auto& library = engine.assets();
+    m_context.setAssetHooks(
+        resolveAssets(library),
+        [&library](const MaterialDocument& document) -> std::expected<void, Error> {
+            if (auto applied = library.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
+                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
+            return {};
+        },
+        [&library](const SkeletonDocument& document) -> std::expected<void, Error> {
+            if (auto set = library.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
+                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
+            return {};
+        });
     theme::loadFonts(paths::content() / "fonts");
     // A drag in a window's body is the viewport's (orbit, gizmo), not a window move
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
@@ -1214,7 +1230,7 @@ void EditorShell::startPlay(FrameContext& frame)
     autosave(frame);
     frame.engine.beginPlay(); // Before the world is set up: the game's setup may read the game state
     auto& play = frame.engine.createWorld();
-    if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame)); !copied)
+    if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame.assets)); !copied)
     {
         log::warn("Cannot play: {}", describe(copied.error()));
         frame.engine.destroyWorld(play);
@@ -1364,7 +1380,7 @@ void EditorShell::restoreAutosave(const std::filesystem::path& file, FrameContex
     }
     stopPlay(frame);
     frame.engine.newScene();
-    if (auto created = serialize::instantiate(frame.world.registry(), frame.types, *scene, resolveAssets(frame)); !created)
+    if (auto created = serialize::instantiate(frame.world.registry(), frame.types, *scene, resolveAssets(frame.assets)); !created)
     {
         // Nothing was created: the scene as its file has it again (runSceneActions reopens it), and the bar with it
         log::warn("Cannot restore the autosave '{}': {}", file.string(), serialize::describe(created.error()));

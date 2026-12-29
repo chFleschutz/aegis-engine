@@ -56,32 +56,14 @@ auto step(EditSide side, EditorContext& editor, FrameContext& frame) -> bool
 }
 }
 
-auto resolveAssets(FrameContext& frame) -> PrepareField
+auto resolveAssets(AssetLibrary& assets) -> PrepareField
 {
-    return [&frame](const reflect::TypeInfo& type, void* object) { frame.assets.resolve(type, object); };
+    return [&assets](const reflect::TypeInfo& type, void* object) { assets.resolve(type, object); };
 }
 
-auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld
+auto editWorld(EditorContext& editor, FrameContext&) -> EditWorld
 {
-    return EditWorld{
-        .types = frame.types,
-        .registry = editor.world()->registry(),
-        .prepare = resolveAssets(frame),
-        .materials = &editor.materials(),
-        .applyMaterial = [&frame](const MaterialDocument& document) -> std::expected<void, Error> {
-            if (auto applied = frame.assets.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
-                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
-            return {};
-        },
-        .uiDocuments = &editor.uiDocuments(),
-        .skeletons = &editor.skeletons(),
-        .applySockets = [&frame](const SkeletonDocument& document) -> std::expected<void, Error> {
-            if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
-                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
-            return {};
-        },
-        .scene = editor.scene().value_or(0),
-    };
+    return editor.edits();
 }
 
 auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string
