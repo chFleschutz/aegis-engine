@@ -12,6 +12,7 @@ import aegis.particles;
 import aegis.paths;
 import aegis.physics;
 import aegis.project_file;
+import aegis.render_bridge;
 import aegis.render_passes;
 import aegis.scripting;
 import aegis.ui;

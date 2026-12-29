@@ -8,7 +8,6 @@ export import aegis.game;
 import aegis.serialize;
 import aegis.platform;
 import aegis.project_file;
-import aegis.render_bridge;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.renderer;
