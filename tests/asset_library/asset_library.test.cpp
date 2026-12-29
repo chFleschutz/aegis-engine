@@ -27,11 +27,14 @@ using assets::AssetId;
 using assets::AssetRef;
 using assets::AssetState;
 
-// A library on the development store of 'sources', as the engine's launcher gives it
-auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {})
-    -> std::expected<AssetLibrary, AssetLibraryError>
+auto componentTypes() -> const reflect::TypeRegistry&;
+
+// A library on the development store of 'sources', as the engine's launcher gives it, that reads its scenes against
+// 'types'
+auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {},
+    const reflect::TypeRegistry& types = componentTypes()) -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    return openProjectStore(sources, &assets::importer()).and_then([jobs, &desc](auto store) { return AssetLibrary::create(std::move(store), jobs, desc); });
+    return openProjectStore(sources, &assets::importer()).and_then([&](auto store) { return AssetLibrary::create(std::move(store), types, jobs, desc); });
 }
 
 constexpr AssetId levelId{ 0x00000000000000a1 };
@@ -257,10 +260,11 @@ public:
         return { .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = {} };
     }
 
-    // A library of the project; with 'jobs', requests load in the background
-    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {}) const -> AssetLibrary
+    // A library of the project that reads its scenes against 'types'; with 'jobs', requests load in the background
+    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {}, const reflect::TypeRegistry& types = componentTypes()) const
+        -> AssetLibrary
     {
-        auto library = createLibrary(sources(), jobs, desc);
+        auto library = createLibrary(sources(), jobs, desc, types);
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }
@@ -427,14 +431,14 @@ TEST_SUITE("AssetLibrary::create")
 
     TEST_CASE("a library on another store finds and loads its assets through it, with no development store")
     {
-        auto library = AssetLibrary::create(memoryStore());
+        auto library = AssetLibrary::create(memoryStore(), componentTypes());
         REQUIRE(library);
         CHECK_FALSE(library->projectStore());
         CHECK(library->find("sounds/tone.wav") == toneId);
         CHECK(library->store().find(propId)->path == "scenes/prop.scene");
 
         world::World world;
-        const auto holder = library->instantiateScene(world, componentTypes(), propId, world::Entity{});
+        const auto holder = library->instantiateScene(world, propId, world::Entity{});
         REQUIRE(holder);
         CHECK(world.registry().get<Name>(*holder).name == "prop");
         CHECK(world.registry().find(StableId{ serialize::deriveEntityId(stableId(world.registry(), *holder), 2) }));
@@ -447,7 +451,7 @@ TEST_SUITE("AssetLibrary::create")
 
     TEST_CASE("a library on another store neither rescans, adds files nor reloads")
     {
-        auto library = AssetLibrary::create(memoryStore());
+        auto library = AssetLibrary::create(memoryStore(), componentTypes());
         REQUIRE(library);
         const auto rescanned = library->rescan();
         REQUIRE_FALSE(rescanned);
@@ -556,7 +560,7 @@ TEST_SUITE("AssetLibrary::load")
         store->add({ .id = musicId, .path = "sounds/music.wav", .type = audioType, .settings = { .streamed = true } }, toneWav());
         store->add({ .id = toneId, .path = "sounds/tone.wav", .type = audioType }, toneWav());
         store->add({ .id = junkId, .path = "sounds/junk.wav", .type = audioType, .settings = { .streamed = true } }, "not audio");
-        auto library = AssetLibrary::create(std::move(store));
+        auto library = AssetLibrary::create(std::move(store), componentTypes());
         REQUIRE(library);
 
         const auto music = library->loadAudioClip(musicId);
@@ -898,7 +902,7 @@ TEST_SUITE("AssetLibrary::load")
         project.writeCube();
         auto library = project.library();
         MeshCollider component{ .mesh = AssetRef<assets::CollisionMesh>{ cubeMeshId } };
-        library.resolve(*type, &component, types);
+        library.resolve(*type, &component);
         REQUIRE(component.mesh.state() == AssetState::Ready);
         CHECK(component.mesh->indices.size() == 36);
     }
@@ -1057,7 +1061,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         writeLevel(project);
         auto library = project.library();
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), levelId));
+        REQUIRE(library.instantiateScene(world, levelId));
 
         auto& registry = world.registry();
         // Three of the level, and the prop's two under the holder
@@ -1095,7 +1099,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
                                }));
         auto library = project.library();
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+        REQUIRE(library.instantiateScene(world, sceneId));
 
         auto& registry = world.registry();
         const auto& clip = registry.get<audio::AudioSource>(registry.find(StableId{ 1 })).clip;
@@ -1122,7 +1126,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         auto library = project.library();
         REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+        REQUIRE(library.instantiateScene(world, sceneId));
 
         auto& registry = world.registry();
         const auto& holder = registry.get<DialogueHolder>(registry.find(StableId{ 1 }));
@@ -1149,14 +1153,14 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         {
             CAPTURE(id);
             world::World world;
-            const auto created = library.instantiateScene(world, componentTypes(), id);
+            const auto created = library.instantiateScene(world, id);
             REQUIRE_FALSE(created);
             CHECK(created.error().code == code);
             CHECK(world.registry().entityCount() == 0);
         }
         // The parser's error is the cause, with the file's path
         world::World world;
-        const auto broken = library.instantiateScene(world, componentTypes(), brokenId);
+        const auto broken = library.instantiateScene(world, brokenId);
         REQUIRE_FALSE(broken);
         CHECK(broken.error().serialize);
         CHECK(broken.error().message.contains("scenes/broken.scene"));
@@ -1168,10 +1172,10 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         writeLevel(project);
         auto library = project.library();
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), propId));
+        REQUIRE(library.instantiateScene(world, propId));
         const auto count = world.registry().entityCount();
 
-        const auto again = library.instantiateScene(world, componentTypes(), propId);
+        const auto again = library.instantiateScene(world, propId);
         REQUIRE_FALSE(again);
         CHECK(again.error().code == AssetLibraryErrorCode::InstantiateFailed);
         CHECK(world.registry().entityCount() == count);
@@ -1186,7 +1190,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         auto& registry = world.registry();
         const auto parent = registry.create("Parent");
 
-        const auto first = library.instantiateScene(world, componentTypes(), propId, parent, 0x40);
+        const auto first = library.instantiateScene(world, propId, parent, 0x40);
         REQUIRE(first);
         CHECK(stableId(registry, *first) == 0x40);
         CHECK(registry.get<Name>(*first).name == "prop");
@@ -1196,7 +1200,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         CHECK(registry.get<Parent>(lamp).entity == *first);
 
         // A second instance gets IDs of its own, from a random holder ID, and shares the scene file's asset
-        const auto second = library.instantiateScene(world, componentTypes(), propId, world::Entity{});
+        const auto second = library.instantiateScene(world, propId, world::Entity{});
         REQUIRE(second);
         CHECK(registry.entityCount() == 7);
         CHECK(stableId(registry, *second) != 0x40);
@@ -1210,7 +1214,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         std::ofstream{ project.content() / std::filesystem::path{ u8"M\u00f6bel.scene" }, std::ios::binary } << sceneText(propId, { entityText(1, "Lamp") });
         auto library = project.library();
         world::World world;
-        const auto holder = library.instantiateScene(world, componentTypes(), propId, world::Entity{});
+        const auto holder = library.instantiateScene(world, propId, world::Entity{});
         REQUIRE(holder);
         CHECK(world.registry().get<Name>(*holder).name == "M\u00f6bel");
 
@@ -1222,24 +1226,46 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         CHECK(read->entities[0].name == "M\u00f6bel");
     }
 
+    TEST_CASE("a scene file loads as an asset outside instantiateScene, and a hot reload leaves the loaded scene as it was")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+
+        const auto scene = library.load<serialize::Scene>(propId);
+        REQUIRE(scene.state() == AssetState::Ready);
+        CHECK(scene->entities.size() == 2);
+        const auto* loaded = &*scene;
+
+        project.write("scenes/prop.scene", sceneText(propId, { entityText(1, "Lamp") }));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        REQUIRE(changes->changed.size() == 1);
+        const auto reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded.empty());
+        CHECK(&*scene == loaded);
+        CHECK(scene->entities.size() == 2);
+        CHECK(library.load<serialize::Scene>(propId)->entities.size() == 2);
+    }
+
     TEST_CASE("an instance fails for a holder ID in use, a scene that does not load and a model without a device")
     {
         TempProject project;
         writeLevel(project);
         auto library = project.library();
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), propId, world::Entity{}, 0x40));
+        REQUIRE(library.instantiateScene(world, propId, world::Entity{}, 0x40));
         const auto count = world.registry().entityCount();
 
         for (const auto id : { propId, brokenId, AssetId{ 0x0123456789abcdefULL }, boxId })
         {
             CAPTURE(id);
-            const auto created = library.instantiateScene(world, componentTypes(), id, world::Entity{}, 0x40);
+            const auto created = library.instantiateScene(world, id, world::Entity{}, 0x40);
             REQUIRE_FALSE(created);
             CHECK(created.error().code == AssetLibraryErrorCode::InstantiateFailed);
             CHECK(world.registry().entityCount() == count);
         }
-        const auto broken = library.instantiateScene(world, componentTypes(), brokenId, world::Entity{});
+        const auto broken = library.instantiateScene(world, brokenId, world::Entity{});
         REQUIRE_FALSE(broken);
         CHECK(broken.error().message.contains("scenes/broken.scene"));
     }
@@ -1258,23 +1284,23 @@ TEST_SUITE("AssetLibrary::resolve")
 
         serialize::SceneInstance instance;
         instance.scene = AssetRef<serialize::Scene>{ propId };
-        library.resolve(*types.find<serialize::SceneInstance>(), &instance, types);
+        library.resolve(*types.find<serialize::SceneInstance>(), &instance);
         CHECK(instance.scene.state() == AssetState::Ready);
         CHECK(instance.scene->entities.size() == 2);
 
         audio::AudioSource source;
         source.clip = AssetRef<assets::AudioClip>{ *tone };
-        library.resolve(*types.find<audio::AudioSource>(), &source, types);
+        library.resolve(*types.find<audio::AudioSource>(), &source);
         CHECK(source.clip.state() == AssetState::Ready);
 
         Sky sky;
-        library.resolve(*types.find<Sky>(), &sky, types);
+        library.resolve(*types.find<Sky>(), &sky);
         CHECK_FALSE(sky.environment.id().valid());
         CHECK(sky.environment.slot() == nullptr);
 
         // Any other type's asset fields that a member holds, a script's say
         ClipHolder holder{ .clip = AssetRef<assets::AudioClip>{ *tone }, .texture = AssetRef<assets::Texture>{ assets::engine::checker } };
-        library.resolve(*types.find<ClipHolder>(), &holder, types);
+        library.resolve(*types.find<ClipHolder>(), &holder);
         CHECK(holder.clip.get() == source.clip.get());
         CHECK(holder.texture.state() == AssetState::Failed); // No device
     }
@@ -1287,7 +1313,7 @@ TEST_SUITE("AssetLibrary::resolve")
         const auto& types = componentTypes();
 
         DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = AssetRef<Dialogue>{ AssetId{ 0x9999 } } };
-        library.resolve(*types.find<DialogueHolder>(), &holder, types);
+        library.resolve(*types.find<DialogueHolder>(), &holder);
         REQUIRE(holder.line.state() == AssetState::Ready);
         CHECK(holder.line.id() == helloId);
         CHECK(holder.line->text == "Hello");
@@ -1303,7 +1329,7 @@ TEST_SUITE("AssetLibrary::resolve")
         const auto& types = componentTypes();
 
         DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = {} };
-        library.resolve(*types.find<DialogueHolder>(), &holder, types);
+        library.resolve(*types.find<DialogueHolder>(), &holder);
         CHECK(holder.line.id() == helloId);
         CHECK_FALSE(holder.line.slot());
         CHECK(contains(project.messages(), "no asset loader for the asset type 'Dialogue'"));
@@ -1318,14 +1344,14 @@ TEST_SUITE("AssetLibrary::resolve")
 
         const auto own = AssetRef<assets::AudioClip>::ready(AssetId{ 0x77 }, std::make_shared<assets::AudioClip>());
         ClipHolder holder{ .clip = own, .texture = {} };
-        library.resolve(*types.find<ClipHolder>(), &holder, types);
+        library.resolve(*types.find<ClipHolder>(), &holder);
         CHECK(holder.clip.slot() == own.slot());
         CHECK_FALSE(holder.texture.id().valid());
         CHECK_FALSE(holder.texture.slot());
 
         audio::AudioSource source;
         source.clip = AssetRef<assets::AudioClip>{ AssetId{ 0x0123456789abcdefULL } };
-        library.resolve(*types.find<audio::AudioSource>(), &source, types);
+        library.resolve(*types.find<audio::AudioSource>(), &source);
         CHECK(source.clip.state() == AssetState::Failed);
     }
 }
@@ -1849,7 +1875,7 @@ TEST_SUITE("AssetLibrary::request")
         core::JobSystem jobs{ { .threads = 2 } };
         auto library = project.library(&jobs);
         world::World world;
-        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+        REQUIRE(library.instantiateScene(world, sceneId));
 
         auto& registry = world.registry();
         const auto& clip = registry.get<audio::AudioSource>(registry.find(StableId{ 1 })).clip;

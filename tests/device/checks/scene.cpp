@@ -1358,7 +1358,7 @@ private:
     auto instantiateLoaded(world::World& world, assets::AssetId model) -> std::expected<world::Entity, AssetLibraryError>
     {
         (void)m_engine->assets().loadModel(model);
-        return m_engine->assets().instantiateScene(world, m_engine->types(), model, {});
+        return m_engine->assets().instantiateScene(world, model, {});
     }
 
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
@@ -1636,7 +1636,7 @@ private:
         const auto& view = registry.get<GlobalTransform>(camera);
         // The engine's cube, 1 m across, at 'distance' in front of the main camera, scaled by 'scale', as a static entity.
         const auto addCube = [&](float distance, float scale) -> std::expected<std::uint32_t, std::string> {
-            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            auto cube = frame.assets.instantiateScene(frame.world, assets::engine::cube, {});
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -2289,7 +2289,7 @@ private:
             if (!scene || !m_helmet)
                 return std::unexpected{ std::format("{} is not in the sample project, or has no helmet", m_options.sceneFile) };
             auto& second = frame.engine.createWorld();
-            if (auto created = m_engine->assets().instantiateScene(second, m_engine->types(), *scene); !created)
+            if (auto created = m_engine->assets().instantiateScene(second, *scene); !created)
             {
                 frame.engine.destroyWorld(second);
                 return std::unexpected{ std::format("Loading the second world: {}", describe(created.error())) };

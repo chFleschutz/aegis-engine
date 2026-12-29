@@ -36,16 +36,16 @@ struct UploadBudget
     std::optional<std::chrono::microseconds> time;
 };
 
-// An asset library on 'device' that bakes environments with Ibl, as the engine's does; with 'jobs', requests load in
-// the background
-auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const UploadBudget& budget = {})
+// An asset library on 'device' that bakes environments with Ibl, as the engine's does, and reads its scenes against
+// 'types'; with 'jobs', requests load in the background
+auto createLibrary(rhi::Device& device, const reflect::TypeRegistry& types, core::JobSystem* jobs = nullptr, const UploadBudget& budget = {})
     -> std::expected<AssetLibrary, std::string>
 {
     auto created = render_passes::Ibl::create(device);
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    auto library = openProjectStore(AssetLibrary::Sources::standard(), &assets::importer()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+    auto library = openProjectStore(AssetLibrary::Sources::standard(), &assets::importer()).and_then([&types, jobs](auto store) { return AssetLibrary::create(std::move(store), types, jobs); });
     if (!library)
         return std::unexpected{ describe(library.error()) };
     GpuAssetsDesc desc{
@@ -175,19 +175,19 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         return std::unexpected{ "Texture::create accepted 16 bytes as mip 0 of a 2x2 RGBA32_SFLOAT texture" };
 
     // The models as scene instances, loaded by an asset library (with its own default assets).
-    auto library = createLibrary(*m_device);
-    if (!library)
-        return std::unexpected{ std::format("Asset library: {}", library.error()) };
     reflect::TypeRegistry types;
     if (auto registered = world::registerComponents(types); !registered)
         return std::unexpected{ std::format("Component types: {}", reflect::describe(registered.error())) };
+    auto library = createLibrary(*m_device, types);
+    if (!library)
+        return std::unexpected{ std::format("Asset library: {}", library.error()) };
     aegis::world::World models;
     for (const auto* model : { "models/damaged_helmet/DamagedHelmet.gltf", "models/basic/cube.obj" })
     {
         const auto id = library->find(model);
         if (!id)
             return std::unexpected{ std::format("'{}' is not in the sample project", model) };
-        if (auto holder = library->instantiateScene(models, types, *id, {}); !holder)
+        if (auto holder = library->instantiateScene(models, *id, {}); !holder)
             return std::unexpected{ std::format("Instantiating {}: {}", model, describe(holder.error())) };
     }
     const assets::Loader::Desc loaderDesc{
@@ -258,10 +258,14 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
 // load, and a missing ID fails loudly into engine content instead of leaving a hole.
 auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
 {
-    auto library = createLibrary(*m_device);
+    const auto fail = [](std::string message) -> std::expected<void, std::string> { return std::unexpected{ std::move(message) }; };
+    // The components its scene files may hold; before the libraries, which read their scenes against it
+    reflect::TypeRegistry types;
+    if (auto registered = world::registerComponents(types); !registered)
+        return fail(std::format("Component types: {}", reflect::describe(registered.error())));
+    auto library = createLibrary(*m_device, types);
     if (!library)
         return std::unexpected{ std::format("Asset library: {}", library.error()) };
-    const auto fail = [](std::string message) -> std::expected<void, std::string> { return std::unexpected{ std::move(message) }; };
 
     const auto helmetFile = library->find("models/damaged_helmet/DamagedHelmet.gltf");
     if (!helmetFile)
@@ -383,16 +387,13 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     // A model file's main ID is its scene. As a world's root scene its entities keep their local IDs: those its
     // sidecar records, so they survive a restart. The helmet is loaded already; the SciFiHelmet loads with its
     // scene, which adds its parts to the database first.
-    reflect::TypeRegistry types;
-    if (auto registered = world::registerComponents(types); !registered)
-        return fail(std::format("Component types: {}", reflect::describe(registered.error())));
     for (const std::string_view path : { "models/damaged_helmet/DamagedHelmet.gltf", "models/sci_fi_helmet/SciFiHelmet.gltf" })
     {
         const auto id = library->find(path);
         if (!id)
             return fail(std::format("'{}' has no ID in the database", path));
         aegis::world::World modelWorld;
-        if (auto created = library->instantiateScene(modelWorld, types, *id); !created)
+        if (auto created = library->instantiateScene(modelWorld, *id); !created)
             return fail(std::format("Instantiating the scene of '{}': {}", path, describe(created.error())));
         std::set<std::uint64_t> entityIds;
         for (const auto handle : modelWorld.registry().view<aegis::StableId>())
@@ -425,7 +426,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
         return fail(std::format("Parsing a scene with a script: {}", serialize::describe(scriptScene.error())));
     aegis::world::World scriptWorld;
     scriptWorld.addSystem<scripting::ScriptSystem>();
-    const auto prepare = [&](const reflect::TypeInfo& type, void* object) { library->resolve(type, object, types); };
+    const auto prepare = [&](const reflect::TypeInfo& type, void* object) { library->resolve(type, object); };
     if (auto created = serialize::instantiate(scriptWorld.registry(), types, *scriptScene, prepare); !created)
         return fail(std::format("Instantiating a scene with a script: {}", serialize::describe(created.error())));
     scriptWorld.update(1.0f / 60.0f);
@@ -438,7 +439,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     // published, then turns ready holding it. A library of its own, whose job system outlives it and whose uploads the
     // flush below submits.
     core::JobSystem jobs{ { .threads = 2 } };
-    auto background = createLibrary(*m_device, &jobs);
+    auto background = createLibrary(*m_device, types, &jobs);
     if (!background)
         return std::unexpected{ std::format("Asset library with a job system: {}", background.error()) };
     const auto materialFile = background->id("materials/brushed_metal.material");
@@ -537,7 +538,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
         return partialUpdates;
     };
 
-    auto budgeted = createLibrary(*m_device, &jobs, { .bytes = 1024 * 1024 });
+    auto budgeted = createLibrary(*m_device, types, &jobs, { .bytes = 1024 * 1024 });
     if (!budgeted)
         return std::unexpected{ std::format("Asset library with a 1 MB upload budget: {}", budgeted.error()) };
     const auto byBytes = uploadPartByPart(*budgeted, "a 1 MB upload budget");
@@ -546,7 +547,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
 
     // With no upload time, an update uploads only its first part, whatever the byte budget (the default, which holds
     // the whole model): the time limit alone spreads the model over updates.
-    auto timed = createLibrary(*m_device, &jobs, { .time = std::chrono::microseconds{ 0 } });
+    auto timed = createLibrary(*m_device, types, &jobs, { .time = std::chrono::microseconds{ 0 } });
     if (!timed)
         return std::unexpected{ std::format("Asset library with no upload time: {}", timed.error()) };
     const auto byTime = uploadPartByPart(*timed, "no upload time");

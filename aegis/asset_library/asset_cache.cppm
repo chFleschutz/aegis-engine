@@ -88,12 +88,12 @@ struct AssetLoader
     /// @brief What a failed load of 'id' holds instead (engine content, so a broken reference still draws); empty or
     ///        returning null for none.
     std::function<std::shared_ptr<T>(assets::AssetId id)> fallback;
-    /// @brief Whether the loader can run now; empty for always. While it cannot (the scene loader outside a call that
-    ///        names the types), a load fails without keeping the failure, so a later load tries again.
-    std::function<bool()> ready;
-    /// @brief Whether a failure is logged: once when the cache keeps it (its slot is filled), on every load while the
-    ///        loader is not ready. Off for a type whose failures the caller returns as an error instead.
+    /// @brief Whether a failure is logged, once, when the cache keeps it (its slot is filled). Off for a type whose
+    ///        failures the caller returns as an error instead.
     bool logFailures{ true };
+    /// @brief Whether a reload (AssetCache::reload, requestReload) loads a slot of this type again. Off for a type
+    ///        whose loaded objects stay as they are when their source changes (a scene: its instances are placed).
+    bool reloads{ true };
     /// @brief How a reload (AssetCache::reload) gives a loaded asset its new contents, for a type whose users hold the
     ///        object itself instead of its slot (a material holds a texture's descriptor): it updates 'loaded' from
     ///        'fresh', a new load of it, or for a reload that failed from an object of the fallback it makes itself (a null
@@ -123,7 +123,7 @@ struct ReloadRequest
 ///        registers its own.
 ///
 /// Loading an ID twice returns the same slot. A failed load is filled too, with its loader's fallback, so it fails
-/// once; only a load that could not run (a type without a loader, a loader not ready) is not kept. Loading the same
+/// once; only a load that could not run (a type without a loader) is not kept. Loading the same
 /// ID as two types (a model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots
 /// it has, so every reference sees the new contents (hot reload).
 ///
@@ -205,8 +205,8 @@ public:
     ///        hook. A failed load gives the slot the loader's fallback (or, with an update hook, updates the loaded object
     ///        to it) and logs it, like a first load (unless 'logFailures' is false: a part whose owner's failure was
     ///        logged). A job of 'id' in flight is waited for and published first; a reload of it in the background
-    ///        (requestReload) is superseded: it publishes nothing. A type whose loader is not ready, or a pending slot
-    ///        that no job fills, is skipped. The hook setBeforeReload gave runs first. takeReloaded reports the slots.
+    ///        (requestReload) is superseded: it publishes nothing. A type whose loader does not reload
+    ///        (AssetLoader::reloads), or a pending slot that no job fills, is skipped. The hook setBeforeReload gave runs first. takeReloaded reports the slots.
     /// @return The names of the asset types it reloaded 'id' as.
     auto reload(assets::AssetId id, bool logFailures = true) -> std::vector<std::string_view>
     {
@@ -214,7 +214,7 @@ public:
     }
 
     /// @brief reload of 'id' as the type T only.
-    /// @return Whether it reloaded it: false if T has no slot of 'id', or a pending one, or its loader is not ready.
+    /// @return Whether it reloaded it: false if T has no slot of 'id', or a pending one, or its loader does not reload.
     template<Asset T>
     auto reload(assets::AssetId id, bool logFailures = true) -> bool
     {
@@ -237,7 +237,7 @@ public:
 
     /// @brief requestReload of 'id' as the type T only.
     /// @return Whether it reloaded it or requested its reload: false if T has no slot of 'id', or a pending one no
-    ///         request fills, or its loader is not ready.
+    ///         request fills, or its loader does not reload.
     template<Asset T>
     auto requestReload(assets::AssetId id, bool logFailures = true) -> bool
     {
@@ -268,8 +268,8 @@ public:
 
     /// @brief The asset 'id' names as a T, loaded by T's loader on first use: a request that finishes at once, its job
     ///        run on the calling thread, the assets its upload waits for finished first, and its upload with no budget.
-    ///        A failed load fills a failed slot with the loader's fallback, if any. A T without a loader, or whose loader
-    ///        is not ready, gives a failed reference of its own, with no fallback, that the cache does not keep. A slot
+    ///        A failed load fills a failed slot with the loader's fallback, if any. A T without a loader gives a
+    ///        failed reference of its own, with no fallback, that the cache does not keep. A slot
     ///        that a job in flight fills (of 'id', or of the model 'id' is a part of) is waited for and published at
     ///        once, out of the requests' order. What the load logs is about 'id' (log::SubjectScope), as is what a
     ///        reload logs.
@@ -284,8 +284,6 @@ public:
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(typeEntry<T>().loader);
         if (!loader || (!loader->load && !loader->prepare))
             return notLoaded<T>(id, std::format("no asset loader for the asset type '{}'", assets::AssetTypeName<T>::value), true);
-        if (loader->ready && !loader->ready())
-            return notLoaded<T>(id, std::format("the asset loader of the asset type '{}' cannot load now", assets::AssetTypeName<T>::value), loader->logFailures);
 
         const Loading loading{ *this, TypedAssetId::of<T>(id) };
         if (!loader->prepare)
@@ -324,7 +322,7 @@ public:
         if (auto ref = find<T>(id))
             return *ref;
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(typeEntry<T>().loader);
-        if (!m_queue.jobs() || !loader || !loader->prepare || (loader->ready && !loader->ready()))
+        if (!m_queue.jobs() || !loader || !loader->prepare)
             return load<T>(id);
         const log::SubjectScope subject{ log::Subject::asset(id.value) };
         auto job = loader->prepare(id);
@@ -696,7 +694,7 @@ private:
         if (found == type.slots.end())
             return Reload::Skipped;
         const auto slot = std::static_pointer_cast<assets::AssetSlot<T>>(found->second);
-        if (!loader || (!loader->load && !loader->prepare) || (loader->ready && !loader->ready()))
+        if (!loader || (!loader->load && !loader->prepare) || !loader->reloads)
             return Reload::Skipped;
         if (slot->state == assets::AssetState::Pending && !(queued && m_queue.filler(asset)))
             return Reload::Skipped;

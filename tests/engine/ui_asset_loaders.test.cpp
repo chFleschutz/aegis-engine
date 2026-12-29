@@ -32,8 +32,8 @@ public:
             write(paths::projectContent(m_root));
         log::setSink([this](const log::Message& message) { m_messages.emplace_back(message.text); });
 
-        auto library = openProjectStore({ .project = m_root, .engineContent = paths::content() }, nullptr).and_then([jobs](auto store) {
-            return AssetLibrary::create(std::move(store), jobs);
+        auto library = openProjectStore({ .project = m_root, .engineContent = paths::content() }, nullptr).and_then([this, jobs](auto store) {
+            return AssetLibrary::create(std::move(store), m_types, jobs);
         });
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         // The loaders hold the library and the types: neither moves after this

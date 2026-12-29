@@ -36,9 +36,10 @@ public:
     using Prepared = std::expected<T, std::string>;
 
     // With 'jobs', requests load in the background, at most 'loadsInFlight' at once
-    Impl(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, std::uint32_t loadsInFlight) :
+    Impl(std::unique_ptr<assets::AssetStore> store, const reflect::TypeRegistry& types, core::JobSystem* jobs, std::uint32_t loadsInFlight) :
         m_store{ std::move(store) },
         m_project{ dynamic_cast<assets::ProjectStore*>(m_store.get()) },
+        m_types{ types },
         m_jobs{ jobs },
         m_cache{ jobs, loadsInFlight }
     {
@@ -120,6 +121,7 @@ public:
         return result;
     }
     [[nodiscard]] auto cache() -> AssetCache& { return m_cache; }
+    [[nodiscard]] auto types() const -> const reflect::TypeRegistry& { return m_types; }
 
     // Publishes the finished requests while the uploads this call queued stay under the GPU assets' budget, if any.
     auto update() -> void
@@ -159,57 +161,37 @@ public:
             m_cache.registerLoader<assets::Skeleton>(skeletonLoader()),
             m_cache.registerLoader<assets::AnimationClip>(animationClipLoader()),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
-            // file's scene was logged by its model.
+            // file's scene was logged by its model. A hot reload leaves a loaded scene as it is: its instances are
+            // placed, and reading a changed scene file again is the editor's.
             m_cache.registerLoader<serialize::Scene>({
                 .load = [this](AssetId id) { return loadSceneAsset(id); },
                 .prepare = [this](AssetId id) { return requestSceneAsset(id); },
                 .fallback = [this](AssetId id) { return sceneFallback(id); },
-                .ready = [this] { return m_types != nullptr; },
                 .logFailures = false,
+                .reloads = false,
             }),
         };
         return firstError(registered);
     }
 
-    // Reads the scene file 'id', checked against 'types'. A model file's scene is the one loadScene keeps.
-    auto readScene(AssetId id, const reflect::TypeRegistry& types) -> std::expected<serialize::Scene, AssetLibraryError>
+    // Reads the scene file 'id', checked against the types. A model file's scene is the one the cache keeps.
+    auto readScene(AssetId id) -> std::expected<serialize::Scene, AssetLibraryError>
     {
         const auto* entry = m_store->find(id);
         if (entry && isModelFile(*entry))
         {
-            const auto scene = loadScene(id, types);
+            const auto scene = m_cache.load<serialize::Scene>(id);
             if (!scene)
                 return makeError(AssetLibraryErrorCode::ReadFailed, scene.slot()->message);
             return *scene;
         }
-        return readSceneFile(id, types);
-    }
-
-    // The scene file or model file 'id' as an asset, read against 'types' on first use (the scene loader reads them
-    // while this runs).
-    auto loadScene(AssetId id, const reflect::TypeRegistry& types) -> AssetRef<serialize::Scene>
-    {
-        const auto* outer = std::exchange(m_types, &types);
-        auto scene = m_cache.load<serialize::Scene>(id);
-        m_types = outer;
-        return scene;
-    }
-
-    // loadScene, but a model file's scene is requested: pending until its model has published (requestSceneAsset).
-    auto requestScene(AssetId id, const reflect::TypeRegistry& types) -> AssetRef<serialize::Scene>
-    {
-        const auto* outer = std::exchange(m_types, &types);
-        auto scene = m_cache.request<serialize::Scene>(id);
-        m_types = outer;
-        return scene;
+        return readSceneFile(id);
     }
 
     // Requests the assets a component read from a scene file names by ID only (a reference without a slot): every
     // AssetRef field of its type, through the asset loader of the field's asset type.
-    auto resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types) -> void
+    auto resolve(const reflect::TypeInfo& type, void* component) -> void
     {
-        // The scene loader reads a scene file against the types (a SceneInstance's scene, a script's spawned scene)
-        const auto* outer = std::exchange(m_types, &types);
         for (const reflect::FieldInfo& field : type.fields)
         {
             if (field.kind != reflect::FieldKind::AssetRef || !field.assetSlot || field.assetSlot->hasSlot(component))
@@ -222,7 +204,6 @@ public:
             else
                 log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
         }
-        m_types = outer;
     }
 
     auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>
@@ -748,27 +729,24 @@ private:
         return std::make_shared<assets::AnimationClip>(std::move(imported->model.animations[static_cast<std::size_t>(found - clipKeys.begin())]));
     }
 
-    // A scene file, or a model file's scene, read against the types loadScene was given.
+    // A scene file, or a model file's scene, read against the types.
     auto loadSceneAsset(AssetId id) -> Loaded<serialize::Scene>
     {
         if (const auto* entry = m_store->find(id); entry && isModelFile(*entry))
-            return loadModelScene(id, *m_types);
-        auto scene = readSceneFile(id, *m_types);
+            return loadModelScene(id);
+        auto scene = readSceneFile(id);
         if (!scene)
             return std::unexpected{ describe(scene.error()) };
         return sharedScene(std::move(*scene));
     }
 
-    // A model file whose model failed (logged by its loader) gives the engine cube's scene. A requested one's upload
-    // loaded it already, since the types are known only while a scene is read (requestSceneAsset).
+    // A model file whose model failed (logged by its loader) gives the engine cube's scene, loaded on first use.
     auto sceneFallback(AssetId id) -> std::shared_ptr<serialize::Scene>
     {
         const auto model = m_cache.find<assets::Model>(id);
         if (!model || model->state() != AssetState::Failed || id == assets::engine::cube)
             return nullptr;
-        if (const auto cube = m_cache.find<serialize::Scene>(assets::engine::cube); cube && *cube)
-            return cube->shared();
-        return m_types ? loadScene(assets::engine::cube, *m_types).shared() : nullptr;
+        return m_cache.load<serialize::Scene>(assets::engine::cube).shared();
     }
 
     // A model file's scene, requested: it is built from the model (loadModelScene) once the model has published, so
@@ -789,21 +767,13 @@ private:
                 .request = [this, id] {
                     (void)m_cache.request<assets::Model>(id);
                     return std::vector{ TypedAssetId::of<assets::Model>(id) }; },
-                .upload = [this, id, types = m_types]() -> Loaded<serialize::Scene> {
-                    const auto* outer = std::exchange(m_types, types);
-                    auto scene = loadModelScene(id, *types);
-                    const auto model = m_cache.find<assets::Model>(id);
-                    if (!scene && model && model->state() == AssetState::Failed && id != assets::engine::cube)
-                        (void)m_cache.load<serialize::Scene>(assets::engine::cube); // The fallback (sceneFallback) reads it
-                    m_types = outer;
-                    return scene;
-                },
+                .upload = [this, id] { return loadModelScene(id); },
             },
         };
     }
 
-    // Reads the scene file 'id', checked against 'types'.
-    auto readSceneFile(AssetId id, const reflect::TypeRegistry& types) -> std::expected<serialize::Scene, AssetLibraryError>
+    // Reads the scene file 'id', checked against the types.
+    auto readSceneFile(AssetId id) -> std::expected<serialize::Scene, AssetLibraryError>
     {
         const auto* entry = m_store->find(id);
         if (!entry)
@@ -813,7 +783,7 @@ private:
         auto text = m_store->read(*entry);
         if (!text)
             return makeError(AssetLibraryErrorCode::ReadFailed, text.error(), std::format("cannot read '{}'", entry->path));
-        auto scene = serialize::parseScene(*text, types);
+        auto scene = serialize::parseScene(*text, m_types);
         if (!scene)
             return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot parse '{}'", entry->path));
         return std::move(*scene);
@@ -833,7 +803,7 @@ private:
 
     // The scene of the model file 'id' (see serialize::modelScene), with the local IDs of its entities from the
     // file's sidecar: new entities get new IDs, recorded there.
-    auto loadModelScene(AssetId id, const reflect::TypeRegistry& types) -> Loaded<serialize::Scene>
+    auto loadModelScene(AssetId id) -> Loaded<serialize::Scene>
     {
         const auto model = m_cache.load<assets::Model>(id); // Adds the model's parts to the database, which moves its entries
         if (model.state() == AssetState::Failed)
@@ -843,7 +813,7 @@ private:
         auto modelSidecar = readModelSidecar(entry);
         auto& sidecar = modelSidecar.sidecar;
         const auto known = sidecar.subAssets.size();
-        auto scene = serialize::modelScene(*model, id.value, types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
+        auto scene = serialize::modelScene(*model, id.value, m_types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
         if (!scene)
             return std::unexpected{ std::format("'{}': {}", entry.path, serialize::describe(scene.error())) };
         if (const auto added = sidecar.subAssets.size() - known; added > 0)
@@ -1011,7 +981,7 @@ private:
     std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
-    const reflect::TypeRegistry* m_types{ nullptr }; // While loadScene runs: the types its scenes are read against
+    const reflect::TypeRegistry& m_types; // What a scene file may hold; read on the main thread, when a scene is read
     // A model file's reload in flight (reloadFile): its parts in the database when it began, the parts its model's upload
     // filled (registerParts), and the request of its model if it had none loaded
     struct ModelReload
@@ -1078,14 +1048,16 @@ auto openProjectStore(const AssetLibrary::Sources& sources, const assets::Import
     return std::move(*store);
 }
 
-auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) -> std::expected<AssetLibrary, AssetLibraryError>
+auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, const reflect::TypeRegistry& types, core::JobSystem* jobs)
+    -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    return create(std::move(store), jobs, Desc{});
+    return create(std::move(store), types, jobs, Desc{});
 }
 
-auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>
+auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, const reflect::TypeRegistry& types, core::JobSystem* jobs, const Desc& desc)
+    -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    auto impl = std::make_unique<Impl>(std::move(store), jobs, desc.loadsInFlight);
+    auto impl = std::make_unique<Impl>(std::move(store), types, jobs, desc.loadsInFlight);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
@@ -1288,31 +1260,33 @@ auto AssetLibrary::id(std::string_view path, std::string_view key) const -> std:
     return *found;
 }
 
-auto AssetLibrary::instantiateScene(world::World& world, const reflect::TypeRegistry& types, AssetId scene)
+auto AssetLibrary::instantiateScene(world::World& world, AssetId scene)
     -> std::expected<void, AssetLibraryError>
 {
-    auto read = m_impl->readScene(scene, types);
+    const auto& types = m_impl->types();
+    auto read = m_impl->readScene(scene);
     if (!read)
         return std::unexpected{ std::move(read.error()) };
-    const auto resolve = [this, &types](const reflect::TypeInfo& type, void* component) { m_impl->resolve(type, component, types); };
+    const auto resolve = [this](const reflect::TypeInfo& type, void* component) { m_impl->resolve(type, component); };
     if (auto created = serialize::instantiate(world.registry(), types, *read, resolve); !created)
         return makeError(AssetLibraryErrorCode::InstantiateFailed, created.error(), std::format("cannot instantiate scene {}", scene));
     return {};
 }
 
-void AssetLibrary::resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types)
+void AssetLibrary::resolve(const reflect::TypeInfo& type, void* component)
 {
-    m_impl->resolve(type, component, types);
+    m_impl->resolve(type, component);
 }
 
-auto AssetLibrary::instantiateScene(world::World& world, const reflect::TypeRegistry& types, AssetId scene, world::Entity parent,
+auto AssetLibrary::instantiateScene(world::World& world, AssetId scene, world::Entity parent,
     std::uint64_t holderId) -> std::expected<world::Entity, AssetLibraryError>
 {
     // A model file's scene may come back pending: the holder then gets its entities once it has published
-    const auto loaded = m_impl->requestScene(scene, types);
+    const auto& types = m_impl->types();
+    const auto loaded = m_impl->cache().request<serialize::Scene>(scene);
     if (!loaded && loaded.state() != AssetState::Pending)
         return makeError(AssetLibraryErrorCode::InstantiateFailed, std::format("cannot instantiate scene {}: {}", scene, loaded.slot()->message));
-    const auto resolve = [this, &types](const reflect::TypeInfo& type, void* component) { m_impl->resolve(type, component, types); };
+    const auto resolve = [this](const reflect::TypeInfo& type, void* component) { m_impl->resolve(type, component); };
     auto holder = serialize::instantiate(world.registry(), types, loaded, parent, resolve, holderId);
     if (!holder)
         return makeError(AssetLibraryErrorCode::InstantiateFailed, holder.error(), std::format("cannot instantiate scene {}", scene));

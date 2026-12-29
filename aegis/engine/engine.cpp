@@ -28,20 +28,19 @@ namespace
 // A view's "Final" (RGBA16F) between frames: the UI pass samples it
 constexpr auto viewFinalState = rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
 
-// What ScriptContext::spawn instantiates through: the engine's asset library and types.
+// What ScriptContext::spawn instantiates through: the engine's asset library.
 class AssetSpawner final : public scripting::Spawner
 {
 public:
-    AssetSpawner(AssetLibrary& assets, const reflect::TypeRegistry& types) :
-        m_assets(assets),
-        m_types(types)
+    explicit AssetSpawner(AssetLibrary& assets) :
+        m_assets(assets)
     {
     }
 
     auto spawn(world::World& world, assets::AssetId scene, world::Entity parent, std::uint64_t holderId)
         -> std::expected<world::Entity, std::string> override
     {
-        auto holder = m_assets.instantiateScene(world, m_types, scene, parent, holderId);
+        auto holder = m_assets.instantiateScene(world, scene, parent, holderId);
         if (!holder)
             return std::unexpected{ describe(holder.error()) };
         return *holder;
@@ -49,7 +48,6 @@ public:
 
 private:
     AssetLibrary& m_assets;
-    const reflect::TypeRegistry& m_types;
 };
 
 // What ScriptContext::saveGame saves through: the engine's saveGame. The engine runs the loads itself
@@ -545,7 +543,7 @@ auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expec
 {
     assert(m_worlds.contains(world) && "Engine::loadScene: not one of the engine's worlds");
     resetWorld(world);
-    auto created = m_assets->instantiateScene(world, m_types, scene);
+    auto created = m_assets->instantiateScene(world, scene);
     // After the new scene's requests: the assets it shares with the old one stay loaded
     m_assets->collect();
     if (!created)
@@ -614,7 +612,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     resetKeepingMusic(world);
     m_sceneChanges.forget(world); // After the scripts' onDestroy: a scene asked for there must not replace the restored world
     m_playerDataSaves.forget(world);
-    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
+    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
     m_assets->collect();
@@ -666,7 +664,7 @@ void Engine::readPlayerData()
                 names += std::format("{}'{}' (line {})", names.empty() ? "" : ", ", name, line);
             log::warn("The player data '{}' skips fields it doesn't have in '{}': {}", type.name, file->string(), names);
         }
-        m_assets->resolve(type, object, m_types);
+        m_assets->resolve(type, object);
         return true;
     });
 }
@@ -829,7 +827,7 @@ void Engine::takePublishedAssets()
     }
     // A model file's scene publishes after its model: the holders that waited for it get their entities, whose meshes
     // and materials are ready
-    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
+    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component); };
     for (auto* each : m_worlds.all())
         (void)serialize::placePendingInstances(each->registry(), m_types, prepare);
 }
@@ -1548,13 +1546,13 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
     if (!*store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, "The asset store factory (AppDesc::assetStore) gave no store") };
-    auto assets = AssetLibrary::create(std::move(*store), &m_jobs);
+    auto assets = AssetLibrary::create(std::move(*store), m_types, &m_jobs);
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));
     if (auto registered = registerGpuAssets(*m_assets, { .device = *m_gpu->device, .bakeEnvironment = std::move(*bakeEnvironment) }); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
-    m_spawner = std::make_unique<AssetSpawner>(*m_assets, m_types);
+    m_spawner = std::make_unique<AssetSpawner>(*m_assets);
     m_saveGames = std::make_unique<EngineSaveGames>(*this);
     if (auto registered = registerUiAssetLoaders(*m_assets, m_types); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };

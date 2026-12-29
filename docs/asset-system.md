@@ -684,7 +684,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
-  of a new type loads from a scene file like the engine's. Each engine loader of a file is a `prepare…` step and an
+  of a new type loads from a scene file like the engine's. The library gets the type registry its scene files are
+  read against when it is created (`AssetLibrary::create`), so a `serialize::Scene` loads like any other type. Each engine loader of a file is a `prepare…` step and an
   `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
@@ -810,7 +811,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose manifests list it, and a moved
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
-  A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
+  A source nothing loaded only updates the index; a scene file and a model's node tree are not read again (the scene loader's `AssetLoader::reloads` is off)
   (placed scenes are not updated entity by entity; the editor's Save asks before it overwrites a change of the open
   scene's file, `docs/editor.md`).
   - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot

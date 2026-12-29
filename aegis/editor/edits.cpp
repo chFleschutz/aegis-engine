@@ -58,7 +58,7 @@ auto step(EditSide side, EditorContext& editor, FrameContext& frame) -> bool
 
 auto resolveAssets(FrameContext& frame) -> PrepareField
 {
-    return [&frame](const reflect::TypeInfo& type, void* object) { frame.assets.resolve(type, object, frame.types); };
+    return [&frame](const reflect::TypeInfo& type, void* object) { frame.assets.resolve(type, object); };
 }
 
 auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld
@@ -403,7 +403,7 @@ auto instantiateAsset(EditorContext& editor, FrameContext& frame, std::uint64_t 
     const auto edits = editWorld(editor, frame);
     const log::SubjectScope subject{ log::Subject::asset(asset) };
     const auto create = [&](world::Entity at) -> std::expected<world::Entity, Error> {
-        auto holder = frame.assets.instantiateScene(*editor.world(), frame.types, assets::AssetId{ asset }, at);
+        auto holder = frame.assets.instantiateScene(*editor.world(), assets::AssetId{ asset }, at);
         const auto* transformType = frame.types.find<Transform>();
         if (holder && location && transformType)
         {

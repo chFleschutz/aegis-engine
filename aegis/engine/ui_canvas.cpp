@@ -94,7 +94,7 @@ auto canvasEvent(const CanvasInputTarget& canvas, ui::ControlEvent event) -> Can
 void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& types, ui::Control& control)
 {
     if (const auto* type = types.find(std::type_index{ typeid(control) }))
-        assets.resolve(*type, dynamic_cast<void*>(&control), types); // The fields take the most derived object
+        assets.resolve(*type, dynamic_cast<void*>(&control)); // The fields take the most derived object
     requestStateAssets(assets, control.themeOverrides());
     control.forEachChild([&](ui::Control& child) { requestControlAssets(assets, types, child); });
 }

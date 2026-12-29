@@ -102,7 +102,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
     core::JobSystem jobs;
-    auto library = AssetLibrary::create(std::move(*store), &jobs);
+    auto library = AssetLibrary::create(std::move(*store), types, &jobs);
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 

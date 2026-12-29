@@ -90,7 +90,10 @@ public:
     };
 
     /// @brief A library that loads from 'store': the development store (openProjectStore) or a shipped game's. It
-    ///        registers the loaders of the engine's types that need no device. Until registerGpuAssets gives it the GPU
+    ///        registers the loaders of the engine's types that need no device. 'types' names the components and scripts
+    ///        its scene files may hold: the library keeps the reference and reads it whenever it reads a scene or
+    ///        resolves a component, on the main thread, so a type registered later (a game's) is seen, and the
+    ///        registry must outlive the library's last scene read. Until registerGpuAssets gives it the GPU
     ///        types, those fail to load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail
     ///        without a template, and defaultEnvironment() holds none. Without the development store, projectStore() is
     ///        null: rescan and addFile fail with Unsupported, and beginRescan, finishRescan and reload do nothing.
@@ -98,10 +101,10 @@ public:
     ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its jobs
     ///        still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as the
     ///        engine's does).
-    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs = nullptr)
+    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, const reflect::TypeRegistry& types, core::JobSystem* jobs = nullptr)
         -> std::expected<AssetLibrary, AssetLibraryError>;
     /// @brief create, loading as 'desc' says.
-    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, const Desc& desc)
+    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, const reflect::TypeRegistry& types, core::JobSystem* jobs, const Desc& desc)
         -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
@@ -117,8 +120,8 @@ public:
     ///        assets::AudioClip, assets::CollisionMesh (a mesh part's triangles on the CPU, by the part's ID, with or
     ///        without a device), assets::Skeleton (a skin of a model file, with or without a device), assets::AnimationClip (an animation of
     ///        a model file, with or without a device), or a type
-    ///        registered with registerLoader. A serialize::Scene loads only through
-    ///        instantiateScene and resolve, which name the types its components need. A T without a loader fails.
+    ///        registered with registerLoader. A serialize::Scene (a scene file, or a model file's scene) is read
+    ///        against the library's types. A T without a loader fails.
     ///        An asset that was requested and has not published yet is waited for and published at once.
     template<Asset T>
     [[nodiscard]] auto load(assets::AssetId id) -> assets::AssetRef<T>
@@ -205,8 +208,8 @@ public:
     [[nodiscard]] auto addFile(std::string_view path) -> std::expected<assets::AssetId, AssetLibraryError>;
 
     /// @brief Reads the scene file 'scene' (or a model file's scene, see below) and creates its entities in 'world'
-    ///        with the IDs the file gives them (a world's root scene keeps its local IDs). 'types' names the components and scripts the file may
-    ///        hold. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
+    ///        with the IDs the file gives them (a world's root scene keeps its local IDs). The file may hold the components and
+    ///        scripts of the library's types. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
     ///        resolve); waitForAssets() then waits for them. A Sky without an environment keeps none (the renderer
     ///        draws it with defaultEnvironment()); a mesh renderer without a mesh or material is not drawn. The scenes its
     ///        SceneInstance components name are instantiated under their holders (see the overload below); a model
@@ -215,8 +218,7 @@ public:
     /// @return Why the scene could not be read or instantiated (the file and line); 'world' is then unchanged.
     ///         NotFound or WrongType if 'scene' names no scene file, ReadFailed if it cannot be read or parsed,
     ///         InstantiateFailed if its entities cannot be created.
-    [[nodiscard]] auto instantiateScene(world::World& world, const reflect::TypeRegistry& types, assets::AssetId scene)
-        -> std::expected<void, AssetLibraryError>;
+    [[nodiscard]] auto instantiateScene(world::World& world, assets::AssetId scene) -> std::expected<void, AssetLibraryError>;
 
     /// @brief Creates an instance of the scene file or model file 'scene' in 'world' (a prefab, a model, or a
     ///        scene a script spawns): a new entity with the ID 'holderId' (a random one for 0), named after the file,
@@ -232,16 +234,16 @@ public:
     ///        gives the entities at once.
     /// @return The holder, or why the scene could not be read or instantiated; 'world' is then unchanged.
     ///        A 'holderId' already in use fails with InstantiateFailed.
-    [[nodiscard]] auto instantiateScene(world::World& world, const reflect::TypeRegistry& types, assets::AssetId scene, world::Entity parent,
-        std::uint64_t holderId = 0) -> std::expected<world::Entity, AssetLibraryError>;
+    [[nodiscard]] auto instantiateScene(world::World& world, assets::AssetId scene, world::Entity parent, std::uint64_t holderId = 0)
+        -> std::expected<world::Entity, AssetLibraryError>;
 
     /// @brief Requests the asset references of 'component', an instance of 'type', that are IDs without a slot: what
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
     ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
-    ///        against 'types'); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
+    ///        against the library's types); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
     ///        without an environment keeps none and is drawn with defaultEnvironment(). The editor calls it after
     ///        assigning an asset by ID.
-    void resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types);
+    void resolve(const reflect::TypeInfo& type, void* component);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.
     ///        It is not in the database: nothing finds it by path and a scene file could not load it again.

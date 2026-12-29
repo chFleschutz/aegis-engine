@@ -163,26 +163,6 @@ TEST_SUITE("AssetCache")
         CHECK(cache.load<Dialogue>(hello)->text == "Hello");
     }
 
-    TEST_CASE("A loader that is not ready fails without keeping the failure")
-    {
-        AssetCache cache;
-        int loads = 0;
-        bool ready = false;
-        auto loader = dialogueLoader(loads);
-        loader.ready = [&ready] { return ready; };
-        REQUIRE(cache.registerLoader(std::move(loader)));
-
-        const auto early = cache.load<Dialogue>(hello);
-        CHECK(early.state() == assets::AssetState::Failed);
-        CHECK_FALSE(early);
-        CHECK_FALSE(cache.find<Dialogue>(hello));
-        CHECK(loads == 0);
-
-        ready = true;
-        CHECK(cache.load<Dialogue>(hello)->text == "Hello");
-        CHECK(loads == 1);
-    }
-
     TEST_CASE("Registering an asset type twice fails and keeps the first loader")
     {
         AssetCache cache;
@@ -379,22 +359,29 @@ TEST_SUITE("AssetCache")
         CHECK_FALSE(cache.loaded(assets::AssetId{ 0x4444 }));
     }
 
-    TEST_CASE("A reload skips IDs that were not loaded and loaders that are not ready")
+    TEST_CASE("A reload skips IDs that were not loaded and loaders that do not reload")
     {
         AssetCache cache;
         int loads = 0;
-        bool ready = true;
-        auto loader = dialogueLoader(loads);
-        loader.ready = [&ready] { return ready; };
-        REQUIRE(cache.registerLoader(std::move(loader)));
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
 
         CHECK(cache.reload(hello).empty());
         CHECK(loads == 0);
 
-        (void)cache.load<Dialogue>(hello);
-        ready = false;
-        CHECK(cache.reload(hello).empty());
-        CHECK(loads == 1);
+        AssetCache kept;
+        int keptLoads = 0;
+        auto loader = dialogueLoader(keptLoads);
+        loader.reloads = false;
+        REQUIRE(kept.registerLoader(std::move(loader)));
+
+        const auto loaded = kept.load<Dialogue>(hello);
+        const auto* object = &*loaded;
+        CHECK(kept.reload(hello).empty());
+        CHECK_FALSE(kept.reload<Dialogue>(hello));
+        CHECK_FALSE(kept.requestReload<Dialogue>(hello));
+        CHECK(keptLoads == 1);
+        CHECK(&*loaded == object);
+        CHECK(kept.takeReloaded().empty());
     }
 
     TEST_CASE("A collect erases the slots nothing holds and keeps the held ones")
