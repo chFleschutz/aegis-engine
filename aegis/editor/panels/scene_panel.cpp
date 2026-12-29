@@ -67,7 +67,7 @@ struct Drop
 
 auto hasParent(world::Registry& registry, world::Entity entity) -> bool
 {
-    return registry.has<Parent>(entity) && registry.get<Parent>(entity).entity;
+    return static_cast<bool>(registry.parent(entity));
 }
 
 // What a drag of the row of 'dragged' moves: a selected row takes the other selected roots along, in their order; one

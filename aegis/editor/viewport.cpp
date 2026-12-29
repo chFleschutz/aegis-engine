@@ -394,10 +394,10 @@ void Viewport::placeCamera(world::World& world)
     m_cameraPlaced = true;
     auto& registry = world.registry();
     const auto camera = world.mainCamera();
-    if (!registry.has<Transform, Parent>(camera))
+    if (!registry.has<Transform>(camera))
         return; // Null, or not placed: the default view
     // Before the first update the global transform may not be derived yet; a root camera's local one is its global
-    const auto parent = registry.get<Parent>(camera).entity;
+    const auto parent = registry.parent(camera);
     const bool root = !parent || !registry.has<GlobalTransform>(camera);
     const auto location = root ? registry.get<Transform>(camera).location : registry.get<GlobalTransform>(camera).location();
     const auto forward = root ? registry.get<Transform>(camera).forward() : registry.get<GlobalTransform>(camera).forward();
@@ -496,7 +496,7 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
     if (m_gizmoMode == GizmoMode::None || !world)
         return false;
     auto& registry = world->registry();
-    if (!registry.valid(selected) || !registry.has<Transform, GlobalTransform, Parent>(selected))
+    if (!registry.valid(selected) || !registry.has<Transform, GlobalTransform>(selected))
         return false;
 
     ImGuizmo::SetOrthographic(false);
@@ -549,10 +549,10 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
     for (const auto& root : m_gizmoDrag->roots)
     {
         const auto entity = registry.find(root.id);
-        if (!entity || !registry.has<Transform, Parent>(entity))
+        if (!entity || !registry.has<Transform>(entity))
             continue;
         GlobalTransform parentGlobal{};
-        const auto parent = registry.get<Parent>(entity).entity;
+        const auto parent = registry.parent(entity);
         if (parent && registry.has<GlobalTransform>(parent))
             parentGlobal = registry.get<GlobalTransform>(parent);
         const Transform moved = world::detail::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);

@@ -220,11 +220,15 @@ auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text
             log::warn("Cannot paste beside '{}': it is part of a scene instance", nameOf(registry, active));
             return false;
         }
-        if (registry.has<Parent>(active) && registry.get<Parent>(active).entity)
+        parent = registry.parent(active);
+        if (parent)
         {
-            parent = registry.get<Parent>(active).entity;
-            for (auto child = registry.get<Children>(parent).first; child && child != active; child = registry.get<Siblings>(child).next)
+            for (const auto child : registry.children(parent))
+            {
+                if (child == active)
+                    break;
                 ++index;
+            }
             ++index;
         }
     }
