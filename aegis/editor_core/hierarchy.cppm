@@ -34,6 +34,7 @@ enum class EntityKind
 /// @brief The kind of 'entity': the first of Camera, DirectionalLight, PointLight, SpotLight, AmbientLight, Sky, Mesh (a
 ///        MeshRenderer) and SceneInstance it has a component for; else Scripted with scripts, Group with children,
 ///        else Empty.
+/// @note The entity must be alive.
 [[nodiscard]] auto entityKind(const world::Registry& registry, world::Entity entity) -> EntityKind;
 
 /// @brief The ImGui drag and drop type of a hierarchy row; its payload is the row's StableId.
@@ -66,6 +67,7 @@ struct EntityRefLabel
 [[nodiscard]] auto entityRefLabel(const world::Registry& registry, std::uint64_t id) -> EntityRefLabel;
 
 /// @brief The names of the ancestors of 'entity', its root first, joined by " / "; empty for a root.
+/// @note The entity must be alive.
 [[nodiscard]] auto parentPath(const world::Registry& registry, world::Entity entity) -> std::string;
 
 /// @brief An entity an entity slot's picker lists.
@@ -107,6 +109,7 @@ using NodeOpen = std::function<bool(StableId)>;
 [[nodiscard]] auto rowIndex(std::span<const HierarchyRow> rows, StableId id) -> std::optional<std::size_t>;
 
 /// @brief The ancestors of 'entity', its parent first: the nodes to open for its row to be listed.
+/// @note The entity must be alive.
 [[nodiscard]] auto ancestorIds(world::Registry& registry, world::Entity entity) -> std::vector<StableId>;
 
 /// @brief The rows from the one of 'from' to the one of 'to', both included, in that order (a Shift+click from the
