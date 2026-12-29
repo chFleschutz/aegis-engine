@@ -1072,6 +1072,9 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
 // The width of the open chevron's ink, as a share of the font size (Lucide's chevron-down spans 0.58 of its em).
 constexpr float chevronShare{ 0.6f };
 
+// The label column's share of the theme overrides table's width: the most the property grid gives its labels.
+constexpr float overridesLabelShare{ 0.4f };
+
 // A header per type: open with its fields, a leaf for a tag (no fields), a right click opening its menu. 'object' is the
 // active entity's component or script; the target's other entities have the component too. Returns false when the menu
 // asked to remove the component or detach the script.
@@ -1318,7 +1321,7 @@ private:
             ImGui::TextDisabled("This state sets no property: the control's themes give them all.");
         else if (ImGui::BeginTable("##overrides", 3, ImGuiTableFlags_SizingStretchProp))
         {
-            ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelMaxShare * ImGui::GetContentRegionAvail().x);
+            ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, overridesLabelShare * ImGui::GetContentRegionAvail().x);
             ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("Menu", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
             for (const auto& property : set)
