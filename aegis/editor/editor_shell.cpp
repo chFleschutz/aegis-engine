@@ -44,14 +44,6 @@ namespace
 // the files that changed.
 constexpr auto assetPollInterval = std::chrono::milliseconds{ 500 };
 
-auto readTextFile(const std::filesystem::path& file) -> std::optional<std::string>
-{
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 // The file of 'scene'; empty for none, or one that is not in 'database'.
 auto sceneFile(const assets::AssetDatabase& database, std::optional<assets::AssetId> scene) -> std::filesystem::path
 {
@@ -666,7 +658,7 @@ void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const a
             continue;
         }
         const auto* entry = database.find(material);
-        const auto text = entry ? readTextFile(database.absolutePath(*entry)) : std::nullopt;
+        const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
         if (!text)
         {
             log::warn("'{}' changed on disk and cannot be read again; the Material panel shows it as it was", document->path());
@@ -816,7 +808,7 @@ void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
             log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
             return;
         }
-        const auto text = readTextFile(database.absolutePath(*entry));
+        const auto text = core::readText(database.absolutePath(*entry));
         if (!text)
         {
             log::warn("Cannot open '{}': the file cannot be read", entry->path);
