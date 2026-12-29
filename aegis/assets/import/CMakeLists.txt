@@ -18,6 +18,7 @@ target_link_libraries(
     aegis-assets-import
     PUBLIC
         aegis-assets-data
+        aegis-assets-store # importer() is an assets::Importer
         aegis-core # importModel takes a core::JobSystem
         aegis-math # MeshPreprocessor's input streams
     PRIVATE ${decoders}

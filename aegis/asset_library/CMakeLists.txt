@@ -5,6 +5,7 @@ target_link_libraries(
     aegis-asset-library
     PUBLIC
         aegis-assets-data
+        aegis-assets-store # AssetLibrary is created on an assets::AssetStore
         aegis-core # AssetCache checks its thread with core::ThreadCheck
         aegis-reflect
         aegis-rhi-types # rhi::CullMode of a prepared material file

@@ -14,6 +14,7 @@ aegis_add_test(
     LIBS
         aegis-asset-library # registerUiAssetLoaders' library
         aegis-assets-data
+        aegis-assets-store # The pak the cook writes
         aegis-audio
         aegis-core
         aegis-engine

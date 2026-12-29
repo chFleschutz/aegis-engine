@@ -1,12 +1,8 @@
-export module aegis.assets.data:import_cache;
+export module aegis.assets.store:import_cache;
 import std;
 import :asset_store;
-import :error;
-import :image_data;
 import :importer;
-import :model_data;
-import :sidecar;
-import :texture_data;
+import aegis.assets.data;
 import aegis.core;
 
 // The import cache (docs/asset-system.md, "Import cache and cooking"): what importing a source file produced, kept

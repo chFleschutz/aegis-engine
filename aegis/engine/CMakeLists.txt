@@ -16,6 +16,7 @@ target_link_libraries(
         aegis-asset-library
         aegis-assets
         aegis-assets-data # UiCanvas names its document by an AssetRef; aegis.game re-exports it
+        aegis-assets-store # aegis.game re-exports it, as part of aegis.assets.data until it became a module of its own
         aegis-audio # aegis.game re-exports it: GameContext::audio, and scripts play sounds
         aegis-core
         aegis-math # aegis.game re-exports it

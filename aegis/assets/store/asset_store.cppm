@@ -1,11 +1,7 @@
-export module aegis.assets.data:asset_store;
+export module aegis.assets.store:asset_store;
 import std;
 import :asset_database;
-import :asset_id;
-import :error;
-import :image_data;
-import :model_data;
-import :texture_data;
+import aegis.assets.data;
 import aegis.core;
 
 // The asset store (docs/asset-system.md, "Finding an asset by ID"): where the asset library finds an asset by ID and

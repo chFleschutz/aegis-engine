@@ -3,6 +3,7 @@ module aegis.game;
 import std;
 import aegis.asset_library;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.assets;
 import aegis.core;
 import aegis.math;

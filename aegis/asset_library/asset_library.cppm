@@ -2,6 +2,7 @@ export module aegis.asset_library;
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.core;
 import aegis.reflect;
 import aegis.serialize;

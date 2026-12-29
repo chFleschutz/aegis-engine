@@ -2,6 +2,7 @@ module aegis.asset_library;
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 
 namespace aegis::detail
 {

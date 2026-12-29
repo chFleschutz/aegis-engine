@@ -1,10 +1,16 @@
 add_subdirectory(data)
+add_subdirectory(store)
 add_subdirectory(import)
 
 add_library(aegis-assets STATIC)
 
-# aegis.assets, the GPU side: re-exports aegis.assets.data (data/) and adds the asset objects that need a device.
-target_link_libraries(aegis-assets PUBLIC aegis-assets-data aegis-math aegis-rhi PRIVATE aegis-core)
+# aegis.assets, the GPU side: re-exports aegis.assets.data (data/) and aegis.assets.store (store/) and adds the asset
+# objects that need a device.
+target_link_libraries(
+    aegis-assets
+    PUBLIC aegis-assets-data aegis-assets-store aegis-math aegis-rhi
+    PRIVATE aegis-core
+)
 
 target_sources(
     aegis-assets

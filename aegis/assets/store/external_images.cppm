@@ -1,8 +1,8 @@
-export module aegis.assets.data:external_images;
+export module aegis.assets.store:external_images;
 import std;
 import :asset_database;
 import :asset_store;
-import :model_data;
+import aegis.assets.data;
 
 // External images of a model (docs/asset-system.md, "Identity"): an image file a glTF names by URI is an asset of its
 // own, with its own ID and import settings, which every model that uses it and every material file shares. Only

@@ -1,10 +1,7 @@
-export module aegis.assets.data:importer;
+export module aegis.assets.store:importer;
 import std;
 import :asset_store;
-import :error;
-import :image_data;
-import :model_data;
-import :texture_data;
+import aegis.assets.data;
 import aegis.core;
 
 // The importer (GLOSSARY.md, "Importer"): what the import cache calls on a miss to turn a source file into imported

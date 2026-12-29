@@ -11,6 +11,7 @@ import std;
 export import aegis.animation;
 export import aegis.asset_library;
 export import aegis.assets.data;
+export import aegis.assets.store;
 export import aegis.audio;
 export import aegis.core;
 export import aegis.defaults;

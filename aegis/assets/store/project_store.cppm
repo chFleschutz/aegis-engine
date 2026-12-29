@@ -1,13 +1,10 @@
-export module aegis.assets.data:project_store;
+export module aegis.assets.store:project_store;
 import std;
 import :asset_database;
-import :asset_id;
 import :asset_store;
-import :error;
-import :image_data;
 import :import_cache;
 import :importer;
-import :sidecar;
+import aegis.assets.data;
 import aegis.core;
 
 export namespace aegis::assets

@@ -3,6 +3,7 @@ import std;
 import :defaults;
 import :static_mesh;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.math;
 import aegis.rhi;
 

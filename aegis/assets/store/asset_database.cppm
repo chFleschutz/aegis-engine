@@ -1,8 +1,6 @@
-export module aegis.assets.data:asset_database;
+export module aegis.assets.store:asset_database;
 import std;
-import :asset_id;
-import :error;
-import :sidecar;
+import aegis.assets.data;
 
 export namespace aegis::assets
 {

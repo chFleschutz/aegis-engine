@@ -2,6 +2,7 @@ export module aegis.asset_library:model_parts;
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 
 export namespace aegis
 {
