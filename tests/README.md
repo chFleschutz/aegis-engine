@@ -268,8 +268,8 @@ each case with CTest via `doctest_discover_tests`. Nothing central needs editing
 
 > **Import the smallest module:** an assets test that needs no device type imports `aegis.assets.data`
 > (and `aegis.rhi.types` for `rhi::Error` or a descriptor), not `aegis.assets` / `aegis.rhi`, so an rhi
-> edit doesn't rebuild it; one that reads a store (the database, the import cache, a pak) adds
-> `aegis.assets.store`.
+> edit doesn't rebuild it; one that reads a store (the database, the import cache, a pak) or a mesh or
+> texture blob adds `aegis.assets.store`.
 
 ## Growing the testable surface: extract, don't mock
 

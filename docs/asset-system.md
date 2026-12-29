@@ -863,7 +863,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   the CPU side that everything names: IDs, references, sidecars, material template files, the loaded `Model` and
   the data of each asset type. `aegis.assets.store` (`aegis/assets/store/`, `aegis-assets-store`) is what reads
   that data: the database, the asset store and the development store, the `Importer` interface, the import cache,
-  the pak and `prepareModel`. It re-exports `aegis.assets.data`; only the asset library, the importers, the engine,
+  the pak, the mesh and texture blobs they hold (`:mesh_blob`, `:texture_blob`, the only code that links libktx)
+  and `prepareModel`. It re-exports `aegis.assets.data`; only the asset library, the importers, the engine,
   the editor and their tests import it, and games get it through `aegis.game`, so an edit to a store interface
   rebuilds about a third of what an edit to `aegis.assets.data` does (the world, the UI, the scripts, the physics
   and the render passes name no store).

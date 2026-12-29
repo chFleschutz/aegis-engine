@@ -1,6 +1,7 @@
 // The asset stores: where the asset library reads an asset's data from. The asset database (which file has which
 // ID), the store interface, the development store with its import cache and importer interface, and the pak a
-// shipped game reads. The importer that decodes source files is only an interface here (:importer); its
+// shipped game reads, with the cooked forms the cache and the pak hold a mesh and a texture in (:mesh_blob,
+// :texture_blob). The importer that decodes source files is only an interface here (:importer); its
 // implementation, with the decoding libraries, is aegis.assets.importers, which a shipped game doesn't link.
 //
 // A module of its own, beside aegis.assets.data: components, scene files and UI documents name an asset by its ID and
@@ -14,7 +15,9 @@ export import :asset_store;
 export import :external_images;
 export import :import_cache;
 export import :importer;
+export import :mesh_blob;
 export import :model_prepare;
 export import :pak;
 export import :project_store;
+export import :texture_blob;
 export import aegis.assets.data;

@@ -9,7 +9,7 @@ target_link_libraries(
         # AssetRef is a reflected field kind
         aegis-reflect
         aegis-rhi-types
-    PRIVATE aegis-core glaze::glaze ktx xxhash
+    PRIVATE aegis-core glaze::glaze xxhash
 )
 
 target_sources(
@@ -32,24 +32,20 @@ target_sources(
                 image_data.cppm
                 material.cppm
                 material_desc.cppm
-                mesh_blob.cppm
                 mesh_data.cppm
                 model.cppm
                 model_data.cppm
                 sidecar.cppm
                 skeleton.cppm
                 sub_asset_key.cppm
-                texture_blob.cppm
                 texture_data.cppm
     PRIVATE
         asset_id.cpp
         embedded_images.cpp
         material.cpp
         material_desc.cpp
-        mesh_blob.cpp
         mesh_data.cpp
         sidecar.cpp
         sub_asset_key.cpp
-        texture_blob.cpp
         texture_data.cpp
 )

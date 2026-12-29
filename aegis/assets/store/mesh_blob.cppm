@@ -1,8 +1,6 @@
-export module aegis.assets.data:mesh_blob;
+export module aegis.assets.store:mesh_blob;
 import std;
-import :error;
-import :gpu_types;
-import :mesh_data;
+import aegis.assets.data;
 
 // The cooked form of a StaticMesh, as the import cache keeps it and export packs it: a fixed header, then the
 // arrays of MeshData exactly as StaticMesh uploads them, each starting at a multiple of meshBlobAlignment from
