@@ -421,8 +421,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
   is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
   console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
-- **Hierarchy:** rows come from `Parent` / `Children` / `Siblings`, walked iteratively (as today),
-  with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
+- **Hierarchy:** rows come from the entity hierarchy, read through `Registry::parent` / `Registry::children` and
+  walked iteratively, with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
   rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
   only a drag that moves a child, which becomes a root ("Make a root entity"; `rowDropZone` in `editor_core/hierarchy`).
   F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
