@@ -315,7 +315,7 @@ offset:
   carries its asset type: from the sidecar's importer, the sub-asset key prefix or the native header.
 - *Shipping:* the cook writes a sorted ID table into the pak; no scan. Godot
   (`uid_cache.bin`), Unity (`Library/`) and Unreal (`AssetRegistry.bin`) do the same. The pak
-  (`assets::PakWriter` and `assets::PakStore`, `aegis/assets/data/pak.cppm`, which has the layout) is one
+  (`assets::PakWriter` and `assets::PakStore`, `aegis/assets/store/pak.cppm`, which has the layout) is one
   `<Name>.pak` beside the executable: a header, the entries sorted by ID (each with its type, root, path
   hint, key, its file's sidecar and its blobs), a sorted `{root, path, key}` table so lookups by path work
   as in development, a blob table and a string block, then the blobs, uncompressed and 16-byte aligned.
@@ -614,13 +614,13 @@ from `shaders/`), C++ scripts (attached by registered name).
   The decoders are a library of their own, `aegis-assets-import` (module `aegis.assets.importers`,
   `aegis/assets/import/`): glTF and OBJ import, image decoding, mesh preprocessing and CPU mips, the only target
   that links fastgltf, tinyobjloader, stb_image, meshoptimizer and MikkTSpace (`tools/check-confined-uses.sh`).
-  The import cache reaches them through one seam, **`assets::Importer`** (`aegis.assets.data`'s `:importer`:
+  The import cache reaches them through one seam, **`assets::Importer`** (`aegis.assets.store`'s `:importer`:
   `importModel` and `importTexture`), whose one implementation is `assets::importer()`. Everything else, the
-  data types they produce included, stays in `aegis-assets-data`, so a shipped game, which passes no importer,
-  links no decoder.
+  data types they produce included, stays in `aegis-assets-data` and `aegis-assets-store`, so a shipped game, which
+  passes no importer, links no decoder.
 - **Database** (CPU, development builds): scans the project and engine content, owns sidecars, the
   index and the import cache.
-- **Store** (`assets::AssetStore`, `aegis.assets.data`): where the library finds an asset by ID and reads
+- **Store** (`assets::AssetStore`, `aegis.assets.store`): where the library finds an asset by ID and reads
   its imported data (`ModelData`, `TextureData`, audio bytes) and its native files' bytes. The development
   store (`assets::ProjectStore`) is the database plus the import cache; a shipped game's is the pak (#747).
 - **Library** (`AssetLibrary`, runtime): `load<T>(AssetId)` → `AssetRef<T>`, deduplicated by ID,
@@ -686,7 +686,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
   of a new type loads from a scene file like the engine's. Each engine loader of a file is a `prepare…` step and an
   `upload…` step (`AssetLibrary::Impl`, the
-  GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
+  GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of
   their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below.
@@ -840,15 +840,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
   `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
   goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
-- **Three modules, three targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
-  the CPU side: IDs, the asset store and the development store, the database, sidecars, the `Importer` interface,
-  the import cache, the pak, material template files, the loaded `Model` and their data.
+- **Four modules, four targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
+  the CPU side that everything names: IDs, references, sidecars, material template files, the loaded `Model` and
+  the data of each asset type. `aegis.assets.store` (`aegis/assets/store/`, `aegis-assets-store`) is what reads
+  that data: the database, the asset store and the development store, the `Importer` interface, the import cache,
+  the pak and `prepareModel`. It re-exports `aegis.assets.data`; only the asset library, the importers, the engine,
+  the editor and their tests import it, so an edit to a store interface rebuilds about a third of what an edit to
+  `aegis.assets.data` does (the world, the UI, the scripts, the physics and the render passes name no store).
   `aegis.assets.importers` (`aegis/assets/import/`, `aegis-assets-import`) holds the decoders behind `Importer`;
   the launchers, the tests and `aegis-test` (whose `tests/device/loaders.cpp` loads models, textures and
-  environments by path) link it. Neither imports `aegis.rhi`, only `aegis.rhi.types` (target `aegis-rhi-types`), so
-  rhi edits don't rebuild them and they link no GPU library. `aegis.assets` (`aegis/assets/`, `aegis-assets`)
-  re-exports `aegis.assets.data` and adds what needs a device (`Texture`, `StaticMesh`, `Material`, the loader). New code that
-  needs no device goes in `data/`.
+  environments by path) link it. None of the three imports `aegis.rhi`, only `aegis.rhi.types` (target
+  `aegis-rhi-types`), so rhi edits don't rebuild them and they link no GPU library. `aegis.assets` (`aegis/assets/`,
+  `aegis-assets`) re-exports `aegis.assets.data` and adds what needs a device (`Texture`, `StaticMesh`, `Material`,
+  the loader's upload); it imports no store. New code that needs no device goes in `data/`, or in `store/` when it
+  reads a store.
 - **Naming GPU assets without the GPU:** `aegis.assets.data` declares `StaticMesh`, `Material`, `Texture` and
   `Environment` (`:asset_types`, `extern "C++"`, see `docs/agent-notes.md`), so the world's components, scene
   files, scripts and the editor's documents hold `AssetRef<StaticMesh>` and link `aegis-assets-data` only.

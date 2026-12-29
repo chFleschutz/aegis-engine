@@ -13,6 +13,7 @@ export import :asset_store;
 export import :external_images;
 export import :import_cache;
 export import :importer;
+export import :model_prepare;
 export import :pak;
 export import :project_store;
 export import aegis.assets.data;

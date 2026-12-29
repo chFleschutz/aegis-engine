@@ -15,6 +15,7 @@ aegis_add_test(
         aegis-paths # The engine content and the compiled shaders' layouts
         aegis-assets
         aegis-assets-import # The development store's importers
+        aegis-assets-store
         aegis-math
         aegis-reflect
         aegis-rhi-types # rhi::CullMode of a prepared material file

@@ -354,7 +354,7 @@ private:
     };
 
     // The import of the model file 'entry' from the asset store, with the keys and settings of its embedded images from
-    // its sidecar 'sidecar' and their pixels (assets::Loader::prepare).
+    // its sidecar 'sidecar' and their pixels (assets::prepareModel).
     auto prepareModel(const assets::AssetEntry& entry, const assets::Sidecar& sidecar) const -> Prepared<PreparedModelFile>
     {
         auto imported = m_context.store().loadModel(entry, m_context.jobs());
@@ -367,7 +367,7 @@ private:
             return std::unexpected{ assets::describe(imageKeys.error()) };
         assets::applyEmbeddedImageSettings(sidecar, *imageKeys, imported->model);
         auto shape = detail::modelShape(imported->model);
-        auto model = assets::Loader::prepare(std::move(imported->model), m_context.store());
+        auto model = assets::prepareModel(std::move(imported->model), m_context.store());
         if (!model)
             return std::unexpected{ assets::describe(model.error()) };
         return PreparedModelFile{ .model = std::move(*model), .keys = std::move(keys), .imageKeys = std::move(*imageKeys), .shape = std::move(shape) };

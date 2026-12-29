@@ -37,7 +37,7 @@ auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& pa
     auto store = assets::ProjectStore::open({ .importer = &assets::importer() });
     if (!store)
         return std::unexpected{ std::move(store.error()) };
-    auto prepared = assets::Loader::prepare(std::move(*imported), **store);
+    auto prepared = assets::prepareModel(std::move(*imported), **store);
     if (!prepared)
         return std::unexpected{ std::move(prepared.error()) };
     if (desc.externalTexture)

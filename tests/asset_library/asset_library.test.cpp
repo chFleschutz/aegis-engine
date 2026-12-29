@@ -8,6 +8,7 @@ import aegis.asset_library;
 import aegis.asset_library.gpu; // loadEngineTemplates
 import aegis.assets;
 import aegis.assets.importers;
+import aegis.assets.store;
 import aegis.audio;
 import aegis.core;
 import aegis.math;

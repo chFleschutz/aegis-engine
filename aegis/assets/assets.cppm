@@ -7,4 +7,3 @@ export import :material_block;
 export import :static_mesh;
 export import :texture;
 export import aegis.assets.data;
-export import aegis.assets.store;

@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.assets.importers;
+import aegis.assets.store;
 import aegis.audio;
 import aegis.core;
 import aegis.paths;

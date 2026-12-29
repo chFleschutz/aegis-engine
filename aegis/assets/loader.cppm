@@ -3,7 +3,6 @@ import std;
 import :defaults;
 import :static_mesh;
 import aegis.assets.data;
-import aegis.assets.store;
 import aegis.math;
 import aegis.rhi;
 
@@ -27,15 +26,6 @@ struct ModelMaterialModes
 ///        default anisotropy.
 [[nodiscard]] auto modelSamplerDesc(const ModelSampler& sampler) noexcept -> rhi::Sampler::Desc;
 
-/// @brief An imported model with the CPU work of its upload done (Loader::prepare).
-struct PreparedModel
-{
-    ModelData model;
-    /// @brief Per ModelData image: an embedded image's pixels with all its mips; none for an external image and for
-    ///        an embedded one that is left out.
-    std::vector<std::optional<TextureData>> textures;
-};
-
 /// @brief Loads a model file into GPU objects: the CPU work (prepare), then the device work (upload).
 class Loader
 {
@@ -54,12 +44,6 @@ public:
     };
 
     Loader() = delete;
-
-    /// @brief The CPU work of uploading a model the store loaded (AssetStore::loadModel): the pixels of each embedded
-    ///        image with all its mips, read from 'store' (AssetStore::loadEmbeddedTexture, by the image's encoded bytes;
-    ///        the development store writes the import cache's entry if there is none). An image that cannot be
-    ///        decoded is logged and left out of its materials. Touches no device, so it runs on any thread.
-    [[nodiscard]] static auto prepare(ModelData model, const AssetStore& store) -> std::expected<PreparedModel, Error>;
 
     /// @brief Uploads the meshes, textures and materials of a prepared model (ModelUpload, whole): device work only,
     ///        apart from what Desc::externalTexture does for an external image.

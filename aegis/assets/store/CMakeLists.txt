@@ -22,8 +22,15 @@ target_sources(
                 external_images.cppm
                 import_cache.cppm
                 importer.cppm
+                model_prepare.cppm
                 pak.cppm
                 project_store.cppm
                 store.cppm
-    PRIVATE asset_database.cpp external_images.cpp import_cache.cpp pak.cpp project_store.cpp
+    PRIVATE
+        asset_database.cpp
+        external_images.cpp
+        import_cache.cpp
+        model_prepare.cpp
+        pak.cpp
+        project_store.cpp
 )

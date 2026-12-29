@@ -7,6 +7,7 @@ import :image_data;
 import :mesh_data;
 import :sidecar;
 import :skeleton;
+import :texture_data;
 import aegis.core;
 import aegis.math;
 
@@ -133,7 +134,7 @@ struct ModelNode
 };
 
 /// @brief Everything a model file holds, decoded and converted to the engine's conventions (plain values,
-///        no GPU state). A cacheable intermediate (see ImportCache): Loader::prepare prepares it and Loader::upload uploads it.
+///        no GPU state). A cacheable intermediate (see ImportCache): prepareModel prepares it and Loader::upload uploads it.
 struct ModelData
 {
     std::string name; // The scene's name, or the file's stem
@@ -158,5 +159,14 @@ struct ModelData
     ///        '/': a glTF's external buffers. The import cache hashes them into its key, so changing one reimports
     ///        the model. External images are assets of their own and not listed.
     std::vector<std::string> dependencies;
+};
+
+/// @brief An imported model with the CPU work of its upload done (prepareModel, in aegis.assets.store).
+struct PreparedModel
+{
+    ModelData model;
+    /// @brief Per ModelData image: an embedded image's pixels with all its mips; none for an external image and for
+    ///        an embedded one that is left out.
+    std::vector<std::optional<TextureData>> textures;
 };
 }
