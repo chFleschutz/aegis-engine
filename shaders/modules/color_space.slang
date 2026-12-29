@@ -1,6 +1,6 @@
 module color_space;
 
-// A linear color's luminance and the sRGB transfer functions, written once, so every shader weighs and encodes alike:
+// A color's Rec. 709 luminance and the sRGB transfer functions, written once, so every shader weighs and encodes alike:
 // the debug lines and the UI canvas encode what they blend onto a "Final" that holds encoded values, and
 // post_process.slang encodes for its color lookup table.
 
@@ -12,7 +12,7 @@ namespace colorSpace
         return dot(color, float3(0.2126, 0.7152, 0.0722));
     }
 
-    /// Linear to sRGB, for a target that holds encoded values.
+    /// Linear to sRGB: the piecewise transfer function of 'value', clamped to 0 to 1.
     public func encodeSrgb(float3 value) -> float3
     {
         let c = saturate(value);
