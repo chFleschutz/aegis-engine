@@ -495,8 +495,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
   mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (into the play
-  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the shell puts it in the
-  document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
+  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the editor session puts it in
+  the document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is

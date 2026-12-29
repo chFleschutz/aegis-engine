@@ -116,8 +116,8 @@ public:
     [[nodiscard]] auto reload(const std::filesystem::path& file, const reflect::TypeRegistry& types) -> std::expected<void, Error>;
     /// @brief Save As (File > Save As): waits for a name.
     void requestSaveAs() { m_wait = Wait::SaveAs; }
-    /// @brief The scene was written to its file, which is 'file' now (writeSceneFile): it is saved, its autosave is deleted if the scene had unsaved changes,
-    ///        and the pending action runs.
+    /// @brief The scene was written to its file, which is 'file' now (fileVersion of the text written): it is saved,
+    ///        its autosave is deleted if the scene had unsaved changes, and the pending action runs.
     void saved(FileVersion file);
     /// @brief The scene was written to a new file, the scene 'scene' (its asset ID), which is the current one from now on:
     ///        it is saved, the old scene's autosave is deleted if the scene had unsaved changes, the recovery offer is

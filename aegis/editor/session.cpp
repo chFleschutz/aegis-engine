@@ -251,7 +251,7 @@ void EditorSession::pollAssets(FrameContext& frame)
     const auto* entry = scene ? database.find(*scene) : nullptr;
     if (entry && std::ranges::contains(changes->changed, assets::SourceFile{ .root = entry->root, .path = entry->path }))
     {
-        // The first poll compares with the scan before Engine::start loaded the scene; onStartup read the file after it
+        // The first poll compares with the scan before Engine::start loaded the scene; EditorSession::start read the file after it
         if (firstPoll)
             m_document.fileUnknown();
         if (m_document.fileChanged(database.absolutePath(*entry)))

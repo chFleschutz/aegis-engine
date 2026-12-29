@@ -516,7 +516,7 @@ function(aegis_add_game name)
         # <build>/screenshots/<test>.png, for a reviewer to look at: once with every panel open and EDITOR_SELECT's
         # entity selected (its Inspector and gizmo), once with the panels a fresh editor opens (no layout file in a
         # headless run), which is what a user sees first, once in play mode, once playing and stopping again from full
-        # viewport's bar (inside the viewport's draw, where the shell asserts that no world is swapped), once in full
+        # viewport's bar (inside the viewport's draw, where the editor session asserts that no world is swapped), once in full
         # viewport and once with the right column folded into the side rail and the Inspector of EDITOR_SELECT's entity
         # in its flyout. The first scene stands for the project. Each checks that the frame graph is built once, before the
         # first frame (--editor-check-graph): the first frame asks for the viewport's view onStartup named.
