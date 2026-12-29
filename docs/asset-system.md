@@ -81,7 +81,11 @@ my_game/
   The log, `<game>.log`, holds the last run's messages, which also go to stderr; the run before is
   kept as `<game>.previous.log`. Without a folder's variable (or `HOME`) the game logs that and runs
   without what goes there. Development runs (Debug, Development, Release) keep `.aegis/saved/`,
-  stderr and `paths::cache()/pipelines`.
+  stderr and `paths::cache()/pipelines`. The launcher names the two folders the engine writes to
+  (`AppDesc::saveFolder` and `pipelineCacheFolder`: `useDevelopmentProject` for a development run,
+  `launchGame` for a shipped game and a `--pak` run); the engine has no fallback, so a run whose
+  launcher names none saves no games and keeps no pipeline cache (the editor and `aegis-test` of a
+  Shipping build).
 - **The engine owns only these names.** Any other file or folder at the root (`docs/`, `tools/`,
   `tests/`, `screenshots/`, `README.md`) is the user's; the engine never scans, writes or deletes
   it. Unlisted names stay free; a reserved name is not created until it is used.

@@ -167,15 +167,7 @@ auto findPlayerDataFile(const std::filesystem::path& folder, const reflect::Type
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
 auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
-    if (!desc.pipelineCache)
-        return {};
-    if (!desc.pipelineCacheFolder.empty())
-        return desc.pipelineCacheFolder;
-#ifdef AEGIS_SHIPPING
-    return {}; // paths::cache() is a build tree's, if set at all: only a shipped game's launcher names a folder
-#else
-    return paths::cache() / "pipelines";
-#endif
+    return desc.pipelineCache ? desc.pipelineCacheFolder : std::filesystem::path{};
 }
 }
 
@@ -559,15 +551,9 @@ auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expec
 
 auto Engine::saveFolder() const -> std::optional<std::filesystem::path>
 {
-    if (!m_desc.saveFolder.empty())
-        return m_desc.saveFolder;
-#ifdef AEGIS_SHIPPING
-    // In development the files go into the project, which a Shipping build doesn't have: only a shipped game's launcher
-    // names a folder, its user data folder
-    return std::nullopt;
-#else
-    return paths::saved(m_desc.project.empty() ? paths::project() : m_desc.project);
-#endif
+    if (m_desc.saveFolder.empty())
+        return std::nullopt;
+    return m_desc.saveFolder;
 }
 
 auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
@@ -576,7 +562,7 @@ auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::fil
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
     const auto folder = saveFolder();
     if (!folder)
-        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No save folder for the save game '{}'", slot)) };
     return *folder / std::format("{}.save", slot);
 }
 

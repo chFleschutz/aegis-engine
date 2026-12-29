@@ -85,11 +85,10 @@ struct AppDesc
     bool gpuDriven{ true };
     /// @brief Keep the Vulkan pipeline cache in 'pipelineCacheFolder' across runs: read after the device is
     ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
-    ///        so device tests don't depend on what earlier runs compiled.
+    ///        so device tests don't depend on what earlier runs compiled: the folder is then ignored.
     bool pipelineCache{ true };
-    /// @brief Where the pipeline cache is kept: a shipped game's launcher puts it in `paths::userCache(game)/pipelines`.
-    ///        Empty: `paths::cache()/pipelines`, except in a Shipping build, which then keeps none (its cache() is
-    ///        the build tree's, if any).
+    /// @brief Where the pipeline cache is kept; empty keeps none. The launcher names it: `paths::cache()/pipelines` for
+    ///        a development run (useDevelopmentProject), `paths::userCache(game)/pipelines` for a shipped game.
     std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
@@ -98,10 +97,9 @@ struct AppDesc
     ///        (cookMain's --content): the editor's fonts come from paths::content() whatever it says.
     std::filesystem::path engineContent;
     /// @brief Where save games, player data and the player's input bindings go (`<slot>.save`, `<type>.json`,
-    ///        `input.json`): a shipped game's launcher puts them in `paths::userData(game)/saves`. Empty:
-    ///        `paths::saved(project)`, as development runs write, except in a Shipping build, which then saves nowhere
-    ///        (Engine::saveGame and savePlayerData fail, player data starts with its defaults and the input with the
-    ///        project's bindings).
+    ///        `input.json`); empty saves nowhere (Engine::saveGame and savePlayerData fail, player data starts with its
+    ///        defaults and the input with the project's bindings). The launcher names it: `paths::saved(project)` for a
+    ///        development run (useDevelopmentProject), `paths::userData(game)/saves` for a shipped game.
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -1010,8 +1008,7 @@ private:
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);
-    /// @brief The folder save games and player data go to: AppDesc::saveFolder, else the project's saved folder; none in
-    ///        a Shipping build whose launcher found no user data folder.
+    /// @brief The folder save games and player data go to, AppDesc::saveFolder; none if the launcher named none.
     [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;
     /// @brief The file of the save slot 'slot' (checked) in saveFolder().
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
