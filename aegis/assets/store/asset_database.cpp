@@ -90,14 +90,6 @@ struct FileStamp
     std::uint64_t size{ 0 };
 };
 
-auto readFile(const std::filesystem::path& path) -> std::expected<std::string, Error>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return makeError(ErrorCode::FileNotFound, std::format("cannot open '{}'", path.generic_string()));
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 // The extension of a relative path with '/', as std::filesystem::path::extension has it for a file that is no dot-file.
 auto extensionOf(std::string_view path) -> std::string_view
 {
@@ -130,9 +122,9 @@ auto sourceOf(const std::string& relative) -> std::string
 auto readEntries(const std::filesystem::path& file, const std::string& relative, std::size_t root)
     -> std::expected<std::vector<AssetEntry>, Error>
 {
-    auto text = readFile(file);
+    auto text = core::readText(file);
     if (!text)
-        return std::unexpected{ std::move(text.error()) };
+        return makeError(ErrorCode::FileNotFound, std::move(text.error()));
 
     std::vector<AssetEntry> entries;
     if (isSidecar(file))
@@ -171,10 +163,8 @@ auto createSidecar(const std::filesystem::path& source) -> std::expected<std::fi
     sidecar.importer = std::string{ importer };
     if (importer == "texture")
         sidecar.settings.srgb = true; // Color data is the common case
-    if (std::ofstream out{ meta, std::ios::binary })
-        out << writeSidecar(sidecar);
-    else
-        return makeError(ErrorCode::FileNotFound, std::format("cannot write '{}'", meta.generic_string()));
+    if (auto written = core::writeFileAtomically(meta, writeSidecar(sidecar)); !written)
+        return makeError(ErrorCode::FileNotFound, std::move(written.error()));
     return meta;
 }
 
@@ -218,7 +208,7 @@ auto loadIndex(const std::filesystem::path& indexFile) -> IndexFile
     IndexFile index;
     if (indexFile.empty())
         return index;
-    auto text = readFile(indexFile);
+    auto text = core::readText(indexFile);
     if (!text)
         return index;
     if (const auto result = glz::read<readOptions>(index, *text); result)

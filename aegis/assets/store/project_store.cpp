@@ -4,17 +4,6 @@ import aegis.core;
 
 namespace aegis::assets
 {
-namespace
-{
-auto readText(const std::filesystem::path& path) -> std::optional<std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-}
-
 ProjectStore::ProjectStore(AssetDatabase database, ImportCache importCache, const Importer* importer) :
     m_database{ std::move(database) },
     m_importCache{ std::move(importCache) },
@@ -80,16 +69,17 @@ auto ProjectStore::loadAudio(const AssetEntry& entry) const -> std::expected<Aud
 
 auto ProjectStore::read(const AssetEntry& entry) const -> std::expected<std::string, Error>
 {
-    const auto path = absolutePath(entry);
-    auto text = readText(path);
+    auto text = core::readText(absolutePath(entry));
     if (!text)
-        return makeError(ErrorCode::FileNotFound, std::format("cannot open '{}'", path.generic_string()));
+        return makeError(ErrorCode::FileNotFound, std::move(text.error()));
     return std::move(*text);
 }
 
 auto ProjectStore::sidecar(const AssetEntry& entry) const -> std::optional<std::string>
 {
-    return readText(sidecarPath(absolutePath(entry)));
+    // A sidecar that is missing or cannot be read is none
+    auto text = core::readText(sidecarPath(absolutePath(entry)));
+    return text ? std::optional{ std::move(*text) } : std::nullopt;
 }
 
 auto ProjectStore::absolutePath(const AssetEntry& entry) const -> std::filesystem::path
@@ -105,12 +95,13 @@ auto ProjectStore::readOnly(const AssetEntry& entry) const -> bool
 auto ProjectStore::writeSidecar(const AssetEntry& entry, const Sidecar& sidecar) -> std::expected<void, Error>
 {
     const auto path = sidecarPath(absolutePath(entry));
-    {
-        std::ofstream out{ path, std::ios::binary };
-        if (!out)
-            return makeError(ErrorCode::FileNotFound, std::format("cannot write '{}'", path.generic_string()));
-        out << assets::writeSidecar(sidecar);
-    }
+    // A sidecar that is there but read-only stays as it is: the rename of an atomic write would replace it on Linux
+    std::error_code error;
+    if (std::filesystem::exists(path, error) && !std::ofstream{ path, std::ios::binary | std::ios::app })
+        return makeError(ErrorCode::FileNotFound, std::format("cannot write '{}'", path.generic_string()));
+    if (auto written = core::writeFileAtomically(path, assets::writeSidecar(sidecar)); !written)
+        return makeError(ErrorCode::FileNotFound, std::move(written.error()));
+    // Reads the file back, so a write that was cut off fails here
     return m_database.addFile(entry.root, entry.path);
 }
 
