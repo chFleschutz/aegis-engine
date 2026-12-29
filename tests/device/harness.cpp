@@ -33,7 +33,13 @@ namespace aegis::test
 {
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>
 {
-    if (auto used = useDevelopmentProject(desc, &assets::importer()); !used)
+    // A Shipping build's aegis-test saves games only where a check names the folder (games/README.md, "Shipping builds")
+#ifdef AEGIS_SHIPPING
+    constexpr bool developmentFolders{ false };
+#else
+    constexpr bool developmentFolders{ true };
+#endif
+    if (auto used = useDevelopmentProject(desc, &assets::importer(), developmentFolders); !used)
         return std::unexpected{ std::move(used.error()) };
     return Engine::create(desc);
 }

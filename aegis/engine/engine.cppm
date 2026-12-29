@@ -158,9 +158,12 @@ inline constexpr int exitUsage{ 2 };
 
 /// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
 ///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
-///        AppDesc::projectFile.
+///        AppDesc::projectFile. With 'folders' also where the run keeps its files, each unless the launcher named one
+///        already: AppDesc::saveFolder is the project's `paths::saved` and AppDesc::pipelineCacheFolder
+///        `paths::cache()/pipelines`. Without, an empty one stays empty, so the run keeps nothing there: the editor and
+///        aegis-test of a Shipping build.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
-[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool folders = true) -> std::expected<void, EngineError>;
 
 /// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
 ///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (cookMain)
@@ -588,6 +591,9 @@ struct LaunchFlavor
     ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
     ///        it, --pak is a shell option like any other.
     bool pak{ false };
+    /// @brief A run on the project keeps its save games in the project and its pipeline cache in the build tree
+    ///        (useDevelopmentProject's folders). Off, it keeps neither: the editor of a Shipping build.
+    bool developmentFolders{ true };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
     ///        --project and --dump-asset, which its --help doesn't list.

@@ -471,13 +471,18 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     return std::move(*text);
 }
 
-auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool folders) -> std::expected<void, EngineError>
 {
-    auto file = loadProjectFile(desc.project.empty() ? paths::project() : desc.project);
+    const auto& project = desc.project.empty() ? paths::project() : desc.project;
+    auto file = loadProjectFile(project);
     if (!file)
         return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
     desc.projectFile = std::move(*file);
     desc.assetStore = [importer](const AssetLibrary::Sources& sources) { return openProjectStore(sources, importer); };
+    if (folders && desc.saveFolder.empty())
+        desc.saveFolder = paths::saved(project);
+    if (folders && desc.pipelineCacheFolder.empty())
+        desc.pipelineCacheFolder = paths::cache() / "pipelines";
     return {};
 }
 
