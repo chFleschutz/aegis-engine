@@ -13,14 +13,6 @@ using assets::AssetState;
 
 namespace
 {
-auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 template<std::size_t N>
 auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& results) -> std::expected<void, AssetLibraryError>
 {
@@ -451,7 +443,7 @@ auto loadEngineTemplates(const assets::AssetStore& store, const std::filesystem:
 
         // The surface layouts are files beside the shaders, not assets
         const auto layoutPath = shaders / "surfaces" / std::format("{}.layout.json", file->desc.surface);
-        auto layout = readFile(layoutPath);
+        auto layout = core::readText(layoutPath);
         if (!layout)
             return makeError(AssetLibraryErrorCode::ReadFailed, std::format("'{}': cannot read '{}', the layout of its surface shader", entry->path, layoutPath.string()));
         auto block = serialize::parseSurfaceLayout(*layout);
