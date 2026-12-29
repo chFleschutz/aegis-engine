@@ -18,16 +18,17 @@ namespace
 {
 // The font in the file 'entry' (a TrueType file, read as it is), with its glyphs rendered: the CPU work of a font's
 // load, which runs on a worker for a request
-auto makeFont(const assets::AssetStore& store, const assets::AssetEntry& entry) -> std::expected<std::shared_ptr<ui::Font>, std::string>
+auto makeFont(const assets::AssetStore& store, const assets::AssetEntry& entry) -> Loaded<ui::Font>
 {
     auto bytes = store.read(entry);
     if (!bytes)
-        return std::unexpected{ std::format("'{}': {}", entry.path, assets::describe(bytes.error())) };
+        return makeError(AssetLibraryErrorCode::ReadFailed, bytes.error(), std::format("cannot read font {} ('{}')", entry.id, entry.path));
     std::vector<std::byte> ttf(bytes->size());
     std::ranges::transform(*bytes, ttf.begin(), [](char c) { return static_cast<std::byte>(c); });
+    // An AssetLibraryError carries no ui::Error: its text goes into the message, here only
     auto font = ui::Font::create(std::move(ttf));
     if (!font)
-        return std::unexpected{ ui::describe(font.error()) };
+        return makeError(AssetLibraryErrorCode::ReadFailed, std::format("cannot read font {} ('{}'): {}", entry.id, entry.path, ui::describe(font.error())));
     return *std::move(font);
 }
 
@@ -211,10 +212,10 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
         .load = [&assets, &types](assets::AssetId id) -> Loaded<serialize::UiDocument> {
             auto text = assets.read(id);
             if (!text)
-                return std::unexpected{ describe(text.error()) };
+                return std::unexpected{ std::move(text.error()) };
             auto document = serialize::parseUiDocument(*text, types);
             if (!document)
-                return std::unexpected{ std::format("cannot read UI document {}: {}", id, serialize::describe(document.error())) };
+                return makeError(AssetLibraryErrorCode::ReadFailed, document.error(), std::format("cannot read UI document {}", id));
             return std::make_shared<serialize::UiDocument>(std::move(*document));
         },
     });
@@ -225,10 +226,10 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
         .load = [&assets](assets::AssetId id) -> Loaded<ui::Theme> {
             auto text = assets.read(id);
             if (!text)
-                return std::unexpected{ describe(text.error()) };
+                return std::unexpected{ std::move(text.error()) };
             auto file = serialize::parseTheme(*text);
             if (!file)
-                return std::unexpected{ std::format("cannot read theme {}: {}", id, serialize::describe(file.error())) };
+                return makeError(AssetLibraryErrorCode::ReadFailed, file.error(), std::format("cannot read theme {}", id));
             auto theme = std::make_shared<ui::Theme>(std::move(file->theme));
             requestThemeAssets(assets, *theme);
             return theme;
@@ -240,20 +241,20 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
     return assets.registerLoader<ui::Font>({
         // Rendering a font's glyphs takes long (all of Latin-1 into the atlas): a request does it on a worker, a load
         // on the calling thread
-        .prepare = [&assets](assets::AssetId id) -> std::expected<AssetJob<ui::Font>, std::string> {
+        .prepare = [&assets](assets::AssetId id) -> std::expected<AssetJob<ui::Font>, AssetLibraryError> {
             const auto* entry = assets.store().find(id);
             if (!entry)
-                return std::unexpected{ std::format("no asset has the ID {}", id) };
+                return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
             return AssetJob<ui::Font>{
-                .run = [&store = assets.store(), id, entry = *entry]() -> std::expected<AssetUpload<ui::Font>, std::string> {
+                .run = [&store = assets.store(), id, entry = *entry]() -> std::expected<AssetUpload<ui::Font>, AssetLibraryError> {
                     auto font = makeFont(store, entry);
                     if (!font)
-                        return std::unexpected{ std::format("cannot read font {}: {}", id, font.error()) };
+                        return std::unexpected{ std::move(font.error()) };
                     return AssetUpload<ui::Font>{
                         // The database may have changed since the request
                         .upload = [&store, id, font = std::move(*font)]() -> Loaded<ui::Font> {
                             if (!store.find(id))
-                                return std::unexpected{ std::format("cannot read font {}: it left the asset database while it loaded", id) };
+                                return makeError(AssetLibraryErrorCode::NotFound, std::format("cannot read font {}: it left the asset database while it loaded", id));
                             return font;
                         },
                     };

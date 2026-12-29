@@ -83,12 +83,12 @@ struct DialogueHolder
 // The loader of the game's dialogue lines: "Hello" and "Bye" by their IDs.
 auto dialogueLoader() -> AssetLoader<Dialogue>
 {
-    return { .load = [](AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+    return { .load = [](AssetId id) -> Loaded<Dialogue> {
         if (id == helloId)
             return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
         if (id == byeId)
             return std::make_shared<Dialogue>(Dialogue{ .text = "Bye" });
-        return std::unexpected{ "no such line" };
+        return makeError(AssetLibraryErrorCode::NotFound, "no such line");
     } };
 }
 
@@ -591,7 +591,7 @@ TEST_SUITE("AssetLibrary::load")
         const auto unknown = library.loadAudioClip(AssetId{ 0x0123456789abcdefULL });
         CHECK(unknown.state() == AssetState::Failed);
         CHECK_FALSE(unknown);
-        CHECK(unknown.slot()->message == "no asset has this ID");
+        CHECK(unknown.slot()->message == "NotFound: no asset has this ID");
 
         const auto scene = library.loadAudioClip(levelId);
         CHECK(scene.state() == AssetState::Failed);
@@ -689,7 +689,7 @@ TEST_SUITE("AssetLibrary::load")
 
         const auto unknown = library.load<assets::CollisionMesh>(AssetId{ 0x0123456789abcdefULL });
         CHECK(unknown.state() == AssetState::Failed);
-        CHECK(unknown.slot()->message == "no asset has this ID");
+        CHECK(unknown.slot()->message == "NotFound: no asset has this ID");
     }
 
     TEST_CASE("a skin's skeleton loads by its part's ID without a device")
@@ -916,9 +916,9 @@ TEST_SUITE("AssetLibrary::registerLoader")
         auto library = project.library();
         constexpr AssetId hello{ 0x1111 };
         AssetLoader<Dialogue> loader;
-        loader.load = [hello](AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [hello](AssetId id) -> Loaded<Dialogue> {
             if (id != hello)
-                return std::unexpected{ "no such line" };
+                return makeError(AssetLibraryErrorCode::NotFound, "no such line");
             return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
         };
         REQUIRE(library.registerLoader<Dialogue>(std::move(loader)));
@@ -1319,7 +1319,7 @@ TEST_SUITE("AssetLibrary::resolve")
         CHECK(holder.line->text == "Hello");
         CHECK(holder.reply.id() == AssetId{ 0x9999 });
         CHECK(holder.reply.state() == AssetState::Failed);
-        CHECK(holder.reply.slot()->message == "no such line");
+        CHECK(holder.reply.slot()->message == "NotFound: no such line");
     }
 
     TEST_CASE("leaves a reference of an asset type without a loader without a slot, and logs it")
@@ -2084,19 +2084,19 @@ auto registerStandIns(AssetLibrary& library, StandInJobs& standIn, const Helmet&
 {
     auto context = library.loaders();
     REQUIRE(library.registerLoader<assets::Texture>({
-        .prepare = [&standIn](AssetId id) -> std::expected<AssetJob<assets::Texture>, std::string> {
-            return AssetJob<assets::Texture>{ .run = [&standIn, id]() -> std::expected<AssetUpload<assets::Texture>, std::string> {
+        .prepare = [&standIn](AssetId id) -> std::expected<AssetJob<assets::Texture>, AssetLibraryError> {
+            return AssetJob<assets::Texture>{ .run = [&standIn, id]() -> std::expected<AssetUpload<assets::Texture>, AssetLibraryError> {
                 standIn.begin(id);
-                return AssetUpload<assets::Texture>{ .upload = []() -> Loaded<assets::Texture> { return std::unexpected{ "no device" }; } };
+                return AssetUpload<assets::Texture>{ .upload = []() -> Loaded<assets::Texture> { return makeError(AssetLibraryErrorCode::CreateFailed, "no device"); } };
             } };
         },
     }));
     REQUIRE(library.registerLoader<assets::Model>({
-        .prepare = [&standIn, &helmet, context](AssetId id) -> std::expected<AssetJob<assets::Model>, std::string> {
+        .prepare = [&standIn, &helmet, context](AssetId id) -> std::expected<AssetJob<assets::Model>, AssetLibraryError> {
             const auto entry = *context.store().find(id);
             const auto textures = context.externalTextures(entry);
             return AssetJob<assets::Model>{
-                .run = [&standIn, &helmet, context, id, textures]() -> std::expected<AssetUpload<assets::Model>, std::string> {
+                .run = [&standIn, &helmet, context, id, textures]() -> std::expected<AssetUpload<assets::Model>, AssetLibraryError> {
                     standIn.begin(id);
                     (void)standIn.go.try_acquire_for(std::chrono::seconds{ 5 }); // Bounded: a test that never lets go is slow, not stuck
                     if (standIn.awaitTextures)
@@ -2108,7 +2108,7 @@ auto registerStandIns(AssetLibrary& library, StandInJobs& standIn, const Helmet&
                             for (const auto& texture : textures)
                                 (void)context.cache().request<assets::Texture>(texture.id);
                             return textures; },
-                        .upload = []() -> Loaded<assets::Model> { return std::unexpected{ "no device" }; },
+                        .upload = []() -> Loaded<assets::Model> { return makeError(AssetLibraryErrorCode::CreateFailed, "no device"); },
                     };
                 },
                 .early = textures,

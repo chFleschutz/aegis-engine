@@ -9,28 +9,28 @@ import aegis.serialize;
 namespace aegis::detail
 {
 auto materialFileTemplate(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
-    -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, std::string>
+    -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, AssetLibraryError>
 {
     if (assets::AssetId{ file.templateId } != assets::engine::pbrTemplate)
-        return std::unexpected{ std::format("{} is not a material template", assets::AssetId{ file.templateId }) };
+        return makeError(AssetLibraryErrorCode::InvalidValue, std::format("{} is not a material template", assets::AssetId{ file.templateId }));
     return pbrTemplate;
 }
 
 auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value)
-    -> std::expected<MaterialFileParameter, std::string>
+    -> std::expected<MaterialFileParameter, AssetLibraryError>
 {
     const auto* parameter = materialTemplate.parameter(value.key);
     if (!parameter)
-        return std::unexpected{ std::format("the template has no parameter '{}'", value.key) };
+        return makeError(AssetLibraryErrorCode::InvalidValue, std::format("the template has no parameter '{}'", value.key));
 
     return std::visit(
-        [&](const auto& defaultValue) -> std::expected<MaterialFileParameter, std::string> {
+        [&](const auto& defaultValue) -> std::expected<MaterialFileParameter, AssetLibraryError> {
             using T = std::decay_t<decltype(defaultValue)>;
             if constexpr (std::same_as<T, std::shared_ptr<assets::Texture>>)
             {
                 auto textureId = reflect::fromNode(reflect::FieldKind::AssetRef, value);
                 if (!textureId)
-                    return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(textureId.error())) };
+                    return makeError(AssetLibraryErrorCode::InvalidValue, textureId.error(), std::format("'{}' names no texture", value.key));
                 return assets::AssetId{ std::get<std::uint64_t>(*textureId) };
             }
             else
@@ -38,7 +38,7 @@ auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, con
                 using Conversion = reflect::FieldConversion<T>;
                 auto read = reflect::fromNode(Conversion::kind, value).and_then(Conversion::fromValue);
                 if (!read)
-                    return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(read.error())) };
+                    return makeError(AssetLibraryErrorCode::InvalidValue, read.error(), std::format("'{}' is not a value of the parameter's kind", value.key));
                 return assets::MaterialValue{ *read };
             }
         },
@@ -46,7 +46,7 @@ auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, con
 }
 
 auto materialFileValue(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value, const MaterialTextureLoader& loadTexture)
-    -> std::expected<assets::MaterialValue, std::string>
+    -> std::expected<assets::MaterialValue, AssetLibraryError>
 {
     return materialFileParameter(materialTemplate, value).transform([&](MaterialFileParameter parameter) {
         return core::match(
@@ -68,7 +68,7 @@ auto PreparedMaterialFile::textures() const -> std::vector<assets::AssetId>
 }
 
 auto prepareMaterialFile(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
-    -> std::expected<PreparedMaterialFile, std::string>
+    -> std::expected<PreparedMaterialFile, AssetLibraryError>
 {
     auto materialTemplate = materialFileTemplate(file, std::move(pbrTemplate));
     if (!materialTemplate)
@@ -79,7 +79,11 @@ auto prepareMaterialFile(const serialize::MaterialFile& file, std::shared_ptr<co
     {
         auto converted = materialFileParameter(*prepared.materialTemplate, value);
         if (!converted)
-            return std::unexpected{ std::format("line {}: {}", value.line, converted.error()) };
+        {
+            // The file's line as context: the code and the cause stay the parameter's
+            converted.error().message = std::format("line {}: {}", value.line, converted.error().message);
+            return std::unexpected{ std::move(converted.error()) };
+        }
         prepared.parameters.push_back({ .key = value.key, .value = std::move(*converted), .line = value.line });
     }
     return prepared;

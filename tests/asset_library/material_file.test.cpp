@@ -80,7 +80,8 @@ TEST_SUITE("detail::materialFileTemplate")
     {
         const auto found = detail::materialFileTemplate(fileOf("", AssetId{ 0xcc }), unlitTemplate());
         REQUIRE_FALSE(found);
-        CHECK(found.error().contains(std::format("{}", AssetId{ 0xcc })));
+        CHECK(found.error().code == AssetLibraryErrorCode::InvalidValue);
+        CHECK(found.error().message.contains(std::format("{}", AssetId{ 0xcc })));
     }
 }
 
@@ -130,7 +131,8 @@ TEST_SUITE("detail::materialFileValue")
         const auto file = fileOf(R"("roughness": 0.5)");
         const auto converted = detail::materialFileValue(*unlitTemplate(), file.parameters.items.at(0), noTextures);
         REQUIRE_FALSE(converted);
-        CHECK(converted.error().contains("no parameter 'roughness'"));
+        CHECK(converted.error().code == AssetLibraryErrorCode::InvalidValue);
+        CHECK(converted.error().message.contains("no parameter 'roughness'"));
     }
 
     TEST_CASE("a value of another kind is an error naming the parameter")
@@ -142,7 +144,9 @@ TEST_SUITE("detail::materialFileValue")
             const auto& value = file.parameters.items.at(0);
             const auto converted = detail::materialFileValue(*unlitTemplate(), value, noTextures);
             REQUIRE_FALSE(converted);
-            CHECK(converted.error().starts_with(std::format("'{}': ", value.key)));
+            CHECK(converted.error().code == AssetLibraryErrorCode::InvalidValue);
+            CHECK(converted.error().message.starts_with(std::format("'{}' ", value.key)));
+            CHECK(converted.error().reflect); // Why the value could not be read
         }
     }
 }
@@ -186,7 +190,7 @@ TEST_SUITE("detail::prepareMaterialFile")
     {
         const auto prepared = detail::prepareMaterialFile(fileOf(R"("cutoff": 0.25)", AssetId{ 0xcc }), unlitTemplate());
         REQUIRE_FALSE(prepared);
-        CHECK(prepared.error().contains(std::format("{}", AssetId{ 0xcc })));
+        CHECK(prepared.error().message.contains(std::format("{}", AssetId{ 0xcc })));
     }
 
     TEST_CASE("a bad parameter fails the file, naming its line and key")
@@ -194,6 +198,7 @@ TEST_SUITE("detail::prepareMaterialFile")
         const auto file = fileOf(R"("cutoff": 0.25, "roughness": 0.5)");
         const auto prepared = detail::prepareMaterialFile(file, unlitTemplate());
         REQUIRE_FALSE(prepared);
-        CHECK(prepared.error() == std::format("line {}: the template has no parameter 'roughness'", file.parameters.items.at(1).line));
+        CHECK(prepared.error().code == AssetLibraryErrorCode::InvalidValue);
+        CHECK(prepared.error().message == std::format("line {}: the template has no parameter 'roughness'", file.parameters.items.at(1).line));
     }
 }

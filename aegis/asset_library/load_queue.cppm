@@ -3,6 +3,7 @@ export module aegis.asset_library:load_queue;
 import std;
 import aegis.assets.data;
 import aegis.core;
+import :error;
 import :typed_asset_id;
 
 export namespace aegis
@@ -45,8 +46,8 @@ struct PendingLoad
     /// @brief AssetUpload::ready: whether the upload can run without waiting; true without a ready step.
     [[nodiscard]] virtual auto ready() -> bool = 0;
     /// @brief Fills the slot of 'asset' in 'cache', or fails it with its loader's fallback.
-    /// @return The failure's message; none once it filled the slot.
-    [[nodiscard]] virtual auto publish(AssetCache& cache) -> std::optional<std::string> = 0;
+    /// @return The failure; none once it filled the slot.
+    [[nodiscard]] virtual auto publish(AssetCache& cache) -> std::optional<AssetLibraryError> = 0;
 
     TypedAssetId asset;
     std::vector<TypedAssetId> fills; // The other pending slots its upload fills (AssetJob::fills)
@@ -118,9 +119,10 @@ public:
     auto settle(PendingLoad& load) -> void;
 
     /// @brief What a load does with the slots its upload left pending (AssetJob::fills), once it ran: one that nothing
-    ///        outside the cache and the load holds is erased, as a drop does; another fails with its loader's fallback,
-    ///        with a message about 'failure' (the upload's, logged by its owner) or about a part the upload did not make.
-    auto releaseFills(PendingLoad& load, const std::optional<std::string>& failure) -> void;
+    ///        outside the cache and the load holds is erased, as a drop does; another fails with its loader's fallback:
+    ///        with 'failure' (the upload's, logged by its owner), its message saying whose it is, or with NotFound for a
+    ///        part the upload did not make.
+    auto releaseFills(PendingLoad& load, const std::optional<AssetLibraryError>& failure) -> void;
 
     /// @brief The load in flight that fills the slot 'asset' (its own, or one of its fills), or null. A reload fills only
     ///        its fills (its own slot is not pending), and a superseded one nothing.

@@ -504,13 +504,13 @@ public:
     /// @brief The library's job system (the 'jobs' AssetLibrary::create took), or null.
     [[nodiscard]] auto jobs() const -> core::JobSystem*;
 
-    /// @brief The entry of 'id' for an upload step, which finds it again: it fails if the entry left the database
-    ///        since the request.
-    [[nodiscard]] auto uploadEntry(assets::AssetId id) const -> std::expected<assets::AssetEntry, std::string>;
+    /// @brief The entry of 'id' for an upload step, which finds it again: it fails with NotFound if the entry left the
+    ///        database since the request.
+    [[nodiscard]] auto uploadEntry(assets::AssetId id) const -> std::expected<assets::AssetEntry, AssetLibraryError>;
     /// @brief The main entry of the file 'id' if 'importer' imports it, or why it is none ('what' names the kind of
-    ///        file).
+    ///        file): NotFound for an unknown ID, WrongType for a part or another importer's file.
     [[nodiscard]] auto fileEntry(assets::AssetId id, std::string_view importer, std::string_view what) const
-        -> std::expected<assets::AssetEntry, std::string>;
+        -> std::expected<assets::AssetEntry, AssetLibraryError>;
     /// @brief Whether 'entry' is the main asset of a .gltf, .glb or .obj file, which loads as a Model and as a Scene.
     [[nodiscard]] static auto isModelFile(const assets::AssetEntry& entry) -> bool;
 
@@ -519,8 +519,10 @@ public:
     ///        fills them, so the cache then gives the part's slot. A part the model's request does not reserve (its model
     ///        published already, or the part is of another type) gets an upload with no job that waits for the model and
     ///        takes the part it filled: while a reload runs, only a part its model's new load filled.
+    /// @return NotFound for an unknown ID, WrongType for a file; the upload fails with NotFound for a part its model
+    ///         did not fill.
     template<Asset T>
-    auto requestPart(assets::AssetId id, std::string_view what) -> std::expected<AssetJob<T>, std::string>
+    auto requestPart(assets::AssetId id, std::string_view what) -> std::expected<AssetJob<T>, AssetLibraryError>
     {
         auto part = requestOwner(id, what);
         if (!part)
@@ -531,7 +533,7 @@ public:
                 .upload = [context = *this, id, what = std::format("'{}' has no {} '{}'", part->path, what, part->key)]() -> Loaded<T> {
                     if (auto ref = context.m_cache->find<T>(id); ref && ref->state() == assets::AssetState::Ready && context.partFilled(id))
                         return ref->shared();
-                    return std::unexpected{ what };
+                    return makeError(AssetLibraryErrorCode::NotFound, what);
                 },
             },
         };
@@ -565,7 +567,7 @@ private:
         assets::AssetId owner; // The file's main asset, invalid if the database has none
     };
     // Requests the model file the part 'id' belongs to; the part, or why it is none ('what' names the kind of part).
-    auto requestOwner(assets::AssetId id, std::string_view what) -> std::expected<PartOwner, std::string>;
+    auto requestOwner(assets::AssetId id, std::string_view what) -> std::expected<PartOwner, AssetLibraryError>;
     // Requests the model 'owner' (none if invalid) and names it: what a part's upload waits for.
     auto requestModel(assets::AssetId owner) const -> std::vector<TypedAssetId>;
     // Whether a part's slot has its contents: always, but while a reload runs, only if its model's new load filled it.

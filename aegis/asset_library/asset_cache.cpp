@@ -52,6 +52,11 @@ auto AssetCache::waitForAll() -> void
     m_reloadPrepared = false;
 }
 
+auto AssetCache::noLoadStep() -> AssetLibraryError
+{
+    return { .code = AssetLibraryErrorCode::Unsupported, .message = "its loader's prepare step gives no work for it, and the loader has no load step" };
+}
+
 void AssetCache::logFailure(std::string_view assetType, assets::AssetId id, const std::string& message, bool fallback)
 {
     log::warn("Failed to load {} {}: {}{}", assetType, id, message, fallback ? "; using a fallback" : "");

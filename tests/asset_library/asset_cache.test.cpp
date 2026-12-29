@@ -38,10 +38,10 @@ constexpr assets::AssetId missing{ 0x2222 };
 auto dialogueLoader(int& loads) -> AssetLoader<Dialogue>
 {
     AssetLoader<Dialogue> loader;
-    loader.load = [&loads](assets::AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+    loader.load = [&loads](assets::AssetId id) -> Loaded<Dialogue> {
         ++loads;
         if (id != hello)
-            return std::unexpected{ "no such line" };
+            return makeError(AssetLibraryErrorCode::NotFound, "no such line");
         return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
     };
     loader.fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); };
@@ -95,7 +95,7 @@ TEST_SUITE("AssetCache")
 
         const auto failed = cache.load<Dialogue>(missing);
         CHECK(failed.state() == assets::AssetState::Failed);
-        CHECK(failed.slot()->message == "no such line");
+        CHECK(failed.slot()->message == "NotFound: no such line");
         REQUIRE(failed);
         CHECK(failed->text == "...");
 
@@ -154,7 +154,7 @@ TEST_SUITE("AssetCache")
         const auto ref = cache.load<Dialogue>(hello);
         CHECK(ref.state() == assets::AssetState::Failed);
         CHECK_FALSE(ref);
-        CHECK(ref.slot()->message == "no asset loader for the asset type 'Dialogue'");
+        CHECK(ref.slot()->message == "Unsupported: no asset loader for the asset type 'Dialogue'");
         CHECK(log.messages.size() == 1);
         CHECK_FALSE(cache.find<Dialogue>(hello));
 
@@ -206,9 +206,9 @@ TEST_SUITE("AssetCache")
         AssetCache cache;
         constexpr assets::AssetId part{ 0x3333 };
         AssetLoader<Dialogue> loader;
-        loader.load = [&cache, part](assets::AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&cache, part](assets::AssetId id) -> Loaded<Dialogue> {
             if (id == part)
-                return std::unexpected{ "parts load with their owner" };
+                return makeError(AssetLibraryErrorCode::Unsupported, "parts load with their owner");
             (void)cache.fill(part, std::make_shared<Dialogue>(Dialogue{ .text = "Part" }));
             return std::make_shared<Dialogue>(Dialogue{ .text = "Owner" });
         };
@@ -237,7 +237,7 @@ TEST_SUITE("AssetCache")
         AssetCache cache;
         std::string source{ "Hello" };
         AssetLoader<Dialogue> loader;
-        loader.load = [&source](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&source](assets::AssetId) -> Loaded<Dialogue> {
             return std::make_shared<Dialogue>(Dialogue{ .text = source });
         };
         REQUIRE(cache.registerLoader(std::move(loader)));
@@ -257,9 +257,9 @@ TEST_SUITE("AssetCache")
         AssetCache cache;
         bool broken = false;
         AssetLoader<Dialogue> loader;
-        loader.load = [&broken](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&broken](assets::AssetId) -> Loaded<Dialogue> {
             if (broken)
-                return std::unexpected{ "the file is broken" };
+                return makeError(AssetLibraryErrorCode::ReadFailed, "the file is broken");
             return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
         };
         loader.fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); };
@@ -270,7 +270,7 @@ TEST_SUITE("AssetCache")
         CHECK(cache.reload(hello).size() == 1);
         CHECK(ref.state() == assets::AssetState::Failed);
         CHECK(ref->text == "...");
-        CHECK(ref.slot()->message == "the file is broken");
+        CHECK(ref.slot()->message == "ReadFailed: the file is broken");
         REQUIRE(log.messages.size() == 1);
         CHECK(log.messages.front().contains("the file is broken"));
 
@@ -286,13 +286,13 @@ TEST_SUITE("AssetCache")
         AssetCache cache;
         std::optional<std::string> source{ "Hello" };
         AssetLoader<Dialogue> loader;
-        loader.load = [&source](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&source](assets::AssetId) -> Loaded<Dialogue> {
             if (!source)
-                return std::unexpected{ "gone" };
+                return makeError(AssetLibraryErrorCode::NotFound, "gone");
             return std::make_shared<Dialogue>(Dialogue{ .text = *source });
         };
         loader.fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "shared" }); };
-        loader.update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+        loader.update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, AssetLibraryError> {
             loaded.text = fresh ? fresh->text : "own fallback";
             return {};
         };
@@ -325,13 +325,13 @@ TEST_SUITE("AssetCache")
         bool broken = true;
         const auto shared = std::make_shared<Dialogue>(Dialogue{ .text = "shared" });
         AssetLoader<Dialogue> loader;
-        loader.load = [&broken](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&broken](assets::AssetId) -> Loaded<Dialogue> {
             if (broken)
-                return std::unexpected{ "broken" };
+                return makeError(AssetLibraryErrorCode::ReadFailed, "broken");
             return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
         };
         loader.fallback = [shared](assets::AssetId) { return shared; };
-        loader.update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+        loader.update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, AssetLibraryError> {
             loaded.text = fresh ? fresh->text : "own fallback";
             return {};
         };
@@ -437,7 +437,7 @@ TEST_SUITE("AssetCache")
         AssetCache cache;
         const auto fallback = std::make_shared<Dialogue>(Dialogue{ .text = "..." });
         AssetLoader<Dialogue> loader;
-        loader.load = [](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> { return std::unexpected{ "no such line" }; };
+        loader.load = [](assets::AssetId) -> Loaded<Dialogue> { return makeError(AssetLibraryErrorCode::NotFound, "no such line"); };
         loader.fallback = [fallback](assets::AssetId) { return fallback; };
         loader.logFailures = false;
         REQUIRE(cache.registerLoader(std::move(loader)));
@@ -510,9 +510,9 @@ TEST_SUITE("AssetCache::reserve")
         constexpr assets::AssetId part{ 0x3333 };
         // Fails its own ID after giving the reserved slot of a part its clip, as a model's load fills its meshes
         AssetLoader<Dialogue> loader;
-        loader.load = [&cache, part](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&cache, part](assets::AssetId) -> Loaded<Dialogue> {
             (void)cache.fill(part, std::make_shared<assets::AudioClip>());
-            return std::unexpected{ "no such line" };
+            return makeError(AssetLibraryErrorCode::NotFound, "no such line");
         };
         REQUIRE(cache.registerLoader(std::move(loader)));
         (void)cache.reserve<assets::AudioClip>(part);
@@ -531,7 +531,7 @@ TEST_SUITE("AssetCache::reserve")
     {
         AssetCache cache;
         AssetLoader<Dialogue> loader;
-        loader.load = [&cache](assets::AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        loader.load = [&cache](assets::AssetId id) -> Loaded<Dialogue> {
             (void)cache.reserve<Dialogue>(id);
             return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
         };
@@ -568,24 +568,24 @@ constexpr assets::AssetId lostPage{ 0x3335 }; // Reserved, but the upload does n
 auto registerBackgroundLoaders(AssetCache& cache) -> void
 {
     REQUIRE(cache.registerLoader<Dialogue>({
-        .load = [](assets::AssetId) -> Loaded<Dialogue> { return std::unexpected{ "requested only" }; },
-        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
-            return AssetJob<Dialogue>{ .run = []() -> std::expected<AssetUpload<Dialogue>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Dialogue> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, AssetLibraryError> {
+            return AssetJob<Dialogue>{ .run = []() -> std::expected<AssetUpload<Dialogue>, AssetLibraryError> {
                 return AssetUpload<Dialogue>{ .upload = []() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" }); } };
             } };
         },
     }));
     REQUIRE(cache.registerLoader<Page>({
-        .load = [](assets::AssetId) -> Loaded<Page> { return std::unexpected{ "a page loads with its book" }; },
+        .load = [](assets::AssetId) -> Loaded<Page> { return makeError(AssetLibraryErrorCode::Unsupported, "a page loads with its book"); },
         .fallback = [](assets::AssetId) { return std::make_shared<Page>(Page{ .text = "blank" }); },
     }));
     REQUIRE(cache.registerLoader<Book>({
-        .load = [](assets::AssetId) -> Loaded<Book> { return std::unexpected{ "requested only" }; },
-        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Book>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Book> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Book>, AssetLibraryError> {
             (void)cache.reserve<Page>(firstPage);
             (void)cache.reserve<Page>(lostPage);
             return AssetJob<Book>{
-                .run = [&cache]() -> std::expected<AssetUpload<Book>, std::string> {
+                .run = [&cache]() -> std::expected<AssetUpload<Book>, AssetLibraryError> {
                     return AssetUpload<Book>{
                         .request = [&cache] {
                             (void)cache.request<Dialogue>(hello);
@@ -619,9 +619,9 @@ constexpr int scrollParts{ 3 };
 auto registerScrollLoader(AssetCache& cache) -> void
 {
     REQUIRE(cache.registerLoader<Scroll>({
-        .load = [](assets::AssetId) -> Loaded<Scroll> { return std::unexpected{ "requested only" }; },
-        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Scroll>, std::string> {
-            return AssetJob<Scroll>{ .run = []() -> std::expected<AssetUpload<Scroll>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Scroll> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Scroll>, AssetLibraryError> {
+            return AssetJob<Scroll>{ .run = []() -> std::expected<AssetUpload<Scroll>, AssetLibraryError> {
                 auto staged = std::make_shared<int>(0);
                 return AssetUpload<Scroll>{
                     .stage = [staged] { return ++*staged == scrollParts; },
@@ -675,8 +675,8 @@ struct Kiln
 auto registerPotLoader(AssetCache& cache, Kiln& kiln) -> void
 {
     REQUIRE(cache.registerLoader<Pot>({
-        .load = [](assets::AssetId) -> Loaded<Pot> { return std::unexpected{ "requested only" }; },
-        .prepare = [&kiln](assets::AssetId) -> std::expected<AssetJob<Pot>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Pot> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [&kiln](assets::AssetId) -> std::expected<AssetJob<Pot>, AssetLibraryError> {
             auto started = std::make_shared<bool>(false);
             const auto start = [&kiln, started] {
                 if (!std::exchange(*started, true))
@@ -734,19 +734,19 @@ struct KnotTiming
 auto registerKnotLoaders(AssetCache& cache, KnotTiming& timing) -> void
 {
     REQUIRE(cache.registerLoader<Page>({
-        .load = [](assets::AssetId) -> Loaded<Page> { return std::unexpected{ "a page loads with its knot" }; },
+        .load = [](assets::AssetId) -> Loaded<Page> { return makeError(AssetLibraryErrorCode::Unsupported, "a page loads with its knot"); },
         .fallback = [](assets::AssetId) { return std::make_shared<Page>(Page{ .text = "blank" }); },
     }));
     REQUIRE(cache.registerLoader<Knot>({
-        .load = [](assets::AssetId) -> Loaded<Knot> { return std::unexpected{ "requested only" }; },
-        .prepare = [&cache, &timing](assets::AssetId id) -> std::expected<AssetJob<Knot>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Knot> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [&cache, &timing](assets::AssetId id) -> std::expected<AssetJob<Knot>, AssetLibraryError> {
             const auto upload = [&timing]() -> Loaded<Knot> {
                 ++timing.uploads;
                 return std::make_shared<Knot>();
             };
             if (id == looseKnot)
             {
-                return AssetJob<Knot>{ .run = [&timing, upload]() -> std::expected<AssetUpload<Knot>, std::string> {
+                return AssetJob<Knot>{ .run = [&timing, upload]() -> std::expected<AssetUpload<Knot>, AssetLibraryError> {
                     // A bounded wait: a test that never gives the go is slow, not stuck
                     (void)timing.go.try_acquire_for(std::chrono::seconds{ 5 });
                     timing.looseRan = true;
@@ -758,7 +758,7 @@ auto registerKnotLoaders(AssetCache& cache, KnotTiming& timing) -> void
             const auto other = right ? leftPage : rightPage;
             (void)cache.reserve<Page>(own);
             return AssetJob<Knot>{
-                .run = [&cache, &timing, right, own, other, upload]() -> std::expected<AssetUpload<Knot>, std::string> {
+                .run = [&cache, &timing, right, own, other, upload]() -> std::expected<AssetUpload<Knot>, AssetLibraryError> {
                     ++timing.tiedRan;
                     return AssetUpload<Knot>{
                         .request = [&timing, right, other] {
@@ -1062,8 +1062,8 @@ TEST_SUITE("AssetCache::request")
         AssetCache cache{ &jobs };
         int prepares = 0;
         REQUIRE(cache.registerLoader<Dialogue>({
-            .load = [](assets::AssetId) -> Loaded<Dialogue> { return std::unexpected{ "requested only" }; },
-            .prepare = [&prepares](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
+            .load = [](assets::AssetId) -> Loaded<Dialogue> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+            .prepare = [&prepares](assets::AssetId) -> std::expected<AssetJob<Dialogue>, AssetLibraryError> {
                 ++prepares;
                 return AssetJob<Dialogue>{ .upload = AssetUpload<Dialogue>{
                                                .upload = []() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" }); } } };
@@ -1114,16 +1114,16 @@ namespace
 auto preparedDialogueLoader(const std::string& source, std::vector<std::thread::id>& ran) -> AssetLoader<Dialogue>
 {
     return {
-        .prepare = [&source, &ran](assets::AssetId id) -> std::expected<AssetJob<Dialogue>, std::string> {
+        .prepare = [&source, &ran](assets::AssetId id) -> std::expected<AssetJob<Dialogue>, AssetLibraryError> {
             if (id == missing)
-                return std::unexpected{ "no such line" };
-            return AssetJob<Dialogue>{ .run = [&source, &ran]() -> std::expected<AssetUpload<Dialogue>, std::string> {
+                return makeError(AssetLibraryErrorCode::NotFound, "no such line");
+            return AssetJob<Dialogue>{ .run = [&source, &ran]() -> std::expected<AssetUpload<Dialogue>, AssetLibraryError> {
                 ran.push_back(std::this_thread::get_id());
                 return AssetUpload<Dialogue>{ .upload = [text = source]() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = text }); } };
             } };
         },
         .fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); },
-        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, AssetLibraryError> {
             loaded.text = fresh ? fresh->text : "own fallback";
             return {};
         },
@@ -1157,7 +1157,7 @@ TEST_SUITE("AssetCache::load")
         const auto failed = cache.load<Dialogue>(missing);
         CHECK(failed.state() == assets::AssetState::Failed);
         CHECK(failed->text == "...");
-        CHECK(failed.slot()->message == "no such line");
+        CHECK(failed.slot()->message == "NotFound: no such line");
     }
 
     TEST_CASE("A load finishes what its upload waits for, fills its parts and erases the ones nobody holds that it leaves pending")
@@ -1243,7 +1243,7 @@ TEST_SUITE("AssetCache::load")
         core::JobSystem jobs{ { .threads = 1 } };
         AssetCache cache{ &jobs };
         AssetLoader<Dialogue> loader{
-            .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> { return AssetJob<Dialogue>{}; },
+            .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, AssetLibraryError> { return AssetJob<Dialogue>{}; },
         };
         SUBCASE("With a load step")
         {
@@ -1318,9 +1318,9 @@ auto raiseTo(std::atomic<int>& most, int now) -> void
 auto registerLineLoader(AssetCache& cache, LineTiming& timing) -> void
 {
     REQUIRE(cache.registerLoader<Line>({
-        .load = [](assets::AssetId) -> Loaded<Line> { return std::unexpected{ "requested only" }; },
-        .prepare = [&timing](assets::AssetId id) -> std::expected<AssetJob<Line>, std::string> {
-            return AssetJob<Line>{ .run = [&timing, id]() -> std::expected<AssetUpload<Line>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Line> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [&timing](assets::AssetId id) -> std::expected<AssetJob<Line>, AssetLibraryError> {
+            return AssetJob<Line>{ .run = [&timing, id]() -> std::expected<AssetUpload<Line>, AssetLibraryError> {
                 {
                     const std::scoped_lock lock{ timing.mutex };
                     timing.ran.push_back(id);
@@ -1399,9 +1399,9 @@ constexpr std::uint64_t chapterLines{ 6 };
 auto registerChapterLoader(AssetCache& cache) -> void
 {
     REQUIRE(cache.registerLoader<Chapter>({
-        .load = [](assets::AssetId) -> Loaded<Chapter> { return std::unexpected{ "requested only" }; },
-        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Chapter>, std::string> {
-            return AssetJob<Chapter>{ .run = [&cache]() -> std::expected<AssetUpload<Chapter>, std::string> {
+        .load = [](assets::AssetId) -> Loaded<Chapter> { return makeError(AssetLibraryErrorCode::Unsupported, "requested only"); },
+        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Chapter>, AssetLibraryError> {
+            return AssetJob<Chapter>{ .run = [&cache]() -> std::expected<AssetUpload<Chapter>, AssetLibraryError> {
                 return AssetUpload<Chapter>{
                     .request = [&cache] {
                         std::vector<TypedAssetId> lines;
@@ -1585,12 +1585,12 @@ auto reloadedLineLoader(ReloadedLines& lines) -> AssetLoader<Dialogue>
 {
     return {
         .load = [&lines](assets::AssetId) -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = lines.text }); },
-        .prepare = [&lines](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
+        .prepare = [&lines](assets::AssetId) -> std::expected<AssetJob<Dialogue>, AssetLibraryError> {
             if (lines.text == "unreadable")
-                return std::unexpected{ "the file cannot be read" };
+                return makeError(AssetLibraryErrorCode::ReadFailed, "the file cannot be read");
             if (lines.text == "direct")
                 return AssetJob<Dialogue>{};
-            return AssetJob<Dialogue>{ .run = [&lines, text = lines.text, slow = lines.text == lines.slowText]() -> std::expected<AssetUpload<Dialogue>, std::string> {
+            return AssetJob<Dialogue>{ .run = [&lines, text = lines.text, slow = lines.text == lines.slowText]() -> std::expected<AssetUpload<Dialogue>, AssetLibraryError> {
                 ++lines.started;
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
                 while (slow && lines.held && std::chrono::steady_clock::now() < until)
@@ -1598,13 +1598,13 @@ auto reloadedLineLoader(ReloadedLines& lines) -> AssetLoader<Dialogue>
                 return AssetUpload<Dialogue>{ .upload = [&lines, text]() -> Loaded<Dialogue> {
                     lines.uploads.push_back(text);
                     if (text == "broken")
-                        return std::unexpected{ "the file is broken" };
+                        return makeError(AssetLibraryErrorCode::ReadFailed, "the file is broken");
                     return std::make_shared<Dialogue>(Dialogue{ .text = text });
                 } };
             } };
         },
         .fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); },
-        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, AssetLibraryError> {
             loaded.text = fresh ? fresh->text : "own fallback";
             return {};
         },

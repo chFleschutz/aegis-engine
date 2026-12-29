@@ -183,7 +183,7 @@ auto LoadQueue::settle(PendingLoad& load) -> void
         m_finishing.pop_back();
 }
 
-auto LoadQueue::releaseFills(PendingLoad& load, const std::optional<std::string>& failure) -> void
+auto LoadQueue::releaseFills(PendingLoad& load, const std::optional<AssetLibraryError>& failure) -> void
 {
     for (const auto& fill : load.fills)
     {
@@ -197,10 +197,12 @@ auto LoadQueue::releaseFills(PendingLoad& load, const std::optional<std::string>
             m_cache.m_types.at(fill.type).slots.erase(fill.id);
             continue;
         }
-        // A part of a model that failed, logged by the model; or one its new import no longer has
-        auto message = failure ? std::format("the asset {} it is a part of failed to load: {}", load.asset.id, *failure)
-                               : std::format("the asset {} it is a part of does not have it", load.asset.id);
-        m_cache.m_types.at(fill.type).fail(m_cache, fill.id, std::move(message), !failure);
+        // A part of a model that failed, logged by the model: the model's error, cause included, under the part's
+        // context. Or one its new import no longer has
+        auto error = failure ? *failure : AssetLibraryError{ .code = AssetLibraryErrorCode::NotFound, .message = std::format("the asset {} it is a part of does not have it", load.asset.id) };
+        if (failure)
+            error.message = std::format("the asset {} it is a part of failed to load: {}", load.asset.id, failure->message);
+        m_cache.m_types.at(fill.type).fail(m_cache, fill.id, std::move(error), !failure);
     }
 }
 
