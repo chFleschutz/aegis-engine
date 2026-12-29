@@ -849,9 +849,8 @@ void checkNextRuns(std::vector<std::string>& errors)
     checkBindingsFiles(errors);
 }
 
-// An engine whose launcher named no save folder (useDevelopmentProject without its folders, as the editor of a Shipping
-// build): in every build type it saves and loads no game and saves no player data, with no folder of its own to fall
-// back to
+// An engine whose launcher named no save folder (as a shipped game that found no user data folder): in every build type
+// it saves and loads no game and saves no player data, with no folder of its own to fall back to
 void checkNoSaveFolder(std::vector<std::string>& errors)
 {
     AppDesc desc{
@@ -863,8 +862,9 @@ void checkNoSaveFolder(std::vector<std::string>& errors)
         .waitForStartupAssets = true,
         .pipelineCache = false,
     };
-    if (const auto used = useDevelopmentProject(desc, &assets::importer(), false); !used)
+    if (const auto used = useDevelopmentProject(desc, &assets::importer()); !used)
         return errors.push_back(std::format("the engine without a save folder: {}", describe(used.error())));
+    desc.saveFolder.clear(); // The project's saved folder, which useDevelopmentProject named
     auto engine = Engine::create(desc);
     if (!engine)
         return errors.push_back(std::format("failed to create the engine without a save folder: {}", describe(engine.error())));

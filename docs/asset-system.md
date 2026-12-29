@@ -84,8 +84,9 @@ my_game/
   stderr and `paths::cache()/pipelines`. The launcher names the two folders the engine writes to
   (`AppDesc::saveFolder` and `pipelineCacheFolder`: `useDevelopmentProject` for a development run,
   `launchGame` for a shipped game and a `--pak` run); the engine has no fallback, so a run whose
-  launcher names none saves no games and keeps no pipeline cache (the editor and `aegis-test` of a
-  Shipping build).
+  launcher names none saves no games and keeps no pipeline cache. The editor and `aegis-test` of a
+  Shipping build are development runs too: they save into the project and keep the pipeline cache
+  where the build knows its folders (`AEGIS_PROJECT_DIR`, `AEGIS_CACHE_DIR`).
 - **The engine owns only these names.** Any other file or folder at the root (`docs/`, `tools/`,
   `tests/`, `screenshots/`, `README.md`) is the user's; the engine never scans, writes or deletes
   it. Unlisted names stay free; a reserved name is not created until it is used.

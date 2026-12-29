@@ -37,7 +37,7 @@ auto configuredProject() -> std::filesystem::path
 #endif
 }
 
-// A Shipping build, whose runtime flavor is the shipped game and whose editor saves no games and keeps no pipeline cache
+// A Shipping build, whose runtime flavor is the shipped game
 #ifdef AEGIS_SHIPPING
 [[maybe_unused]] constexpr bool shippingBuild{ true };
 #else
@@ -57,7 +57,7 @@ auto importer() -> const aegis::assets::Importer*
 auto main(int argc, char** argv) -> int
 {
 #ifdef AEGIS_LAUNCH_EDITOR
-    return aegis::editor::runGame(aegis::launch::gameModule(), argc, argv, configuredProject(), importer(), !shippingBuild);
+    return aegis::editor::runGame(aegis::launch::gameModule(), argc, argv, configuredProject(), importer());
 #elifdef AEGIS_LAUNCH_COOK
     return aegis::runCook(aegis::launch::gameModule(), argc, argv, configuredProject(), importer());
 #else

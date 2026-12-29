@@ -5,7 +5,9 @@ import aegis.engine;
 import aegis.paths;
 
 // useDevelopmentProject's folders: where a development run keeps its save games and its pipeline cache. The store it
-// hands over is tested with the asset library, the project file in project_file.test.cpp.
+// hands over is tested with the asset library, the project file in project_file.test.cpp. That a folder stays empty
+// without paths::project() or paths::cache() has no case: only a Shipping build without their variables has neither,
+// and both are read once per process.
 
 namespace
 {
@@ -44,18 +46,5 @@ TEST_SUITE("engine::useDevelopmentProject")
         REQUIRE(useDevelopmentProject(desc, nullptr).has_value());
         CHECK(desc.saveFolder == std::filesystem::path{ "named/saves" });
         CHECK(desc.pipelineCacheFolder == std::filesystem::path{ "named/pipelines" });
-    }
-
-    TEST_CASE("names no folder when told to keep none")
-    {
-        AppDesc desc{ .project = noProject() };
-        REQUIRE(useDevelopmentProject(desc, nullptr, false).has_value());
-        CHECK(desc.saveFolder.empty());
-        CHECK(desc.pipelineCacheFolder.empty());
-        CHECK(desc.assetStore != nullptr);
-
-        AppDesc named{ .project = noProject(), .saveFolder = "named/saves" };
-        REQUIRE(useDevelopmentProject(named, nullptr, false).has_value());
-        CHECK(named.saveFolder == std::filesystem::path{ "named/saves" });
     }
 }

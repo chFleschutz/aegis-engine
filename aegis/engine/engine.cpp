@@ -465,10 +465,13 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
 
 auto developmentPipelineCacheFolder() -> std::filesystem::path
 {
-    return paths::cache() / "pipelines";
+    // A Shipping build knows no cache folder unless AEGIS_CACHE_DIR names one: 'pipelines' alone would be a folder of
+    // the working directory
+    const auto& cache = paths::cache();
+    return cache.empty() ? std::filesystem::path{} : cache / "pipelines";
 }
 
-auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool folders) -> std::expected<void, EngineError>
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>
 {
     const auto& project = desc.project.empty() ? paths::project() : desc.project;
     auto file = loadProjectFile(project);
@@ -476,9 +479,11 @@ auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool
         return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
     desc.projectFile = std::move(*file);
     desc.assetStore = [importer](const AssetLibrary::Sources& sources) { return openProjectStore(sources, importer); };
-    if (folders && desc.saveFolder.empty())
+    // Without a project folder (a Shipping build knows none unless AEGIS_PROJECT_DIR names one) the saved folder would
+    // be one of the working directory: the run then saves nowhere
+    if (desc.saveFolder.empty() && !project.empty())
         desc.saveFolder = paths::saved(project);
-    if (folders && desc.pipelineCacheFolder.empty())
+    if (desc.pipelineCacheFolder.empty())
         desc.pipelineCacheFolder = developmentPipelineCacheFolder();
     return {};
 }

@@ -7,7 +7,7 @@ import aegis.engine;
 namespace aegis::editor
 {
 auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const assets::Importer* importer, bool developmentFolders) -> int
+    const assets::Importer* importer) -> int
 {
     return launchGame(game, argc, argv, configuredProject, importer,
         {
@@ -16,7 +16,6 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
             .checkShellOptions = [](std::span<const ShellOption> options) { return parseOptions(options).transform([](const EditorOptions&) {}); },
             // Its scene document opens the startup scene (Engine::startupScene)
             .createShell = []() -> std::unique_ptr<Shell> { return std::make_unique<EditorShell>(); },
-            .developmentFolders = developmentFolders,
         });
 }
 }

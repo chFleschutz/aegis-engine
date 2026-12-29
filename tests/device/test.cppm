@@ -412,9 +412,9 @@ private:
 namespace aegis::test
 {
 // harness.cpp: Engine::create with what a game's launcher gives it (useDevelopmentProject): the development store, the
-// project file of desc.project (the sample project's for an empty one) and, in every build but Shipping, its saved
-// folder as desc.saveFolder and the build tree's pipeline cache folder as desc.pipelineCacheFolder, each if empty. Every
-// check turns the cache off (AppDesc::pipelineCache), so that folder goes unused.
+// project file of desc.project (the sample project's for an empty one), its saved folder as desc.saveFolder and the
+// pipeline cache folder of paths::cache() as desc.pipelineCacheFolder, each if empty, in every build type. Every check
+// turns the cache off (AppDesc::pipelineCache), so that folder goes unused.
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
 // harness.cpp: the first entity of this name, or a null Entity
 auto findByName(world::Registry& registry, std::string_view name) -> world::Entity;
@@ -439,7 +439,7 @@ struct ScenePlay
     int rate{ 60 }; // The world's clock is fixed at 1/rate s
     std::uint32_t frames{ 0 };
     std::filesystem::path screenshot; // Where the last frame goes; none when empty
-    std::filesystem::path saveFolder; // Of the save games and player data; the sample project's when empty (none in a Shipping build)
+    std::filesystem::path saveFolder; // Of the save games and player data; the sample project's when empty
     bool playerSettings{ false };     // As the runtime: the player's settings apply and their bindings are kept (EngineStart)
 };
 // The sounds the engine started over a run, and the ones that still play after it

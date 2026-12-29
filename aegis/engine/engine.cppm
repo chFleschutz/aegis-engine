@@ -89,7 +89,8 @@ struct AppDesc
     bool pipelineCache{ true };
     /// @brief Where the pipeline cache is kept; empty keeps none. The launcher names it: `paths::cache()/pipelines` for
     ///        a development run (useDevelopmentProject) and a --pak run (LaunchFlavor::pak),
-    ///        `paths::userCache(game)/pipelines` for a shipped game.
+    ///        `paths::userCache(game)/pipelines` for a shipped game. The editor and aegis-test of a Shipping build are
+    ///        development runs: they keep the cache wherever paths::cache() names a folder.
     std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
@@ -101,7 +102,8 @@ struct AppDesc
     ///        `input.json`); empty saves nowhere (Engine::saveGame and savePlayerData fail, player data starts with its
     ///        defaults and the input with the project's bindings). The launcher names it: `paths::saved(project)` for a
     ///        development run (useDevelopmentProject), `saved/` beside the pak for a --pak run (LaunchFlavor::pak),
-    ///        `paths::userData(game)/saves` for a shipped game.
+    ///        `paths::userData(game)/saves` for a shipped game. The editor and aegis-test of a Shipping build are
+    ///        development runs: they save into their project.
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -158,12 +160,13 @@ inline constexpr int exitUsage{ 2 };
 
 /// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
 ///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
-///        AppDesc::projectFile. With 'folders' also where the run keeps its files, each unless the launcher named one
-///        already: AppDesc::saveFolder is the project's `paths::saved` and AppDesc::pipelineCacheFolder
-///        `paths::cache()/pipelines`. Without, an empty one stays empty, so the run keeps nothing there: the editor and
-///        aegis-test of a Shipping build.
+///        AppDesc::projectFile. Also where the run keeps its files, each unless the launcher named one already:
+///        AppDesc::saveFolder is the project's `paths::saved` and AppDesc::pipelineCacheFolder
+///        `paths::cache()/pipelines`, in every build type. A folder whose base is unknown stays empty, so the run keeps
+///        nothing there: only a Shipping build knows no paths::project() or paths::cache(), unless AEGIS_PROJECT_DIR
+///        or AEGIS_CACHE_DIR names it.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
-[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool folders = true) -> std::expected<void, EngineError>;
+[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
 
 /// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
 ///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (cookMain)
@@ -572,7 +575,8 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
-///        editor::runGame installs the editor's shell.
+///        editor::runGame installs the editor's shell. A flavor that runs on the project keeps its save games in the
+///        project and its pipeline cache in paths::cache() (useDevelopmentProject), in every build type.
 struct LaunchFlavor
 {
     /// @brief What --help says the executable is.
@@ -591,9 +595,6 @@ struct LaunchFlavor
     ///        the pipeline cache where a run on the project keeps it (the runtime flavor of every build but Shipping,
     ///        so device tests run the pak with validation on). Without it, --pak is a shell option like any other.
     bool pak{ false };
-    /// @brief A run on the project keeps its save games in the project and its pipeline cache in the build tree
-    ///        (useDevelopmentProject's folders). Off, it keeps neither: the editor of a Shipping build.
-    bool developmentFolders{ true };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
     ///        --project and --dump-asset, which its --help doesn't list.
@@ -1012,7 +1013,8 @@ private:
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);
-    /// @brief The folder save games and player data go to, AppDesc::saveFolder; none if the launcher named none.
+    /// @brief The folder save games and player data go to, AppDesc::saveFolder; none if the launcher named none (a
+    ///        shipped game without a user data folder, a development run without a project folder).
     [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;
     /// @brief The file of the save slot 'slot' (checked) in saveFolder().
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
@@ -1131,7 +1133,8 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 auto formatHelp(std::string_view overview, std::string_view usage, std::span<const OptionHelp> options) -> std::string;
 
 /// @brief Where a development run keeps its pipeline cache, `paths::cache()/pipelines`: a run on the project
-///        (useDevelopmentProject) and a --pak run (LaunchFlavor::pak) share it.
+///        (useDevelopmentProject) and a --pak run (LaunchFlavor::pak) share it. Empty, for none, where paths::cache()
+///        is (a Shipping build without AEGIS_CACHE_DIR).
 auto developmentPipelineCacheFolder() -> std::filesystem::path;
 
 /// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
