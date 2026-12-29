@@ -383,7 +383,7 @@ auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots) 
             return makeError(scene.error(), "cannot capture the entities");
 
         // The root's Transform, written as its world transform
-        const Transform global = world::detail::toLocal(GlobalTransform{}, worldTransform(registry, root).matrix);
+        const Transform global = world::toLocal(GlobalTransform{}, world::globalFromTransforms(registry, root).matrix);
         const std::uint64_t rootId = registry.get<StableId>(root).value;
         auto& entity = *std::ranges::find(scene->entities, rootId, &serialize::SceneEntity::id);
         const auto component = std::ranges::find(entity.components, transformType, &serialize::SceneComponent::type);
@@ -420,7 +420,7 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
     const auto renamed = serialize::renameSubtrees(subtrees, registry, serialize::EntityIds::NewIfUsed);
 
     // Every copy is created before any is recorded, so a failure leaves nothing behind
-    const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
+    const auto parentGlobal = parent ? world::globalFromTransforms(registry, parent) : GlobalTransform{};
     std::vector<world::Entity> copies;
     const auto rollback = [&registry, &copies] {
         for (const auto copy : copies)
@@ -444,7 +444,7 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
 
         // The subtree holds the root's world transform
         auto& transform = registry.get<Transform>(*copy);
-        const Transform local = world::detail::toLocal(parentGlobal, transform.matrix());
+        const Transform local = world::toLocal(parentGlobal, transform.matrix());
         if (auto written = writeComponent(*transformType, registry, *copy, &transform, fieldValues(*transformType, &local), world.prepare); !written)
         {
             rollback();
@@ -745,8 +745,8 @@ auto moveEntity(const EditWorld& world, UndoStack& history, world::Entity entity
     HierarchyPlace newPlace{ .parent = idOf(registry, parent), .index = parent ? index : 0, .transform = oldPlace.transform };
     if (parent != oldParent) // A reorder keeps the local Transform as it is
     {
-        const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
-        newPlace.transform = world::detail::toLocal(parentGlobal, worldTransform(registry, entity).matrix);
+        const auto parentGlobal = parent ? world::globalFromTransforms(registry, parent) : GlobalTransform{};
+        newPlace.transform = world::toLocal(parentGlobal, world::globalFromTransforms(registry, entity).matrix);
     }
     return perform(world, history, MoveEdit{ .entity = registry.get<StableId>(entity), .oldPlace = oldPlace, .newPlace = newPlace });
 }

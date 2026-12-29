@@ -555,7 +555,7 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
         const auto parent = registry.parent(entity);
         if (parent && registry.has<GlobalTransform>(parent))
             parentGlobal = registry.get<GlobalTransform>(parent);
-        const Transform moved = world::detail::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);
+        const Transform moved = world::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);
         if (auto written = m_gizmoDrag->transforms.update(edits, entity, moved); !written)
             log::warn("Cannot move the entity: {}", describe(written.error()));
     }

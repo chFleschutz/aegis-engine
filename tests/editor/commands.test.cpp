@@ -826,8 +826,8 @@ TEST_SUITE("editor::pasteSubtrees")
         REQUIRE(registry.addChild(oldParent, lamp).has_value());
         REQUIRE(registry.addChild(lamp, bulb).has_value());
         registry.get<Transform>(oldParent).location = math::Float3{ 20.0f, 0.0f, 0.0f };
-        const auto lampWorld = aegis::editor::worldTransform(registry, lamp).location();
-        const auto bulbWorld = aegis::editor::worldTransform(registry, bulb).location();
+        const auto lampWorld = aegis::world::globalFromTransforms(registry, lamp).location();
+        const auto bulbWorld = aegis::world::globalFromTransforms(registry, bulb).location();
         const auto newParent = registry.create("New", math::Float3{ 0.0f, 5.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f });
 
         // Through the clipboard's text, as Copy and Paste take it
@@ -842,14 +842,14 @@ TEST_SUITE("editor::pasteSubtrees")
 
         const auto copy = pasted->front();
         CHECK(f.parentOf(copy) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, copy).location(), lampWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, copy).location(), lampWorld));
         CHECK(near(registry.get<Transform>(copy).location, math::Float3{ 10.5f, -2.5f, 0.0f }));
         CHECK(f.history.nextUndoTitle() == "Paste 'Lamp'");
         const auto copyChildren = f.childIds(copy);
         REQUIRE(copyChildren.size() == 1);
         // Its child keeps its local Transform, so the whole subtree keeps its world pose
         CHECK(near(registry.get<Transform>(f.find(copyChildren[0])).location, math::Float3{ 0.0f, 0.0f, 1.0f }));
-        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyChildren[0])).location(), bulbWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, f.find(copyChildren[0])).location(), bulbWorld));
 
         // Redo restores the copy where the paste put it
         const auto copyId = f.idOf(copy);
@@ -857,7 +857,7 @@ TEST_SUITE("editor::pasteSubtrees")
         CHECK_FALSE(f.find(copyId));
         CHECK(f.redo());
         REQUIRE(f.find(copyId));
-        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyId)).location(), lampWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, f.find(copyId)).location(), lampWorld));
     }
 }
 
@@ -999,11 +999,11 @@ TEST_SUITE("editor::moveEntity")
         for (const auto child : { first, entity, last })
             REQUIRE(registry.addChild(oldParent, child).has_value());
         const auto newParent = registry.create("New", math::Float3{ 0.0f, 5.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f });
-        const auto worldBefore = aegis::editor::worldTransform(registry, entity).location();
+        const auto worldBefore = aegis::world::globalFromTransforms(registry, entity).location();
 
         REQUIRE(moveEntity(f.edits(), f.history, entity, newParent, 0).has_value());
         CHECK(f.parentOf(entity) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, entity).location(), worldBefore));
+        CHECK(near(aegis::world::globalFromTransforms(registry, entity).location(), worldBefore));
         CHECK(near(registry.get<Transform>(entity).location, math::Float3{ 5.5f, -2.5f, 0.0f }));
 
         CHECK(f.undo());
@@ -1013,7 +1013,7 @@ TEST_SUITE("editor::moveEntity")
 
         CHECK(f.redo());
         CHECK(f.parentOf(entity) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, entity).location(), worldBefore));
+        CHECK(near(aegis::world::globalFromTransforms(registry, entity).location(), worldBefore));
     }
 
     TEST_CASE("reordering among the siblings keeps the local Transform")
