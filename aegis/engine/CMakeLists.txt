@@ -56,6 +56,7 @@ target_sources(
         cook.cpp
         engine.cpp
         game.cpp
+        input_router.cpp
         launch.cpp
         player_settings.cpp
         presentation.cpp
