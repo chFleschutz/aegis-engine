@@ -26,7 +26,7 @@ struct ModelMaterialModes
 ///        default anisotropy.
 [[nodiscard]] auto modelSamplerDesc(const ModelSampler& sampler) noexcept -> rhi::Sampler::Desc;
 
-/// @brief Loads a model file into GPU objects: the CPU work (prepare), then the device work (upload).
+/// @brief Uploads a prepared model (assets::prepareModel of aegis.assets.store, the CPU work) into GPU objects.
 class Loader
 {
 public:

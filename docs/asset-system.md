@@ -845,8 +845,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   the data of each asset type. `aegis.assets.store` (`aegis/assets/store/`, `aegis-assets-store`) is what reads
   that data: the database, the asset store and the development store, the `Importer` interface, the import cache,
   the pak and `prepareModel`. It re-exports `aegis.assets.data`; only the asset library, the importers, the engine,
-  the editor and their tests import it, so an edit to a store interface rebuilds about a third of what an edit to
-  `aegis.assets.data` does (the world, the UI, the scripts, the physics and the render passes name no store).
+  the editor and their tests import it, and games get it through `aegis.game`, so an edit to a store interface
+  rebuilds about a third of what an edit to `aegis.assets.data` does (the world, the UI, the scripts, the physics
+  and the render passes name no store).
   `aegis.assets.importers` (`aegis/assets/import/`, `aegis-assets-import`) holds the decoders behind `Importer`;
   the launchers, the tests and `aegis-test` (whose `tests/device/loaders.cpp` loads models, textures and
   environments by path) link it. None of the three imports `aegis.rhi`, only `aegis.rhi.types` (target

@@ -1,6 +1,5 @@
 module aegis.assets;
 import std;
-import aegis.core;
 import aegis.rhi;
 import aegis.math;
 

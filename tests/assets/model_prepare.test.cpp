@@ -1,7 +1,6 @@
 #include <doctest/doctest.h>
 
 import std;
-import aegis.assets;
 import aegis.assets.importers;
 import aegis.assets.store;
 
@@ -10,7 +9,6 @@ namespace
 using namespace aegis;
 using assets::AssetId;
 using assets::ImportCache;
-using assets::Loader;
 using assets::ProjectStore;
 
 // A 2x2 RGBA PNG (the one image_data.test.cpp decodes).

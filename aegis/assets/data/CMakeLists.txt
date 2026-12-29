@@ -5,12 +5,11 @@ add_library(aegis-assets-data STATIC)
 target_link_libraries(
     aegis-assets-data
     PUBLIC
-        aegis-core
         aegis-math
         # AssetRef is a reflected field kind
         aegis-reflect
         aegis-rhi-types
-    PRIVATE glaze::glaze ktx xxhash
+    PRIVATE aegis-core glaze::glaze ktx xxhash
 )
 
 target_sources(

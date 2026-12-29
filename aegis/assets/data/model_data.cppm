@@ -8,7 +8,6 @@ import :mesh_data;
 import :sidecar;
 import :skeleton;
 import :texture_data;
-import aegis.core;
 import aegis.math;
 
 // A model as plain data: what the importer makes of a model file (aegis.assets.importers) and the import cache keeps.
