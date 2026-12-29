@@ -185,7 +185,7 @@ auto Renderer::resize(rhi::Extent2D newSize) -> std::expected<void, Error>
         return {};
     }
 
-    std::ignore = m_device->waitIdle();
+    m_device.waitIdle();
 
     if (m_swapchain)
     {
