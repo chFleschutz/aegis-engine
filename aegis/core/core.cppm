@@ -1,5 +1,6 @@
 /// @brief Foundation module: the cross-cutting primitives every other module may use
-///        (logging, flag enums, alignment, variant matching, the profiler, text search, thread checks, the job system).
+///        (logging, flag enums, alignment, variant matching, the profiler, text search, thread checks, the job system,
+///        reading a whole file and replacing one atomically).
 export module aegis.core;
 
 export import :align;

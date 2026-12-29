@@ -86,6 +86,19 @@ TEST_SUITE("core::readFile and core::readText")
         CHECK(text->empty());
     }
 
+    TEST_CASE("read a file larger than one read step whole")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "large.bin";
+        std::string text(300'000, 'a');
+        for (std::size_t i = 0; i < text.size(); i += 7)
+            text[i] = static_cast<char>('b' + i % 23);
+        write(file, text);
+
+        CHECK(readText(file) == text);
+        CHECK(readFile(file) == bytesOf(text));
+    }
+
     TEST_CASE("fail for a missing file with a cause that names the path with forward slashes")
     {
         TempFolder folder;

@@ -95,7 +95,8 @@ auto ProjectStore::readOnly(const AssetEntry& entry) const -> bool
 auto ProjectStore::writeSidecar(const AssetEntry& entry, const Sidecar& sidecar) -> std::expected<void, Error>
 {
     const auto path = sidecarPath(absolutePath(entry));
-    // A sidecar that is there but read-only stays as it is: the rename of an atomic write would replace it on Linux
+    // A sidecar that is there but read-only stays as it is, with the error an in-place write gave: the rename of an
+    // atomic write would replace it on Linux, and fail with another text on Windows
     std::error_code error;
     if (std::filesystem::exists(path, error) && !std::ofstream{ path, std::ios::binary | std::ios::app })
         return makeError(ErrorCode::FileNotFound, std::format("cannot write '{}'", path.generic_string()));

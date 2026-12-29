@@ -64,8 +64,9 @@ public:
     [[nodiscard]] auto readOnly(const AssetEntry& entry) const -> bool;
 
     /// @brief Writes 'sidecar' as the sidecar of the foreign file 'entry' and reads the file into the database again,
-    ///        so a rescan does not take the write for a change of the source. 'entry' must not be one of the
-    ///        database's entries, which this moves.
+    ///        so a rescan does not take the write for a change of the source. The sidecar is replaced as a whole
+    ///        (core::writeFileAtomically), so a write that fails leaves the one on disk as it was; a read-only one is
+    ///        not replaced. 'entry' must not be one of the database's entries, which this moves.
     /// @return ErrorCode::FileNotFound if the sidecar cannot be written, or the errors of AssetDatabase::addFile.
     [[nodiscard]] auto writeSidecar(const AssetEntry& entry, const Sidecar& sidecar) -> std::expected<void, Error>;
 

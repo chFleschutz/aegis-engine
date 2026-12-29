@@ -6,6 +6,7 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.core;
 import aegis.paths;
 import :panels;
 

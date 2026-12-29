@@ -7,7 +7,7 @@ import std;
 // makeError(code, cause), so nothing is turned into text twice.
 export namespace aegis::core
 {
-/// @brief The bytes of the file 'path'.
+/// @brief The bytes of the file 'path': what the opened file holds, to its end, whatever happens to 'path' meanwhile.
 /// @return "cannot open '<path>'" for a file that is missing or cannot be opened, "cannot read '<path>'" for one that
 ///         cannot be read to its end (a folder, a device error).
 [[nodiscard]] auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<std::byte>, std::string>;

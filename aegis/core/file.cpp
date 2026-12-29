@@ -6,7 +6,7 @@ namespace aegis::core
 {
 namespace
 {
-// The whole of 'path' in a container of bytes or chars, read in one piece
+// The whole of 'path' in a container of bytes or chars: what the opened file holds, read to its end
 template<typename Container>
 auto readWhole(const std::filesystem::path& path) -> std::expected<Container, std::string>
 {
@@ -14,17 +14,24 @@ auto readWhole(const std::filesystem::path& path) -> std::expected<Container, st
     if (!stream)
         return std::unexpected{ std::format("cannot open '{}'", path.generic_string()) };
 
-    // The size from the file system, not from seeking to the end: a folder opens as a stream on Linux and has no end
+    // The size on disk is only how much to make room for: another process may replace or cut the file between this
+    // and the read, and the opened file is what counts. One more than it, so a file of that size ends in one read.
+    constexpr std::size_t step = 64 * 1024;
     std::error_code error;
-    const auto size = std::filesystem::file_size(path, error);
+    const auto expected = std::filesystem::file_size(path, error);
     Container data;
-    if (!error)
+    data.resize(error ? step : static_cast<std::size_t>(expected) + 1);
+    std::size_t size = 0;
+    while (stream.read(reinterpret_cast<char*>(data.data()) + size, static_cast<std::streamsize>(data.size() - size)))
     {
-        data.resize(static_cast<std::size_t>(size));
-        stream.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        size = data.size();
+        data.resize(size + std::max(step, size));
     }
-    if (error || !stream)
+    // The end of the file fails the read without an error; a folder (which opens as a stream on Linux) or a device
+    // error is one
+    if (stream.bad())
         return std::unexpected{ std::format("cannot read '{}'", path.generic_string()) };
+    data.resize(size + static_cast<std::size_t>(stream.gcount()));
     return data;
 }
 
