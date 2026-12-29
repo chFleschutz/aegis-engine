@@ -62,6 +62,12 @@ struct Wander : aegis::scripting::Script
     float radius{ 5.0f };
 };
 
+// A script with a vector field, registered by the case that needs it
+struct Drift : aegis::scripting::Script
+{
+    math::Float3 offset{};
+};
+
 // A game's component that names another entity
 struct Sensor
 {
@@ -1608,6 +1614,41 @@ TEST_SUITE("editor::editField")
         CHECK(radius(1) == 8.0f);
         CHECK(f.undo());
         CHECK(radius(1) == 5.0f);
+    }
+
+    TEST_CASE("a vector element set on two entities' scripts of one index keeps each script's other elements")
+    {
+        Fixture f;
+        auto registered = aegis::scripting::registerScript<Drift>(f.types, "Drift");
+        REQUIRE(registered.has_value());
+        registered->field("offset", &Drift::offset);
+        const auto& drift = *f.types.find("Drift");
+        const auto a = f.registry().create("A");
+        const auto b = f.registry().create("B");
+        for (const auto entity : { a, b })
+        {
+            REQUIRE(attachScript(f.edits(), f.history, entity, drift).has_value());
+            REQUIRE(attachScript(f.edits(), f.history, entity, drift).has_value());
+        }
+        const auto offset = [&f](Entity entity, std::size_t index) -> math::Float3& {
+            return static_cast<Drift*>(f.registry().get<aegis::scripting::Scripts>(entity).entries[index].script.get())->offset;
+        };
+        offset(a, 1) = { 1.0f, 2.0f, 3.0f };
+        offset(b, 1) = { 1.0f, 4.0f, 0.0f };
+        const std::array entities{ a, b };
+
+        // x of the active entity's second script changed: y and z are each script's own, and the first scripts stay
+        REQUIRE(editField(f.edits(), f.history, entities, drift, 1, "offset", aegis::reflect::Value{ math::Float3{ 9.0f, 2.0f, 3.0f } }, aegis::editor::VectorElements::X).has_value());
+        CHECK(offset(a, 1) == math::Float3{ 9.0f, 2.0f, 3.0f });
+        CHECK(offset(b, 1) == math::Float3{ 9.0f, 4.0f, 0.0f });
+        CHECK(offset(a, 0) == math::Float3{});
+        CHECK(offset(b, 0) == math::Float3{});
+        CHECK(f.history.nextUndoTitle() == "Edit Drift.offset on 2 entities");
+
+        // One entry for both
+        CHECK(f.undo());
+        CHECK(offset(a, 1) == math::Float3{ 1.0f, 2.0f, 3.0f });
+        CHECK(offset(b, 1) == math::Float3{ 1.0f, 4.0f, 0.0f });
     }
 
     TEST_CASE("refuses an unknown field, a missing component and an entity of a scene instance")
