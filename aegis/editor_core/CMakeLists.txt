@@ -51,6 +51,7 @@ target_sources(
                 scene_document.cppm
                 scene_file.cppm
                 selection.cppm
+                selection_edits.cppm
                 skeleton_document.cppm
                 side_rail.cppm
                 settled_extent.cppm
@@ -87,6 +88,7 @@ target_sources(
         scene_document.cpp
         scene_file.cpp
         selection.cpp
+        selection_edits.cpp
         skeleton_document.cpp
         side_rail.cpp
         settled_extent.cpp

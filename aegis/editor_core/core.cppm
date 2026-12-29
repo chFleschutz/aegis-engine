@@ -43,6 +43,8 @@
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
 //   :undo_stack     UndoStack: the history of edits (merged drags, the saved marker).
 //   :commands       The structural edits (create, destroy, duplicate, move, ...), applied and recorded.
+//   :selection_edits The edits of the selected entities the menus and shortcuts run: Duplicate, Delete, Copy, Cut, Paste
+//                   and Unpack.
 //   :settled_extent SettledExtent: the viewport's render size, applied once the panel's size settles.
 //   :play           PlaySession and copyWorld: play-in-editor's state and the play world's copy of the edit world.
 //   :scene_file     Writing the edited scene to its file (atomically), and Save As's file names.
@@ -79,6 +81,7 @@ export import :recent_scenes;
 export import :scene_document;
 export import :scene_file;
 export import :selection;
+export import :selection_edits;
 export import :side_rail;
 export import :skeleton_document;
 export import :settled_extent;

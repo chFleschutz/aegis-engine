@@ -68,6 +68,8 @@ replaced the hand-written type lists and `ComponentTraits` with the type registr
 aegis/editor_core/                aegis-editor-core, module aegis.editor.core (no ImGui)
 ├─ context          EditorContext: project, edit/play worlds, selection, undo stack, play state
 ├─ selection        set of StableIds + the active one; drops entities that no longer exist
+├─ selection_edits  the edits of the selected entities the menus and shortcuts run (Duplicate, Delete, Copy, Cut,
+│                   Paste, Unpack), on the context's EditWorld (EditorContext::edits); failures are returned
 ├─ commands         Command interface; SetField, Rename, Create/Destroy/Duplicate entity,
 │                   Add/Remove component, Attach/Detach script, Reparent
 ├─ undo_stack       history, merging of continuous edits, the saved marker (dirty flag)
@@ -94,7 +96,8 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels and where they sit: dockspace, column and rail, drawer and pins, full viewport
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
-├─ edits            the world edits the menus and panels share (undo, redo, duplicate, delete, instantiate)
+├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
+│                   delete and duplicate, instantiate)
 ├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
