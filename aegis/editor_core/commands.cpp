@@ -1114,6 +1114,12 @@ auto removeComponent(const EditWorld& world, UndoStack& history, std::span<const
         [&](world::Entity entity) { return removeComponent(world, history, entity, type); });
 }
 
+auto destroyEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<void, Error>
+{
+    return applyToEach(history, roots, std::format("Delete {} entities", roots.size()), false,
+        [&](world::Entity root) { return destroyEntity(world, history, root); });
+}
+
 auto entityAccess(world::Registry& registry, world::Entity entity) -> EntityAccess
 {
     const auto target = overrideTarget(registry, entity);
@@ -1211,6 +1217,12 @@ auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity ho
     }
     std::ranges::sort(edit.members, {}, [](const UnpackedMember& member) { return member.entity.value; });
     return perform(world, history, std::move(edit));
+}
+
+auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const world::Entity> holders) -> std::expected<void, Error>
+{
+    return applyToEach(history, holders, std::format("Unpack {} instances", holders.size()), false,
+        [&](world::Entity holder) { return unpackInstance(world, history, holder); });
 }
 
 TransformDrag::TransformDrag(const EditWorld& world, std::span<const world::Entity> entities, std::string verb) :

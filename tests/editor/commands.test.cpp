@@ -25,6 +25,7 @@ using aegis::editor::applyEdits;
 using aegis::editor::attachScript;
 using aegis::editor::componentToText;
 using aegis::editor::createEntity;
+using aegis::editor::destroyEntities;
 using aegis::editor::destroyEntity;
 using aegis::editor::detachScript;
 using aegis::editor::duplicateEntities;
@@ -39,6 +40,7 @@ using aegis::editor::renameEntity;
 using aegis::editor::resetFields;
 using aegis::editor::TransformDrag;
 using aegis::editor::UndoStack;
+using aegis::editor::unpackInstances;
 using aegis::reflect::TypeRegistry;
 using aegis::world::Entity;
 using aegis::world::Registry;
@@ -457,6 +459,111 @@ TEST_SUITE("editor::destroyEntity")
         REQUIRE_FALSE(destroyed.has_value());
         CHECK(destroyed.error().code == aegis::editor::ErrorCode::NotEditable);
         CHECK(f.registry().valid(member));
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::destroyEntities")
+{
+    TEST_CASE("two roots are one undo entry that undo restores together")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto lamp = registry.create("Lamp");
+        REQUIRE(registry.addChild(lamp, registry.create("Bulb")).has_value());
+        const auto helmet = registry.create("Helmet");
+        const auto kept = registry.create("Kept");
+        const auto lampId = f.idOf(lamp);
+        const auto helmetId = f.idOf(helmet);
+        const std::array roots{ lamp, helmet };
+
+        REQUIRE(destroyEntities(f.edits(), f.history, roots).has_value());
+        CHECK_FALSE(f.find(lampId));
+        CHECK_FALSE(f.find(helmetId));
+        CHECK(registry.valid(kept));
+        CHECK(registry.entityCount() == 1);
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), registry) == "Delete 2 entities");
+
+        CHECK(f.undo());
+        CHECK(f.find(lampId));
+        CHECK(f.find(helmetId));
+        CHECK(registry.entityCount() == 4);
+        CHECK_FALSE(f.history.canUndo());
+        CHECK(f.redo());
+        CHECK(registry.entityCount() == 1);
+    }
+
+    TEST_CASE("one root records the entry of its own destroy")
+    {
+        Fixture f;
+        const auto lamp = f.registry().create("Lamp");
+        const std::array roots{ lamp };
+        REQUIRE(destroyEntities(f.edits(), f.history, roots).has_value());
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), f.registry()) == "Delete 'Lamp'");
+    }
+
+    TEST_CASE("skips a root that fails, destroys the others and returns the first failure")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto member = registry.create("Member");
+        registry.add<aegis::serialize::InstanceMember>(member);
+        const auto lamp = registry.create("Lamp");
+        const auto lampId = f.idOf(lamp);
+        const std::array roots{ member, lamp };
+
+        const auto destroyed = destroyEntities(f.edits(), f.history, roots);
+        REQUIRE_FALSE(destroyed.has_value());
+        CHECK(destroyed.error().code == aegis::editor::ErrorCode::NotEditable);
+        CHECK(registry.valid(member));
+        CHECK_FALSE(f.find(lampId));
+        CHECK(f.undo());
+        CHECK(f.find(lampId));
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::unpackInstances")
+{
+    TEST_CASE("two holders are one undo entry that undo links again")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto first = registry.create("First");
+        const auto second = registry.create("Second");
+        registry.add<aegis::serialize::SceneInstance>(first);
+        registry.add<aegis::serialize::SceneInstance>(second);
+        const std::array holders{ first, second };
+
+        REQUIRE(unpackInstances(f.edits(), f.history, holders).has_value());
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(second));
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), registry) == "Unpack 2 instances");
+
+        CHECK(f.undo());
+        CHECK(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK(registry.has<aegis::serialize::SceneInstance>(second));
+        CHECK_FALSE(f.history.canUndo());
+        CHECK(f.redo());
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(second));
+    }
+
+    TEST_CASE("skips an entity that holds no instance, unpacks the others and returns the first failure")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto plain = registry.create("Plain");
+        const auto holder = registry.create("Holder");
+        registry.add<aegis::serialize::SceneInstance>(holder);
+        const std::array holders{ plain, holder };
+
+        const auto unpacked = unpackInstances(f.edits(), f.history, holders);
+        REQUIRE_FALSE(unpacked.has_value());
+        CHECK(unpacked.error().code == aegis::editor::ErrorCode::MissingComponent);
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(holder));
+        CHECK(f.undo());
+        CHECK(registry.has<aegis::serialize::SceneInstance>(holder));
         CHECK_FALSE(f.history.canUndo());
     }
 }

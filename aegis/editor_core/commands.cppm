@@ -67,6 +67,12 @@ using CreateInstance = std::function<std::expected<world::Entity, Error>(world::
 /// @brief Destroys 'entity' and its descendants; undo restores them with their StableIds.
 auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity entity) -> std::expected<void, Error>;
 
+/// @brief Destroys each of 'roots' (no one a descendant of another, as selectedRoots gives them) with its descendants
+///        (destroyEntity), as one undo entry ("Delete 3 entities"); one root records its own entry. A root that fails
+///        is skipped and the others are still destroyed.
+/// @return The first failure
+auto destroyEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<void, Error>;
+
 /// @brief Copies 'roots' (no one a descendant of another, as selectedRoots gives them) and their descendants with new
 ///        StableIds, each right after its original among its siblings, as one undo entry ("Duplicate 2 entities").
 ///        The copies get their IDs together (serialize::renameSubtrees), so a reference between two of the entities, or
@@ -311,6 +317,11 @@ auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity e
 ///        SceneInstance. The instances those entities hold stay instances. Undo links them again.
 /// @return An error (nothing changed) for an entity that holds no instance, is part of one or waits for its scene (canUnpack)
 auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity holder) -> std::expected<void, Error>;
+
+/// @brief Unpacks the scene instance each of 'holders' holds (unpackInstance), as one undo entry ("Unpack 2 instances");
+///        one holder records its own entry. A holder that fails is skipped and the others are still unpacked.
+/// @return The first failure
+auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const world::Entity> holders) -> std::expected<void, Error>;
 
 /// @brief Attaches a new script of type 'type' to 'entity', after its other scripts.
 auto attachScript(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type)
