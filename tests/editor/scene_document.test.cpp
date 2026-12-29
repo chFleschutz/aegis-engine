@@ -18,15 +18,6 @@ using aegis::world::World;
 using Wait = SceneDocument::Wait;
 using namespace std::chrono_literals;
 
-// A fresh folder under the temp directory, removed afterwards.
-struct TempFolder : test_support::TempFolder
-{
-    TempFolder() :
-        test_support::TempFolder{ "aegis-document" }
-    {
-    }
-};
-
 void touch(const std::filesystem::path& file)
 {
     std::filesystem::create_directories(file.parent_path());
@@ -61,7 +52,7 @@ struct Editor
         context.undoStack().record(aegis::editor::MaterialEdit{ .material = 1, .parameter = "roughness", .newValue = value });
     }
 
-    TempFolder folder;
+    test_support::TempFolder folder{ "aegis-document" };                     // Removed with its files at the end
     std::filesystem::path file{ folder.path() / "content" / "scene.scene" }; // The scene's
     World world;
     EditorContext context;
