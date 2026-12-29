@@ -1005,6 +1005,8 @@ auto describe(const AssetLibraryError& error) -> std::string
         text += std::format(" (caused by {})", assets::describe(*error.assets));
     else if (error.serialize)
         text += std::format(" (caused by {})", serialize::describe(*error.serialize));
+    else if (error.reflect)
+        text += std::format(" (caused by {})", reflect::describe(*error.reflect));
     return text;
 }
 
