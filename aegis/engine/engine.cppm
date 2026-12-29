@@ -991,6 +991,10 @@ private:
     ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
     ///        written, without an answer.
     void resetWorld(world::World& world);
+    /// @brief Forgets what the scripts of 'world' asked for, without an answer: its queued saves and its load, its scene
+    ///        change, its quit and its scene file, and that it asked to save player data, which is still written. For a
+    ///        world that was just emptied (resetWorld, destroyWorld), so what its scripts' onDestroy asked for goes too.
+    void forgetRequests(world::World& world);
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);

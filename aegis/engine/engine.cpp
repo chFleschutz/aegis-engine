@@ -594,10 +594,7 @@ void Engine::destroyWorld(world::World& world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
     // Emptied first, so what its scripts ask for in their onDestroy is forgotten with the rest, without an answer
     world.reset();
-    if (m_saveGames)
-        m_saveGames->forget(world);
-    m_sceneChanges.forget(world);
-    m_player->forget(world);
+    forgetRequests(world);
     m_worlds.destroy(world);
 }
 
@@ -622,10 +619,8 @@ void Engine::setUpWorld(world::World& world)
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
     world.addSystem<particles::ParticleSystem>();
-    if (m_spawner)
-        world.registry().setContext<scripting::Spawner>(*m_spawner);
-    if (m_saveGames)
-        world.registry().setContext<scripting::SaveGames>(*m_saveGames);
+    world.registry().setContext<scripting::Spawner>(*m_spawner);
+    world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
     m_player->attach(world.registry()); // The game state too, once start() made it: not yet for the main world
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
@@ -638,8 +633,12 @@ void Engine::resetWorld(world::World& world)
     resetKeepingMusic(world);
     // A new scene: the requests of the old one's scripts go with it, those their onDestroy just made too, so a change
     // can't chain into the next frame
-    if (m_saveGames)
-        m_saveGames->forget(world);
+    forgetRequests(world);
+}
+
+void Engine::forgetRequests(world::World& world)
+{
+    m_saveGames->forget(world);
     m_sceneChanges.forget(world);
     m_player->forget(world);
 }
