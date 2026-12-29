@@ -427,21 +427,13 @@ auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expec
     return {};
 }
 
-auto Engine::saveFolder() const -> std::optional<std::filesystem::path>
-{
-    if (m_desc.saveFolder.empty())
-        return std::nullopt;
-    return m_desc.saveFolder;
-}
-
 auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
-    const auto folder = saveFolder();
-    if (!folder)
+    if (m_desc.saveFolder.empty())
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No save folder for the save game '{}'", slot)) };
-    return *folder / std::format("{}.save", slot);
+    return m_desc.saveFolder / std::format("{}.save", slot);
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
@@ -499,21 +491,19 @@ auto Engine::savePlayerData(const reflect::TypeInfo& type) -> std::expected<void
     const auto failed = [&type](std::string why) {
         return std::unexpected{ makeError(EngineErrorCode::PlayerDataFailed, std::format("Failed to save the player data '{}': {}", type.name, why)) };
     };
-    const auto folder = saveFolder();
-    if (!folder)
+    if (m_desc.saveFolder.empty())
         return failed("no user data folder was found");
-    if (auto written = writeSaveFile(playerDataFile(*folder, type.name), serialize::writePlayerData(type, object)); !written)
+    if (auto written = writeSaveFile(playerDataFile(m_desc.saveFolder, type.name), serialize::writePlayerData(type, object)); !written)
         return failed(std::move(written.error()));
     return {};
 }
 
 void Engine::readPlayerData()
 {
-    const auto folder = saveFolder();
-    if (!folder)
+    if (m_desc.saveFolder.empty())
         return; // No save folder (AppDesc::saveFolder): nothing to read
-    gameState().readPlayerData([this, &folder](const reflect::TypeInfo& type, void* object) {
-        const auto file = findPlayerDataFile(*folder, type);
+    gameState().readPlayerData([this](const reflect::TypeInfo& type, void* object) {
+        const auto file = findPlayerDataFile(m_desc.saveFolder, type);
         if (!file)
             return false;
         const auto failed = [&type](std::string_view why) {
@@ -577,10 +567,9 @@ void Engine::runSaveRequests()
 
 void Engine::readInputBindings()
 {
-    const auto folder = saveFolder();
-    if (!folder)
+    if (m_desc.saveFolder.empty())
         return; // No save folder (AppDesc::saveFolder): nothing to read
-    const auto file = inputBindingsFile(*folder);
+    const auto file = inputBindingsFile(m_desc.saveFolder);
     if (!fileExists(file))
         return;
     const auto ignored = [](std::string_view why) { log::warn("The player's input bindings are ignored: {}", why); };
@@ -601,10 +590,9 @@ void Engine::readInputBindings()
 void Engine::saveInputBindings()
 {
     const auto failed = [](std::string_view why) { log::warn("Failed to save the player's input bindings: {}", why); };
-    const auto folder = saveFolder();
-    if (!folder)
+    if (m_desc.saveFolder.empty())
         return failed("no user data folder was found");
-    const auto file = inputBindingsFile(*folder);
+    const auto file = inputBindingsFile(m_desc.saveFolder);
     const auto changed = changedInputBindings(m_input->state().map(), m_desc.projectFile.input);
     if (changed.empty())
     {
