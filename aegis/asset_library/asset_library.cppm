@@ -12,6 +12,7 @@ export import :asset_cache;
 export import :error;
 export import :material_file;
 export import :model_parts;
+export import :staged_loader;
 export import :typed_asset_id;
 
 export namespace aegis

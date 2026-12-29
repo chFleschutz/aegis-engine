@@ -28,6 +28,7 @@ target_sources(
                 load_queue.cppm
                 material_file.cppm
                 model_parts.cppm
+                staged_loader.cppm
                 typed_asset_id.cppm
     PRIVATE
         asset_cache.cpp

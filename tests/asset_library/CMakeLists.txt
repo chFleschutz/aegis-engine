@@ -7,6 +7,7 @@ aegis_add_test(
         error.test.cpp
         material_file.test.cpp
         model_parts.test.cpp
+        staged_loader.test.cpp
     LIBS
         aegis-asset-library
         aegis-asset-library-gpu # loadEngineTemplates
