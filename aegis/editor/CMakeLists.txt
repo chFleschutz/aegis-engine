@@ -14,7 +14,9 @@ target_link_libraries(
         aegis-render-passes
     PRIVATE
         aegis-animation # What a ViewModel moves (viewport.cpp)
-        aegis-asset-library # The inspector's asset slots
+        # The project's database the panels and the session read (projectDatabase), the asset files the session
+        # writes and the assets an edit resolves (edits.cpp)
+        aegis-asset-library
         aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets
         aegis-core

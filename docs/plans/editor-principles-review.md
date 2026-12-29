@@ -69,7 +69,7 @@ paragraph under "Decouple the editor from the renderer" should say so. Its cost 
 | Deep menus as the only path | Two levels at most (Create → category); actions also have shortcuts and buttons | None |
 | Fixed layouts | Docked, saved, resettable | None |
 | Many floating windows | Only Preferences, Keyboard Shortcuts and About float; the ImGui demo is a debug panel | None |
-| Inconsistent widgets | One property grid for components and scripts. The Renderer panel (`drawUI`) and Preferences use plain ImGui widgets; the editor's widgets are file-local in `inspector_panel.cpp` | UX-15, [#256] |
+| Inconsistent widgets | One property grid for components and scripts. The Renderer panel (`drawUI`) and Preferences use plain ImGui widgets; the editor's widgets are file-local in `inspector_panel.cpp`. *Since then:* the widgets are the shared property grid (UX-15, `aegis/editor/property_grid.cpp`) and the Renderer panel draws with it; Preferences still uses plain ImGui widgets | UX-15, [#256] |
 | Color-only information | Console lines carry `[warn]`, counts carry icons, axes carry letters, play carries a label. Instance members and engine content are only dimmed | UX-10 |
 | Low-contrast themes | Body text 14.2:1 and dim text 8.7:1 are fine; two pairs fail | UX-10 |
 | Hidden state | Tool, space, snap, icon visibility, play state and camera speed are shown. Ctrl inverting snap is not | UX-8 |

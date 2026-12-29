@@ -472,7 +472,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
   its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
-  and translation, rotation and scale (the inspector's widgets), each with Remove, then Add, which names a new socket
+  and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
   filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
   keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
@@ -663,7 +663,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   editor's write path.
 - **The editor touching Vulkan,** the ImGui Vulkan backend or render-graph internals, and new
   ImGui calls in passes: a pass's tunables are a `Settings` struct registered with the type registry
-  (`RenderPass::settings()`), which the Renderer panel draws with the inspector's property grid.
+  (`RenderPass::settings()`), which the Renderer panel draws with the property grid.
 - **Whole-world snapshots per edit** for undo. Field edits store two values; structural edits store
   only the affected subtree.
 - **ImGui multi-viewport** (panels as OS windows): it multiplies the swapchain and backend work and is
