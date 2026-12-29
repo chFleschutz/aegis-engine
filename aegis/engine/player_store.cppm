@@ -14,9 +14,11 @@ import :input_router;
 namespace aegis
 {
 /// @brief The game state with its player data, and the inputs the player bound, in memory and in the save folder
-///        (`<type>.json`, `input.json`): it reads them at the start and for each new play, and writes what the worlds'
-///        scripts ask for (ScriptContext::savePlayerData, setActionBindings). Every world's registry points at its
-///        requests and its game state (attach), so it is made before the first world and outlives them all.
+///        (`<type>.json`, `input.json`): it reads the player data at the start and for each new play and, where the
+///        player's settings apply (appliesSettings), `input.json` at the start, and writes what the worlds' scripts ask
+///        for (ScriptContext::savePlayerData; setActionBindings, to `input.json` only where they apply). Every world's
+///        registry points at its requests and its game state (attach), so it is made before the first world and
+///        outlives them all.
 class PlayerStore
 {
 public:
@@ -44,7 +46,8 @@ public:
 
     /// @brief Engine::start's part: creates the game state, of the types registered by now, with its player data read
     ///        from the files and, with 'appliesSettings' (EngineStart::playerSettings), lays the player's `input.json`
-    ///        over the project's input map. The worlds there are get the game state with attach.
+    ///        over the project's input map. The worlds there are get the game state through attach, which the caller
+    ///        runs for each afterwards (Engine::start).
     void begin(bool appliesSettings);
     /// @brief The game state (Engine::gameState); it exists from begin() on.
     [[nodiscard]] auto gameState() -> scripting::GameState&;
