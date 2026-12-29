@@ -2,6 +2,7 @@ aegis_add_test(
     core
     SOURCES
         align.test.cpp
+        file.test.cpp
         flags.test.cpp
         frame_clock.test.cpp
         job_system.test.cpp

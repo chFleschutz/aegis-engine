@@ -3,6 +3,7 @@
 export module aegis.core;
 
 export import :align;
+export import :file;
 export import :flags;
 export import :frame_clock;
 export import :job_system;
