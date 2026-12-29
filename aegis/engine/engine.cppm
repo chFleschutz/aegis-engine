@@ -15,6 +15,8 @@ import aegis.renderer;
 import aegis.rhi;
 import aegis.ui.render;
 
+export import :input_capture;
+
 namespace aegis
 {
 class CanvasFrameBuilder; // The engine's own (:canvas_frames)
@@ -179,15 +181,6 @@ inline constexpr int exitUsage{ 2 };
 [[nodiscard]] auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>;
 
 class Engine;
-
-/// @brief Which input a shell keeps from the game this frame (its UI has it).
-struct InputCapture
-{
-    bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
-    bool mouse{ false };
-    std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
-    bool text{ false };              ///< The typing: every key and the typed text, without the gamepad
-};
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
 ///        they last took input ('canvases'), the pointer as the mouse. A canvas with the text focus
