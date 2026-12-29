@@ -47,7 +47,7 @@ struct Error
     std::optional<reflect::Error> reflect;          // Set when the type registry is the cause
     std::optional<world::HierarchyError> hierarchy; // Set when the hierarchy is the cause
     std::optional<ui::Error> ui;                    // Set when a control tree or the control factory is the cause
-    std::string assets;                             // The asset library's error text, until it returns a typed error (#342)
+    std::string assets;                             // The asset library's error as text (describe(AssetLibraryError) at the call site): the editor core does not link it
 };
 
 [[nodiscard]] inline auto makeError(ErrorCode code, std::string message) -> std::unexpected<Error>
