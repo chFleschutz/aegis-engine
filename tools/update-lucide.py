@@ -113,7 +113,7 @@ def write_module(version):
         "",
         "module aegis.editor:lucide;",
         "",
-        "// U+E000 must encode as UTF-8's EE 80 80 (MSVC needs /utf-8)",
+        "// U+E000 must encode as UTF-8's EE 80 80 (the source files are UTF-8)",
         f"static_assert(sizeof({first}) == 4 && {first}[0] == '\\xEE' && {first}[1] == '\\x80' && {first}[2] == '\\x80', "
         '"the icons need UTF-8 string literals");',
         "",

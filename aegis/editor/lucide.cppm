@@ -5,7 +5,7 @@
 
 module aegis.editor:lucide;
 
-// U+E000 must encode as UTF-8's EE 80 80 (MSVC needs /utf-8)
+// U+E000 must encode as UTF-8's EE 80 80 (the source files are UTF-8)
 static_assert(sizeof("\uE000") == 4 && "\uE000"[0] == '\xEE' && "\uE000"[1] == '\x80' && "\uE000"[2] == '\x80', "the icons need UTF-8 string literals");
 
 namespace aegis::editor::lucide
