@@ -23,6 +23,7 @@ class CanvasFrameBuilder; // The engine's own (:canvas_frames)
 class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
 class InputRouter;        // The engine's own (:input_router)
+class PlayerStore;        // The engine's own (:player_store)
 }
 
 export namespace aegis
@@ -970,8 +971,8 @@ private:
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
-    ///        (runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell
-    ///        build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
+    ///        (PlayerStore::runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests),
+    ///        lets the shell build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief Gives the canvases of the shown world this frame's input (InputRouter::prepareCanvases), if it updates in
     ///        Play mode: the frame feedCanvasInput gave, or else one from the input the scripts read and this frame's
@@ -993,26 +994,6 @@ private:
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);
-    /// @brief Fills the game state's player data from its files, resolving the assets it references. A type without a file
-    ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
-    ///        that file stays until the next save replaces it.
-    void readPlayerData();
-    /// @brief Writes the player data the worlds' scripts asked for (ScriptContext::savePlayerData), each answered with a
-    ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
-    ///        ends or changes its scene gets no answer.
-    void runPlayerDataSaves();
-    /// @brief Changes the input map as the worlds' scripts asked (applyInputRequests) and, with
-    ///        EngineStart::playerSettings, writes `input.json`.
-    void runInputRequests();
-    /// @brief runPlayerDataSaves and runInputRequests: what must reach its file before a run or a play ends.
-    void runSaveRequests();
-    /// @brief Lays the player's `input.json` over the project's input map. An action or axis the project lacks, or one that
-    ///        names an unknown input, is skipped with a warning; a file that doesn't read is ignored with one, and stays
-    ///        until the next change of a binding replaces it.
-    void readInputBindings();
-    /// @brief Writes the actions and axes that differ from the project's to `input.json`, or removes the file when none
-    ///        does. A failure is logged.
-    void saveInputBindings();
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
@@ -1042,7 +1023,6 @@ private:
     std::unique_ptr<FrameLimiter> m_frameLimiter;
     std::uint32_t m_frameLimit{ 0 };                       // AppDesc::frameLimit, then setFrameLimit's
     std::optional<platform::WindowMode> m_askedWindowMode; // setWindowMode's, until switchWindowMode
-    bool m_appliesPlayerSettings{ false };                 // EngineStart::playerSettings
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes
@@ -1058,13 +1038,12 @@ private:
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
-    std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
-    std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
-    scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
-    scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
-    scripting::PlayerSettingsRequests m_playerSettingsRequests;                 // What scripts apply the player's settings through: every world's registry context
-    scripting::InputBindingRequests m_inputRequests;                            // What scripts change the input map through: every world's registry context
-    std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
+    std::unique_ptr<scripting::Spawner> m_spawner;     // What scripts spawn through: every world's registry context
+    std::unique_ptr<scripting::SaveGames> m_saveGames; // What scripts save and load through: every world's registry context
+    scripting::SceneChanges m_sceneChanges;            // What scripts change scenes and quit through: every world's registry context
+    // The game state, from start() on, with its player data, and what scripts save player data, apply the player's
+    // settings and change the input map through: every world's registry context. createAssets() makes it.
+    std::unique_ptr<PlayerStore> m_player;
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's

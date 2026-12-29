@@ -59,6 +59,7 @@ target_sources(
         input_router.cpp
         launch.cpp
         player_settings.cpp
+        player_store.cpp
         presentation.cpp
         project_file.cpp
         save_folder.cpp
@@ -77,6 +78,7 @@ target_sources(
                 input_capture.cppm
                 input_router.cppm
                 player_settings.cppm
+                player_store.cppm
                 project_file.cppm
                 save_folder.cppm
                 scene_defaults.cppm
