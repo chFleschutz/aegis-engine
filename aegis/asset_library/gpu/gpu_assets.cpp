@@ -34,8 +34,9 @@ auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& res
 // uploadModel, ...) creates the GPU objects and does the bookkeeping that belongs on the calling thread.
 //
 // The loader's prepare step (requestTexture, ..., AssetLoader::prepare) looks up the entry on the main thread and gives
-// the cache a job that runs the prepare; the upload it hands back runs at the safe point, finding the entry again by ID
-// (uploadEntry), since the database may change meanwhile (addFile, a rescan). A request runs the job on a worker, a
+// the cache a job that runs the prepare; the upload it hands back runs at the safe point, finding the entry again by ID,
+// since the database may change meanwhile (addFile, a rescan). A texture file's job is stagedJob's; a model and an
+// environment, whose uploads run in stages, build theirs by hand (uploadEntry). A request runs the job on a worker, a
 // load or a reload on the calling thread (AssetCache::load), so both go through these steps.
 class GpuLoaders
 {
@@ -149,24 +150,12 @@ private:
     {
         if (const auto* found = m_context.store().find(id); found && !found->key.empty())
             return m_context.requestPart<assets::Texture>(id, "texture");
-        auto entry = m_context.fileEntry(id, "texture", "a texture file");
-        if (!entry)
-            return std::unexpected{ std::move(entry.error()) };
-        return AssetJob<assets::Texture>{
-            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::Texture>, AssetLibraryError> {
-                auto data = prepareTexture(entry);
-                if (!data)
-                    return std::unexpected{ std::move(data.error()) };
-                return AssetUpload<assets::Texture>{
-                    .upload = [this, id, data = std::make_shared<assets::TextureData>(std::move(*data))]() -> Loaded<assets::Texture> {
-                        const auto found = m_context.uploadEntry(id);
-                        if (!found)
-                            return std::unexpected{ found.error() };
-                        return uploadTexture(*found, *data);
-                    },
-                };
-            },
-        };
+        return stagedJob(m_context.store(), id,
+            StagedLoad<assets::Texture, assets::AssetEntry, assets::TextureData>{
+                .source = [this](AssetId file) { return m_context.fileEntry(file, "texture", "a texture file"); },
+                .prepare = [this](const assets::AssetEntry& entry) { return prepareTexture(entry); },
+                .upload = [this](const assets::AssetEntry& entry, assets::TextureData& data) { return uploadTexture(entry, data); },
+            });
     }
 
     auto requestEnvironment(AssetId id) -> std::expected<AssetJob<assets::Environment>, AssetLibraryError>

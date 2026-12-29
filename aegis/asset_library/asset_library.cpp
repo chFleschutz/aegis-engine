@@ -361,25 +361,14 @@ private:
     auto modelPartLoader(std::string_view type, std::string_view what, Prepare prepare) -> AssetLoader<T>
     {
         return {
-            .prepare = [this, type, what, prepare](AssetId id) -> std::expected<AssetJob<T>, AssetLibraryError> {
-                auto source = modelPartSource(id, type, what);
-                if (!source)
-                    return std::unexpected{ std::move(source.error()) };
-                return AssetJob<T>{
-                    .run = [this, id, prepare, source = std::make_shared<ModelPartSource>(std::move(*source))]() -> std::expected<AssetUpload<T>, AssetLibraryError> {
-                        auto part = prepare(*source);
-                        if (!part)
-                            return std::unexpected{ std::move(part.error()) };
-                        return AssetUpload<T>{
-                            // A pass-through: 'prepare' made the part
-                            .upload = [this, id, part = std::move(*part)]() -> Loaded<T> {
-                                if (const auto found = uploadEntry(id); !found)
-                                    return std::unexpected{ found.error() };
-                                return part;
-                            },
-                        };
-                    },
-                };
+            .prepare = [this, type, what, prepare](AssetId id) {
+                return stagedJob(*m_store, id,
+                    StagedLoad<T, ModelPartSource, std::shared_ptr<T>>{
+                        .source = [this, type, what](AssetId part) { return modelPartSource(part, type, what); },
+                        .prepare = prepare,
+                        // A pass-through: 'prepare' made the part
+                        .upload = [](const assets::AssetEntry&, std::shared_ptr<T>& part) -> Loaded<T> { return part; },
+                    });
             },
         };
     }
@@ -557,23 +546,13 @@ private:
         const auto* found = m_store->find(id);
         if (!found || !isMaterialFile(*found))
             return loaders().requestPart<assets::Material>(id, "material");
-        return AssetJob<assets::Material>{
-            .run = [this, id, entry = *found, pbrTemplate = m_gpu.templates.pbr]() -> std::expected<AssetUpload<assets::Material>, AssetLibraryError> {
-                auto prepared = prepareMaterialFile(*m_store, entry, pbrTemplate);
-                if (!prepared)
-                    return std::unexpected{ std::move(prepared.error()) };
-                auto material = std::make_shared<detail::PreparedMaterialFile>(std::move(*prepared));
-                return AssetUpload<assets::Material>{
-                    .request = [this, material] { return requestMaterialTextures(*material); },
-                    .upload = [this, id, material]() -> Loaded<assets::Material> {
-                        const auto found = uploadEntry(id);
-                        if (!found)
-                            return std::unexpected{ found.error() };
-                        return uploadMaterialFile(*found, *material);
-                    },
-                };
-            },
-        };
+        return stagedJob(*m_store, id,
+            StagedLoad<assets::Material, assets::AssetEntry, detail::PreparedMaterialFile>{
+                .source = [entry = *found](AssetId) -> std::expected<assets::AssetEntry, AssetLibraryError> { return entry; },
+                .prepare = [this, pbrTemplate = m_gpu.templates.pbr](const assets::AssetEntry& entry) { return prepareMaterialFile(*m_store, entry, pbrTemplate); },
+                .request = [this](detail::PreparedMaterialFile& material) { return requestMaterialTextures(material); },
+                .upload = [this](const assets::AssetEntry& entry, detail::PreparedMaterialFile& material) { return uploadMaterialFile(entry, material); },
+            });
     }
 
     // Requests the textures a prepared material file names: what its upload waits for.
@@ -590,23 +569,13 @@ private:
 
     auto requestAudioClip(AssetId id) -> std::expected<AssetJob<assets::AudioClip>, AssetLibraryError>
     {
-        auto entry = fileEntry(id, "audio", "an audio file");
-        if (!entry)
-            return std::unexpected{ std::move(entry.error()) };
-        return AssetJob<assets::AudioClip>{
-            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::AudioClip>, AssetLibraryError> {
-                auto clip = prepareAudioClip(entry);
-                if (!clip)
-                    return std::unexpected{ std::move(clip.error()) };
-                return AssetUpload<assets::AudioClip>{
-                    .upload = [this, id, clip = std::move(*clip)]() -> Loaded<assets::AudioClip> {
-                        if (const auto found = uploadEntry(id); !found)
-                            return std::unexpected{ found.error() };
-                        return uploadAudioClip(clip);
-                    },
-                };
-            },
-        };
+        return stagedJob(*m_store, id,
+            StagedLoad<assets::AudioClip, assets::AssetEntry, std::shared_ptr<assets::AudioClip>>{
+                .source = [this](AssetId file) { return fileEntry(file, "audio", "an audio file"); },
+                .prepare = [this](const assets::AssetEntry& entry) { return prepareAudioClip(entry); },
+                // A pass-through: prepareAudioClip made the clip
+                .upload = [](const assets::AssetEntry&, std::shared_ptr<assets::AudioClip>& clip) -> Loaded<assets::AudioClip> { return clip; },
+            });
     }
 
     // Whether a part's slot has its contents: while a reload runs, only the parts its model's new load filled.
@@ -629,12 +598,6 @@ private:
         if (!clip)
             return makeError(AssetLibraryErrorCode::ReadFailed, std::format("cannot decode '{}': {}", entry.path, audio::describe(clip.error())));
         return std::make_shared<assets::AudioClip>(std::move(*clip));
-    }
-
-    // A pass-through: prepareAudioClip made the clip.
-    static auto uploadAudioClip(std::shared_ptr<assets::AudioClip> clip) -> Loaded<assets::AudioClip>
-    {
-        return clip;
     }
 
     // What a model part's loader reads (see modelPartLoader): copies of the part's entry, its model file's and its sidecar.
