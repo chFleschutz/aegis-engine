@@ -1549,7 +1549,7 @@ TEST_SUITE("editor::editField")
         const std::array entities{ left, right };
         const auto doorId = f.idOf(door);
 
-        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
+        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), std::nullopt, "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
         CHECK(f.targetOf(left) == doorId);
         CHECK(f.targetOf(right) == doorId);
 
@@ -1575,6 +1575,39 @@ TEST_SUITE("editor::editField")
         CHECK(static_cast<Wander*>(entries[1].script.get())->radius == 8.0f);
         CHECK(f.undo());
         CHECK(static_cast<Wander*>(entries[1].script.get())->radius == 5.0f);
+    }
+
+    TEST_CASE("the edits of several entities reach one entity's script through scriptIndex")
+    {
+        Fixture f;
+        const auto entity = f.registry().create("Guard");
+        const auto& wander = *f.types.find("Wander");
+        REQUIRE(attachScript(f.edits(), f.history, entity, wander).has_value());
+        REQUIRE(attachScript(f.edits(), f.history, entity, wander).has_value());
+        const auto& entries = f.registry().get<aegis::scripting::Scripts>(entity).entries;
+        const auto radius = [&entries](std::size_t index) { return static_cast<Wander*>(entries[index].script.get())->radius; };
+        const std::array entities{ entity };
+
+        REQUIRE(editField(f.edits(), f.history, entities, wander, 1, "radius", aegis::reflect::Value{ 8.0f }, aegis::editor::VectorElements::All).has_value());
+        CHECK(radius(0) == 5.0f);
+        CHECK(radius(1) == 8.0f);
+
+        const auto text = componentToText(wander, entries[1].object);
+        REQUIRE(text.has_value());
+        REQUIRE(resetFields(f.edits(), f.history, entities, wander, 1).has_value());
+        CHECK(radius(1) == 5.0f);
+
+        REQUIRE(pasteFields(f.edits(), f.history, entities, wander, 1, *text).has_value());
+        CHECK(radius(0) == 5.0f);
+        CHECK(radius(1) == 8.0f);
+
+        // Each was that entity's own edit
+        CHECK(f.undo());
+        CHECK(radius(1) == 5.0f);
+        CHECK(f.undo());
+        CHECK(radius(1) == 8.0f);
+        CHECK(f.undo());
+        CHECK(radius(1) == 5.0f);
     }
 
     TEST_CASE("refuses an unknown field, a missing component and an entity of a scene instance")

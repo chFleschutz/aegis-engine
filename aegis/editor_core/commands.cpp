@@ -1060,35 +1060,39 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 }
 
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
+    std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous)
+    -> std::expected<void, Error>
 {
+    // One entity is given 'value' as it is
+    if (entities.size() == 1)
+        return editField(world, history, entities.front(), type, scriptIndex, field, value, continuous);
     // A vector's elements the edit leaves alone keep each entity's value. A color is picked as a whole (its mixed state
     // shows no channels), so it is written whole
     const auto* info = type.findField(field);
-    const bool whole = !info || entities.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
+    const bool whole = !info || info->meta.widget == reflect::FieldWidget::Color;
     const VectorElements changed = whole ? VectorElements::All : elements;
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
-            const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
+            const void* object = info ? findObject(world, entity, type, scriptIndex) : nullptr;
             const auto entityValue = object ? replaceElements(info->getter(object), value, changed) : value;
-            return editField(world, history, entity, type, std::nullopt, field, entityValue, continuous);
+            return editField(world, history, entity, type, scriptIndex, field, entityValue, continuous);
         });
 }
 
-auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
-    -> std::expected<void, Error>
+auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::optional<std::size_t> scriptIndex) -> std::expected<void, Error>
 {
     return applyToEach(history, entities, std::format("Reset {} on {} entities", type.name, entities.size()), false,
-        [&](world::Entity entity) { return resetFields(world, history, entity, type); });
+        [&](world::Entity entity) { return resetFields(world, history, entity, type, scriptIndex); });
 }
 
 auto pasteFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view text) -> std::expected<void, Error>
+    std::optional<std::size_t> scriptIndex, std::string_view text) -> std::expected<void, Error>
 {
     if (auto pasted = componentFromText(type, text); !pasted)
         return std::unexpected{ pasted.error() };
     return applyToEach(history, entities, std::format("Paste {} on {} entities", type.name, entities.size()), false,
-        [&](world::Entity entity) { return pasteFields(world, history, entity, type, std::nullopt, text); });
+        [&](world::Entity entity) { return pasteFields(world, history, entity, type, scriptIndex, text); });
 }
 
 auto addComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)

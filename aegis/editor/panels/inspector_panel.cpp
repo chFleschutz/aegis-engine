@@ -818,7 +818,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         auto edits = editor.edits();
         if (row.widget != PropertyWidget::AssetSlot)
             edits.prepare = {};
-        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, row.field->name, value, elements, active)
+        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, target.scriptIndex, row.field->name, value, elements, active)
                                         : editField(edits, editor.undoStack(), target.entity(), type, target.scriptIndex, row.field->name, value, active);
         if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
@@ -1053,7 +1053,7 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
     const bool pastable = !readOnly && hasFields && clipboard && componentFromText(type, clipboard).has_value();
     if (ImGui::MenuItem("Paste", nullptr, false, pastable))
     {
-        auto pasted = target.several() ? pasteFields(editor.edits(), editor.undoStack(), target.entities, type, clipboard)
+        auto pasted = target.several() ? pasteFields(editor.edits(), editor.undoStack(), target.entities, type, scriptIndex, clipboard)
                                        : pasteFields(editor.edits(), editor.undoStack(), entity, type, scriptIndex, clipboard);
         if (!pasted)
             log::warn("Cannot paste {}: {}", type.name, describe(pasted.error()));
