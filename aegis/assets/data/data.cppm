@@ -1,6 +1,6 @@
 // The CPU side of aegis.assets: asset identity (IDs, references, keys), sidecars and the data an asset holds (models,
-// meshes, textures, materials, skeletons, clips). What reads that data from a project or a pak, the asset stores and
-// the cooked mesh and texture blobs, is aegis.assets.store, a module of its own so that its edits don't rebuild the
+// meshes, textures, materials, skeletons, clips). What reads that data from a project or a pak, the asset stores with
+// their cooked mesh and texture blobs, is aegis.assets.store, a module of its own so that its edits don't rebuild the
 // code that only names assets. It imports aegis.rhi.types but not aegis.rhi, so none of it is rebuilt when an rhi
 // interface changes, and nothing here may import aegis.rhi. aegis.assets re-exports it and adds what needs a device.
 export module aegis.assets.data;

@@ -863,18 +863,18 @@ slot; a **request** returns at once and the asset is **published** into its slot
   the CPU side that everything names: IDs, references, sidecars, material template files, the loaded `Model` and
   the data of each asset type. `aegis.assets.store` (`aegis/assets/store/`, `aegis-assets-store`) is what reads
   that data: the database, the asset store and the development store, the `Importer` interface, the import cache,
-  the pak, the mesh and texture blobs they hold (`:mesh_blob`, `:texture_blob`, the only code that links libktx)
-  and `prepareModel`. It re-exports `aegis.assets.data`; only the asset library, the importers, the engine,
-  the editor and their tests import it, and games get it through `aegis.game`, so an edit to a store interface
-  rebuilds about a third of what an edit to `aegis.assets.data` does (the world, the UI, the scripts, the physics
-  and the render passes name no store).
+  the pak, the mesh and texture blobs they hold (`:mesh_blob` and `:texture_blob`; the texture blob is the only
+  code that uses libktx, which only `aegis-assets-store` links) and `prepareModel`. It re-exports
+  `aegis.assets.data`; only the asset library, the importers, the engine, the editor and their tests import it,
+  and games get it through `aegis.game`, so an edit to a store interface rebuilds about a third of what an edit
+  to `aegis.assets.data` does (the world, the UI, the scripts, the physics and the render passes name no store).
   `aegis.assets.importers` (`aegis/assets/import/`, `aegis-assets-import`) holds the decoders behind `Importer`;
   the launchers, the tests and `aegis-test` (whose `tests/device/loaders.cpp` loads models, textures and
   environments by path) link it. None of the three imports `aegis.rhi`, only `aegis.rhi.types` (target
   `aegis-rhi-types`), so rhi edits don't rebuild them and they link no GPU library. `aegis.assets` (`aegis/assets/`,
   `aegis-assets`) re-exports `aegis.assets.data` and adds what needs a device (`Texture`, `StaticMesh`, `Material`,
   the loader's upload); it imports no store. New code that needs no device goes in `data/`, or in `store/` when it
-  reads a store.
+  reads a store or is the form a store keeps an asset in (a blob format).
 - **Naming GPU assets without the GPU:** `aegis.assets.data` declares `StaticMesh`, `Material`, `Texture` and
   `Environment` (`:asset_types`, `extern "C++"`, see `docs/agent-notes.md`), so the world's components, scene
   files, scripts and the editor's documents hold `AssetRef<StaticMesh>` and link `aegis-assets-data` only.
