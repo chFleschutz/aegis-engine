@@ -476,6 +476,17 @@ TEST_SUITE("engine::loadProjectFile")
         CHECK(file.error().contains("project.aegis"));
         CHECK(file.error().contains("line 2"));
     }
+
+    TEST_CASE("names a project file that cannot be opened by its path as it was given")
+    {
+        const TempFolder folder;
+        const auto path = folder.path / PROJECT_FILE_NAME;
+        std::filesystem::create_directory(path); // A folder where the file should be: it exists and is no file to open
+
+        const auto file = loadProjectFile(folder.path);
+        REQUIRE_FALSE(file.has_value());
+        CHECK(file.error() == std::format("'{}': cannot open it", path.string()));
+    }
 }
 
 TEST_SUITE("writeInputBindings")

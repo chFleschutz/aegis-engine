@@ -105,6 +105,37 @@ TEST_SUITE("editor::writeSceneFile")
     }
 }
 
+TEST_SUITE("editor::readSceneText")
+{
+    TEST_CASE("returns the file's bytes unchanged, and readFileVersion their version")
+    {
+        TempFile file;
+        const std::string_view written = "{\r\n  \"id\": 7\r\n}\n";
+        std::ofstream{ file.path(), std::ios::binary } << written;
+
+        const auto text = aegis::editor::readSceneText(file.path());
+        REQUIRE(text.has_value());
+        CHECK(*text == written);
+        const auto version = aegis::editor::readFileVersion(file.path());
+        REQUIRE(version.has_value());
+        CHECK((*version == aegis::editor::fileVersion(written)));
+    }
+
+    TEST_CASE("fails with FileFailed for a file that does not exist and for a folder, which have no version")
+    {
+        const TempFile missing; // Never written
+        const auto folder = std::filesystem::temp_directory_path();
+        for (const auto& path : { missing.path(), folder })
+        {
+            CAPTURE(path.string());
+            const auto text = aegis::editor::readSceneText(path);
+            REQUIRE_FALSE(text.has_value());
+            CHECK(text.error().code == aegis::editor::ErrorCode::FileFailed);
+            CHECK_FALSE(aegis::editor::readFileVersion(path).has_value());
+        }
+    }
+}
+
 TEST_SUITE("editor::sceneFilePath")
 {
     TEST_CASE("appends the scene extension and uses forward slashes")
