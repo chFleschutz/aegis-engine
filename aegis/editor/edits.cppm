@@ -8,7 +8,8 @@ import aegis.ui;
 import aegis.world;
 
 // The changes the menus, the shortcuts and the panels make to the world the panels show, each as one undo entry, and
-// the edit history's steps.
+// the edit history's steps: those that need the engine or log. The edits of the selected entities are
+// aegis.editor.core's (:selection_edits).
 namespace aegis::editor
 {
 /// @brief Resolves the asset references of a component or field just written, through 'assets' (kept by reference): the
