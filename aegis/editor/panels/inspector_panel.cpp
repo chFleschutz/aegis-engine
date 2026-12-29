@@ -818,8 +818,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         auto edits = editor.edits();
         if (row.widget != PropertyWidget::AssetSlot)
             edits.prepare = {};
-        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, target.scriptIndex, row.field->name, value, elements, active)
-                                        : editField(edits, editor.undoStack(), target.entity(), type, target.scriptIndex, row.field->name, value, active);
+        auto written = editField(edits, editor.undoStack(), target.entities, type, target.scriptIndex, row.field->name, value, elements, active);
         if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
     };
@@ -1037,8 +1036,7 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
     const bool hasFields = !type.fields.empty();
     if (ImGui::MenuItem("Reset", nullptr, false, !readOnly && hasFields))
     {
-        auto reset = target.several() ? resetFields(editor.edits(), editor.undoStack(), target.entities, type)
-                                      : resetFields(editor.edits(), editor.undoStack(), entity, type, scriptIndex);
+        auto reset = resetFields(editor.edits(), editor.undoStack(), target.entities, type, scriptIndex);
         if (!reset)
             log::warn("Cannot reset {}: {}", type.name, describe(reset.error()));
     }
@@ -1053,8 +1051,7 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
     const bool pastable = !readOnly && hasFields && clipboard && componentFromText(type, clipboard).has_value();
     if (ImGui::MenuItem("Paste", nullptr, false, pastable))
     {
-        auto pasted = target.several() ? pasteFields(editor.edits(), editor.undoStack(), target.entities, type, scriptIndex, clipboard)
-                                       : pasteFields(editor.edits(), editor.undoStack(), entity, type, scriptIndex, clipboard);
+        auto pasted = pasteFields(editor.edits(), editor.undoStack(), target.entities, type, scriptIndex, clipboard);
         if (!pasted)
             log::warn("Cannot paste {}: {}", type.name, describe(pasted.error()));
     }
@@ -1702,8 +1699,7 @@ private:
         }
         if (removed)
         {
-            auto done = target.several() ? removeComponent(editor.edits(), editor.undoStack(), target.entities, *removed)
-                                         : removeComponent(editor.edits(), editor.undoStack(), target.entity(), *removed);
+            auto done = removeComponent(editor.edits(), editor.undoStack(), target.entities, *removed);
             if (!done)
                 log::warn("Cannot remove {}: {}", removed->name, describe(done.error()));
         }
