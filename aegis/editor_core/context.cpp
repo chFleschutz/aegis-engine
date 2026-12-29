@@ -40,6 +40,30 @@ void EditorContext::exitPlay()
     m_undo = std::exchange(m_editUndo, UndoStack{});
 }
 
+void EditorContext::setAssetHooks(PrepareField prepare, ApplyMaterial applyMaterial, ApplySockets applySockets)
+{
+    m_prepare = std::move(prepare);
+    m_applyMaterial = std::move(applyMaterial);
+    m_applySockets = std::move(applySockets);
+}
+
+auto EditorContext::edits() -> EditWorld
+{
+    assert(m_types && "EditorContext::edits: set the types first (setTypes)");
+    assert(m_world && "EditorContext::edits: set the world first (setWorld)");
+    return EditWorld{
+        .types = *m_types,
+        .registry = m_world->registry(),
+        .prepare = m_prepare,
+        .materials = &m_materials,
+        .applyMaterial = m_applyMaterial,
+        .uiDocuments = &m_uiDocuments,
+        .skeletons = &m_skeletons,
+        .applySockets = m_applySockets,
+        .scene = m_scene.value_or(0),
+    };
+}
+
 auto EditorContext::selectedEntity() const -> world::Entity
 {
     const auto active = m_selection.active();

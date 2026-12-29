@@ -3,7 +3,9 @@ import std;
 import aegis.reflect;
 import aegis.world;
 import :console;
+import :edits;
 import :frame_time_history;
+import :inspector;
 import :material_document;
 import :preferences;
 import :selection;
@@ -92,6 +94,18 @@ public:
     ///        startup. Without it, unsaved() leaves the UI documents out.
     void setTypes(const reflect::TypeRegistry& types) { m_types = &types; }
     [[nodiscard]] auto types() const -> const reflect::TypeRegistry* { return m_types; }
+
+    /// @brief What the edits need of the asset library, which this module cannot name; the shell sets them at startup.
+    ///        'prepare' resolves the asset references of a written component (AssetLibrary::resolve), 'applyMaterial'
+    ///        shows an edited material file in its loaded material (AssetLibrary::applyMaterialFile) and 'applySockets'
+    ///        an edited skeleton's sockets in the loaded skeleton (AssetLibrary::setSkeletonSockets). Unset ones (the
+    ///        tests) leave EditWorld's defaults.
+    void setAssetHooks(PrepareField prepare, ApplyMaterial applyMaterial, ApplySockets applySockets);
+    /// @brief The world the panels show (world(): the play world while playing) as the edits see it, with the asset
+    ///        hooks, the material files, skeletons and UI documents opened here and the scene the edit world is saved
+    ///        as. Built at each call, as Play, Stop, New and Open swap the world during a frame: never keep it across them.
+    /// @note The types (setTypes) and the world (setWorld) must be set.
+    [[nodiscard]] auto edits() -> EditWorld;
 
     /// @brief Whether there are changes that are not saved: the edit world's (the edit history's saved marker, also while
     ///        playing), a material file's (MaterialDocuments::dirty), a skeleton's sockets (SkeletonDocuments::dirty) or a
@@ -208,6 +222,9 @@ private:
     ControlSelection m_controlSelection;
     std::uint64_t m_shownUiDocument{ 0 };
     const reflect::TypeRegistry* m_types{ nullptr };
+    PrepareField m_prepare;
+    ApplyMaterial m_applyMaterial;
+    ApplySockets m_applySockets;
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
     std::optional<std::uint64_t> m_materialRequest;
