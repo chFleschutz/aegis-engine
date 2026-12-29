@@ -1126,6 +1126,10 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 /// @brief The layout of helpText: OVERVIEW, USAGE and 'options' in the order given, each description in one column.
 auto formatHelp(std::string_view overview, std::string_view usage, std::span<const OptionHelp> options) -> std::string;
 
+/// @brief Where a development run keeps its pipeline cache, `paths::cache()/pipelines`: a run on the project
+///        (useDevelopmentProject) and a --pak run (LaunchFlavor::pak) share it.
+auto developmentPipelineCacheFolder() -> std::filesystem::path;
+
 /// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
 ///        AppDesc::assetStore, which ignores the folders it is given, and the pak's project file (its named blob
 ///        `project.aegis`, the defaults without one) as AppDesc::projectFile.

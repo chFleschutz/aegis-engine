@@ -463,6 +463,11 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     return std::move(*text);
 }
 
+auto developmentPipelineCacheFolder() -> std::filesystem::path
+{
+    return paths::cache() / "pipelines";
+}
+
 auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool folders) -> std::expected<void, EngineError>
 {
     const auto& project = desc.project.empty() ? paths::project() : desc.project;
@@ -474,7 +479,7 @@ auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer, bool
     if (folders && desc.saveFolder.empty())
         desc.saveFolder = paths::saved(project);
     if (folders && desc.pipelineCacheFolder.empty())
-        desc.pipelineCacheFolder = paths::cache() / "pipelines";
+        desc.pipelineCacheFolder = developmentPipelineCacheFolder();
     return {};
 }
 

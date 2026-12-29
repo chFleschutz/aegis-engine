@@ -136,7 +136,7 @@ auto usePakGame(const GameModule& game, AppDesc& desc, const std::filesystem::pa
         return exitFailure;
     }
     desc.saveFolder = pak.parent_path() / "saved";
-    desc.pipelineCacheFolder = paths::cache() / "pipelines";
+    desc.pipelineCacheFolder = developmentPipelineCacheFolder();
     log::info("Pak '{}', shaders '{}', save games '{}'", pak.string(), paths::shaders().string(), desc.saveFolder.string());
     return std::nullopt;
 }
