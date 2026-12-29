@@ -1256,7 +1256,7 @@ void EditorShell::startPlay(FrameContext& frame)
     // So a script can start the scene again: from its file, as last saved
     if (auto* changes = play.registry().context<scripting::SceneChanges>())
         changes->setScene(play, currentScene());
-    m_viewport.endGizmoDrag(m_context, frame); // An edit still being dragged ends here
+    m_viewport.endGizmoDrag(m_context); // An edit still being dragged ends here
     m_context.undoStack().seal();
     m_context.enterPlay(play);
     m_playWorld = &play;

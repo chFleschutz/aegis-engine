@@ -90,7 +90,7 @@ public:
     void releaseInput();
     /// @brief Records the gizmo drag still going, if any, as one undo entry: when the gizmo is released, or before the
     ///        world the panels show is switched (play).
-    void endGizmoDrag(EditorContext& editor, FrameContext& frame);
+    void endGizmoDrag(EditorContext& editor);
     /// @brief What the viewport shows in a corner while the game has the input: how to take it back.
     void setReleaseHint(std::string hint) { m_releaseHint = std::move(hint); }
 
@@ -148,9 +148,9 @@ private:
     void focusSelection(const EditorContext& editor);
     void updateGizmoMode();
     // Whether a gizmo was drawn: the selection can be moved.
-    auto drawGizmo(EditorContext& editor, FrameContext& frame, const Rect& rect) -> bool;
+    auto drawGizmo(EditorContext& editor, const Rect& rect) -> bool;
     // A gizmo drag starts with the active entity's world matrix 'start': it keeps the selected roots' as they are now.
-    void beginGizmoDrag(EditorContext& editor, FrameContext& frame, const math::Float4x4& start);
+    void beginGizmoDrag(EditorContext& editor, const math::Float4x4& start);
     void drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect);
     // The Show menu's button (lit while any entry is on) and its popup of the preferences' show... entries.
     static void drawShowMenu(EditorContext& editor);
@@ -210,7 +210,7 @@ private:
     // top left corner at the cursor (dropControl), selected, and its row in the panel renamed.
     void acceptControlDrop(EditorContext& editor, FrameContext& frame, const Rect& rect);
     // A left press picks a control or starts a drag; the drag goes on while the button is held.
-    void editControls(EditorContext& editor, FrameContext& frame, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize);
+    void editControls(EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize);
     // Ends the control drag, if any: the next one is an undo entry of its own.
     void endControlDrag(EditorContext& editor);
 

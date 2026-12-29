@@ -306,7 +306,7 @@ void Viewport::drawControlOutlines(const EditorContext& editor, const ui::Contro
     drawList->PopClipRect();
 }
 
-void Viewport::editControls(EditorContext& editor, FrameContext& frame, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize)
+void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize)
 {
     const ImGuiIO& io = ImGui::GetIO();
     const math::Float2 cursor{ io.MousePos.x, io.MousePos.y };

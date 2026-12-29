@@ -1023,7 +1023,7 @@ auto fieldsReadOnly(EntityAccess access, std::optional<std::size_t> scriptIndex)
 // for a script), applied to the component or script 'type' of the target's entities; Copy copies the active one's at
 // 'object'. Reset, Paste and Revert are one undo entry each.
 auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionTarget& target, std::span<const std::string> overridden,
-    EditorContext& editor, FrameContext& frame) -> SectionAction
+    EditorContext& editor) -> SectionAction
 {
     auto action = SectionAction::None;
     if (!ImGui::BeginPopup("##section"))
@@ -1138,7 +1138,7 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
         mixed = mixedFields(type, objects);
         inactive = inactiveFields(type, objects);
     }
-    const auto action = drawSectionMenu(type, object, target, overridden, editor, frame);
+    const auto action = drawSectionMenu(type, object, target, overridden, editor);
 
     if (open)
         drawFields(type, object, target, fieldsReadOnly(target.access, target.scriptIndex), overridden, mixed, inactive, editor, frame);
@@ -1189,7 +1189,7 @@ public:
         if (target.several())
             drawSeveralHeader(target, editor);
         else
-            drawHeader(registry, entity, target.access, editor, frame);
+            drawHeader(registry, entity, target.access, editor);
         drawComponents(registry, target, editor, frame);
         if (!target.several()) // Scripts belong to one entity
             drawScripts(registry, entity, target.access, editor, frame);
@@ -1237,7 +1237,7 @@ private:
         if (controls.size() > 1)
             drawControlsHeader(controls.size(), type);
         else
-            drawControlHeader(*document, *activeControl, own, editor, frame);
+            drawControlHeader(*document, *activeControl, own, editor);
         if (!type || type->category != reflect::TypeCategory::Control)
         {
             ImGui::TextWrapped("The control's type is not registered as a control: its fields can't be shown.");
@@ -1556,7 +1556,7 @@ private:
 
     // The control's icon, its name field (a name checkControlName refuses is not taken, and why shows below it) and its
     // type; the control ID shows when the name is hovered.
-    void drawControlHeader(EditedUiDocument& document, ui::Control& control, const reflect::TypeInfo* type, EditorContext& editor, FrameContext& frame)
+    void drawControlHeader(EditedUiDocument& document, ui::Control& control, const reflect::TypeInfo* type, EditorContext& editor)
     {
         const bool rename = editor.takeRenameRequest();
         const std::string typeName = type ? type->name : std::string{ "Unregistered" };
@@ -1617,7 +1617,7 @@ private:
         ImGui::Separator();
     }
 
-    static void drawHeader(world::Registry& registry, world::Entity entity, EntityAccess access, EditorContext& editor, FrameContext& frame)
+    static void drawHeader(world::Registry& registry, world::Entity entity, EntityAccess access, EditorContext& editor)
     {
         const bool readOnly = access != EntityAccess::Plain; // The name is the scene's
         const bool rename = editor.takeRenameRequest();

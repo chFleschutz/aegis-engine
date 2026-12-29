@@ -274,12 +274,12 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
                 updateGizmoMode();
                 icons = drawIcons(editor, rect);
                 drawBrackets(editor, rect, icons);
-                gizmo = drawGizmo(editor, frame, rect);
+                gizmo = drawGizmo(editor, rect);
             }
             drawToolbar(editor, frame, rect);
             drawOverlayCluster(editor, frame, rect);
             if (m_uiMode && outlines)
-                editControls(editor, frame, *tree, rect, viewSize);
+                editControls(editor, *tree, rect, viewSize);
             else if (m_uiMode)
             {
                 // A drag outlasts a frame whose canvas tree is not laid out (rebuilt, not drawn yet)
@@ -318,7 +318,7 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
     }
     // The drag ends when the gizmo is released, or no longer drawn (the selection changed under it)
     if (!gizmo || !ImGuizmo::IsUsing())
-        endGizmoDrag(editor, frame);
+        endGizmoDrag(editor);
     ImGui::End();
 }
 
@@ -489,7 +489,7 @@ void Viewport::updateGizmoMode()
         m_gizmoMode = GizmoMode::Scale;
 }
 
-auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect& rect) -> bool
+auto Viewport::drawGizmo(EditorContext& editor, const Rect& rect) -> bool
 {
     auto* world = editor.world();
     const auto selected = editor.selectedEntity();
@@ -538,7 +538,7 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
         snapping() ? snapValues.data() : nullptr);
     matrix = math::transpose(std::bit_cast<math::Float4x4>(gizmoMatrix));
     if ((changed || ImGuizmo::IsUsing()) && !m_gizmoDrag)
-        beginGizmoDrag(editor, frame, before);
+        beginGizmoDrag(editor, before);
     if (!changed || !m_gizmoDrag)
         return true;
 
@@ -562,7 +562,7 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
     return true;
 }
 
-void Viewport::beginGizmoDrag(EditorContext& editor, FrameContext& frame, const math::Float4x4& start)
+void Viewport::beginGizmoDrag(EditorContext& editor, const math::Float4x4& start)
 {
     auto& registry = editor.world()->registry();
     const auto* verb = m_gizmoMode == GizmoMode::Rotate ? "Rotate" : (m_gizmoMode == GizmoMode::Scale ? "Scale" : "Move");
@@ -579,7 +579,7 @@ void Viewport::beginGizmoDrag(EditorContext& editor, FrameContext& frame, const 
     m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editor.edits(), entities, verb });
 }
 
-void Viewport::endGizmoDrag(EditorContext& editor, FrameContext& frame)
+void Viewport::endGizmoDrag(EditorContext& editor)
 {
     if (!m_gizmoDrag)
         return;

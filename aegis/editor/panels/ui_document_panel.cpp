@@ -183,7 +183,7 @@ private:
         const auto parent = active && document.tree().find(*active) ? *active : document.tree().root().id();
         if (const auto* type = drawTypePicker(frame, true))
         {
-            addControlTo(document, parent, *type, editor, frame);
+            addControlTo(document, parent, *type, editor);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -225,7 +225,7 @@ private:
     }
 
     // Adds a control of 'type' as the last child of 'parent', selects it and starts its rename.
-    void addControlTo(EditedUiDocument& document, ui::ControlId parent, const reflect::TypeInfo& type, EditorContext& editor, FrameContext& frame)
+    void addControlTo(EditedUiDocument& document, ui::ControlId parent, const reflect::TypeInfo& type, EditorContext& editor)
     {
         const auto added = addControl(editor.edits(), editor.undoStack(), document.asset(), type.name, parent);
         if (!added)
@@ -315,7 +315,7 @@ private:
         ImGui::PopStyleColor();
         ImGui::SameLine();
         if (m_renaming == id)
-            drawRenameField(document, *row.control, rowMax.x - eye - ImGui::GetStyle().ItemSpacing.x, editor, frame);
+            drawRenameField(document, *row.control, rowMax.x - eye - ImGui::GetStyle().ItemSpacing.x, editor);
         else
         {
             if (hidden)
@@ -439,7 +439,7 @@ private:
     // The name of the control being renamed, typed in its row: Enter or a click elsewhere takes it as one rename, Escape
     // leaves the name as it was. A name checkControlName refuses isn't recorded: Enter keeps the field open with the
     // reason below it, a click elsewhere logs the reason.
-    void drawRenameField(EditedUiDocument& document, ui::Control& control, float right, EditorContext& editor, FrameContext& frame)
+    void drawRenameField(EditedUiDocument& document, ui::Control& control, float right, EditorContext& editor)
     {
         const bool focus = std::exchange(m_renameFocus, false);
         if (focus)
@@ -499,7 +499,7 @@ private:
         {
             if (const auto* type = drawTypePicker(frame))
             {
-                addControlTo(document, control->id(), *type, editor, frame);
+                addControlTo(document, control->id(), *type, editor);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndMenu();
