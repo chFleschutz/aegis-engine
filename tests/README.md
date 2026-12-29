@@ -213,6 +213,7 @@ tests/
   <module>/            # rhi, math, assets, render_graph, render_passes, world, platform
     CMakeLists.txt
     *.test.cpp
+  support/             # test_support: LogCapture and TempFolder, for the tests of any module
   device/              # aegis-test, the device-level harness (not doctest), and its golden/ references
 ```
 
@@ -271,6 +272,19 @@ each case with CTest via `doctest_discover_tests`. Nothing central needs editing
 > (and `aegis.rhi.types` for `rhi::Error` or a descriptor), not `aegis.assets` / `aegis.rhi`, so an rhi
 > edit doesn't rebuild it; one that reads a store (the database, the import cache, a pak) or a mesh or
 > texture blob adds `aegis.assets.store`.
+
+**Shared helpers (`tests/support/`):** the module `test_support` (library `aegis-test-support`, named in the test's
+`LIBS`) has what the tests of several modules need, so no test file writes its own copy:
+- `test_support::LogCapture` keeps the warnings logged while it lives (`warnings`, `mentions(text)`, `count(text)`). It
+  replaces the log's sink (`log::setSink`) and restores stderr at the end. A test that needs other levels, the
+  message's subject or a sink beside the current one (`log::addSink`) keeps its own capture.
+- `test_support::TempFolder{ "aegis-<what>" }` is a new folder under the temp directory, removed with its files at
+  the end; `path()` is the folder. Its name is the prefix, the steady clock's time and a count of the process's
+  folders.
+
+The module's name has no `aegis.` prefix: `tools/check-imports-linked.py` reads `import aegis.*` as an engine module
+and finds no library for this one. A fixture with methods of its own (a project folder that writes its project file)
+stays in its test file and holds or derives from the shared class.
 
 ## Growing the testable surface: extract, don't mock
 
