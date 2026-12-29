@@ -564,6 +564,15 @@ constexpr assets::AssetId book{ 0x3333 };
 constexpr assets::AssetId firstPage{ 0x3334 };
 constexpr assets::AssetId lostPage{ 0x3335 }; // Reserved, but the upload does not make it
 
+// An asset whose job fails while one of its pages is held (a model that does not import, and a mesh of it).
+struct Binder
+{
+    static constexpr std::string_view assetType{ "Binder" };
+};
+
+constexpr assets::AssetId binder{ 0x3b00 };
+constexpr assets::AssetId sheet{ 0x3b01 };
+
 // Registers loaders that load in the background: the line 'hello', and books whose upload waits for it.
 auto registerBackgroundLoaders(AssetCache& cache) -> void
 {
@@ -813,6 +822,43 @@ TEST_SUITE("AssetCache::request")
         REQUIRE(lost.state() == assets::AssetState::Failed);
         CHECK(lost->text == "blank");
         CHECK(std::ranges::any_of(log.messages, [](const std::string& message) { return message.contains("does not have it"); }));
+    }
+
+    TEST_CASE("A held part of an asset whose job fails gets that error under its own context, and only the asset is logged")
+    {
+        const assets::Error cause{ .code = assets::ErrorCode::FileNotFound, .message = "binder.bin" };
+        LogCapture log;
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        REQUIRE(cache.registerLoader<Page>({
+            .load = [](assets::AssetId) -> Loaded<Page> { return makeError(AssetLibraryErrorCode::Unsupported, "a page loads with its binder"); },
+            .fallback = [](assets::AssetId) { return std::make_shared<Page>(Page{ .text = "blank" }); },
+        }));
+        REQUIRE(cache.registerLoader<Binder>({
+            .prepare = [&cache, cause](assets::AssetId) -> std::expected<AssetJob<Binder>, AssetLibraryError> {
+                (void)cache.reserve<Page>(sheet);
+                return AssetJob<Binder>{
+                    .run = [cause]() -> std::expected<AssetUpload<Binder>, AssetLibraryError> {
+                        return makeError(AssetLibraryErrorCode::ReadFailed, cause, "cannot load 'binder.bin'");
+                    },
+                    .fills = { TypedAssetId::of<Page>(sheet) },
+                };
+            },
+        }));
+
+        const auto owner = cache.request<Binder>(binder);
+        const auto part = cache.request<Page>(sheet);
+        cache.waitForAll();
+
+        REQUIRE(owner.state() == assets::AssetState::Failed);
+        CHECK(owner.slot()->message == std::format("ReadFailed: cannot load 'binder.bin' (caused by {})", assets::describe(cause)));
+        REQUIRE(part.state() == assets::AssetState::Failed);
+        CHECK(part->text == "blank");
+        // The binder's code and cause, with the page's context before the binder's message
+        CHECK(part.slot()->message == std::format("ReadFailed: the asset {} it is a part of failed to load: cannot load 'binder.bin' (caused by {})", binder, assets::describe(cause)));
+        REQUIRE(log.messages.size() == 1);
+        CHECK(log.messages[0].contains("Binder"));
+        CHECK(log.messages[0].contains(owner.slot()->message));
     }
 
     TEST_CASE("A part that is held keeps its owner's load, and a dropped load erases its pending parts too")

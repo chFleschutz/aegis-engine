@@ -548,7 +548,8 @@ private:
             return loaders().requestPart<assets::Material>(id, "material");
         return stagedJob(*m_store, id,
             StagedLoad<assets::Material, assets::AssetEntry, detail::PreparedMaterialFile>{
-                .source = [entry = *found](AssetId) -> std::expected<assets::AssetEntry, AssetLibraryError> { return entry; },
+                // Found above: stagedJob calls it at once and does not keep it
+                .source = [found](AssetId) -> std::expected<assets::AssetEntry, AssetLibraryError> { return *found; },
                 .prepare = [this, pbrTemplate = m_gpu.templates.pbr](const assets::AssetEntry& entry) { return prepareMaterialFile(*m_store, entry, pbrTemplate); },
                 .request = [this](detail::PreparedMaterialFile& material) { return requestMaterialTextures(material); },
                 .upload = [this](const assets::AssetEntry& entry, detail::PreparedMaterialFile& material) { return uploadMaterialFile(entry, material); },

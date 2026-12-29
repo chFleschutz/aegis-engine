@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 export module aegis.asset_library:staged_loader;
 
 import std;
@@ -12,7 +16,9 @@ export namespace aegis
 /// @brief The steps of the load of an asset of the type T from a file, whose CPU work runs as a job (stagedJob): what
 ///        a loader's prepare hook (AssetLoader::prepare) gives for an asset that loads in two steps. 'Source' is what
 ///        the job reads, copied out of the store (an entry, a model part's entries and sidecar), and 'Data' what it
-///        makes for the upload.
+///        makes for the upload. 'source', 'prepare' and 'upload' are required. The job copies the steps on the worker
+///        that runs it, 'request' and 'upload' included, so a step captures only what may be copied and destroyed
+///        there.
 template<class T, class Source, class Data>
 struct StagedLoad
 {
@@ -41,6 +47,7 @@ template<class T, class Source, class Data>
 [[nodiscard]] auto stagedJob(const assets::AssetStore& store, assets::AssetId id, const StagedLoad<T, Source, Data>& steps)
     -> std::expected<AssetJob<T>, AssetLibraryError>
 {
+    assert(steps.source && steps.prepare && steps.upload && "stagedJob: a staged load has a source, a prepare and an upload step");
     auto source = steps.source(id);
     if (!source)
         return std::unexpected{ std::move(source.error()) };
