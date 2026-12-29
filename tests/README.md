@@ -75,10 +75,10 @@ in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones calle
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
 engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
-`assets::Loader` with the `DefaultAssets` of `createDefaultAssets` (`loaders.cpp`: built from `loadEngineTemplates`,
-`aegis.asset_library.gpu`, given an `assets::ProjectStore` of the content folder; as `checks/assets.cpp` does with a
-samples model). Text is measured in
-the UI's default font, which the engine gives at startup: a test executable without an engine links
+`assets::Loader` with the `DefaultAssets` of `createDefaultAssets` (`loaders.cpp`: built from
+`loadEngineTemplates`, `aegis.asset_library.gpu`, given an `assets::ProjectStore` of the content
+folder; as `checks/assets.cpp` does with a samples model). Text is measured in the UI's default
+font, which the engine gives at startup: a test executable without an engine links
 `aegis-test-default-font` (`tests/default_font.cpp`), which gives the content's Inter before `main`. A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs
@@ -274,13 +274,14 @@ each case with CTest via `doctest_discover_tests`. Nothing central needs editing
 > texture blob adds `aegis.assets.store`.
 
 **Shared helpers (`tests/support/`):** the module `test_support` (library `aegis-test-support`, named in the test's
-`LIBS`) has what the tests of several modules need, so no test file writes its own copy:
+`LIBS`) has what the tests of several modules need; a new test uses these instead of a copy of its own:
 - `test_support::LogCapture` keeps the warnings logged while it lives (`warnings`, `mentions(text)`, `count(text)`). It
   replaces the log's sink (`log::setSink`) and restores stderr at the end. A test that needs other levels, the
   message's subject or a sink beside the current one (`log::addSink`) keeps its own capture.
 - `test_support::TempFolder{ "aegis-<what>" }` is a new folder under the temp directory, removed with its files at
   the end; `path()` is the folder. Its name is the prefix, the steady clock's time and a count of the process's
-  folders.
+  folders. A test file with several folders names its prefix once, in a local
+  `struct TempFolder : test_support::TempFolder` whose constructor passes it (`tests/editor/preferences.test.cpp`).
 
 The module's name has no `aegis.` prefix: `tools/check-imports-linked.py` reads `import aegis.*` as an engine module
 and finds no library for this one. A fixture with methods of its own (a project folder that writes its project file)
