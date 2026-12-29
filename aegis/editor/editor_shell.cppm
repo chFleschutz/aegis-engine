@@ -97,15 +97,37 @@ private:
     void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
+    /// @brief The editing session's part of onStartup: gives the context the game's types, the asset library's hooks
+    ///        and the engine's world, names 'startupScene' (the scene file Engine::start loaded; none is a new scene) as
+    ///        the open document and offers its recovery. Reads the project's recent scenes and keeps its autosaves
+    ///        (neither when headless or without a project) and reads the user's preferences (not when headless).
+    void start(Engine& engine, std::optional<assets::AssetId> startupScene);
+    /// @brief The start of a frame, before the panels draw: follows the engine's main world in edit mode, takes the
+    ///        asset reloads (pollAssets), prunes the selections and autosaves when it is time.
+    void beginFrame(FrameContext& frame);
+    /// @brief The end of a frame, once the panels are drawn: publishes the edited UI documents and asks for the worlds'
+    ///        updates (updateWorlds).
+    void endFrame(FrameContext& frame);
+    /// @brief Whether the panels draw now: while they do, no world may be created, replaced or destroyed (run,
+    ///        startPlay, stopPlay and restoreAutosave assert it).
+    void setPanelsDrawing(bool drawing);
     /// @brief Performs the actions the scene document asks for (SceneDocument::takeAction), once the panels are drawn.
     void runSceneActions(FrameContext& frame);
     void run(const SceneAction& action, FrameContext& frame);
     /// @brief The document's scene (none for a new scene) as an asset ID.
     [[nodiscard]] auto currentScene() const -> std::optional<assets::AssetId>;
+    /// @brief The file of the document's scene; empty for a new scene, or one that is not in 'database'.
+    [[nodiscard]] auto currentSceneFile(const assets::AssetDatabase& database) const -> std::filesystem::path;
     /// @brief Writes the edited material files and skeletons' sidecars, then the edit world to the open scene file, or
     ///        opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
     ///        action.
     void save(FrameContext& frame);
+    /// @brief The file-changed prompt's Overwrite: writes the edit world over the scene's file as it is on disk now
+    ///        (SceneDocument::overwrite).
+    void overwrite(FrameContext& frame);
+    /// @brief Don't Save: reverts the material files, the skeletons' sockets and the UI documents to their files as
+    ///        saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
+    void discardChanges(FrameContext& frame);
     /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
     ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
     ///        loaded assets of the files that changed (AssetLibrary::reload). Each frame it takes the reloads that
@@ -162,8 +184,16 @@ private:
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
     void drawFileMenu(FrameContext& frame);
-    /// @brief The project's recent scenes, the most recent first; one that is gone is dropped from the list.
     void drawOpenRecentMenu(FrameContext& frame);
+    /// @brief A recent scene: its path in the project's content folder and its asset ID.
+    struct RecentScene
+    {
+        std::string path;
+        assets::AssetId scene;
+    };
+    /// @brief The project's recent scenes, the most recent first; one that is gone is dropped from the list, which is
+    ///        then saved.
+    [[nodiscard]] auto recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>;
     /// @brief Puts the open scene first in the recent scenes, if it is a file of the project.
     void rememberScene(const assets::AssetDatabase& database);
     void saveRecentScenes();

@@ -265,36 +265,12 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
             .message = std::format("--editor-panels names drawer panels ({}) or 'all', got '{}'", drawers, name) } };
     }
     m_engine = &engine;
-    // The edits are recorded through the types, and the UI documents' unsaved changes are compared through them
-    m_context.setTypes(engine.types());
-    // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
-    // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
-    // documents, which publishUiDocuments gives to their asset slots
-    auto& library = engine.assets();
-    m_context.setAssetHooks(
-        resolveAssets(library),
-        [&library](const MaterialDocument& document) -> std::expected<void, Error> {
-            if (auto applied = library.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
-                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
-            return {};
-        },
-        [&library](const SkeletonDocument& document) -> std::expected<void, Error> {
-            if (auto set = library.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
-                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
-            return {};
-        });
     theme::loadFonts(paths::content() / "fonts");
     // A drag in a window's body is the viewport's (orbit, gizmo), not a window move
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
     if (options->allPanels)
         m_workspace.openAll();
     m_workspace.pinPanels(options->panels);
-    m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made here
-    // The scene file Engine::start loaded is the document's; none starts with a new scene
-    const auto scene = engine.startupScene();
-    m_document.opened(scene ? std::optional{ scene->value } : std::nullopt, readFileVersion(sceneFile(projectDatabase(engine.assets()), scene)));
-    if (!options->select.empty())
-        selectByName(options->select);
     m_playAfterFirstFrame = options->play;
     m_stopAfter = options->stopAfter;
     if (options->fullViewport)
@@ -318,13 +294,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     if (!engine.headless() && !engine.project().empty())
     {
         m_layoutFile = layoutFile(engine.project());
-        m_recentFile = recentScenesPath(engine.project());
         m_palette.setRecentFile(recentPicksPath(engine.project()));
-        m_document.setAutosaveFolder(autosaveFolder(engine.project()));
-        if (auto loaded = loadRecentScenes(m_recentFile))
-            m_recent = std::move(*loaded);
-        else
-            log::warn("The recent scenes are reset: {}", describe(loaded.error()));
     }
     m_workspace.addSettingsHandler(); // Before the layout file is read
     ImGui::GetIO().IniFilename = m_layoutFile.empty() ? nullptr : m_layoutFile.c_str();
@@ -336,6 +306,48 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     const auto target = engine.targetExtent();
     first.renderViews.push_back(m_viewport.firstView({ .width = target.x, .height = target.y }));
 
+    // The world, the scene Engine::start loaded and the preferences, which the style below reads
+    start(engine, engine.startupScene());
+    if (!options->select.empty())
+        selectByName(options->select);
+    updateStyle();
+    return {};
+}
+
+void EditorShell::start(Engine& engine, std::optional<assets::AssetId> startupScene)
+{
+    m_engine = &engine;
+    // The edits are recorded through the types, and the UI documents' unsaved changes are compared through them
+    m_context.setTypes(engine.types());
+    // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
+    // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
+    // documents, which publishUiDocuments gives to their asset slots
+    auto& library = engine.assets();
+    m_context.setAssetHooks(
+        resolveAssets(library),
+        [&library](const MaterialDocument& document) -> std::expected<void, Error> {
+            if (auto applied = library.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
+                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
+            return {};
+        },
+        [&library](const SkeletonDocument& document) -> std::expected<void, Error> {
+            if (auto set = library.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
+                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
+            return {};
+        });
+    m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made at startup
+    // The scene file Engine::start loaded is the document's; none starts with a new scene
+    m_document.opened(startupScene ? std::optional{ startupScene->value } : std::nullopt, readFileVersion(sceneFile(projectDatabase(engine.assets()), startupScene)));
+    // A headless run (a test, a screenshot) neither reads nor changes the project's recent scenes and autosaves.
+    if (!engine.headless() && !engine.project().empty())
+    {
+        m_recentFile = recentScenesPath(engine.project());
+        m_document.setAutosaveFolder(autosaveFolder(engine.project()));
+        if (auto loaded = loadRecentScenes(m_recentFile))
+            m_recent = std::move(*loaded);
+        else
+            log::warn("The recent scenes are reset: {}", describe(loaded.error()));
+    }
     // Likewise the preferences: a headless run neither reads nor changes them.
     if (!engine.headless())
     {
@@ -353,8 +365,29 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     }
     rememberScene(projectDatabase(engine.assets()));
     offerRecovery(projectDatabase(engine.assets()));
-    updateStyle();
-    return {};
+}
+
+void EditorShell::beginFrame(FrameContext& frame)
+{
+    if (!m_context.playing())
+        m_context.setWorld(frame.world);
+    // Before the panels draw, so they show what was reloaded
+    pollAssets(frame);
+    m_context.selection().prune(m_context.world()->registry());
+    pruneControlSelection();
+    if (m_document.update(std::chrono::steady_clock::now()))
+        autosave(frame);
+}
+
+void EditorShell::endFrame(FrameContext& frame)
+{
+    publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
+    updateWorlds(frame);
+}
+
+void EditorShell::setPanelsDrawing(bool drawing)
+{
+    m_drawing = drawing;
 }
 
 void EditorShell::onShutdown()
@@ -447,14 +480,7 @@ void EditorShell::reply(ShellReply& reply) const
 
 void EditorShell::onFrame(FrameContext& frame)
 {
-    if (!m_context.playing())
-        m_context.setWorld(frame.world);
-    // Before the panels draw, so they show what was reloaded
-    pollAssets(frame);
-    m_context.selection().prune(m_context.world()->registry());
-    pruneControlSelection();
-    if (m_document.update(std::chrono::steady_clock::now()))
-        autosave(frame);
+    beginFrame(frame);
 
     recordFrameTimes(frame);
 
@@ -469,8 +495,7 @@ void EditorShell::onFrame(FrameContext& frame)
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
         m_editUiFailed = true;
     }
-    publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
-    updateWorlds(frame);
+    endFrame(frame);
     if (m_statisticsCheck)
         m_statisticsCheck->onFrame(m_context, frame);
     if (m_graphBuilds)
@@ -507,7 +532,7 @@ void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_pas
 void EditorShell::drawUi(FrameContext& frame)
 {
     const ScopeProfiler profiler{ "Editor UI" };
-    m_drawing = true;
+    setPanelsDrawing(true);
     updateStyle();
     ImGuizmo::BeginFrame();
 
@@ -570,7 +595,7 @@ void EditorShell::drawUi(FrameContext& frame)
     drawUnsavedPrompt(frame);
     drawFileChangedPrompt(frame);
     // Once the panels and the popups are drawn: these create, replace or destroy the world they show
-    m_drawing = false;
+    setPanelsDrawing(false);
     m_actions.runDeferred(frame);
     runSceneActions(frame);
     ImGui::End();
@@ -626,6 +651,11 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
 auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
 {
     return m_document.scene().transform([](std::uint64_t scene) { return assets::AssetId{ scene }; });
+}
+
+auto EditorShell::currentSceneFile(const assets::AssetDatabase& database) const -> std::filesystem::path
+{
+    return sceneFile(database, currentScene());
 }
 
 void EditorShell::pollAssets(FrameContext& frame)
@@ -990,8 +1020,22 @@ void EditorShell::save(FrameContext& frame)
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
     }
-    if (m_document.save(sceneFile(projectDatabase(frame.assets), currentScene())))
+    if (m_document.save(currentSceneFile(projectDatabase(frame.assets))))
         writeScene(frame);
+}
+
+void EditorShell::overwrite(FrameContext& frame)
+{
+    if (m_document.overwrite(currentSceneFile(projectDatabase(frame.assets))))
+        writeScene(frame);
+}
+
+void EditorShell::discardChanges(FrameContext& frame)
+{
+    revertMaterials(frame);   // The loaded materials show their files again
+    revertSkeletons(frame);   // And the loaded skeletons their sockets
+    revertUiDocuments(frame); // And the canvases their documents, once published
+    m_document.discard();
 }
 
 void EditorShell::writeScene(FrameContext& frame)
@@ -1073,21 +1117,33 @@ void EditorShell::drawFileMenu(FrameContext& frame)
 
 void EditorShell::drawOpenRecentMenu(FrameContext& frame)
 {
-    const auto& database = projectDatabase(frame.assets);
-    if (m_recent.prune([&database](std::string_view path) { return findProjectScene(database, path).has_value(); }))
-        saveRecentScenes();
-    if (!ImGui::BeginMenu("Open Recent", !m_recent.paths.empty()))
+    const auto recent = recentScenes(projectDatabase(frame.assets));
+    if (!ImGui::BeginMenu("Open Recent", !recent.empty()))
         return;
     const auto current = currentScene();
     std::optional<assets::AssetId> chosen;
-    for (const auto& path : m_recent.paths)
+    for (const auto& [path, scene] : recent)
     {
-        if (ImGui::MenuItem(path.c_str(), nullptr, current && findProjectScene(database, path) == current))
-            chosen = findProjectScene(database, path);
+        if (ImGui::MenuItem(path.c_str(), nullptr, current == scene))
+            chosen = scene;
     }
     ImGui::EndMenu();
     if (chosen)
         m_document.request({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
+}
+
+auto EditorShell::recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>
+{
+    if (m_recent.prune([&database](std::string_view path) { return findProjectScene(database, path).has_value(); }))
+        saveRecentScenes();
+    std::vector<RecentScene> scenes;
+    scenes.reserve(m_recent.paths.size());
+    for (const auto& path : m_recent.paths)
+    {
+        if (const auto scene = findProjectScene(database, path))
+            scenes.push_back({ .path = path, .scene = *scene });
+    }
+    return scenes;
 }
 
 void EditorShell::rememberScene(const assets::AssetDatabase& database)
@@ -1187,10 +1243,7 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
     if (ImGui::Button("Don't Save"))
     {
         ImGui::CloseCurrentPopup();
-        revertMaterials(frame);   // The loaded materials show their files again
-        revertSkeletons(frame);   // And the loaded skeletons their sockets
-        revertUiDocuments(frame); // And the canvases their documents, once published
-        m_document.discard();
+        discardChanges(frame);
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -1210,7 +1263,6 @@ void EditorShell::drawFileChangedPrompt(FrameContext& frame)
     }
     if (!ImGui::BeginPopupModal("Scene Changed on Disk", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    const auto file = sceneFile(projectDatabase(frame.assets), currentScene());
     ImGui::TextUnformatted(fileChangedText(sceneFileName(), m_context.sceneUnsaved()).c_str());
     if (!m_fileError.empty())
         ImGui::TextColored(theme::error, "%s", m_fileError.c_str());
@@ -1218,13 +1270,12 @@ void EditorShell::drawFileChangedPrompt(FrameContext& frame)
     if (ImGui::Button("Overwrite"))
     {
         ImGui::CloseCurrentPopup();
-        if (m_document.overwrite(file))
-            writeScene(frame);
+        overwrite(frame);
     }
     ImGui::SameLine();
     if (ImGui::Button("Reload"))
     {
-        if (auto reloading = m_document.reload(file, frame.types); reloading)
+        if (auto reloading = m_document.reload(currentSceneFile(projectDatabase(frame.assets)), frame.types); reloading)
             ImGui::CloseCurrentPopup(); // The scene opens once the panels are drawn
         else
             m_fileError = describe(reloading.error());
@@ -1382,7 +1433,7 @@ void EditorShell::autosave(FrameContext& frame)
 
 void EditorShell::offerRecovery(const assets::AssetDatabase& database)
 {
-    m_document.offerRecovery(sceneFile(database, currentScene()));
+    m_document.offerRecovery(currentSceneFile(database));
 }
 
 void EditorShell::drawRecoveryBar()
