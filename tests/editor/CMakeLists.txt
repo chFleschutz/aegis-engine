@@ -30,6 +30,7 @@ aegis_add_test(
         scene_document.test.cpp
         scene_file.test.cpp
         selection.test.cpp
+        selection_edits.test.cpp
         side_rail.test.cpp
         settled_extent.test.cpp
         skeleton_document.test.cpp
