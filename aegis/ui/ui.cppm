@@ -24,6 +24,8 @@
 //
 // Implementation partitions, aegis.ui's own and not exported:
 //   :drawing       inset, marginsSize and drawFocus: drawing helpers the controls share.
+//   :rects         inside, intersect and isWithin: the point-in-rectangle test, the clip intersection and the
+//                  ancestor test that drawing and hit testing share.
 //   :utf8          decodeUtf8At and appendUtf8: UTF-8 one codepoint at a time.
 export module aegis.ui;
 

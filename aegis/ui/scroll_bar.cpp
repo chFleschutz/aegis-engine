@@ -1,17 +1,10 @@
 module aegis.ui;
 import std;
 import aegis.math;
+import :rects;
 
 namespace aegis::ui
 {
-namespace
-{
-auto inside(const Rect& rect, math::Float2 point) -> bool
-{
-    return point.x >= rect.left() && point.x < rect.right() && point.y >= rect.top() && point.y < rect.bottom();
-}
-}
-
 auto ScrollBar::width(const Control& owner) -> float
 {
     return owner.themeConstant("scrollBarWidth", ControlState::Normal, themeType).value_or(8.0f);

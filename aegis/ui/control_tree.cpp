@@ -6,22 +6,12 @@ module aegis.ui;
 import std;
 import aegis.core;
 import aegis.math;
+import :rects;
 
 namespace aegis::ui
 {
 namespace
 {
-// Whether `control` is `ancestor` or below it
-auto isWithin(const Control& control, const Control& ancestor) -> bool
-{
-    for (const Control* current = &control; current; current = current->parent())
-    {
-        if (current == &ancestor)
-            return true;
-    }
-    return false;
-}
-
 // Whether `control` is `ancestor` or below it through children alone, no internal child on the way
 auto isChildWithin(const Control& control, const Control& ancestor) -> bool
 {

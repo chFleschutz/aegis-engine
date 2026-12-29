@@ -3,6 +3,7 @@ import std;
 import aegis.assets.data;
 import aegis.math;
 import :drawing;
+import :rects;
 
 namespace aegis::ui
 {
@@ -10,11 +11,6 @@ namespace
 {
 // Content that is larger than the viewport by less than this many pixels fits, as in a ScrollContainer
 constexpr float fitTolerance = 0.5f;
-
-auto inside(const Rect& rect, math::Float2 point) -> bool
-{
-    return point.x >= rect.left() && point.x < rect.right() && point.y >= rect.top() && point.y < rect.bottom();
-}
 }
 
 ItemList::ItemList()
