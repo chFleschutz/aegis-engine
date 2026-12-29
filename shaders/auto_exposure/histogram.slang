@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 
 // Auto exposure, step 2: counts the pixels of "TemporalColor" into the bins of "ExposureHistogram" by their log2
 // luminance, first in workgroup-shared memory, then with one atomic per bin into the buffer
@@ -18,11 +19,6 @@ struct PushConstants
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
 
 groupshared uint g_bins[BIN_COUNT];
-
-func luminance(float3 color) -> float
-{
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
 
 // The bin of a pixel of 'value' luminance: the range split evenly, anything below it in the first, above it in the last.
 func bin(float value) -> uint
@@ -44,7 +40,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID, uint groupIndex: SV_GroupIndex)
     uint2 size;
     color.GetDimensions(size.x, size.y);
     if (all(dispatchID.xy < size))
-        InterlockedAdd(g_bins[bin(luminance(color[dispatchID.xy].rgb))], 1);
+        InterlockedAdd(g_bins[bin(colorSpace::luminance(color[dispatchID.xy].rgb))], 1);
     GroupMemoryBarrierWithGroupSync();
 
     let count = g_bins[groupIndex];

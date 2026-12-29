@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 import modules.common;
 import modules.depth;
 
@@ -30,11 +31,6 @@ func rgbToYCoCg(float3 color) -> float3
 func yCoCgToRgb(float3 color) -> float3
 {
     return float3(color.x + color.y - color.z, color.x + color.z, color.x - color.y - color.z);
-}
-
-func luminance(float3 color) -> float
-{
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
 // The history at 'uv' through a Catmull-Rom filter, from nine bilinear taps of which the four corners are dropped
@@ -167,8 +163,8 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     let history = max(yCoCgToRgb(historyYCoCg), float3(0.0));
 
     // Weighted by inverse luminance, so a bright sample (a firefly) can't dominate the blend and smear.
-    let currentWeight = (1.0 - push.historyWeight) / (1.0 + luminance(current));
-    let historyWeight = push.historyWeight / (1.0 + luminance(history));
+    let currentWeight = (1.0 - push.historyWeight) / (1.0 + colorSpace::luminance(current));
+    let historyWeight = push.historyWeight / (1.0 + colorSpace::luminance(history));
     let resolved = (current * currentWeight + history * historyWeight) / (currentWeight + historyWeight);
     output[dispatchID.xy] = float4(resolved, 1.0);
 }

@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 
 // The canvas pass (aegis::ui::CanvasPass): a view's UI as instanced quads in pixels, blended with premultiplied alpha
 // over its "Final". Each quad is a flat style box (a rounded rectangle with a border and a shadow), a texture cut into
@@ -109,17 +110,10 @@ func vertexMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID, ou
     output.position = float4(pixel / push.viewSize * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// Linear to sRGB, for a target that holds encoded values.
-func encodeSrgb(float3 value) -> float3
-{
-    let c = saturate(value);
-    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
-}
-
 // A linear color, straight alpha, as the target takes it: encoded if it holds encoded values, and premultiplied.
 func toTarget(float4 color) -> float4
 {
-    let rgb = push.encodeSrgb != 0 ? encodeSrgb(color.rgb) : color.rgb;
+    let rgb = push.encodeSrgb != 0 ? colorSpace::encodeSrgb(color.rgb) : color.rgb;
     return float4(rgb * color.a, color.a);
 }
 
