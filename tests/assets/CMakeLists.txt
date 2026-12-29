@@ -33,6 +33,7 @@ aegis_add_test(
         aegis-math
         aegis-rhi
         aegis-rhi-types
+        aegis-test-support
 )
 
 # gpu_types.test.cpp compares constants with the Slang sources they mirror.

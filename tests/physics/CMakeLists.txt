@@ -12,11 +12,11 @@ aegis_add_test(
     LIBS
         aegis-asset-library # Reserves collision mesh slots and fills them later
         aegis-assets-data
-        aegis-core
         aegis-physics
         aegis-scripting
         aegis-serialize
         aegis-world
         aegis-reflect
         aegis-math
+        aegis-test-support
 )

@@ -1,10 +1,10 @@
 #include <doctest/doctest.h>
 
 import std;
-import aegis.core;
 import aegis.math;
 import aegis.physics;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -70,22 +70,7 @@ struct Fixture
     }
 };
 
-// Keeps the warnings logged while it lives.
-struct WarningCapture
-{
-    std::vector<std::string> warnings;
-
-    WarningCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    WarningCapture(const WarningCapture&) = delete;
-    auto operator=(const WarningCapture&) -> WarningCapture& = delete;
-    ~WarningCapture() { log::setSink({}); }
-};
+using test_support::LogCapture;
 }
 
 TEST_SUITE("physics::CollisionLayers")
@@ -194,7 +179,7 @@ TEST_SUITE("physics::PhysicsSystem collision layers")
         const auto floor = fixture.addBox({ 0.0f, 0.0f, -0.5f }, { 5.0f, 5.0f, 0.5f }, "Default");
         const auto box = fixture.addBox({ 0.0f, 0.0f, 1.0f }, math::Float3{ 0.5f }, "Ghost", RigidBody{});
         {
-            WarningCapture capture;
+            LogCapture capture;
             fixture.world.begin();
             REQUIRE(capture.warnings.size() == 1);
             CHECK(capture.warnings.front().contains("'Ghost'"));
