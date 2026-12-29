@@ -305,13 +305,13 @@ private:
 
     static void editModes(EditorContext& editor, FrameContext& frame, const MaterialDocument& document, assets::AlphaMode alphaMode, rhi::CullMode cullMode)
     {
-        if (auto edited = editMaterialModes(editWorld(editor, frame), editor.undoStack(), document.asset(), alphaMode, cullMode); !edited)
+        if (auto edited = editMaterialModes(editor.edits(), editor.undoStack(), document.asset(), alphaMode, cullMode); !edited)
             log::warn("Cannot set the modes of '{}': {}", document.fileName(), describe(edited.error()));
     }
 
     static void edit(EditorContext& editor, FrameContext& frame, const MaterialDocument& document, const std::string& parameter, std::optional<reflect::Node> value, bool continuous)
     {
-        if (auto edited = editMaterial(editWorld(editor, frame), editor.undoStack(), document.asset(), parameter, std::move(value), continuous); !edited)
+        if (auto edited = editMaterial(editor.edits(), editor.undoStack(), document.asset(), parameter, std::move(value), continuous); !edited)
             log::warn("Cannot set {} of '{}': {}", parameter, document.fileName(), describe(edited.error()));
     }
 

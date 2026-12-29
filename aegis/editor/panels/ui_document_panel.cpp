@@ -227,7 +227,7 @@ private:
     // Adds a control of 'type' as the last child of 'parent', selects it and starts its rename.
     void addControlTo(EditedUiDocument& document, ui::ControlId parent, const reflect::TypeInfo& type, EditorContext& editor, FrameContext& frame)
     {
-        const auto added = addControl(editWorld(editor, frame), editor.undoStack(), document.asset(), type.name, parent);
+        const auto added = addControl(editor.edits(), editor.undoStack(), document.asset(), type.name, parent);
         if (!added)
         {
             log::warn("Cannot add a {} to '{}': {}", type.name, document.fileName(), describe(added.error()));
@@ -266,7 +266,7 @@ private:
 
         if (drop)
         {
-            const auto moved = moveControls(editWorld(editor, frame), editor.undoStack(), document.asset(), drop->controls, drop->target, drop->zone, keepRectOnCanvas(editor, document.asset()));
+            const auto moved = moveControls(editor.edits(), editor.undoStack(), document.asset(), drop->controls, drop->target, drop->zone, keepRectOnCanvas(editor, document.asset()));
             if (!moved)
                 log::warn("Cannot move the controls in '{}': {}", document.fileName(), describe(moved.error()));
         }
@@ -337,7 +337,7 @@ private:
         if (toggled)
         {
             const std::array ids{ id };
-            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }, VectorElements::All); !written)
+            if (auto written = editControlFields(editor.edits(), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }, VectorElements::All); !written)
                 log::warn("Cannot {} '{}': {}", hidden ? "show" : "hide", row.control->name(), describe(written.error()));
         }
         if (m_renaming == id && !m_renameError.empty())
@@ -468,7 +468,7 @@ private:
             m_renaming.reset(); // The same name records nothing
             return;
         }
-        if (auto renamed = renameControl(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
+        if (auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
         {
             m_renameError = describe(renamed.error());
             if (entered)

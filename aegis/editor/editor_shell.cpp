@@ -1610,7 +1610,7 @@ void EditorShell::buildActions()
         .chord = chord(Key::Z),
         .repeats = true,
         .enabled = [this] { return m_context.undoStack().canUndo(); },
-        .run = [this](FrameContext& frame) { undoEdit(m_context, frame); } });
+        .run = [this](FrameContext&) { undoEdit(m_context); } });
     m_actions.add({ .id = "edit.redo",
         .label = "Redo",
         .icon = theme::icons::redo,
@@ -1618,7 +1618,7 @@ void EditorShell::buildActions()
         .alternate = chord(Key::Z, true, true),
         .repeats = true,
         .enabled = [this] { return m_context.undoStack().canRedo(); },
-        .run = [this](FrameContext& frame) { redoEdit(m_context, frame); } });
+        .run = [this](FrameContext&) { redoEdit(m_context); } });
     // The system clipboard holds copied entities as subtrees text, so they paste into another scene or editor
     m_actions.add({ .id = "edit.copy",
         .label = "Copy",
@@ -1651,13 +1651,13 @@ void EditorShell::buildActions()
         .icon = theme::icons::duplicate,
         .chord = chord(Key::D),
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
-        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? duplicateSelectedControls(m_context, frame) : duplicateSelected(m_context, frame); } });
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? duplicateSelectedControls(m_context) : duplicateSelected(m_context, frame); } });
     m_actions.add({ .id = "edit.delete",
         .label = "Delete",
         .icon = theme::icons::destroy,
         .chord = chord(Key::Delete, false),
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
-        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? deleteSelectedControls(m_context, frame) : destroySelected(m_context, frame); } });
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? deleteSelectedControls(m_context) : destroySelected(m_context, frame); } });
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,

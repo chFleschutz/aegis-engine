@@ -104,7 +104,7 @@ void applyDrop(const Drop& drop, EditorContext& editor, FrameContext& frame)
     if (makeRoots)
         std::erase_if(entities, [&registry](world::Entity entity) { return !hasParent(registry, entity); });
     const auto parent = makeRoots ? world::Entity{} : target;
-    const auto edits = editWorld(editor, frame);
+    const auto edits = editor.edits();
     auto& history = editor.undoStack();
     std::optional<UndoGroup> group;
     if (entities.size() > 1)

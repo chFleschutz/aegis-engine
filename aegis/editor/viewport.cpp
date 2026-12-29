@@ -545,7 +545,7 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
     // The change of the active entity's world matrix since the drag began, applied to every root's
     const math::Float4x4 delta = matrix * math::inverse(m_gizmoDrag->start);
     const auto active = registry.get<StableId>(selected);
-    const auto edits = editWorld(editor, frame);
+    const auto edits = editor.edits();
     for (const auto& root : m_gizmoDrag->roots)
     {
         const auto entity = registry.find(root.id);
@@ -576,7 +576,7 @@ void Viewport::beginGizmoDrag(EditorContext& editor, FrameContext& frame, const 
         entities.push_back(root);
         roots.push_back({ .id = registry.get<StableId>(root), .start = registry.get<GlobalTransform>(root).matrix });
     }
-    m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editWorld(editor, frame), entities, verb });
+    m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editor.edits(), entities, verb });
 }
 
 void Viewport::endGizmoDrag(EditorContext& editor, FrameContext& frame)
@@ -586,7 +586,7 @@ void Viewport::endGizmoDrag(EditorContext& editor, FrameContext& frame)
     auto drag = std::move(*m_gizmoDrag);
     m_gizmoDrag.reset();
     if (editor.world())
-        drag.transforms.end(editWorld(editor, frame), editor.undoStack());
+        drag.transforms.end(editor.edits(), editor.undoStack());
 }
 
 void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect)

@@ -815,7 +815,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
 {
     const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool active) {
         // Only an asset slot loads what it names
-        auto edits = editWorld(editor, frame);
+        auto edits = editor.edits();
         if (row.widget != PropertyWidget::AssetSlot)
             edits.prepare = {};
         auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, row.field->name, value, elements, active)
@@ -1037,8 +1037,8 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
     const bool hasFields = !type.fields.empty();
     if (ImGui::MenuItem("Reset", nullptr, false, !readOnly && hasFields))
     {
-        auto reset = target.several() ? resetFields(editWorld(editor, frame), editor.undoStack(), target.entities, type)
-                                      : resetFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex);
+        auto reset = target.several() ? resetFields(editor.edits(), editor.undoStack(), target.entities, type)
+                                      : resetFields(editor.edits(), editor.undoStack(), entity, type, scriptIndex);
         if (!reset)
             log::warn("Cannot reset {}: {}", type.name, describe(reset.error()));
     }
@@ -1053,14 +1053,14 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
     const bool pastable = !readOnly && hasFields && clipboard && componentFromText(type, clipboard).has_value();
     if (ImGui::MenuItem("Paste", nullptr, false, pastable))
     {
-        auto pasted = target.several() ? pasteFields(editWorld(editor, frame), editor.undoStack(), target.entities, type, clipboard)
-                                       : pasteFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex, clipboard);
+        auto pasted = target.several() ? pasteFields(editor.edits(), editor.undoStack(), target.entities, type, clipboard)
+                                       : pasteFields(editor.edits(), editor.undoStack(), entity, type, scriptIndex, clipboard);
         if (!pasted)
             log::warn("Cannot paste {}: {}", type.name, describe(pasted.error()));
     }
     if (access == EntityAccess::Overridable && !scriptIndex && !target.several() && ImGui::MenuItem("Revert Overrides", nullptr, false, !overridden.empty()))
     {
-        if (auto reverted = revertOverrides(editWorld(editor, frame), editor.undoStack(), entity, type); !reverted)
+        if (auto reverted = revertOverrides(editor.edits(), editor.undoStack(), entity, type); !reverted)
             log::warn("Cannot revert {}: {}", type.name, describe(reverted.error()));
     }
     ImGui::Separator();
@@ -1254,7 +1254,7 @@ private:
         const auto mixed = mixedFields(*type, objects);
         const auto inactive = inactiveFields(*type, objects);
         const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool widgetActive) {
-            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, elements, widgetActive); !written)
+            if (auto written = editControlFields(editor.edits(), editor.undoStack(), document->asset(), ids, row.field->name, value, elements, widgetActive); !written)
                 log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
         };
         // The Layout group's anchor presets, above its anchor fields
@@ -1396,7 +1396,7 @@ private:
 
         if (changed)
         {
-            if (auto edited = editControlTheme(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), std::move(*changed), continuous); !edited)
+            if (auto edited = editControlTheme(editor.edits(), editor.undoStack(), document.asset(), control.id(), std::move(*changed), continuous); !edited)
                 log::warn("Cannot set the theme overrides of '{}' in '{}': {}", control.name(), document.fileName(), describe(edited.error()));
         }
         if (released)
@@ -1531,7 +1531,7 @@ private:
         {
             // A canvas that doesn't show the document's edits yet (published at the end of the frame) keeps the offsets
             const auto shown = document.unpublished() ? FindShownRect{} : shownRectsOnCanvas(editor, document.asset());
-            if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document.asset(), controls, *preset, shown); !anchored)
+            if (auto anchored = anchorControls(editor.edits(), editor.undoStack(), document.asset(), controls, *preset, shown); !anchored)
                 log::warn("Cannot anchor the controls in '{}': {}", document.fileName(), describe(anchored.error()));
             ImGui::CloseCurrentPopup();
         }
@@ -1575,7 +1575,7 @@ private:
         if (ImGui::InputText("##name", &name, rename ? ImGuiInputTextFlags_AutoSelectAll : ImGuiInputTextFlags_None))
         {
             // Typing the name is one entry; a name the rules refuse leaves the control's as it was
-            auto renamed = renameControl(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), std::move(name), ImGui::IsItemActive());
+            auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), std::move(name), ImGui::IsItemActive());
             m_renameError = renamed ? std::string{} : describe(renamed.error());
             m_renameErrorControl = control.id();
         }
@@ -1643,7 +1643,7 @@ private:
             if (ImGui::InputText("##name", &name, rename ? ImGuiInputTextFlags_AutoSelectAll : ImGuiInputTextFlags_None))
             {
                 // Typing the name is one entry
-                if (auto renamed = renameEntity(editWorld(editor, frame), editor.undoStack(), entity, std::move(name), ImGui::IsItemActive()); !renamed)
+                if (auto renamed = renameEntity(editor.edits(), editor.undoStack(), entity, std::move(name), ImGui::IsItemActive()); !renamed)
                     log::warn("Cannot rename the entity: {}", describe(renamed.error()));
             }
             if (ImGui::IsItemDeactivated())
@@ -1702,8 +1702,8 @@ private:
         }
         if (removed)
         {
-            auto done = target.several() ? removeComponent(editWorld(editor, frame), editor.undoStack(), target.entities, *removed)
-                                         : removeComponent(editWorld(editor, frame), editor.undoStack(), target.entity(), *removed);
+            auto done = target.several() ? removeComponent(editor.edits(), editor.undoStack(), target.entities, *removed)
+                                         : removeComponent(editor.edits(), editor.undoStack(), target.entity(), *removed);
             if (!done)
                 log::warn("Cannot remove {}: {}", removed->name, describe(done.error()));
         }
@@ -1727,7 +1727,7 @@ private:
         }
         if (detached)
         {
-            if (auto done = detachScript(editWorld(editor, frame), editor.undoStack(), entity, *detached); !done)
+            if (auto done = detachScript(editor.edits(), editor.undoStack(), entity, *detached); !done)
                 log::warn("Cannot detach the script: {}", describe(done.error()));
         }
     }
@@ -1779,7 +1779,7 @@ private:
         if (picked)
         {
             const bool script = picked->category == reflect::TypeCategory::Script;
-            auto added = script ? attachScript(editWorld(editor, frame), editor.undoStack(), entity, *picked) : addComponent(editWorld(editor, frame), editor.undoStack(), target.entities, *picked);
+            auto added = script ? attachScript(editor.edits(), editor.undoStack(), entity, *picked) : addComponent(editor.edits(), editor.undoStack(), target.entities, *picked);
             if (!added)
                 log::warn("Cannot {} {}: {}", script ? "attach" : "add", picked->name, describe(added.error()));
             ImGui::CloseCurrentPopup();

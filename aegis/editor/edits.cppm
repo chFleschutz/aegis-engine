@@ -15,9 +15,6 @@ namespace aegis::editor
 ///        PrepareField of the edits (EditorContext::setAssetHooks), the play copy and the scenes the editor instantiates.
 [[nodiscard]] auto resolveAssets(AssetLibrary& assets) -> PrepareField;
 
-/// @brief EditorContext::edits.
-[[nodiscard]] auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld;
-
 /// @brief Why the sockets of 'document' can't be edited in the editor (SkeletonDocument::readOnlyReason): the engine
 ///        content's, or its model's sidecar on disk not in the form assets::writeSidecar gives (the library keeps such a
 ///        sidecar as it is, so a write would drop its comments, unknown keys and hand edits). Empty if they can.
@@ -26,8 +23,8 @@ namespace aegis::editor
 /// @brief Writes the entry the edit history would undo (or redo) to the world and steps the history once it applied;
 ///        false if there is nothing to do or the entry no longer applies. Then the world is rolled back, a warning names
 ///        the entry, and the history drops it with everything before (after) it (UndoStack::dropUndoSide, dropRedoSide).
-auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool;
-auto redoEdit(EditorContext& editor, FrameContext& frame) -> bool;
+auto undoEdit(EditorContext& editor) -> bool;
+auto redoEdit(EditorContext& editor) -> bool;
 
 /// @brief Duplicates the selected roots (selectedRoots, through duplicateEntities) as one undo entry and selects the
 ///        copies; false if nothing is selected or the copy failed (logged, and nothing changed).
@@ -85,11 +82,11 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
 
 /// @brief Deletes the selected controls (editableSelectedControls) as one undo entry and prunes the control selection;
 ///        false if there are none or every delete failed (logged).
-auto deleteSelectedControls(EditorContext& editor, FrameContext& frame) -> bool;
+auto deleteSelectedControls(EditorContext& editor) -> bool;
 
 /// @brief Duplicates the selected controls (editableSelectedControls) as one undo entry and selects the copies; false if
 ///        there are none or a copy failed (logged).
-auto duplicateSelectedControls(EditorContext& editor, FrameContext& frame) -> bool;
+auto duplicateSelectedControls(EditorContext& editor) -> bool;
 
 /// @brief Instantiates the scene or model 'asset' under 'parent' (a root for a null one), at 'location' if given,
 ///        undoably, and selects it; false if it failed (logged).

@@ -29,14 +29,14 @@ auto nameOf(world::Registry& registry, world::Entity entity) -> const char*
 // Writes the next entry to undo (Old) or redo (New) and steps the history over it. An entry that can't apply is rolled
 // back (applyEdits) and can never apply again: one warning names it, and the side of the history it was on, which
 // can no longer be reached past it, is dropped.
-auto step(EditSide side, EditorContext& editor, FrameContext& frame) -> bool
+auto step(EditSide side, EditorContext& editor) -> bool
 {
     auto& history = editor.undoStack();
     const bool undo = side == EditSide::Old;
     const auto edits = undo ? history.nextUndo() : history.nextRedo();
     if (edits.empty())
         return false;
-    const auto failures = applyEdits(editWorld(editor, frame), edits, side);
+    const auto failures = applyEdits(editor.edits(), edits, side);
     if (failures.empty())
     {
         (void)(undo ? history.undo() : history.redo());
@@ -61,11 +61,6 @@ auto resolveAssets(AssetLibrary& assets) -> PrepareField
     return [&assets](const reflect::TypeInfo& type, void* object) { assets.resolve(type, object); };
 }
 
-auto editWorld(EditorContext& editor, FrameContext&) -> EditWorld
-{
-    return editor.edits();
-}
-
 auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string
 {
     const auto& database = frame.assets.store();
@@ -83,14 +78,14 @@ auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& documen
     return {};
 }
 
-auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool
+auto undoEdit(EditorContext& editor) -> bool
 {
-    return step(EditSide::Old, editor, frame);
+    return step(EditSide::Old, editor);
 }
 
-auto redoEdit(EditorContext& editor, FrameContext& frame) -> bool
+auto redoEdit(EditorContext& editor) -> bool
 {
-    return step(EditSide::New, editor, frame);
+    return step(EditSide::New, editor);
 }
 
 auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool
@@ -101,7 +96,7 @@ auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool
     const auto roots = selectedRoots(registry, editor.selection());
     if (roots.empty())
         return false;
-    auto copies = duplicateEntities(editWorld(editor, frame), editor.undoStack(), roots);
+    auto copies = duplicateEntities(editor.edits(), editor.undoStack(), roots);
     if (!copies)
     {
         if (roots.size() == 1)
@@ -138,7 +133,7 @@ auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool
     {
         const std::string name = nameOf(registry, root);
         const log::SubjectScope subject{ subjectOf(registry, root) };
-        if (auto result = destroyEntity(editWorld(editor, frame), history, root))
+        if (auto result = destroyEntity(editor.edits(), history, root))
             destroyed = true;
         else
             log::warn("Cannot destroy '{}': {}", name, describe(result.error()));
@@ -155,7 +150,7 @@ auto copySelected(EditorContext& editor, FrameContext& frame) -> std::optional<s
     const auto roots = selectedRoots(registry, editor.selection());
     if (roots.empty())
         return std::nullopt;
-    auto subtrees = copySubtrees(editWorld(editor, frame), roots);
+    auto subtrees = copySubtrees(editor.edits(), roots);
     if (!subtrees)
     {
         log::warn("Cannot copy the selection: {}", describe(subtrees.error()));
@@ -215,7 +210,7 @@ auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text
         }
     }
 
-    auto copies = pasteSubtrees(editWorld(editor, frame), editor.undoStack(), parent, index, *subtrees);
+    auto copies = pasteSubtrees(editor.edits(), editor.undoStack(), parent, index, *subtrees);
     if (!copies)
     {
         log::warn("Cannot paste the entities: {}", describe(copies.error()));
@@ -258,7 +253,7 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool
     for (const auto holder : holders)
     {
         const log::SubjectScope subject{ subjectOf(registry, holder) };
-        if (auto result = unpackInstance(editWorld(editor, frame), history, holder))
+        if (auto result = unpackInstance(editor.edits(), history, holder))
             unpacked = true;
         else
             log::warn("Cannot unpack '{}': {}", nameOf(registry, holder), describe(result.error()));
@@ -352,28 +347,28 @@ auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::Co
     return selectedRootsBelowRoot(document->tree(), selection);
 }
 
-auto deleteSelectedControls(EditorContext& editor, FrameContext& frame) -> bool
+auto deleteSelectedControls(EditorContext& editor) -> bool
 {
     const auto roots = editableSelectedControls(editor);
     if (roots.empty())
         return false;
     auto& selection = editor.controlSelection();
     auto* document = editor.uiDocuments().find(selection.document());
-    const auto deleted = deleteControls(editWorld(editor, frame), editor.undoStack(), document->asset(), roots);
+    const auto deleted = deleteControls(editor.edits(), editor.undoStack(), document->asset(), roots);
     if (!deleted)
         log::warn("Cannot delete the controls in '{}': {}", document->fileName(), describe(deleted.error()));
     selection.prune(document->tree());
     return deleted.has_value();
 }
 
-auto duplicateSelectedControls(EditorContext& editor, FrameContext& frame) -> bool
+auto duplicateSelectedControls(EditorContext& editor) -> bool
 {
     const auto roots = editableSelectedControls(editor);
     if (roots.empty())
         return false;
     auto& selection = editor.controlSelection();
     auto* document = editor.uiDocuments().find(selection.document());
-    const auto copies = duplicateControls(editWorld(editor, frame), editor.undoStack(), document->asset(), roots);
+    const auto copies = duplicateControls(editor.edits(), editor.undoStack(), document->asset(), roots);
     if (!copies)
     {
         log::warn("Cannot duplicate the controls in '{}': {}", document->fileName(), describe(copies.error()));
@@ -386,7 +381,7 @@ auto duplicateSelectedControls(EditorContext& editor, FrameContext& frame) -> bo
 auto instantiateAsset(EditorContext& editor, FrameContext& frame, std::uint64_t asset, world::Entity parent, std::optional<math::Float3> location) -> bool
 {
     auto& registry = editor.world()->registry();
-    const auto edits = editWorld(editor, frame);
+    const auto edits = editor.edits();
     const log::SubjectScope subject{ log::Subject::asset(asset) };
     const auto create = [&](world::Entity at) -> std::expected<world::Entity, Error> {
         auto holder = frame.assets.instantiateScene(*editor.world(), assets::AssetId{ asset }, at);

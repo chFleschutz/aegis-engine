@@ -22,7 +22,7 @@ namespace
 // Creates the entity 'name' with 'components' under 'parent', selects it and asks for its name to be typed.
 void createAndSelect(EditorContext& editor, FrameContext& frame, std::string name, std::span<const reflect::TypeInfo* const> components, world::Entity parent)
 {
-    auto created = createEntity(editWorld(editor, frame), editor.undoStack(), name, parent, components);
+    auto created = createEntity(editor.edits(), editor.undoStack(), name, parent, components);
     if (!created)
     {
         log::warn("Cannot create '{}': {}", name, describe(created.error()));
