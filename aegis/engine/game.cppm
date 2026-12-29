@@ -142,12 +142,12 @@ struct GameModule
 ///        is the project folder compiled in (AEGIS_GAME_PROJECT_DIR, in every build but Shipping), empty for none:
 ///        --project and `project/` beside the executable come first. 'importer' imports the project's sources on an import cache
 ///        miss (assets::importer() from aegis.assets.importers; the launcher's main passes it). `--pak <file>` runs the
-///        game on that cooked pak instead of the project (LaunchFlavor::pak), in every build but Shipping. In a Shipping build it
+///        game on that cooked pak instead of the project (LaunchFlavor::pak), unless 'shipped'. With 'shipped' it
 ///        runs the shipped game instead, on the pak beside the executable (LaunchFlavor::shipped), and 'importer' and
-///        'configuredProject' go unused: its launcher passes null and nothing.
+///        'configuredProject' go unused: the launcher's main passes it in a Shipping build, with null and nothing.
 /// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
 [[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const assets::Importer* importer) -> int;
+    const assets::Importer* importer, bool shipped) -> int;
 
 /// @brief The cook flavor's launcher (`<Game>-Cook <pak>`): writes the game's pak, every asset its scenes reach, and
 ///        exits, with no window, device or editor. 'configuredProject' and 'importer' are runGame's, but this flavor has
