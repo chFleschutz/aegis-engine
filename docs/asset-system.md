@@ -690,7 +690,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
   GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of
-  their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below.
+  their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below. A loader whose upload is
+  one step builds its job with `stagedJob` (`aegis/asset_library/staged_loader.cppm`) from a `StagedLoad`: `source`
+  copies what the job reads out of the store on the main thread, `prepare` does the CPU work on that copy, `request`
+  names what the upload waits for, and `upload` gets the entry, found again by ID. A texture file, an audio clip, a
+  material file and a model's CPU parts (`CollisionMesh`, `Skeleton`, `AnimationClip`) load that way; a model and an
+  environment, whose uploads run in stages, and a scene, which has no CPU work, build their jobs by hand.
+- **Loader errors:** every step of a loader returns an `AssetLibraryError` (`Loaded<T>`, `AssetJob::run`,
+  `AssetLoader::load`, `prepare` and `update`): `makeError(code, cause, "<context>")` with the cause it got from the
+  asset, serialize or reflect module and the file's path in the context, never the cause's text
+  (`docs/adr/0001-one-error-type-per-module.md`). A cause of a module the library's interface does not import (audio,
+  ui, the environment baker's text) goes into the message where it arises. The cache turns the error into text once
+  (`AssetCache::fail`, a reload's `applyReload`): `describe(error)` is the failed slot's message and the logged line,
+  so a slot's message starts with its code ("NotFound: no asset has this ID"). A game's loader returns
+  `makeError(AssetLibraryErrorCode::…, "…")`.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; the `jobs` `AssetLibrary::create` takes (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
   unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
