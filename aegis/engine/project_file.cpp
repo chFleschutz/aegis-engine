@@ -1,6 +1,7 @@
 module aegis.project_file;
 
 import std;
+import aegis.core;
 import aegis.physics;
 import aegis.platform;
 import aegis.reflect;
@@ -538,11 +539,10 @@ auto loadProjectFile(const std::filesystem::path& project) -> std::expected<Proj
     if (!std::filesystem::exists(path, error))
         return ProjectFile{};
 
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
+    const auto text = core::readText(path);
+    if (!text)
         return std::unexpected{ std::format("'{}': cannot open it", path.string()) };
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    auto file = parseProjectFile(text);
+    auto file = parseProjectFile(*text);
     if (!file)
         return std::unexpected{ std::format("'{}': {}", path.string(), serialize::describe(file.error())) };
     return std::move(*file);

@@ -1,5 +1,6 @@
 module aegis.editor.core;
 import std;
+import aegis.core;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
@@ -30,13 +31,10 @@ auto writeSceneFile(world::Registry& registry, const reflect::TypeRegistry& type
 
 auto readSceneText(const std::filesystem::path& file) -> std::expected<std::string, Error>
 {
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
-    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    if (stream.bad())
-        return makeError(ErrorCode::FileFailed, std::format("cannot read '{}'", file.string()));
-    return text;
+    auto text = core::readText(file);
+    if (!text)
+        return makeError(ErrorCode::FileFailed, std::move(text.error()));
+    return std::move(*text);
 }
 
 auto fileVersion(std::string_view text) -> FileVersion
