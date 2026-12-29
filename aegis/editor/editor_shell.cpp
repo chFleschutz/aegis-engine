@@ -25,6 +25,7 @@ import :actions;
 import :edits;
 import :options;
 import :panels;
+import :session;
 import :statistics;
 import :theme;
 import :widgets;
@@ -721,16 +722,21 @@ auto EditorShell::saveMaterials(FrameContext& frame) -> bool
             saved = false;
             continue;
         }
-        if (auto written = serialize::writeFileAtomically(database.absolutePath(*entry), serialize::writeMaterial(document->file())); !written)
+        const auto text = serialize::writeMaterial(document->file());
+        if (!text)
         {
-            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(written.error()));
+            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(text.error()));
+            saved = false;
+            continue;
+        }
+        // The database records the file as written, so the next poll does not reload what the material already shows
+        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
             saved = false;
             continue;
         }
         document->markSaved();
-        // The database records the file as written, so the next poll does not reload what the material already shows
-        if (auto added = frame.assets.addFile(document->path()); !added)
-            log::warn("'{}' was saved, but the asset database does not take it: {}", document->path(), describe(added.error()));
     }
     return saved;
 }
@@ -932,19 +938,14 @@ auto EditorShell::saveUiDocuments(FrameContext& frame) -> bool
             saved = false;
             continue;
         }
-        if (auto written = serialize::writeFileAtomically(database.absolutePath(*entry), *text); !written)
+        // The database records the file as written, so the next poll does not reload what the canvases already show
+        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
         {
-            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(written.error()));
+            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
             saved = false;
             continue;
         }
         document->markSaved(std::move(*text));
-        // The database records the file as written, so the next poll does not reload what the canvases already show
-        // (addFile adds to the project's content, root 0)
-        if (entry->root != 0)
-            continue;
-        if (auto added = frame.assets.addFile(entry->path); !added)
-            log::warn("'{}' was saved, but the asset database does not take it: {}", document->path(), describe(added.error()));
     }
     return saved;
 }
@@ -983,21 +984,16 @@ void EditorShell::writeScene(FrameContext& frame)
     const auto scene = currentScene();
     const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
     assert(entry && "SceneDocument asks to write only a scene that has a file");
-    const auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, scene->value, projectDatabase(frame.assets).absolutePath(*entry));
+    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, scene->value);
+    // The database records the file as written, so the next poll does not take the save for a change
+    const auto written = text ? saveAssetFile(frame.assets, *entry, *text) : std::unexpected{ text.error() };
     if (!written)
     {
         log::warn("Cannot save the scene: {}", describe(written.error()));
         m_document.saveFailed();
         return;
     }
-    m_document.saved(*written);
-    // The database records the file as written, so the next poll does not take the save for a change (addFile adds
-    // to the project's content, root 0)
-    if (entry->root == 0)
-    {
-        if (auto added = frame.assets.addFile(entry->path); !added)
-            log::warn("The scene was saved, but the asset database does not take it: {}", describe(added.error()));
-    }
+    m_document.saved(fileVersion(*text));
     rememberScene(projectDatabase(frame.assets));
 }
 
@@ -1015,13 +1011,13 @@ auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::ex
     if (error)
         return makeError(ErrorCode::FileFailed, std::format("cannot create the folder of '{}': {}", *path, error.message()));
     const auto id = assets::AssetId::generate();
-    const auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, id.value, file);
-    if (!written)
-        return std::unexpected{ written.error() };
-    auto added = frame.assets.addFile(*path);
-    if (!added)
-        return makeAssetError(describe(added.error()), "saved, but the asset database does not take it");
-    m_document.savedAs(added->value, *written);
+    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, id.value);
+    if (!text)
+        return std::unexpected{ text.error() };
+    const auto created = createAssetFile(frame.assets, *path, *text);
+    if (!created)
+        return std::unexpected{ created.error() };
+    m_document.savedAs(created->value, fileVersion(*text));
     rememberScene(database);
     return {};
 }

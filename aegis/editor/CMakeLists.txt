@@ -48,6 +48,7 @@ target_sources(
                 palette.cppm
                 panel.cppm
                 panels.cppm
+                session.cppm
                 statistics.cppm
                 texture_preview.cppm
                 theme.cppm
@@ -78,6 +79,7 @@ target_sources(
         panels/shortcuts_panel.cpp
         panels/statistics_panel.cpp
         panels/ui_document_panel.cpp
+        session.cpp
         statistics.cpp
         texture_preview.cpp
         theme.cpp
