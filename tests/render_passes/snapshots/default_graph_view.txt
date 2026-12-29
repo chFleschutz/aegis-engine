@@ -67,6 +67,7 @@
     barrier Main/Depth: Sampled(Compute) -> DepthRead
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
 9. Main/Temporal AA
+    use    Main/CameraData ShaderRead
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)

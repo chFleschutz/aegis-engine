@@ -51,7 +51,7 @@ TEST_SUITE("editor::TexturePreview")
         CHECK(formatChannels(Format::Unknown) == InspectChannels::None);
     }
 
-    TEST_CASE("a texture starts at its colors in 0 to 1 and depth at 0.9 to 1, alone as grey")
+    TEST_CASE("a texture starts at its colors in 0 to 1 and depth at 0 to 0.1, alone as grey")
     {
         aegis::render_passes::TextureInspection inspection{ .name = "Main/Depth", .mip = 3, .layer = 2, .channels = InspectChannels::Alpha, .rangeMin = 0.5f, .rangeMax = 0.6f };
         aegis::editor::resetInspection(inspection, Format::D32_SFLOAT);
@@ -59,8 +59,8 @@ TEST_SUITE("editor::TexturePreview")
         CHECK(inspection.mip == 0);
         CHECK(inspection.layer == 0);
         CHECK(inspection.channels == InspectChannels::Red);
-        CHECK(inspection.rangeMin == doctest::Approx(0.9f));
-        CHECK(inspection.rangeMax == doctest::Approx(1.0f));
+        CHECK(inspection.rangeMin == doctest::Approx(0.0f));
+        CHECK(inspection.rangeMax == doctest::Approx(0.1f));
 
         aegis::editor::resetInspection(inspection, Format::RGBA16_SFLOAT);
         CHECK(inspection.channels == InspectChannels::Rgb); // Alpha only alone
@@ -118,18 +118,18 @@ TEST_SUITE("editor::TexturePreview")
         CHECK_FALSE(build(preview));
 
         preview.inspect("Main/Depth");
-        preview.inspection().rangeMin = 0.0f;
+        preview.inspection().rangeMax = 0.6f;
         CHECK(preview.state() == State::Pending);
         CHECK(build(preview));
         CHECK(preview.state() == State::Shown);
         // A new texture starts at its format's settings
         CHECK(preview.inspection().channels == InspectChannels::Red);
-        CHECK(preview.inspection().rangeMin == doctest::Approx(0.9f));
+        CHECK(preview.inspection().rangeMax == doctest::Approx(0.1f));
 
         // Another build for the same texture keeps what the panel set
-        preview.inspection().rangeMin = 0.5f;
+        preview.inspection().rangeMax = 0.05f;
         CHECK(build(preview));
-        CHECK(preview.inspection().rangeMin == doctest::Approx(0.5f));
+        CHECK(preview.inspection().rangeMax == doctest::Approx(0.05f));
 
         // The unscoped atlas and the main view's shadow map are textures it can show too
         for (const auto* name : { "Main/DirectionalShadowMap", "ShadowAtlas" })

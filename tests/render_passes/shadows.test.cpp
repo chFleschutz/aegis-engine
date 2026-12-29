@@ -2,7 +2,7 @@
 
 import std;
 import aegis.math;
-import aegis.render_passes.scene;
+import aegis.render_passes;
 import aegis.rhi;
 
 namespace math = aegis::math;
@@ -48,6 +48,13 @@ auto project(const FrameScene::Camera& camera, const math::Float3& point) -> mat
 {
     const auto clip = camera.projection * camera.view * math::Float4{ point, 1.0f };
     return math::Float3{ clip } / clip.w;
+}
+
+// Whether the depth of a projected point lies between the near and the far plane, or on one of them; false for a NaN.
+auto inDepthRange(float depth) -> bool
+{
+    return (depth == math::nearDepth || detail::isNearerDepth(math::nearDepth, depth)) &&
+           (depth == math::farDepth || detail::isNearerDepth(depth, math::farDepth));
 }
 
 auto near(float a, float b, float epsilon = 1e-4f) -> bool
@@ -134,8 +141,7 @@ TEST_SUITE("render_passes::fitDirectionalShadow")
             CAPTURE(ndc.z);
             CHECK(std::abs(ndc.x) <= 1.0f);
             CHECK(std::abs(ndc.y) <= 1.0f);
-            CHECK(ndc.z >= 0.0f);
-            CHECK(ndc.z <= 1.0f);
+            CHECK(inDepthRange(ndc.z));
         }
     }
 
@@ -146,8 +152,8 @@ TEST_SUITE("render_passes::fitDirectionalShadow")
         // A point just inside the reach, above the camera along the light's direction.
         const auto caster = view.position + sun.direction * (shadowCasterReach * 0.9f);
         const auto ndc = project(shadow, caster);
-        CHECK(ndc.z >= 0.0f);
-        CHECK(ndc.z < project(shadow, view.position).z);
+        CHECK(inDepthRange(ndc.z));
+        CHECK(detail::isNearerDepth(ndc.z, project(shadow, view.position).z));
     }
 
     TEST_CASE("the shadow looks along the light with an orthographic projection")
@@ -158,7 +164,7 @@ TEST_SUITE("render_passes::fitDirectionalShadow")
         const auto forward = -math::Float3{ shadow.view.row(2) };
         CHECK(near(math::dot(forward, -sun.direction), 1.0f));
         // Its position is in front of every point it covers, towards the light.
-        CHECK(project(shadow, shadow.position).z == doctest::Approx(0.0f).epsilon(1e-4));
+        CHECK(project(shadow, shadow.position).z == doctest::Approx(math::nearDepth).epsilon(1e-4));
     }
 
     TEST_CASE("turning the camera keeps the shadow's size")
@@ -239,8 +245,7 @@ TEST_SUITE("render_passes::fitDirectionalShadow")
             CAPTURE(ndc.y);
             CHECK(std::abs(ndc.x) <= 1.0f);
             CHECK(std::abs(ndc.y) <= 1.0f);
-            CHECK(ndc.z >= 0.0f);
-            CHECK(ndc.z <= 1.0f);
+            CHECK(inDepthRange(ndc.z));
         }
         // A slice is narrower than the whole distance, so its map is sharper.
         CHECK(shadow.projection[0, 0] > whole(sun, view).projection[0, 0]);
@@ -397,8 +402,7 @@ TEST_SUITE("render_passes::fitShadowViews")
                 CAPTURE(ndc.y);
                 CHECK(std::abs(ndc.x) <= 1.0f);
                 CHECK(std::abs(ndc.y) <= 1.0f);
-                CHECK(ndc.z >= 0.0f);
-                CHECK(ndc.z <= 1.0f);
+                CHECK(inDepthRange(ndc.z));
             }
         }
     }
@@ -644,15 +648,15 @@ TEST_SUITE("render_passes::fitSpotShadow")
         const auto shadow = fitSpotShadow(light);
         CHECK(shadow.position.x == light.position.x);
 
-        // On the axis: the tile's center, depth between 0 and 1, growing with the distance.
+        // On the axis: the tile's center, depth between the near and the far plane, farther with the distance.
         const auto middle = project(shadow, light.position + light.direction * 5.0f);
         CHECK(near(middle.x, 0.0f));
         CHECK(near(middle.y, 0.0f));
-        CHECK(middle.z > 0.0f);
-        CHECK(middle.z < 1.0f);
-        CHECK(project(shadow, light.position + light.direction * 9.0f).z > middle.z);
-        CHECK(near(project(shadow, light.position + light.direction * 10.0f).z, 1.0f));
-        CHECK(project(shadow, light.position + light.direction * 0.01f).z < 0.0f); // Before the near plane
+        CHECK(detail::isNearerDepth(math::nearDepth, middle.z));
+        CHECK(detail::isNearerDepth(middle.z, math::farDepth));
+        CHECK(detail::isNearerDepth(middle.z, project(shadow, light.position + light.direction * 9.0f).z));
+        CHECK(near(project(shadow, light.position + light.direction * 10.0f).z, math::farDepth));
+        CHECK(detail::isNearerDepth(project(shadow, light.position + light.direction * 0.01f).z, math::nearDepth)); // Before the near plane
 
         // On the outer cone: the edge of the tile, whichever way round the axis.
         const auto side = math::normalize(math::cross(light.direction, math::Float3{ 0.0f, 0.0f, 1.0f }));
@@ -688,12 +692,12 @@ TEST_SUITE("render_passes::fitSpotShadow")
 
     TEST_CASE("the near plane is a thousandth of the range, at least 5 cm")
     {
-        // A point on the axis at the near plane has depth 0.
+        // A point on the axis at the near plane has the near depth.
         for (const auto [range, nearPlane] : { std::pair{ 20.0f, 0.05f }, { 200.0f, 0.2f } })
         {
             CAPTURE(range);
             const FrameScene::SpotLight light{ .direction = { 0.0f, 1.0f, 0.0f }, .range = range };
-            CHECK(near(project(fitSpotShadow(light), math::Float3{ 0.0f, nearPlane, 0.0f }).z, 0.0f));
+            CHECK(near(project(fitSpotShadow(light), math::Float3{ 0.0f, nearPlane, 0.0f }).z, math::nearDepth));
         }
     }
 }
@@ -712,13 +716,13 @@ TEST_SUITE("render_passes::fitPointShadow")
             const auto axis = pointShadowFaceDirection(face);
             CHECK(math::length(axis) == 1.0f);
 
-            // On the axis: the tile's center, depth growing to 1 at the range.
+            // On the axis: the tile's center, depth reaching the far one at the range.
             const auto middle = project(shadow, light.position + axis * 5.0f);
             CHECK(near(middle.x, 0.0f));
             CHECK(near(middle.y, 0.0f));
-            CHECK(middle.z > 0.0f);
-            CHECK(middle.z < 1.0f);
-            CHECK(near(project(shadow, light.position + axis * 10.0f).z, 1.0f));
+            CHECK(detail::isNearerDepth(math::nearDepth, middle.z));
+            CHECK(detail::isNearerDepth(middle.z, math::farDepth));
+            CHECK(near(project(shadow, light.position + axis * 10.0f).z, math::farDepth));
 
             // Where the face meets its neighbours, 45 degrees off the axis: the tile's edges and corners.
             for (std::uint32_t other = 0; other < pointShadowFaces; ++other)

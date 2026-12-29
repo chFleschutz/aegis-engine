@@ -564,6 +564,7 @@ struct BloomThresholdConstants
 /// @brief temporal_aa.slang
 struct TemporalAaConstants
 {
+    rhi::DeviceAddress camera;          // CameraData: the camera's turn moves the sky (detail::skyMotion)
     rhi::StorageImageDescriptor output; // This frame's "TemporalColor"
     rhi::StorageImageDescriptor sceneColor;
     rhi::SampledImageDescriptor depth;
@@ -587,6 +588,7 @@ struct BloomUpsampleConstants
     rhi::StorageImageDescriptor output;
     rhi::TextureDescriptor input;
     float filterScale;
+    float share; // detail::bloomUpsampleShare
 };
 
 /// @brief ibl/equirect_to_cube.slang
@@ -632,8 +634,29 @@ export namespace aegis::render_passes::detail
     return (current - previous) * 0.5f;
 }
 
-// The C++ twins of the light falloff in lighting::shade (PBR::distanceAttenuation and PBR::coneAttenuation in
-// modules/pbr.slang), so tests can pin it. Change them together.
+/// @brief The C++ twin of temporal_aa.slang's skyMotion, so tests can pin it: how far the sky at 'ndc' (normalized
+///        device coordinates: -1 to 1 across the view, y down) moved on screen since the last frame, as motionVector.
+///        Only the camera's turn moves it, not its move; none if the direction was behind last frame's camera. An
+///        orthographic camera's sky never moves. The shader compares the two clip positions first, so that a still
+///        camera's sky has exactly no motion on every driver; here equal ones subtract to zero by themselves.
+[[nodiscard]] inline auto skyMotion(const CameraData& camera, math::Float2 ndc) -> std::optional<math::Float2>
+{
+    if (camera.projection[3, 3] == 1.0f)
+        return math::Float2{};
+
+    // The direction through the pixel: in view space at z = -1, where w is 1, then through the view's rotation.
+    const auto& projection = camera.projection;
+    const math::Float3 viewDirection{ (ndc.x + projection[0, 2]) / projection[0, 0], (ndc.y + projection[1, 2]) / projection[1, 1], -1.0f };
+    const math::Float4 direction{ math::transpose(math::Float3x3{ camera.view }) * viewDirection, 0.0f };
+
+    const auto previousClip = camera.previousViewProjection * direction;
+    if (previousClip.w <= 0.0f)
+        return std::nullopt;
+    return motionVector(camera.viewProjection * direction, previousClip);
+}
+
+// The C++ twins of the light falloff and the highlight in lighting::shade (PBR::distanceAttenuation, PBR::coneAttenuation
+// and PBR::normalDistribution in modules/pbr.slang), so tests can pin them. Change them together.
 
 /// @brief modules/constants.slang's EPSILON.
 inline constexpr float lightEpsilon{ 1e-6f };
@@ -653,5 +676,54 @@ inline constexpr float lightEpsilon{ 1e-6f };
 {
     const float factor = std::clamp(math::dot(light.direction, toSurface) * light.coneScale + light.coneOffset, 0.0f, 1.0f);
     return factor * factor;
+}
+
+/// @brief PBR::MIN_DIRECT_ROUGHNESS: the smallest roughness the directional, point and spot lights shade with.
+inline constexpr float minDirectRoughness{ 0.089f };
+
+/// @brief The share of a surface's microfacets that face a light's half vector (Trowbridge-Reitz GGX), which shapes the
+///        light's highlight: 'nDotH' is the cosine between the normal and the half vector, 1 at the highlight's peak.
+///        'roughness' is the material's, clamped as PBR::computeLighting clamps it.
+[[nodiscard]] inline auto normalDistribution(float nDotH, float roughness) -> float
+{
+    const float clamped = std::max(roughness, minDirectRoughness);
+    const float alpha = clamped * clamped;
+    const float alpha2 = alpha * alpha;
+    const float denominator = (nDotH * nDotH) * (alpha2 - 1.0f) + 1.0f;
+    return alpha2 / (math::pi<float> * denominator * denominator);
+}
+
+/// @brief modules/fog.slang's LEVEL_RAY_EPSILON.
+inline constexpr float fogLevelRayEpsilon{ 1e-4f };
+/// @brief modules/fog.slang's MAX_EXPONENT.
+inline constexpr float fogMaxExponent{ 80.0f };
+
+/// @brief The C++ twin of fog::opticalDepth (modules/fog.slang), so tests can pin it: the optical depth of the height fog
+///        in 'lighting' (its fog members) between the camera at 'cameraPosition' and 'worldPosition'. Change them together.
+[[nodiscard]] inline auto fogOpticalDepth(const LightingUniforms& lighting, const math::Float3& cameraPosition, const math::Float3& worldPosition) -> float
+{
+    const auto ray = worldPosition - cameraPosition;
+    const float distance = math::length(ray);
+    const float rayLength = std::max(distance - lighting.fogStartDistance, 0.0f);
+    if (rayLength <= 0.0f)
+        return 0.0f;
+    const auto direction = ray / distance;
+    const float startZ = cameraPosition.z + direction.z * lighting.fogStartDistance;
+    const float dz = direction.z * rayLength;
+    const float falloffRise = lighting.fogHeightFalloff * dz;
+    const float start = std::exp(std::clamp(-lighting.fogHeightFalloff * (startZ - lighting.fogHeight), -fogMaxExponent, fogMaxExponent));
+    const float end = std::exp(std::clamp(-lighting.fogHeightFalloff * (startZ + dz - lighting.fogHeight), -fogMaxExponent, fogMaxExponent));
+    if (std::abs(falloffRise) < fogLevelRayEpsilon || start == end)
+        return lighting.fogDensity * start * rayLength;
+    return lighting.fogDensity * rayLength * (start - end) / falloffRise;
+}
+
+/// @brief How much of the mip below goes into the mip BloomPass upsamples into (bloom/upsample.slang blends the two),
+///        when the mip below already averages 'gathered' mips, itself included: 1 for the smallest mip. The own mip
+///        then counts as much as each of those, so mip 0 ends as the plain average of all mips. A running average
+///        stays within a half float where the sum of six very bright mips would not.
+[[nodiscard]] constexpr auto bloomUpsampleShare(std::uint32_t gathered) -> float
+{
+    return static_cast<float>(gathered) / static_cast<float>(gathered + 1);
 }
 }

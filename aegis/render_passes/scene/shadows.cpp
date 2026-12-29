@@ -23,9 +23,9 @@ auto frustumSlice(const math::Float4x4& projection, float near, float far) -> st
     std::size_t i = 0;
     for (const auto [x, y] : { std::pair{ -1.0f, -1.0f }, { 1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f } })
     {
-        // Along each edge from the near plane (depth 0) to the far plane (depth 1), to the points 'near' and 'far' deep.
-        const auto nearPlane = unproject(inverseProjection, x, y, 0.0f);
-        const auto farPlane = unproject(inverseProjection, x, y, 1.0f);
+        // Along each edge from the near plane to the far plane, to the points 'near' and 'far' deep.
+        const auto nearPlane = unproject(inverseProjection, x, y, math::nearDepth);
+        const auto farPlane = unproject(inverseProjection, x, y, math::farDepth);
         const auto along = [&](float distance) {
             const float t = std::clamp((distance + nearPlane.z) / (nearPlane.z - farPlane.z), 0.0f, 1.0f);
             return nearPlane + (farPlane - nearPlane) * t;
@@ -151,8 +151,8 @@ auto shadowAtlasSize(const FrameScene& scene) -> rhi::Extent2D
 auto shadowCascadeSplits(const FrameScene::DirectionalLight& light, const math::Float4x4& projection) -> std::vector<float>
 {
     const auto inverseProjection = math::inverse(projection);
-    const float nearPlane = std::max(-unproject(inverseProjection, 0.0f, 0.0f, 0.0f).z, 1e-4f);
-    const float farPlane = -unproject(inverseProjection, 0.0f, 0.0f, 1.0f).z;
+    const float nearPlane = std::max(-unproject(inverseProjection, 0.0f, 0.0f, math::nearDepth).z, 1e-4f);
+    const float farPlane = -unproject(inverseProjection, 0.0f, 0.0f, math::farDepth).z;
     const float far = std::max(std::min(light.shadowDistance, farPlane), nearPlane * 1.001f);
     const float lambda = std::clamp(light.shadowSplitLambda, 0.0f, 1.0f);
     const auto count = std::clamp(light.shadowCascades, 1u, maxShadowCascades);
@@ -208,7 +208,7 @@ auto fitDirectionalShadow(const FrameScene::DirectionalLight& light, const Frame
         math::Float4{ toLight, -eye },
         math::Float4{ 0.0f, 0.0f, 0.0f, 1.0f });
 
-    // Right-handed, depth 0 at the eye to 1 past the sphere, y flipped for Vulkan as the cameras' projections are.
+    // Right-handed, the near plane at the eye and the far plane past the sphere, y flipped for Vulkan as the cameras' projections are.
     const float depth = 2.0f * radius + shadowCasterReach;
     const auto projection = math::orthographic(halfWidth, halfWidth, 0.0f, depth);
 
@@ -231,7 +231,7 @@ auto selectShadowedPointLights(const FrameScene& scene, const math::Float3& from
 
 auto fitSpotShadow(const FrameScene::SpotLight& light) -> FrameScene::Camera
 {
-    // Right-handed, depth 0 at the near plane to 1 at the range, y flipped for Vulkan as the cameras' projections are.
+    // Right-handed, the far plane at the range, y flipped for Vulkan as the cameras' projections are.
     const float fov = std::clamp(2.0f * light.outerConeAngle, 0.01f, maxSpotShadowFov);
     const auto [near, far] = shadowDepthRange(light.range);
     return {

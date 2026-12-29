@@ -296,7 +296,8 @@ public:
     // checks/ibl.cpp
     auto verifyIbl() -> std::expected<void, std::string>;
     auto verifyIblBake(render_passes::Ibl& ibl, const assets::Environment& expected) -> std::expected<void, std::string>;
-    auto readRgba16f(rhi::ImageHandle image, std::uint32_t size, std::uint32_t layers)
+    auto verifyIblDirections(render_passes::Ibl& ibl) -> std::expected<void, std::string>;
+    auto readRgba16f(rhi::ImageHandle image, std::uint32_t size, std::uint32_t layers, std::uint32_t mip = 0)
         -> std::expected<std::vector<float>, std::string>;
     static auto halfToFloat(std::uint16_t half) -> float;
 
@@ -310,6 +311,7 @@ public:
 
     // checks/motion_vectors.cpp
     auto verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::string>;
+    auto verifySkyReprojection() -> std::expected<void, std::string>;
 
     // checks/skinning.cpp
     auto verifySkinning(bool gpuDriven) -> std::expected<void, std::string>;
@@ -317,6 +319,9 @@ public:
 
     // checks/meshlets.cpp
     auto verifyScaledMeshlets(bool gpuDriven) -> std::expected<void, std::string>;
+
+    // checks/lighting.cpp
+    auto verifyHighlights() -> std::expected<void, std::string>;
 
     // checks/depth_pyramid.cpp
     auto verifyDepthPyramid() -> std::expected<void, std::string>;

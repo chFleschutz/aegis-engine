@@ -48,7 +48,7 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     if (any(dispatchID.xy >= imageSize.xy))
         return;
 
-    float2 st = float2(dispatchID.xy) / float2(imageSize.xy);
+    float2 st = (float2(dispatchID.xy) + 0.5) / float2(imageSize.xy);
     float2 uv = float2(st.x, 1.0 - st.y) * 2.0 - 1.0;
 
     float3 N = ibl::cubeSampleVector(uv, dispatchID.z);

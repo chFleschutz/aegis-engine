@@ -44,7 +44,7 @@ public:
     ///        the axis to its side: its rim circle (debugCircleSegments segments) and four edges from the apex to the
     ///        rim, a quarter turn apart. 'angle' is below a quarter turn.
     void cone(math::Float3 apex, math::Float3 axis, float length, float angle, math::Float4 color);
-    /// @brief Appends the 12 edges of the clip-space box (x and y from -1 to 1, depth from 0 to 1) unprojected through
+    /// @brief Appends the 12 edges of the clip-space box (x and y from -1 to 1, depth from near to far) unprojected through
     ///        'inverseViewProjection': a camera's frustum from its near to its far plane.
     void frustum(const math::Float4x4& inverseViewProjection, math::Float4 color);
     /// @brief Appends a grid in the horizontal plane through 'center' (Z = center.z; the editor's floor is Z = 0): lines

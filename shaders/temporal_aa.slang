@@ -1,11 +1,14 @@
 import modules.bindless;
+import modules.common;
+import modules.depth;
 
 // Temporal anti-aliasing: blends this frame's jittered "SceneColor" with the previous frame's "TemporalColor",
-// reprojected by the motion of the closest surface around the pixel and clipped to the current neighbourhood, into
-// this frame's "TemporalColor" (render_passes::TemporalAaPass).
+// reprojected by the motion of the closest surface around the pixel, or of the sky where there is none, and clipped to
+// the current neighbourhood, into this frame's "TemporalColor" (render_passes::TemporalAaPass).
 
 struct PushConstants
 {
+    common::Camera* camera;                  // The view's, whose turn since the last frame moves the sky
     bindless::StorageImageDescriptor output; // This frame's "TemporalColor"
     bindless::StorageImageDescriptor sceneColor;
     bindless::SampledImageDescriptor depth;
@@ -76,6 +79,35 @@ func clipToBox(float3 history, float3 boxMin, float3 boxMax) -> float3
     return largest > 1.0 ? centre + offset / largest : history;
 }
 
+// The motion of the sky at 'ndc' (normalized device coordinates) since the last frame, as common::motionVector, from the
+// camera's turn alone: the sky is infinitely far, so the camera's move doesn't show. False if last frame's camera had it
+// behind itself. The sky is drawn without jitter, so the matrices are the unjittered ones.
+// render_passes::detail::skyMotion is its C++ twin.
+func skyMotion(common::Camera* camera, float2 ndc, out float2 motion) -> bool
+{
+    motion = float2(0.0);
+    // Every pixel of an orthographic view looks the same way, and a direction's w is 0 there.
+    if (camera->isOrthographic)
+        return true;
+
+    // The direction through the pixel: in view space at z = -1, where w is 1, then through the view's rotation
+    // (its transpose: a camera's view is rigid).
+    let projection = camera->projection;
+    let viewDirection = float3((ndc.x + projection[0][2]) / projection[0][0], (ndc.y + projection[1][2]) / projection[1][1], -1.0);
+    let rotation = float3x3(camera->view[0].xyz, camera->view[1].xyz, camera->view[2].xyz);
+    let direction = float4(mul(viewDirection, rotation), 0.0);
+
+    let currentClip = mul(camera->viewProjection, direction);
+    let previousClip = mul(camera->previousViewProjection, direction);
+    if (previousClip.w <= 0.0)
+        return false;
+    // Equal when the camera stands still and after a cut: exactly no motion, where a driver that fuses the divides into
+    // the difference leaves a rounding error, which blurs the history a little every frame.
+    if (any(currentClip != previousClip))
+        motion = common::motionVector(currentClip, previousClip);
+    return true;
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 func main(uint3 dispatchID: SV_DispatchThreadID)
@@ -87,15 +119,15 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
         return;
 
     let sceneColor = bindless::storage2D(push.sceneColor);
-    let depth = bindless::texture2D(push.depth);
+    let depthMap = bindless::texture2D(push.depth);
     let pixel = int2(dispatchID.xy);
     let current = sceneColor[dispatchID.xy].rgb;
 
-    // The 3x3 neighbourhood: its colour moments in YCoCg, and the texel of the closest surface (depth is 0 near).
+    // The 3x3 neighbourhood: its colour moments in YCoCg, and the texel of the closest surface.
     float3 moment1 = float3(0.0);
     float3 moment2 = float3(0.0);
     int2 closest = pixel;
-    float closestDepth = 2.0;
+    float closestDepth = depth::FAR;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
@@ -104,8 +136,8 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
             let color = rgbToYCoCg(sceneColor[uint2(texel)].rgb);
             moment1 += color;
             moment2 += color * color;
-            let texelDepth = depth.Load(int3(texel, 0)).r;
-            if (texelDepth < closestDepth)
+            let texelDepth = depthMap.Load(int3(texel, 0)).r;
+            if (depth::isNearer(texelDepth, closestDepth))
             {
                 closestDepth = texelDepth;
                 closest = texel;
@@ -114,10 +146,15 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     }
 
     let uv = (float2(pixel) + 0.5) / float2(size);
-    let motion = bindless::texture2D(push.motion).Load(int3(closest, 0)).xy;
+    var motion = bindless::texture2D(push.motion).Load(int3(closest, 0)).xy;
+    bool hasHistory = push.historyWeight > 0.0;
+    // No surface around the pixel wrote a motion vector: the sky's own. Its position comes from 'pixel', not 'uv': a
+    // second use of 'uv' changes how a driver rounds 'uv - motion' for the surfaces.
+    if (hasHistory && depth::isCleared(closestDepth))
+        hasHistory = skyMotion(push.camera, float2(2 * pixel + 1) / float2(size) - 1.0, motion);
     let previousUv = uv - motion;
     // Off-screen history is gone: the current frame alone.
-    if (push.historyWeight <= 0.0 || any(previousUv < 0.0) || any(previousUv > 1.0))
+    if (!hasHistory || any(previousUv < 0.0) || any(previousUv > 1.0))
     {
         output[dispatchID.xy] = float4(current, 1.0);
         return;

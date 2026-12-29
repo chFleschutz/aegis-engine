@@ -20,6 +20,7 @@ target_sources(
         checks/ibl.cpp
         checks/input.cpp
         checks/inspect.cpp
+        checks/lighting.cpp
         checks/material_file.cpp
         checks/memory.cpp
         checks/meshlets.cpp

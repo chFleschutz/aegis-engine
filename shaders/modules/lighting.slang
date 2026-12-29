@@ -2,6 +2,7 @@ module lighting;
 
 import modules.bindless;
 import modules.constants;
+import modules.depth;
 import modules.pbr;
 import modules.surface;
 
@@ -231,11 +232,11 @@ namespace lighting
     public func shadowCascade(Lighting* lighting, float3 position) -> CascadeSelection
     {
         let count = lighting->shadow.cascadeCount;
-        float depth = dot(position - lighting->cameraPosition.xyz, lighting->shadow.cameraForward.xyz);
+        float distance = dot(position - lighting->cameraPosition.xyz, lighting->shadow.cameraForward.xyz);
         CascadeSelection selection;
         selection.cascade = 0;
         selection.blend = 0.0;
-        while (selection.cascade < count && depth > lighting->shadow.cascades[selection.cascade].splitFar)
+        while (selection.cascade < count && distance > lighting->shadow.cascades[selection.cascade].splitFar)
             selection.cascade++;
         if (selection.cascade == count)
             return selection;
@@ -243,7 +244,7 @@ namespace lighting
         float near = selection.cascade == 0 ? 0.0 : lighting->shadow.cascades[selection.cascade - 1].splitFar;
         float far = lighting->shadow.cascades[selection.cascade].splitFar;
         float band = max((far - near) * lighting->shadow.blend, constants::EPSILON);
-        selection.blend = saturate((depth - (far - band)) / band);
+        selection.blend = saturate((distance - (far - band)) / band);
         return selection;
     }
 
@@ -260,7 +261,7 @@ namespace lighting
         float4 clip = mul(cascade.viewProjection, float4(position + N * offset, 1.0));
         float3 ndc = clip.xyz / clip.w;
         float2 uv = ndc.xy * 0.5 + 0.5;
-        if (any(uv < 0.0) || any(uv > 1.0) || ndc.z > 1.0)
+        if (any(uv < 0.0) || any(uv > 1.0) || depth::isPastFarPlane(ndc.z))
             return 1.0;
 
         let map = bindless::texture2DArray(lighting->shadow.map.image);
@@ -295,9 +296,9 @@ namespace lighting
         return lit;
     }
 
-    /// How much light reaches the point at 'local' (0 to 1 across the tile) and 'depth' through the tile 'region' of the
-    /// shadow atlas: 3x3 comparison taps, kept inside the tile so its neighbours don't bleed in.
-    func atlasShadow(Lighting* lighting, float4 region, float2 local, float depth) -> float
+    /// How much light reaches the point at 'local' (0 to 1 across the tile) and 'pointDepth' through the tile 'region' of
+    /// the shadow atlas: 3x3 comparison taps, kept inside the tile so its neighbours don't bleed in.
+    func atlasShadow(Lighting* lighting, float4 region, float2 local, float pointDepth) -> float
     {
         let map = bindless::texture2D(lighting->shadowAtlas.image);
         let comparison = bindless::comparisonSampler(lighting->shadowAtlas.sampler);
@@ -312,7 +313,7 @@ namespace lighting
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
-                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), depth);
+                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), pointDepth);
         }
         return lit / 9.0;
     }
@@ -325,15 +326,15 @@ namespace lighting
         if (lighting->atlasShadows == 0 || light.shadowRegion.z <= 0.0)
             return 1.0;
 
-        float depth = max(dot(position - light.position, light.direction), 0.0);
+        float distance = max(dot(position - light.position, light.direction), 0.0);
         float NdotL = saturate(dot(N, L));
-        float offset = light.shadowBias * light.shadowTexelSize * depth * (1.0 + 2.0 * (1.0 - NdotL));
+        float offset = light.shadowBias * light.shadowTexelSize * distance * (1.0 + 2.0 * (1.0 - NdotL));
         float4 clip = mul(light.shadowViewProjection, float4(position + N * offset, 1.0));
         if (clip.w <= 0.0)
             return 1.0;
         float3 ndc = clip.xyz / clip.w;
         float2 local = ndc.xy * 0.5 + 0.5;
-        if (any(local < 0.0) || any(local > 1.0) || ndc.z > 1.0)
+        if (any(local < 0.0) || any(local > 1.0) || depth::isPastFarPlane(ndc.z))
             return 1.0;
         return atlasShadow(lighting, light.shadowRegion, local, ndc.z);
     }
@@ -363,14 +364,14 @@ namespace lighting
         PointShadow* shadow = &lighting->pointShadows[light.pointShadow];
         float3 toPoint = position - light.position;
         uint face = pointShadowFace(toPoint);
-        float depth = abs(toPoint[face / 2]);
+        float distance = abs(toPoint[face / 2]);
         float NdotL = saturate(dot(N, L));
-        float offset = shadow->bias * shadow->texelSize * depth * (1.0 + 2.0 * (1.0 - NdotL));
+        float offset = shadow->bias * shadow->texelSize * distance * (1.0 + 2.0 * (1.0 - NdotL));
         float4 clip = mul(shadow->faceViewProjections[face], float4(position + N * offset, 1.0));
         if (clip.w <= 0.0)
             return 1.0;
         float3 ndc = clip.xyz / clip.w;
-        if (ndc.z > 1.0)
+        if (depth::isPastFarPlane(ndc.z))
             return 1.0;
         return atlasShadow(lighting, shadow->faceRegions[face], saturate(ndc.xy * 0.5 + 0.5), ndc.z);
     }
@@ -492,9 +493,9 @@ namespace lighting
             // The tile's corner in normalized device coordinates, which run from -1 to 1 across the view, y down.
             float cornerX = -1.0 + 2.0 * float(x + (corner & 1)) / float(CLUSTER_TILES_X);
             float cornerY = -1.0 + 2.0 * float(y + (corner >> 1)) / float(CLUSTER_TILES_Y);
-            // Along the edge through the corner from the near plane (depth 0) to the far plane (depth 1).
-            float3 nearPlane = unproject(inverseProjection, cornerX, cornerY, 0.0);
-            float3 farPlane = unproject(inverseProjection, cornerX, cornerY, 1.0);
+            // Along the edge through the corner from the near plane to the far plane.
+            float3 nearPlane = unproject(inverseProjection, cornerX, cornerY, depth::NEAR);
+            float3 farPlane = unproject(inverseProjection, cornerX, cornerY, depth::FAR);
             float from = slice == 0 ? 0.0 : saturate((sliceNear + nearPlane.z) / (nearPlane.z - farPlane.z));
             float to = slice + 1 == CLUSTER_SLICES ? 1.0 : saturate((sliceFar + nearPlane.z) / (nearPlane.z - farPlane.z));
             float3 first = lerp(nearPlane, farPlane, from);
@@ -515,10 +516,11 @@ namespace lighting
 
     /// The color 'point' leaves towards the view's camera: its emissive plus every light it reflects, the point and spot
     /// lights from its light cluster 'cluster' (clusterIndex). An unlit point's color is its emissive, as it is.
+    /// At most constants::MAX_HALF_FLOAT, so the scene color stays finite.
     public func shade(Lighting* lighting, SurfacePoint point, uint cluster) -> float3
     {
         if (point.shadingModel == ShadingModel::Unlit)
-            return max(point.emissive, 0.0);
+            return clamp(point.emissive, 0.0, constants::MAX_HALF_FLOAT);
 
         float ao = ambientOcclusion(lighting, point.ambientOcclusion);
         float3 N = normalize(point.normal);
@@ -531,6 +533,6 @@ namespace lighting
         Lo += ambientLight(lighting, N, V, point.albedo, ao, point.roughness, point.metallic, F0);
         Lo += directionalLight(lighting, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
         Lo += punctualLights(lighting, cluster, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
-        return max(Lo, 0.0);
+        return clamp(Lo, 0.0, constants::MAX_HALF_FLOAT);
     }
 }

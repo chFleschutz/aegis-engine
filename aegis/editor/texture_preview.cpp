@@ -43,8 +43,8 @@ void resetInspection(render_passes::TextureInspection& inspection, rhi::Format f
     inspection.mip = 0;
     inspection.layer = 0;
     inspection.channels = channels == render_passes::InspectChannels::None ? render_passes::InspectChannels::Rgb : channels;
-    inspection.rangeMin = depth ? 0.9f : 0.0f;
-    inspection.rangeMax = 1.0f;
+    inspection.rangeMin = 0.0f;
+    inspection.rangeMax = depth ? 0.1f : 1.0f;
 }
 
 auto mipExtent(rhi::Extent2D extent, std::uint32_t mip) -> rhi::Extent2D

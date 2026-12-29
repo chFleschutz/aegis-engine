@@ -137,9 +137,9 @@ auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -
 
 /// @brief The settings a fraction 't' of the way from 'from' to 'to': every float and vector field lerps (std::lerp and
 ///        math::lerp, so 'to' exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. The color
-///        lookup table is one side's, never a mix: with a table on one side only, the result has it and the other side's
-///        colorLutIntensity counts as 0; two different tables switch at t >= 0.5, as the enums do. A field added to
-///        PostProcess blends here too.
+///        lookup table is one side's, never a mix: the one that contributes more, 'from''s colorLutIntensity times 1 - t
+///        against 'to''s times t, and on a tie 'to''s from t >= 0.5. A side without a table contributes 0, and its
+///        colorLutIntensity counts as 0 when the other side has one. A field added to PostProcess blends here too.
 [[nodiscard]] auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an

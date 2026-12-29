@@ -12,8 +12,8 @@ struct Frustum
 
     std::array<Plane, 6> planes;
 
-    /// @brief Extracts the planes of a view-projection matrix (Gribb/Hartmann), for Vulkan's [0, 1]
-    ///        depth range.
+    /// @brief Extracts the planes of a view-projection matrix (Gribb/Hartmann), for a depth of 1
+    ///        at the near plane and 0 at the far one (math::nearDepth, math::farDepth).
     [[nodiscard]] static auto extractFrom(const math::Float4x4& viewProjection) -> Frustum
     {
         const auto row0 = viewProjection.row(0);
@@ -26,8 +26,8 @@ struct Frustum
             row3 - row0,
             row3 + row1,
             row3 - row1,
-            row2, // Near: z >= 0 in Vulkan's depth range
-            row3 - row2,
+            row3 - row2, // Near: z <= w, a depth of at most 1
+            row2,        // Far: z >= 0
         } };
 
         for (auto& plane : frustum.planes)

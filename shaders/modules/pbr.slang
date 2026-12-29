@@ -6,8 +6,14 @@ namespace PBR
 {
     public static const float F_DIELECTRIC = 0.04;
 
-    // The C++ twins are render_passes::detail::distanceAttenuation and coneAttenuation (gpu_types.cppm): change
-    // them together.
+    /// The smallest roughness computeLighting shades with. The lights have no size, so a smoother surface's highlight
+    /// would shrink towards nothing and grow without bound: at this limit its peak (normalDistribution) is about 5100,
+    /// which rarely overflows a half float or flickers under temporal anti-aliasing. The environment's reflection keeps
+    /// the material's roughness.
+    static const float MIN_DIRECT_ROUGHNESS = 0.089;
+
+    // The C++ twins are render_passes::detail::distanceAttenuation, coneAttenuation, normalDistribution and
+    // minDirectRoughness (gpu_types.cppm): change them together.
 
     // Inverse-square falloff windowed to reach zero at 'range' (glTF's KHR_lights_punctual).
     public func distanceAttenuation(float distance, float range) -> float
@@ -27,7 +33,7 @@ namespace PBR
 
     public func specularReflection(float VdotH, float3 F0) -> float3
     {
-        return F0 + (float3(1.0) - F0) * pow(1.0 - VdotH, 5.0);
+        return F0 + (float3(1.0) - F0) * pow(saturate(1.0 - VdotH), 5.0);
     }
 
     public func specularReflection(float VdotH, float3 F0, float roughness) -> float3
@@ -44,10 +50,10 @@ namespace PBR
 
     func normalDistribution(float NdotH, float alpha) -> float
     {
-        // Trowbridge-Reitz GGX
+        // Trowbridge-Reitz GGX. computeLighting clamps the roughness, so alpha and the divisor are never 0.
         float alpha2 = alpha * alpha;
         float denom = (NdotH * NdotH) * (alpha2 - 1.0) + 1.0;
-        return alpha2 / max(constants::PI * denom * denom, constants::EPSILON);
+        return alpha2 / (constants::PI * denom * denom);
     }
 
     func geometryOcclusion(float NdotV, float NdotL, float alpha) -> float
@@ -56,10 +62,13 @@ namespace PBR
         return schlickGGX(NdotV, alpha) * schlickGGX(NdotL, alpha);
     }
 
+    /// The light a surface reflects towards V from a directional, point or spot light, which shade with a roughness of
+    /// at least MIN_DIRECT_ROUGHNESS.
     public func computeLighting(float3 N, float3 V, float3 L, float3 albedo, float roughness, float metallic, float3 radiance, float3 F0) -> float3
     {
         float3 H = normalize(V + L);
-        float alpha = roughness * roughness;
+        float directRoughness = max(roughness, MIN_DIRECT_ROUGHNESS);
+        float alpha = directRoughness * directRoughness;
         float NdotV = max(dot(N, V), 0.0);
         float NdotL = max(dot(N, L), 0.0);
         float NdotH = max(dot(N, H), 0.0);

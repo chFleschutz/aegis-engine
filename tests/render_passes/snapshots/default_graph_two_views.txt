@@ -152,6 +152,7 @@
     barrier Edit/Depth: Sampled(Compute) -> DepthRead
     barrier Edit/SceneColor: StorageWrite(Compute) -> ColorAttachment
 16. Edit/Temporal AA
+    use    Edit/CameraData ShaderRead
     use    Edit/SceneColor StorageRead(Compute)
     use    Edit/Depth Sampled(Compute)
     use    Edit/MotionVectors Sampled(Compute)
@@ -327,6 +328,7 @@
     barrier Play/Depth: Sampled(Compute) -> DepthRead
     barrier Play/SceneColor: StorageWrite(Compute) -> ColorAttachment
 32. Play/Temporal AA
+    use    Play/CameraData ShaderRead
     use    Play/SceneColor StorageRead(Compute)
     use    Play/Depth Sampled(Compute)
     use    Play/MotionVectors Sampled(Compute)

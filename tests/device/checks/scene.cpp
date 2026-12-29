@@ -2412,6 +2412,44 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
     return {};
 }
 
+// --billboards: the bloom around the orange square is a glow, not a flat veil: over the dark visor above the square,
+// red is much brighter right at its edge than a few percent of the frame's height further up. Measured on the dev GPU:
+// about 65 apart, and 9 while bloom kept only its smallest mip.
+auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
+{
+    // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
+    // seen with a vertical field of view of 60 degrees, and half the width of the strip above it.
+    constexpr float edge{ 0.3268f };
+    constexpr float halfWidth{ 0.04f };
+
+    const auto height = static_cast<float>(extent.y);
+    const auto left = extent.x / 2 - static_cast<std::uint32_t>(halfWidth * height);
+    const auto right = extent.x / 2 + static_cast<std::uint32_t>(halfWidth * height);
+    // The strip's mean red between two distances above the edge.
+    const auto meanRed = [&](float from, float to) {
+        const auto top = static_cast<std::uint32_t>((edge - to) * height);
+        const auto bottom = static_cast<std::uint32_t>((edge - from) * height);
+        std::size_t sum{ 0 };
+        std::size_t count{ 0 };
+        for (auto y = top; y < bottom; ++y)
+        {
+            for (auto x = left; x < right; ++x)
+            {
+                sum += std::to_integer<std::size_t>(pixels[(std::size_t{ y } * extent.x + x) * 4]);
+                ++count;
+            }
+        }
+        return count > 0 ? static_cast<float>(sum) / static_cast<float>(count) : 0.0f;
+    };
+    const float atEdge = meanRed(0.0015f, 0.0085f);
+    const float further = meanRed(0.027f, 0.042f);
+    constexpr float minimumFalloff{ 30.0f };
+    if (atEdge - further < minimumFalloff)
+        return std::unexpected{ std::format("the orange square's glow doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", atEdge, further) };
+    std::println("Glow verified: red falls from {:.0f} at the orange square's edge to {:.0f} further up", atEdge, further);
+    return {};
+}
+
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
 // with --compare, matches the reference.
 auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
@@ -2444,6 +2482,15 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
     {
         if (auto backFaces = verifyBackFaces(pixels); !backFaces)
             return backFaces;
+    }
+
+    // These show the billboards from elsewhere, hide them, or have other post-processing than spriteSettings.
+    const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.doubleSided || options.viewModel ||
+                            options.viewMode || options.postProcess || options.autoExposure;
+    if (options.billboards && !glowHidden)
+    {
+        if (auto glow = verifyGlow(pixels, extent); !glow)
+            return glow;
     }
 
     const auto texel = [&](std::uint32_t x, std::uint32_t y) {

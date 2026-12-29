@@ -284,16 +284,67 @@ TEST_SUITE("render_bridge::blendPostProcess")
         CHECK(aegis::blendPostProcess(with, without, 1.0f).colorLutIntensity == 0.0f);
     }
 
-    TEST_CASE("two different color lookup tables switch at half weight and their intensities lerp")
+    TEST_CASE("two different color lookup tables switch where their contributions meet and their intensities lerp")
     {
+        // 1 against 0.5 meet at two thirds
         const aegis::PostProcess from{ .colorLut = lut(0x10), .colorLutIntensity = 1.0f };
         const aegis::PostProcess to{ .colorLut = lut(0x20), .colorLutIntensity = 0.5f };
-        const auto below = aegis::blendPostProcess(from, to, 0.49f);
+        const auto below = aegis::blendPostProcess(from, to, 0.66f);
         CHECK(below.colorLut == lut(0x10));
-        CHECK(below.colorLutIntensity == doctest::Approx(0.755f));
+        CHECK(below.colorLutIntensity == doctest::Approx(0.67f));
+        const auto above = aegis::blendPostProcess(from, to, 0.67f);
+        CHECK(above.colorLut == lut(0x20));
+        CHECK(above.colorLutIntensity == doctest::Approx(0.665f));
+    }
+
+    TEST_CASE("two different color lookup tables of equal intensity switch at half weight")
+    {
+        const aegis::PostProcess from{ .colorLut = lut(0x10), .colorLutIntensity = 0.8f };
+        const aegis::PostProcess to{ .colorLut = lut(0x20), .colorLutIntensity = 0.8f };
+        CHECK(aegis::blendPostProcess(from, to, 0.49f).colorLut == lut(0x10));
         const auto half = aegis::blendPostProcess(from, to, 0.5f);
         CHECK(half.colorLut == lut(0x20));
-        CHECK(half.colorLutIntensity == doctest::Approx(0.75f));
+        CHECK(half.colorLutIntensity == doctest::Approx(0.8f));
+    }
+
+    TEST_CASE("a color lookup table at intensity 0 hides the one before it only as its own weight grows")
+    {
+        const aegis::PostProcess shown{ .colorLut = lut(0x10), .colorLutIntensity = 1.0f };
+        const aegis::PostProcess off{ .colorLut = lut(0x20), .colorLutIntensity = 0.0f };
+
+        const auto hiding = aegis::blendPostProcess(shown, off, 0.75f);
+        CHECK(hiding.colorLut == lut(0x10));
+        CHECK(hiding.colorLutIntensity == doctest::Approx(0.25f));
+        const auto hidden = aegis::blendPostProcess(shown, off, 1.0f);
+        CHECK(hidden.colorLut == lut(0x20));
+        CHECK(hidden.colorLutIntensity == 0.0f);
+
+        // The other way round, the table shows from the start
+        const auto showing = aegis::blendPostProcess(off, shown, 0.25f);
+        CHECK(showing.colorLut == lut(0x10));
+        CHECK(showing.colorLutIntensity == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a color lookup table that a volume without one replaced does not come back with a third volume")
+    {
+        const aegis::PostProcess scene{ .colorLut = lut(0x10), .colorLutIntensity = 1.0f };
+        const aegis::PostProcess room; // No table
+        const aegis::PostProcess corner{ .colorLut = lut(0x20), .colorLutIntensity = 1.0f };
+
+        const auto replaced = aegis::blendPostProcess(scene, room, 1.0f);
+        CHECK(replaced.colorLut == aegis::assets::AssetRef<aegis::assets::Texture>{});
+        CHECK(replaced.colorLutIntensity == 0.0f);
+        const auto entering = aegis::blendPostProcess(replaced, corner, 0.25f);
+        CHECK(entering.colorLut == lut(0x20));
+        CHECK(entering.colorLutIntensity == doctest::Approx(0.25f));
+
+        // Nearly replaced: the hundredth left of the old table gives way as soon as the new one outweighs it
+        const auto nearly = aegis::blendPostProcess(scene, room, 0.99f);
+        CHECK(nearly.colorLut == lut(0x10));
+        CHECK(nearly.colorLutIntensity == doctest::Approx(0.01f));
+        const auto enteringNearly = aegis::blendPostProcess(nearly, corner, 0.25f);
+        CHECK(enteringNearly.colorLut == lut(0x20));
+        CHECK(enteringNearly.colorLutIntensity == doctest::Approx(0.2575f));
     }
 
     TEST_CASE("without a color lookup table on either side the result has none")

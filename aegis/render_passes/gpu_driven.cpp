@@ -80,19 +80,19 @@ auto depthPyramidExtents(rhi::Extent2D depth) -> std::vector<rhi::Extent2D>
 
 auto projectSphere(const math::Float3& center, float radius, const math::Float4x4& viewProjection) -> std::optional<ScreenBounds>
 {
-    ScreenBounds bounds{ .uvMin = math::Float2{ 1.0f }, .uvMax = math::Float2{ 0.0f }, .nearestDepth = 1.0f };
+    ScreenBounds bounds{ .uvMin = math::Float2{ 1.0f }, .uvMax = math::Float2{ 0.0f }, .nearestDepth = math::farDepth };
     for (std::uint32_t corner = 0; corner < 8; ++corner)
     {
         const math::Float3 offset{ (corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f, (corner & 4) != 0 ? 1.0f : -1.0f };
         const auto point = center + offset * radius;
         const auto clip = viewProjection * math::Float4{ point.x, point.y, point.z, 1.0f };
-        if (clip.w <= 0.0f || clip.z < 0.0f)
+        if (clip.w <= 0.0f || nearPlaneDistance(clip) < 0.0f)
             return std::nullopt;
         // Normalized device coordinates and uv both have y down (math::perspective flips it).
         const math::Float2 uv{ clip.x / clip.w * 0.5f + 0.5f, clip.y / clip.w * 0.5f + 0.5f };
         bounds.uvMin = math::min(bounds.uvMin, uv);
         bounds.uvMax = math::max(bounds.uvMax, uv);
-        bounds.nearestDepth = std::min(bounds.nearestDepth, clip.z / clip.w);
+        bounds.nearestDepth = std::min(bounds.nearestDepth, clip.z / clip.w, isNearerDepth);
     }
     return bounds;
 }
@@ -508,6 +508,7 @@ auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::e
             .name = key.technique == Technique::Depth ? "GpuDrivenDepth" : "GpuDrivenGeometry",
             .colorAttachments = attachments,
             .depthAttachment = m_depthAttachment,
+            .depth = { .compareOp = nearerDepth },
             .cullMode = state.cullMode,
             .frontFace = state.frontFace,
         },
@@ -540,7 +541,7 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
         .storeOp = rhi::AttachmentStoreOp::Store,
         .state = rhi::ResourceState::depthWrite,
     }
-                                        : rhi::Attachment::depth(depthView, rhi::ClearDepthStencil{ 1.0f, 0 });
+                                        : rhi::Attachment::depth(depthView, rhi::ClearDepthStencil{ math::farDepth, 0 });
 
     const auto& cmd = frameInfo.cmd;
     const auto area = GeometryPass::depthArea(m_tile, pool.extent(m_depth));

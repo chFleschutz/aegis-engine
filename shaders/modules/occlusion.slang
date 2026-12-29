@@ -2,6 +2,7 @@ module occlusion;
 
 import modules.bindless;
 import modules.common;
+import modules.depth;
 
 // Occlusion culling against a main view's depth pyramid (render_passes::DepthPyramidPass), for phase 2 of two-phase
 // occlusion culling: an instance in culling.slang, a meshlet in task.slang. The C++ twins are
@@ -11,7 +12,7 @@ import modules.common;
 namespace occlusion
 {
     /// Where a bounding sphere lands on screen: the rectangle the corners of its box project to, in uv (0 to 1 across
-    /// the view, y down), and the nearest depth of those corners (depth is 0 near).
+    /// the view, y down), and the nearest depth of those corners.
     public struct ScreenBounds
     {
         public float2 uvMin;
@@ -27,13 +28,13 @@ namespace occlusion
         ScreenBounds bounds;
         bounds.uvMin = float2(1.0);
         bounds.uvMax = float2(0.0);
-        bounds.nearestDepth = 1.0;
+        bounds.nearestDepth = depth::FAR;
         bounds.valid = true;
         for (uint corner = 0; corner < 8; ++corner)
         {
             let offset = float3((corner & 1) != 0 ? 1.0 : -1.0, (corner & 2) != 0 ? 1.0 : -1.0, (corner & 4) != 0 ? 1.0 : -1.0);
             let clip = mul(viewProjection, float4(sphere.center + offset * sphere.radius, 1.0));
-            if (clip.w <= 0.0 || clip.z < 0.0)
+            if (clip.w <= 0.0 || depth::nearPlaneDistance(clip) < 0.0)
             {
                 bounds.valid = false;
                 return bounds;
@@ -43,7 +44,7 @@ namespace occlusion
             let uv = ndc.xy * 0.5 + 0.5;
             bounds.uvMin = min(bounds.uvMin, uv);
             bounds.uvMax = max(bounds.uvMax, uv);
-            bounds.nearestDepth = min(bounds.nearestDepth, ndc.z);
+            bounds.nearestDepth = depth::nearest(bounds.nearestDepth, ndc.z);
         }
         return bounds;
     }
@@ -102,9 +103,9 @@ namespace occlusion
             return false;
 
         let mip = int(texels.mip);
-        let farthest = max(
-            max(pyramid.Load(int3(int2(texels.first.x, texels.first.y), mip)).r, pyramid.Load(int3(int2(texels.last.x, texels.first.y), mip)).r),
-            max(pyramid.Load(int3(int2(texels.first.x, texels.last.y), mip)).r, pyramid.Load(int3(int2(texels.last.x, texels.last.y), mip)).r));
-        return bounds.nearestDepth > farthest;
+        let farthest = depth::farthest(
+            depth::farthest(pyramid.Load(int3(int2(texels.first.x, texels.first.y), mip)).r, pyramid.Load(int3(int2(texels.last.x, texels.first.y), mip)).r),
+            depth::farthest(pyramid.Load(int3(int2(texels.first.x, texels.last.y), mip)).r, pyramid.Load(int3(int2(texels.last.x, texels.last.y), mip)).r));
+        return depth::isNearer(farthest, bounds.nearestDepth);
     }
 }

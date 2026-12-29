@@ -56,9 +56,9 @@ private:
     rhi::BufferHandle m_pyramidReadback;
 };
 
-// The level below 'below' (of 'extent') reduced to 'reduced': each texel the largest of the 2x2 texels it covers, the
+// The level below 'below' (of 'extent') reduced to 'reduced': each texel the farthest of the 2x2 texels it covers, the
 // last column and row also covering what an odd extent leaves over (depth_pyramid.slang's reference).
-auto reduceMax(std::span<const float> below, rhi::Extent2D extent, rhi::Extent2D reduced) -> std::vector<float>
+auto reduceToFarthest(std::span<const float> below, rhi::Extent2D extent, rhi::Extent2D reduced) -> std::vector<float>
 {
     std::vector<float> result(std::size_t{ reduced.x } * reduced.y);
     for (std::uint32_t y = 0; y < reduced.y; ++y)
@@ -67,11 +67,11 @@ auto reduceMax(std::span<const float> below, rhi::Extent2D extent, rhi::Extent2D
         {
             const auto lastX = x == reduced.x - 1 ? extent.x - 1 : std::min(2 * x + 1, extent.x - 1);
             const auto lastY = y == reduced.y - 1 ? extent.y - 1 : std::min(2 * y + 1, extent.y - 1);
-            float farthest{ 0.0f };
+            float farthest{ math::nearDepth };
             for (auto by = std::min(2 * y, extent.y - 1); by <= lastY; ++by)
             {
                 for (auto bx = std::min(2 * x, extent.x - 1); bx <= lastX; ++bx)
-                    farthest = std::max(farthest, below[std::size_t{ by } * extent.x + bx]);
+                    farthest = std::max(farthest, below[std::size_t{ by } * extent.x + bx], render_passes::detail::isNearerDepth);
             }
             result[std::size_t{ y } * reduced.x + x] = farthest;
         }
@@ -200,10 +200,10 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
 
             // A target nothing drew would match a reduction of itself: the cube must cover part of the view at more
             // than one depth, and the sky the rest.
-            const auto [nearest, farthest] = std::ranges::minmax(depth);
-            const auto cubeTexels = std::ranges::count_if(depth, [&](float d) { return d < farthest; });
+            const auto [nearest, farthest] = std::ranges::minmax(depth, render_passes::detail::isNearerDepth);
+            const auto cubeTexels = std::ranges::count_if(depth, [&](float d) { return render_passes::detail::isNearerDepth(d, farthest); });
             const auto cubeDepths = std::set<float>(depth.begin(), depth.end()).size();
-            if (!(nearest < farthest) || cubeTexels == 0 || std::cmp_equal(cubeTexels, depthTexels) || cubeDepths < 16)
+            if (!render_passes::detail::isNearerDepth(nearest, farthest) || cubeTexels == 0 || std::cmp_equal(cubeTexels, depthTexels) || cubeDepths < 16)
             {
                 return std::unexpected{ std::format("The cube covers {} of {} depth texels at {} depths, in [{}, {}]: too little to check the pyramid",
                     cubeTexels, depthTexels, cubeDepths, nearest, farthest) };
@@ -215,7 +215,7 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
             for (std::size_t mip = 0; mip < mipExtents.size(); ++mip)
             {
                 const auto mipExtent = mipExtents[mip];
-                const auto expected = reduceMax(below, belowExtent, mipExtent);
+                const auto expected = reduceToFarthest(below, belowExtent, mipExtent);
                 const std::span actual{ pyramid.data() + offset, expected.size() };
                 for (std::size_t texel = 0; texel < expected.size(); ++texel)
                 {
