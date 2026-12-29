@@ -109,7 +109,7 @@ public:
 
     /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene), after
     ///        an autosave of the edit world; a world that can't be copied is logged and nothing plays. Not while the
-    ///        panels draw: play.toggle is deferred. A gizmo drag still going is ended before it (Viewport::endGizmoDrag).
+    ///        panels draw: play.toggle is deferred, and ends a gizmo drag still going first (Viewport::endGizmoDrag).
     void startPlay(FrameContext& frame);
     /// @brief Destroys the play world and restores the cursor. Not while the panels draw: play.toggle is deferred.
     void stopPlay(FrameContext& frame);

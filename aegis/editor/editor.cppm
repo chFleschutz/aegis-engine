@@ -7,6 +7,8 @@
 //   :actions        ActionRegistry: the actions the menus and the shortcuts share.
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
 //   :editor_shell   EditorShell.
+//   :session        EditorSession: what is edited and played, without the UI (the context, the scene document's
+//                   saves, play, hot reload); EditorShell owns it. Not re-exported.
 //   :options        EditorOptions: the editor's command-line options (parseOptions).
 //   :texture_preview TexturePreview: the frame-graph texture the Renderer panel previews; EditorShell owns it.
 //   :palette        CommandPalette: the Ctrl+K search over the actions, panels, entities, assets and scenes.

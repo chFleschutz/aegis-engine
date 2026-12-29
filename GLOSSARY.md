@@ -325,6 +325,10 @@ The runtime's shell and the engine's default: the game plays in the main world a
 **EditorShell**:
 The editor flavor's shell: it keeps the world in edit mode, where no scripts run, and builds the editor's UI around it.
 
+**Editor session**:
+What the editor is editing and playing, apart from its UI: the open scene and the other files with unsaved changes, the selection and edit history the panels share, and the play world while playing (`EditorSession`).
+_Avoid_: editor state
+
 **Workspace**:
 The editor's panels and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
 

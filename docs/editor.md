@@ -92,7 +92,10 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
-├─ editor_shell     implements Shell; owns the context, the viewport and the workspace; menus, status bar, scene
+├─ editor_shell     implements Shell; owns the session, the viewport and the workspace; menus, bars and popups
+├─ session          EditorSession: the context, the open scene's saves, autosaves and recovery, play, hot reload,
+│                   the recent scenes and the preferences, without ImGui; saveAssetFile and createAssetFile, the
+│                   editor's writes of asset files
 ├─ workspace        the panels and where they sit: dockspace, column and rail, drawer and pins, full viewport
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
@@ -563,9 +566,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
   Cancel. Reload keeps the scene as it is when the file is no longer a scene file. `SceneDocument` (editor core) is
-  the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, performs the
-  engine calls it asks for once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
-  `EditorShell::onStartup`) ([#393]).
+  the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, and its
+  editor session (`EditorSession`) performs the engine calls the document asks for once the panels are drawn, and opens
+  the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to
+  `EditorSession::start`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
   skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to

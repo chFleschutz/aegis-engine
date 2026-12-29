@@ -23,7 +23,8 @@ class StatisticsCheck; // :statistics
 export namespace aegis::editor
 {
 /// @brief The editor flavor's shell: the world stays in edit mode (no scripts run), and the editor's panels
-///        read and edit it at the frame's safe point. Play runs a copy of it in a world of its own (the play world),
+///        read and edit it at the frame's safe point. The shell is the UI: the menus, bars, popups and panels around
+///        its EditorSession, which holds what is edited and played and does the saves, play and hot reload. Play runs a copy of it in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
 ///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
