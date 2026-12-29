@@ -8,7 +8,8 @@ import :error;
 namespace aegis::editor
 {
 // The text of `file`, unchanged; nothing for a file that does not exist, which is no error: its reader starts from
-// the defaults.
+// the defaults. FileFailed "cannot open '<file>'" for one that exists and cannot be opened, or cannot be read to its
+// end.
 [[nodiscard]] auto readSettingsText(const std::filesystem::path& file) -> std::expected<std::optional<std::string>, Error>;
 
 // Writes `text` and a line end to `file`, creating its folder first. In place: a failed write can leave a part of

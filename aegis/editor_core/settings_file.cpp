@@ -11,7 +11,8 @@ auto readSettingsText(const std::filesystem::path& file) -> std::expected<std::o
     if (!std::filesystem::exists(file, error))
         return std::nullopt;
 
-    // The text names the path as it was given, where core's has it with '/'
+    // One text for a failed open and a failed read (these loads never had a "cannot read"), with the path as it was
+    // given, where core's has it with '/'
     auto text = core::readText(file);
     if (!text)
         return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
