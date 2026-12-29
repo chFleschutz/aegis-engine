@@ -28,7 +28,7 @@ export namespace aegis::editor
 class EditorSession
 {
 public:
-    /// @brief What play and the scene actions tell the viewport and the workspace.
+    /// @brief What play and the scene actions tell the viewport and the workspace. All four must be set.
     struct Hooks
     {
         std::function<void()> playStarted;  ///< At the end of a startPlay that started a play session
@@ -58,7 +58,6 @@ public:
     [[nodiscard]] auto context() const -> const EditorContext& { return m_context; }
     /// @brief The open scene's document: what waits on a prompt, and the recovery it offers.
     [[nodiscard]] auto document() -> SceneDocument& { return m_document; }
-    [[nodiscard]] auto document() const -> const SceneDocument& { return m_document; }
 
     /// @brief The editing session's part of onStartup: gives the context the game's types, the asset library's hooks
     ///        and the engine's world, names 'startupScene' (the scene file Engine::start loaded; none is a new scene) as

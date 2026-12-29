@@ -344,7 +344,7 @@ void EditorShell::reply(ShellReply& reply) const
         reply.capture = { .keyboard = m_actions.chordHeld() };
         reply.gameCursor = m_viewport.viewCursor();
     }
-    else if (m_session.context().playing())
+    else if (m_session.playing())
         reply.capture = { .keyboard = true, .mouse = true };
     else
     {
@@ -353,7 +353,7 @@ void EditorShell::reply(ShellReply& reply) const
     }
 
     // In play the visible canvases, the default
-    if (!m_session.context().playing())
+    if (!m_session.playing())
     {
         if (m_viewport.uiMode())
             reply.shownCanvases = { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_session.context()) };
@@ -425,7 +425,7 @@ void EditorShell::drawUi(FrameContext& frame)
     updateStyle();
     ImGuizmo::BeginFrame();
 
-    const int tint = m_session.context().playing() ? pushPlayTint() : 0;
+    const int tint = m_session.playing() ? pushPlayTint() : 0;
     beginMainWindow();
     // --editor-fold: on the first frame, once ImGui read the layout file, which keeps the folded state too
     if (std::exchange(m_foldOnFirstFrame, false))

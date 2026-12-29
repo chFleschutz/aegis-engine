@@ -72,6 +72,7 @@ auto createAssetFile(AssetLibrary& library, std::string_view path, std::string_v
 EditorSession::EditorSession(Hooks hooks) :
     m_hooks{ std::move(hooks) }
 {
+    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && "EditorSession needs all four hooks");
     // The console sees every message from here on, and the log still writes to stderr.
     m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
 }
@@ -650,15 +651,19 @@ auto EditorSession::sceneName() const -> std::string
 
 auto EditorSession::recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>
 {
-    if (m_recent.prune([&database](std::string_view path) { return findProjectScene(database, path).has_value(); }))
-        saveRecentScenes();
+    // One lookup per path: prune asks about each path once, in the list's order (std::erase_if), and the paths it keeps
+    // are the result
     std::vector<RecentScene> scenes;
     scenes.reserve(m_recent.paths.size());
-    for (const auto& path : m_recent.paths)
-    {
-        if (const auto scene = findProjectScene(database, path))
-            scenes.push_back({ .path = path, .scene = *scene });
-    }
+    const bool pruned = m_recent.prune([&database, &scenes](std::string_view path) {
+        const auto scene = findProjectScene(database, path);
+        if (scene)
+            scenes.push_back({ .path = std::string{ path }, .scene = *scene });
+        return scene.has_value();
+    });
+    assert(std::ranges::equal(scenes, m_recent.paths, {}, &RecentScene::path) && "RecentScenes::prune asks in the list's order");
+    if (pruned)
+        saveRecentScenes();
     return scenes;
 }
 

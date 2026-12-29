@@ -1,6 +1,5 @@
 export module aegis.editor:editor_shell;
 import std;
-import aegis.core;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
