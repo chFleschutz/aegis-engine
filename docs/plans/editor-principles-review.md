@@ -231,6 +231,9 @@ sections get long. **Size:** S.
 **Change:** move the value widgets (axis strips, sRGB color, angle, rotation, asset slot) from `inspector_panel.cpp`
 into the `ui/widgets` partition `editor.md` planned, once a second panel needs them (native material files [#141],
 project settings), and use them in Preferences. **Size:** S.
+*Since then:* done for the value widgets. They are the property grid of the `:widgets` partition (`drawPropertyGrid`,
+`drawPropertyValue`, `aegis/editor/widgets.cppm`) in a file of its own, `aegis/editor/property_grid.cpp`, and the
+Material, Skeleton and Renderer panels draw with it. Preferences still uses plain ImGui widgets.
 
 ### UX-16: Idle throttling
 **Change:** the shell tells the engine when it is idle (not playing, no input for about half a second, no drag), and
