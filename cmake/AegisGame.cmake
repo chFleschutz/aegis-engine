@@ -222,11 +222,7 @@ function(_aegis_ship_game name project)
     # GUI subsystem, with main() still the entry point
     if(WIN32)
         set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE ON)
-        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-            target_link_options(${name} PRIVATE /ENTRY:mainCRTStartup)
-        else()
-            target_link_options(${name} PRIVATE -Wl,/ENTRY:mainCRTStartup)
-        endif()
+        target_link_options(${name} PRIVATE -Wl,/ENTRY:mainCRTStartup)
     endif()
 
     # aegis/assets/import/CMakeLists.txt names the decoders; it is configured before any game
@@ -272,12 +268,8 @@ endfunction()
 # Linux, which the stripped <name> names in its .gnu_debuglink.
 function(_aegis_split_symbols name)
     if(WIN32)
-        # /DEBUG turns off lld-link's and link.exe's default /OPT:REF and /OPT:ICF, which Release links with
-        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-            target_link_options(${name} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
-        else()
-            target_link_options(${name} PRIVATE -Wl,/DEBUG:FULL -Wl,/OPT:REF -Wl,/OPT:ICF)
-        endif()
+        # /DEBUG turns off lld-link's default /OPT:REF and /OPT:ICF, which Release links with
+        target_link_options(${name} PRIVATE -Wl,/DEBUG:FULL -Wl,/OPT:REF -Wl,/OPT:ICF)
     else()
         if(NOT CMAKE_OBJCOPY)
             message(
@@ -391,13 +383,11 @@ function(aegis_add_game name)
         target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
         target_link_options(${target} PRIVATE ${utf8_options})
         set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES ON)
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-            target_compile_options(
-                ${target}
-                PRIVATE
-                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-reserved-module-identifier;-Wno-include-angled-in-module-purview>"
-            )
-        endif()
+        target_compile_options(
+            ${target}
+            PRIVATE
+                "$<$<COMPILE_LANGUAGE:CXX>:-Wno-reserved-module-identifier;-Wno-include-angled-in-module-purview>"
+        )
     endforeach()
     # The launcher passes the importers to the development store, which a shipped game doesn't open
     set(developed ${name}-Editor ${name}-Cook)

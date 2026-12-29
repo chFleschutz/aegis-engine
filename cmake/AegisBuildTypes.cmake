@@ -10,11 +10,24 @@
 #                tree and, on Windows, no console or Visual C++ Redistributable. Single-config
 #                generators only: aegis_add_game picks its links with if(), since aegis_forbid_links skips generator
 #                expressions, so a multi-config generator's CMAKE_CONFIGURATION_TYPES leave it out.
-# Included right after project(): the flags need the compiler, and the MSVC runtime and debug-info
-# defaults must be set before any target exists. A project that builds the engine as a subproject includes it
-# right after its own project(), so all of it holds for its own targets too (games/README.md, "Shipping a game");
-# the engine's include is then a no-op.
+# Included right after project(): the flags need the compiler, and the runtime and debug-info defaults
+# (CMAKE_MSVC_*, which Clang on Windows follows) must be set before any target exists. A project that builds the
+# engine as a subproject includes it right after its own project(), so all of it holds for its own targets too
+# (games/README.md, "Shipping a game"); the engine's include is then a no-op.
 include_guard(GLOBAL)
+
+# Clang with its GNU-style driver is the only compiler (docs/adr/0021-clang-is-the-compiler.md): the flags below and
+# aegis_add_game's are written for its command line, which cl and clang-cl don't take.
+if(
+    NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+    OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
+)
+    message(
+        FATAL_ERROR
+        "The C++ compiler is ${CMAKE_CXX_COMPILER_ID} (${CMAKE_CXX_COMPILER}), but aegis builds only with Clang's "
+        "clang++ driver: use a *-clang-* preset or set CMAKE_CXX_COMPILER=clang++"
+    )
+endif()
 
 set(AEGIS_BUILD_TYPES Debug Development Release Shipping)
 
@@ -34,39 +47,29 @@ else()
     endif()
 endif()
 
-# Development compile flags. Debug info comes from CMAKE_MSVC_DEBUG_INFORMATION_FORMAT on Windows
-# (both compilers), from -g elsewhere.
+# Development compile flags. Debug info comes from CMAKE_MSVC_DEBUG_INFORMATION_FORMAT on Windows,
+# from -g elsewhere.
 foreach(lang C CXX)
-    if(CMAKE_${lang}_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-        # Not Debug's /Od /Ob0 /RTC1: the runtime checks don't combine with optimisation.
-        set(CMAKE_${lang}_FLAGS_DEVELOPMENT "/O2 /Ob1")
-    elseif(WIN32)
+    if(WIN32)
         set(CMAKE_${lang}_FLAGS_DEVELOPMENT "-O1")
     else()
         set(CMAKE_${lang}_FLAGS_DEVELOPMENT "-O1 -g")
     endif()
 endforeach()
 
-# Link like Debug (MSVC: /debug /INCREMENTAL).
+# Link like Debug.
 foreach(kind EXE SHARED MODULE STATIC)
     set(CMAKE_${kind}_LINKER_FLAGS_DEVELOPMENT "${CMAKE_${kind}_LINKER_FLAGS_DEBUG}")
 endforeach()
 
-# Development keeps Debug's runtime (_DEBUG, msvcrtd) and debug info, in the format CMake's default
-# picks (a program database with MSVC; Clang's GNU-style driver supports only Embedded). The
-# defaults name only Debug and RelWithDebInfo. Shipping links the runtime statically (libcmt), so a
-# shipped game needs no Visual C++ Redistributable (_aegis_ship_game checks its imports); every
-# library is built from source with these flags.
+# Development keeps Debug's runtime (_DEBUG, msvcrtd) and debug info, in the one format Clang's
+# GNU-style driver supports (Embedded). CMake's defaults name only Debug and RelWithDebInfo. Shipping
+# links the runtime statically (libcmt), so a shipped game needs no Visual C++ Redistributable
+# (_aegis_ship_game checks its imports); every library is built from source with these flags.
 set(CMAKE_MSVC_RUNTIME_LIBRARY
     "MultiThreaded$<$<CONFIG:Debug,Development>:Debug>$<$<NOT:$<CONFIG:Shipping>>:DLL>"
 )
-if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
-        "$<$<CONFIG:Debug,Development,Shipping>:ProgramDatabase>"
-    )
-else()
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Development,Shipping>:Embedded>")
-endif()
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Development,Shipping>:Embedded>")
 
 # Imported targets with per-config files: Development links their Debug ones, matching the runtime.
 set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT Debug Release)
@@ -84,7 +87,7 @@ endforeach()
 foreach(kind EXE SHARED MODULE STATIC)
     set(CMAKE_${kind}_LINKER_FLAGS_SHIPPING "${CMAKE_${kind}_LINKER_FLAGS_RELEASE}")
 endforeach()
-if(WIN32 AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+if(WIN32)
     foreach(kind EXE SHARED MODULE)
         string(APPEND CMAKE_${kind}_LINKER_FLAGS_SHIPPING " -Wl,/DEBUG:NONE")
     endforeach()
@@ -95,10 +98,8 @@ add_compile_definitions($<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
 # UTF-8 is the code page of every Windows executable, through a manifest the linker embeds. Without it
 # std::filesystem::path::string() gives text in the system's ANSI code page and throws for a character it lacks, and
 # std::getenv and main's arguments lose such characters. Windows before 10 1903 ignores the manifest.
-# aegis_add_game reads the property, for a project that adds the engine without this include. Clang's GNU-style driver
-# only: with cl, CMake's own manifest step rejects these options in an incremental link, so windows-msvc-*, which
-# doesn't build yet, needs the manifest as a source of each executable (tests/paths/path_text.test.cpp fails until then).
-if(WIN32 AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+# aegis_add_game reads the property, for a project that adds the engine without this include.
+if(WIN32)
     set(aegis_utf8_link_options
         "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_LIST_DIR}/AegisUtf8.manifest>"
     )
