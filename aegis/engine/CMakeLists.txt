@@ -61,6 +61,7 @@ target_sources(
         player_settings.cpp
         presentation.cpp
         project_file.cpp
+        save_folder.cpp
         scene_defaults.cpp
         scene_description.cpp
         ui_canvas.cpp
@@ -77,6 +78,7 @@ target_sources(
                 input_router.cppm
                 player_settings.cppm
                 project_file.cppm
+                save_folder.cppm
                 scene_defaults.cppm
                 scene_description.cppm
                 ui_canvas.cppm

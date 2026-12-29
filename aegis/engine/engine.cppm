@@ -993,8 +993,6 @@ private:
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);
-    /// @brief The file of the save slot 'slot' (checked) in the save folder (AppDesc::saveFolder).
-    [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
     /// @brief Fills the game state's player data from its files, resolving the assets it references. A type without a file
     ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
     ///        that file stays until the next save replaces it.

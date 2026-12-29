@@ -21,6 +21,7 @@ import :device_files;
 import :frame_limiter;
 import :frame_timer;
 import :input_router;
+import :save_folder;
 
 namespace aegis
 {
@@ -117,52 +118,6 @@ auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> s
     if (!model && entry->type != serialize::Scene::assetType)
         return std::unexpected{ std::format("{} ('{}') is not a scene or model file", scene, entry->path) };
     return {};
-}
-
-// Writes what a file writer of aegis.serialize gave to 'file' in the save folder, which it creates if needed; or why it
-// can't, with the file as it was
-auto writeSaveFile(const std::filesystem::path& file, const std::expected<std::string, serialize::Error>& text) -> std::expected<void, std::string>
-{
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    if (error)
-        return std::unexpected{ std::format("cannot create '{}': {}", file.parent_path().string(), error.message()) };
-    if (auto written = serialize::writeFileAtomically(file, text); !written)
-        return std::unexpected{ serialize::describe(written.error()) };
-    return {};
-}
-
-auto playerDataFile(const std::filesystem::path& folder, std::string_view name) -> std::filesystem::path
-{
-    return folder / std::format("{}.json", name);
-}
-
-auto inputBindingsFile(const std::filesystem::path& folder) -> std::filesystem::path
-{
-    return folder / std::format("{}.json", scripting::inputBindingsFileName);
-}
-
-// Something that can't be looked at counts: reading it says why
-auto fileExists(const std::filesystem::path& file) -> bool
-{
-    std::error_code error;
-    return std::filesystem::status(file, error).type() != std::filesystem::file_type::not_found;
-}
-
-// The file in 'folder' the player data 'type' is read from: the one of its name, else of an earlier name; none if the
-// player has none
-auto findPlayerDataFile(const std::filesystem::path& folder, const reflect::TypeInfo& type) -> std::optional<std::filesystem::path>
-{
-    if (auto file = playerDataFile(folder, type.name); fileExists(file))
-        return file;
-    for (const auto& alias : type.aliases)
-    {
-        if (!scripting::checkPlayerDataName(alias))
-            continue; // Never named a file of player data
-        if (auto file = playerDataFile(folder, alias); fileExists(file))
-            return file;
-    }
-    return std::nullopt;
 }
 
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
@@ -427,22 +382,13 @@ auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expec
     return {};
 }
 
-auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
-{
-    if (auto checked = scripting::checkSlotName(slot); !checked)
-        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
-    if (m_desc.saveFolder.empty())
-        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No save folder for the save game '{}'", slot)) };
-    return m_desc.saveFolder / std::format("{}.save", slot);
-}
-
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
 {
     assert(m_worlds.contains(world) && "Engine::saveGame: not one of the engine's worlds");
     const auto failed = [slot](std::string why) {
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to save the game to slot '{}': {}", slot, why)) };
     };
-    auto file = saveGameFile(slot);
+    auto file = saveGameFile(m_desc.saveFolder, slot);
     if (!file)
         return std::unexpected{ std::move(file.error()) };
     auto saveGame = serialize::snapshot(world, m_types);
@@ -459,7 +405,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     const auto failed = [slot](std::string why) {
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to load the game from slot '{}': {}", slot, why)) };
     };
-    auto file = saveGameFile(slot);
+    auto file = saveGameFile(m_desc.saveFolder, slot);
     if (!file)
         return std::unexpected{ std::move(file.error()) };
     // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
