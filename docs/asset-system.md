@@ -694,7 +694,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   one step builds its job with `stagedJob` (`aegis/asset_library/staged_loader.cppm`) from a `StagedLoad`: `source`
   copies what the job reads out of the store on the main thread, `prepare` does the CPU work on that copy, `request`
   names what the upload waits for, and `upload` gets the entry, found again by ID. A texture file, an audio clip, a
-  material file and a model's CPU parts (`CollisionMesh`, `Skeleton`, `AnimationClip`) load that way; a model and an
+  material file, a font and a model's CPU parts (`CollisionMesh`, `Skeleton`, `AnimationClip`) load that way; a model and an
   environment, whose uploads run in stages, and a scene, which has no CPU work, build their jobs by hand.
 - **Loader errors:** every step of a loader returns an `AssetLibraryError` (`Loaded<T>`, `AssetJob::run`,
   `AssetLoader::load`, `prepare` and `update`): `makeError(code, cause, "<context>")` with the cause it got from the

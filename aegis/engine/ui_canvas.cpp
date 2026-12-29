@@ -32,6 +32,13 @@ auto makeFont(const assets::AssetStore& store, const assets::AssetEntry& entry) 
     return *std::move(font);
 }
 
+// The path of the file 'id' for a message; empty for an ID the store does not have
+auto pathOf(const AssetLibrary& assets, assets::AssetId id) -> std::string
+{
+    const auto* entry = assets.store().find(id);
+    return entry ? entry->path : std::string{};
+}
+
 // Requests the fonts and textures 'states' name by an ID without a slot
 void requestStateAssets(AssetLibrary& assets, ui::ThemeStates& states)
 {
@@ -215,7 +222,7 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
                 return std::unexpected{ std::move(text.error()) };
             auto document = serialize::parseUiDocument(*text, types);
             if (!document)
-                return makeError(AssetLibraryErrorCode::ReadFailed, document.error(), std::format("cannot read UI document {}", id));
+                return makeError(AssetLibraryErrorCode::ReadFailed, document.error(), std::format("cannot read UI document {} ('{}')", id, pathOf(assets, id)));
             return std::make_shared<serialize::UiDocument>(std::move(*document));
         },
     });
@@ -229,7 +236,7 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
                 return std::unexpected{ std::move(text.error()) };
             auto file = serialize::parseTheme(*text);
             if (!file)
-                return makeError(AssetLibraryErrorCode::ReadFailed, file.error(), std::format("cannot read theme {}", id));
+                return makeError(AssetLibraryErrorCode::ReadFailed, file.error(), std::format("cannot read theme {} ('{}')", id, pathOf(assets, id)));
             auto theme = std::make_shared<ui::Theme>(std::move(file->theme));
             requestThemeAssets(assets, *theme);
             return theme;
@@ -241,26 +248,18 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
     return assets.registerLoader<ui::Font>({
         // Rendering a font's glyphs takes long (all of Latin-1 into the atlas): a request does it on a worker, a load
         // on the calling thread
-        .prepare = [&assets](assets::AssetId id) -> std::expected<AssetJob<ui::Font>, AssetLibraryError> {
-            const auto* entry = assets.store().find(id);
-            if (!entry)
-                return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
-            return AssetJob<ui::Font>{
-                .run = [&store = assets.store(), id, entry = *entry]() -> std::expected<AssetUpload<ui::Font>, AssetLibraryError> {
-                    auto font = makeFont(store, entry);
-                    if (!font)
-                        return std::unexpected{ std::move(font.error()) };
-                    return AssetUpload<ui::Font>{
-                        // The database may have changed since the request
-                        .upload = [&store, id, font = std::move(*font)]() -> Loaded<ui::Font> {
-                            if (!store.find(id))
-                                return makeError(AssetLibraryErrorCode::NotFound, std::format("cannot read font {}: it left the asset database while it loaded", id));
-                            return font;
-                        },
-                    };
-                },
-            };
-        },
+        .prepare = [&assets](assets::AssetId id) { return stagedJob(assets.store(), id,
+                                                       StagedLoad<ui::Font, assets::AssetEntry, std::shared_ptr<ui::Font>>{
+                                                           .source = [&assets](assets::AssetId file) -> std::expected<assets::AssetEntry, AssetLibraryError> {
+                                                               const auto* entry = assets.store().find(file);
+                                                               if (!entry)
+                                                                   return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", file));
+                                                               return *entry;
+                                                           },
+                                                           .prepare = [&store = assets.store()](const assets::AssetEntry& entry) { return makeFont(store, entry); },
+                                                           // A pass-through: makeFont made the font
+                                                           .upload = [](const assets::AssetEntry&, std::shared_ptr<ui::Font>& font) -> Loaded<ui::Font> { return font; },
+                                                       }); },
         // Text in a broken font shows in Inter
         .fallback = [&assets](assets::AssetId id) -> std::shared_ptr<ui::Font> {
             return id != assets::engine::defaultFont ? assets.load<ui::Font>(assets::engine::defaultFont).shared() : nullptr;
