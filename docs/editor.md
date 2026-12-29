@@ -555,7 +555,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
   window ask about unsaved changes (`Shell::canClose`, R12). There are no native file dialogs. A save
-  writes `.<name>.tmp` next to the scene and renames it over the scene, so a failed save leaves the
+  writes a temporary dot-file next to the scene and renames it over the scene, so a failed save leaves the
   last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
