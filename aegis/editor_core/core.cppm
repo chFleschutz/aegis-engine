@@ -51,6 +51,10 @@
 //   :autosave       The autosaves of the edited scenes: their files, which one to offer, and the recovery bar's text.
 //   :scene_document SceneDocument: the current scene file, its unsaved changes, the action waiting for them, autosave
 //                   timing and recovery.
+//
+// Implementation partitions, aegis.editor.core's own and not exported:
+//   :settings_file  readSettingsText and writeSettingsText: the file around the JSON of the preferences, the recent
+//                   scenes and the recent picks.
 export module aegis.editor.core;
 
 export import :asset_browser;

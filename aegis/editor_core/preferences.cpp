@@ -6,6 +6,7 @@ module;
 
 module aegis.editor.core;
 import std;
+import :settings_file;
 
 namespace aegis::editor
 {
@@ -102,18 +103,15 @@ auto preferencesPath() -> std::filesystem::path
 
 auto loadPreferences(const std::filesystem::path& file) -> std::expected<EditorPreferences, Error>
 {
-    std::error_code error;
-    if (!std::filesystem::exists(file, error))
+    const auto text = readSettingsText(file);
+    if (!text)
+        return std::unexpected{ text.error() };
+    if (!*text)
         return EditorPreferences{};
 
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-
     EditorPreferences preferences;
-    if (const auto parsed = glz::read<readOptions>(preferences, text); parsed)
-        return makeError(ErrorCode::JsonFailed, std::format("'{}': {}", file.string(), glz::format_error(parsed, text)));
+    if (const auto parsed = glz::read<readOptions>(preferences, **text); parsed)
+        return makeError(ErrorCode::JsonFailed, std::format("'{}': {}", file.string(), glz::format_error(parsed, **text)));
     preferences.clamp();
     return preferences;
 }
@@ -123,16 +121,6 @@ auto savePreferences(const EditorPreferences& preferences, const std::filesystem
     std::string text;
     if (const auto written = glz::write<writeOptions>(preferences, text); written)
         return makeError(ErrorCode::JsonFailed, std::format("cannot serialize the preferences: {}", glz::format_error(written, text)));
-
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    if (error)
-        return makeError(ErrorCode::FileFailed, std::format("cannot create '{}': {}", file.parent_path().string(), error.message()));
-
-    std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
-    stream << text << '\n';
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot write '{}'", file.string()));
-    return {};
+    return writeSettingsText(file, text);
 }
 }
