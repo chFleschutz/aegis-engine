@@ -89,15 +89,9 @@ auto createLibrary(rhi::Device& device, const reflect::TypeRegistry& types, core
 auto Harness::verifyAssets() -> std::expected<void, std::string>
 {
     constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
-    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
-    if (!content)
-        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
-    auto templates = loadEngineTemplates(**content, paths::shaders());
-    if (!templates)
-        return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
-    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
+    auto defaults = createDefaultAssets(*m_device);
     if (!defaults)
-        return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
+        return std::unexpected{ defaults.error() };
     if (auto result = flushAndWait(); !result)
         return result;
 

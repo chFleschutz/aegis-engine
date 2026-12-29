@@ -1,19 +1,37 @@
 // The device checks' loaders by path: a model, a texture and an environment file read straight from disk, without an
 // asset library or a store. They decode here and upload through what the runtime keeps (Loader::upload,
-// Texture::create, render_passes::Ibl), so the runtime libraries need no decoder.
+// Texture::create, render_passes::Ibl), so the runtime libraries need no decoder. And createDefaultAssets, the default
+// assets of a check that draws without an engine, from the engine content's material templates.
 module aegis.test;
 
 import std;
+import aegis.asset_library;
+import aegis.asset_library.gpu;
 import aegis.assets;
 import aegis.assets.importers;
 import aegis.assets.store;
 import aegis.core;
+import aegis.paths;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.rhi;
 
 namespace aegis::test
 {
+auto createDefaultAssets(rhi::Device& device) -> std::expected<assets::DefaultAssets, std::string>
+{
+    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
+    if (!content)
+        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
+    auto templates = loadEngineTemplates(**content, paths::shaders());
+    if (!templates)
+        return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
+    auto defaults = assets::DefaultAssets::create(device, *templates);
+    if (!defaults)
+        return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
+    return std::move(*defaults);
+}
+
 auto loadTextureFile(rhi::Device& device, const std::filesystem::path& path, bool srgb)
     -> std::expected<std::shared_ptr<assets::Texture>, assets::Error>
 {

@@ -1,8 +1,6 @@
 module aegis.test;
 
 import std;
-import aegis.asset_library;
-import aegis.asset_library.gpu;
 import aegis.assets;
 import aegis.math;
 import aegis.paths;
@@ -51,15 +49,9 @@ auto Harness::verifyHighlights() -> std::expected<void, std::string>
     constexpr float maxHalfFloat{ 65504.0f };
     constexpr math::Float3 position{ 0.0f, -1.5f, 0.0f }; // 1 m from the cube's front face, which fills most of the view
 
-    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
-    if (!content)
-        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
-    auto templates = loadEngineTemplates(**content, paths::shaders());
-    if (!templates)
-        return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
-    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
+    auto defaults = createDefaultAssets(*m_device);
     if (!defaults)
-        return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
+        return std::unexpected{ defaults.error() };
     auto cube = loadModel({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
