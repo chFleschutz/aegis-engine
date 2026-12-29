@@ -47,6 +47,7 @@ aegis_add_test(
         aegis-rhi-types
         aegis-scripting
         aegis-serialize
+        aegis-test-support
         aegis-ui
         aegis-world
 )

@@ -2,6 +2,7 @@
 
 import std;
 import aegis.editor.core;
+import test_support;
 
 namespace
 {
@@ -9,24 +10,12 @@ using aegis::editor::RecentScenes;
 using Paths = std::vector<std::string>;
 
 // A fresh folder under the temp directory, removed afterwards.
-class TempFolder
+struct TempFolder : test_support::TempFolder
 {
-public:
     TempFolder() :
-        m_path{ std::filesystem::temp_directory_path() / std::format("aegis-recent-{}", std::chrono::steady_clock::now().time_since_epoch().count()) }
+        test_support::TempFolder{ "aegis-recent" }
     {
-        std::filesystem::create_directories(m_path);
     }
-    ~TempFolder()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(m_path, error);
-    }
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
 };
 
 void write(const std::filesystem::path& file, std::string_view text)

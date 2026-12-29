@@ -2,6 +2,7 @@
 
 import std;
 import aegis.serialize;
+import test_support;
 
 namespace
 {
@@ -9,26 +10,12 @@ using aegis::serialize::ErrorCode;
 using aegis::serialize::writeFileAtomically;
 
 // A fresh folder under the temp directory, removed afterwards.
-class TempFolder
+struct TempFolder : test_support::TempFolder
 {
-public:
     TempFolder() :
-        m_path{ std::filesystem::temp_directory_path() / std::format("aegis-atomic-{}", std::chrono::steady_clock::now().time_since_epoch().count()) }
+        test_support::TempFolder{ "aegis-atomic" }
     {
-        std::filesystem::create_directories(m_path);
     }
-    TempFolder(const TempFolder&) = delete;
-    auto operator=(const TempFolder&) -> TempFolder& = delete;
-    ~TempFolder()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(m_path, ignored);
-    }
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
 };
 
 auto read(const std::filesystem::path& file) -> std::string

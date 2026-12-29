@@ -7,6 +7,7 @@ import aegis.editor.core;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -20,26 +21,12 @@ using Clock = std::filesystem::file_time_type::clock;
 using namespace std::chrono_literals;
 
 // A fresh folder under the temp directory, removed afterwards.
-class TempFolder
+struct TempFolder : test_support::TempFolder
 {
-public:
     TempFolder() :
-        m_path{ std::filesystem::temp_directory_path() / std::format("aegis-autosave-{}", std::chrono::steady_clock::now().time_since_epoch().count()) }
+        test_support::TempFolder{ "aegis-autosave" }
     {
-        std::filesystem::create_directories(m_path);
     }
-    TempFolder(const TempFolder&) = delete;
-    auto operator=(const TempFolder&) -> TempFolder& = delete;
-    ~TempFolder()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(m_path, error);
-    }
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
 };
 
 // Writes 'file' and sets its time to 'written'.

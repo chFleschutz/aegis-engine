@@ -2,6 +2,7 @@
 
 import std;
 import aegis.core;
+import test_support;
 
 namespace
 {
@@ -10,27 +11,12 @@ using aegis::core::readText;
 using aegis::core::writeFileAtomically;
 
 // A fresh folder under the temp directory, removed afterwards.
-class TempFolder
+struct TempFolder : test_support::TempFolder
 {
-public:
-    TempFolder()
+    TempFolder() :
+        test_support::TempFolder{ "aegis-core-file" }
     {
-        static std::atomic<int> counter{ 0 };
-        m_path = std::filesystem::temp_directory_path() / std::format("aegis-core-file-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(), counter++);
-        std::filesystem::create_directories(m_path);
     }
-    TempFolder(const TempFolder&) = delete;
-    auto operator=(const TempFolder&) -> TempFolder& = delete;
-    ~TempFolder()
-    {
-        std::error_code ignored;
-        std::filesystem::remove_all(m_path, ignored);
-    }
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
 };
 
 auto write(const std::filesystem::path& file, std::string_view text) -> void

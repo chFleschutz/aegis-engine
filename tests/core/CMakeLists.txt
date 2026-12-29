@@ -11,5 +11,5 @@ aegis_add_test(
         profiler.test.cpp
         text.test.cpp
         thread_check.test.cpp
-    LIBS aegis-core
+    LIBS aegis-core aegis-test-support
 )

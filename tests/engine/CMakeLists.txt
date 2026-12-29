@@ -29,6 +29,7 @@ aegis_add_test(
         aegis-rhi
         aegis-scripting
         aegis-serialize
+        aegis-test-support
         aegis-ui
         aegis-ui-render # The canvas passes' source and atlases
         aegis-world

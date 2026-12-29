@@ -6,6 +6,7 @@ import aegis.platform;
 import aegis.project_file;
 import aegis.reflect;
 import aegis.serialize;
+import test_support;
 
 namespace
 {
@@ -55,29 +56,18 @@ auto projectMap() -> InputMap
     return map;
 }
 
-class TempFolder
+// A fresh folder under the temp directory, removed afterwards, and its project file.
+struct TempFolder : test_support::TempFolder
 {
-public:
-    TempFolder()
+    TempFolder() :
+        test_support::TempFolder{ "aegis-project-test" }
     {
-        static int counter = 0;
-        path = std::filesystem::temp_directory_path() / std::format("aegis-project-test-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(), counter++);
-        std::filesystem::create_directories(path);
-    }
-    TempFolder(const TempFolder&) = delete;
-    auto operator=(const TempFolder&) -> TempFolder& = delete;
-    ~TempFolder()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path, error);
     }
 
     auto write(std::string_view text) const -> void
     {
-        std::ofstream{ path / PROJECT_FILE_NAME, std::ios::binary } << text;
+        std::ofstream{ path() / PROJECT_FILE_NAME, std::ios::binary } << text;
     }
-
-    std::filesystem::path path;
 };
 }
 
@@ -451,7 +441,7 @@ TEST_SUITE("engine::loadProjectFile")
     TEST_CASE("a folder without a project file has the default settings")
     {
         const TempFolder folder;
-        const auto file = loadProjectFile(folder.path);
+        const auto file = loadProjectFile(folder.path());
         REQUIRE(file.has_value());
         CHECK(file->input.empty());
         CHECK(file->physics.count() == 1);
@@ -462,7 +452,7 @@ TEST_SUITE("engine::loadProjectFile")
     {
         const TempFolder folder;
         folder.write(FULL_FILE);
-        const auto file = loadProjectFile(folder.path);
+        const auto file = loadProjectFile(folder.path());
         REQUIRE(file.has_value());
         CHECK(file->input.action("Jump") != nullptr);
     }
@@ -471,7 +461,7 @@ TEST_SUITE("engine::loadProjectFile")
     {
         const TempFolder folder;
         folder.write("{\n  \"input\": 3\n}");
-        const auto file = loadProjectFile(folder.path);
+        const auto file = loadProjectFile(folder.path());
         REQUIRE_FALSE(file.has_value());
         CHECK(file.error().contains("project.aegis"));
         CHECK(file.error().contains("line 2"));
@@ -480,10 +470,10 @@ TEST_SUITE("engine::loadProjectFile")
     TEST_CASE("names a project file that cannot be opened by its path as it was given")
     {
         const TempFolder folder;
-        const auto path = folder.path / PROJECT_FILE_NAME;
+        const auto path = folder.path() / PROJECT_FILE_NAME;
         std::filesystem::create_directory(path); // A folder where the file should be: it exists and is no file to open
 
-        const auto file = loadProjectFile(folder.path);
+        const auto file = loadProjectFile(folder.path());
         REQUIRE_FALSE(file.has_value());
         CHECK(file.error() == std::format("'{}': cannot open it", path.string()));
     }
