@@ -6,6 +6,7 @@ aegis_add_test(
         frame_clock.test.cpp
         job_system.test.cpp
         log.test.cpp
+        match.test.cpp
         profiler.test.cpp
         text.test.cpp
         thread_check.test.cpp

@@ -18,7 +18,12 @@ include_guard(GLOBAL)
 
 # Clang with its GNU-style driver is the only compiler (docs/adr/0021-clang-is-the-compiler.md): the flags below and
 # aegis_add_game's are written for its command line, which cl and clang-cl don't take.
-if(
+if(NOT CMAKE_CXX_COMPILER_LOADED)
+    message(
+        FATAL_ERROR
+        "AegisBuildTypes.cmake needs the C++ compiler: include it after a project() that enables CXX"
+    )
+elseif(
     NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
     OR NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU"
 )

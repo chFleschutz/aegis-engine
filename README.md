@@ -55,7 +55,7 @@ rendering, and an editor to build scenes with.
 The engine builds on **Windows** and **Linux**. Install:
 - [Vulkan SDK](https://vulkan.lunarg.com/) **1.4.363.0** exactly (see the note below)
 - [CMake](https://cmake.org/) **4.5** and [Ninja](https://ninja-build.org/). The build uses the C++23 `import std` module, which needs CMake 4.5
-- A C++23 compiler with C++20 modules support (e.g. clang 21)
+- [Clang](https://clang.llvm.org/) **22** (`clang++`), the only compiler the engine builds with ([ADR 0021](docs/adr/0021-clang-is-the-compiler.md)); on Linux with libstdc++ 15
 - **Linux only:** the GLFW build dependencies, e.g. on Ubuntu `sudo apt install libwayland-dev libxkbcommon-dev xorg-dev`
 
 > [!IMPORTANT]
