@@ -411,8 +411,8 @@ private:
 
 namespace aegis::test
 {
-// harness.cpp: Engine::create with what a game's launcher gives it: the development store (openProjectStore) and the
-// project file of desc.project (the sample project's for an empty one).
+// harness.cpp: Engine::create with what a game's launcher gives it (useDevelopmentProject): the development store and
+// the project file of desc.project (the sample project's for an empty one).
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
 // harness.cpp: the first entity of this name, or a null Entity
 auto findByName(world::Registry& registry, std::string_view name) -> world::Entity;

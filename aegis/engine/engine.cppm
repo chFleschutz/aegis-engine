@@ -156,6 +156,12 @@ inline constexpr int exitUsage{ 2 };
 ///         entry yet.
 [[nodiscard]] auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>;
 
+/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
+///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
+///        AppDesc::projectFile.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
+[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+
 /// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
 ///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (cookMain)
 ///        reads scene files with it on a machine without a GPU.
@@ -1116,12 +1122,6 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 
 /// @brief The layout of helpText: OVERVIEW, USAGE and 'options' in the order given, each description in one column.
 auto formatHelp(std::string_view overview, std::string_view usage, std::span<const OptionHelp> options) -> std::string;
-
-/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
-///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
-///        AppDesc::projectFile.
-/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
-auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
 
 /// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
 ///        AppDesc::assetStore, which ignores the folders it is given, and the pak's project file (its named blob
