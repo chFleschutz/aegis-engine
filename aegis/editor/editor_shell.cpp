@@ -465,7 +465,7 @@ void EditorShell::onFrame(FrameContext& frame)
     if (std::exchange(m_playAfterFirstFrame, false))
         m_clickPlay = true;
     // --editor-stop: once play has run that many frames, the next one clicks Stop
-    if (m_stopAfter && m_play.active() && ++m_playedFrames == *m_stopAfter)
+    if (m_stopAfter && playing() && ++m_playedFrames == *m_stopAfter)
         m_clickPlay = true;
     updateTitle();
 
@@ -479,7 +479,7 @@ void EditorShell::onFrame(FrameContext& frame)
 
 void EditorShell::onQuitRequested(FrameContext& frame, world::World& world)
 {
-    if (&world == m_playWorld)
+    if (&world == playWorld())
         stopPlay(frame);
 }
 
@@ -661,7 +661,7 @@ void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<cons
     if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
-        for (auto* world : { m_context.editWorld(), m_playWorld })
+        for (auto* world : { m_context.editWorld(), playWorld() })
         {
             if (world)
                 world->registry().invalidateStatic();
@@ -1229,20 +1229,40 @@ void EditorShell::drawFileChangedPrompt(FrameContext& frame)
 
 void EditorShell::updateWorlds(FrameContext& frame)
 {
-    if (!m_playWorld)
+    auto* play = playWorld();
+    if (!play)
     {
         frame.update(frame.world, world::UpdateMode::Edit); // Moved entities update and particle emitters preview; nothing else plays
         return;
     }
     // Paused, edits still show (as in the edit world), but nothing plays.
-    frame.update(*m_playWorld, m_play.shouldUpdate() ? world::UpdateMode::Play : world::UpdateMode::Edit);
-    frame.render(*m_playWorld);
+    frame.update(*play, m_play.shouldUpdate() ? world::UpdateMode::Play : world::UpdateMode::Edit);
+    frame.render(*play);
+}
+
+auto EditorShell::playWorld() const -> world::World*
+{
+    return m_context.playing() ? m_context.world() : nullptr;
+}
+
+void EditorShell::togglePause()
+{
+    if (m_play.state() == PlaySession::State::Paused)
+        m_play.play();
+    else
+        m_play.pause();
+}
+
+void EditorShell::stepPlay()
+{
+    m_play.step();
 }
 
 void EditorShell::startPlay(FrameContext& frame)
 {
     assert(!m_drawing && "Play creates a world while the panels draw: make its action deferred");
-    if (m_playWorld)
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+    if (m_context.playing())
         return;
     // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
     autosave(frame);
@@ -1260,27 +1280,29 @@ void EditorShell::startPlay(FrameContext& frame)
     m_viewport.endGizmoDrag(m_context); // An edit still being dragged ends here
     m_context.undoStack().seal();
     m_context.enterPlay(play);
-    m_playWorld = &play;
     m_playedFrames = 0;
     m_play.play();
     m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
     m_viewport.setGameView(true);
     m_workspace.play(m_context.preferences().fullViewportOnPlay);
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
 }
 
 void EditorShell::stopPlay(FrameContext& frame)
 {
     assert(!m_drawing && "Stop destroys a world while the panels draw: make its action deferred");
-    if (!m_playWorld)
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+    auto* play = playWorld();
+    if (!play)
         return;
     m_context.exitPlay();
-    frame.engine.destroyWorld(*m_playWorld);
-    m_playWorld = nullptr;
+    frame.engine.destroyWorld(*play);
     ++m_stops;
     m_play.stop();
     m_viewport.setGameView(false);
     frame.engine.restoreCursor(); // The game may have hidden it
     m_workspace.stop();
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
 }
 
 auto EditorShell::requestEditUi(FrameContext& frame) -> bool
@@ -1731,26 +1753,26 @@ void EditorShell::buildActions()
         .chord = chord(Key::P),
         .deferred = true,
         .whileTyping = true,
-        .run = [this](FrameContext& frame) { m_play.active() ? stopPlay(frame) : startPlay(frame); } });
+        .run = [this](FrameContext& frame) { playing() ? stopPlay(frame) : startPlay(frame); } });
     m_actions.add({ .id = "play.pause",
         .label = "Pause",
         .icon = theme::icons::pause,
         .chord = chord(Key::P, true, true),
         .whileTyping = true,
-        .enabled = [this] { return m_play.active(); },
-        .run = [this](FrameContext&) { m_play.state() == PlaySession::State::Paused ? m_play.play() : m_play.pause(); } });
+        .enabled = [this] { return playing(); },
+        .run = [this](FrameContext&) { togglePause(); } });
     m_actions.add({ .id = "play.step",
         .label = "Step",
         .icon = theme::icons::step,
         .chord = chord(Key::P, true, false, true),
-        .enabled = [this] { return m_play.state() == PlaySession::State::Paused; },
-        .run = [this](FrameContext&) { m_play.step(); } });
+        .enabled = [this] { return playState() == PlaySession::State::Paused; },
+        .run = [this](FrameContext&) { stepPlay(); } });
     m_actions.add({ .id = "play.release",
         .label = "Release Input",
         .icon = theme::icons::releaseInput,
         .chord = chord(Key::F1, false, true),
         .whileTyping = true,
-        .enabled = [this] { return m_play.active(); },
+        .enabled = [this] { return playing(); },
         .run = [this](FrameContext& frame) {
             m_viewport.releaseInput();
             frame.engine.restoreCursor(); } });
@@ -1832,7 +1854,7 @@ void EditorShell::drawMenuBar(FrameContext& frame)
 
     if (ImGui::BeginMenu("Play"))
     {
-        const auto state = m_play.state();
+        const auto state = playState();
         m_actions.menuItem("play.toggle", frame, state == PlaySession::State::Stopped ? "Play" : "Stop");
         m_actions.menuItem("play.pause", frame, state == PlaySession::State::Paused ? "Resume" : "Pause");
         m_actions.menuItem("play.step", frame);
@@ -1963,7 +1985,7 @@ void EditorShell::drawPlayControls(FrameContext& frame)
 {
     // The three buttons centered on the bar; the play state's label hangs off their right
     const auto& style = ImGui::GetStyle();
-    const char* toggle = m_play.state() == PlaySession::State::Stopped ? theme::icons::play : theme::icons::stop;
+    const char* toggle = playState() == PlaySession::State::Stopped ? theme::icons::play : theme::icons::stop;
     float width = 6.0f * style.FramePadding.x + 2.0f * style.ItemSpacing.x;
     for (const char* icon : { toggle, theme::icons::pause, theme::icons::step })
         width += ImGui::CalcTextSize(icon).x;
@@ -1973,7 +1995,7 @@ void EditorShell::drawPlayControls(FrameContext& frame)
 
 void EditorShell::drawPlayButtons(FrameContext& frame)
 {
-    const auto state = m_play.state();
+    const auto state = playState();
 
     // A small icon button that shows its action's name and shortcut; 'lit' colors the icon, 'filled' fills the button
     // with the play color instead.
@@ -2007,7 +2029,7 @@ void EditorShell::drawPlayButtons(FrameContext& frame)
     if (button(active ? theme::icons::stop : theme::icons::play, "play", "play.toggle", false, theme::text, active) || scripted)
         run("play.toggle");
     ImGui::SameLine(); // A menu bar lays its items out in a row by itself; full viewport's top bar doesn't
-    ImGui::BeginDisabled(!m_play.active());
+    ImGui::BeginDisabled(!playing());
     if (button(theme::icons::pause, "pause", "play.pause", state == PlaySession::State::Paused, theme::accentHover))
         run("play.pause");
     ImGui::EndDisabled();

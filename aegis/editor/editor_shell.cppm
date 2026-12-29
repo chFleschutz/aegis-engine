@@ -204,6 +204,16 @@ private:
     void startPlay(FrameContext& frame);
     /// @brief Destroys the play world. Not while the panels draw: play.toggle is deferred.
     void stopPlay(FrameContext& frame);
+    /// @brief Whether a play session runs: the panels show a play world (EditorContext::playing, the one store of it).
+    [[nodiscard]] auto playing() const -> bool { return m_context.playing(); }
+    /// @brief Stopped, or whether the play session is playing or paused.
+    [[nodiscard]] auto playState() const -> PlaySession::State { return m_play.state(); }
+    /// @brief The play world while a play session runs (the world the context shows then), else null; the engine owns it.
+    [[nodiscard]] auto playWorld() const -> world::World*;
+    /// @brief Pauses the play session, or resumes a paused one; nothing while stopped.
+    void togglePause();
+    /// @brief Runs one frame of a paused play session; nothing unless paused.
+    void stepPlay();
     /// @brief --editor-edit-ui: asks to open the UI document at that path, whose UI mode follows as drawUi opens it;
     ///        false, logging the failure, for a path that is no UI document of the project.
     auto requestEditUi(FrameContext& frame) -> bool;
@@ -272,11 +282,10 @@ private:
     CommandPalette m_palette{ m_context, m_actions, m_workspace, [this](std::uint64_t scene) {
                                  m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };
-    std::string m_saveAsPath; // What Save As shows
-    std::string m_fileError;  // Why the last Save As or Reload failed, in its popup
-    std::string m_title;      // The window's, as last set
-    PlaySession m_play;
-    world::World* m_playWorld{ nullptr };                  // While a play session runs; the engine owns it
+    std::string m_saveAsPath;                              // What Save As shows
+    std::string m_fileError;                               // Why the last Save As or Reload failed, in its popup
+    std::string m_title;                                   // The window's, as last set
+    PlaySession m_play;                                    // Paused or stepping; whether it runs is the context's (playing)
     bool m_playAfterFirstFrame{ false };                   // --editor-play
     std::optional<int> m_stopAfter;                        // --editor-stop
     int m_playedFrames{ 0 };                               // Of the play session, for --editor-stop
