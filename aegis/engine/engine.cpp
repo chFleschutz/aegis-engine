@@ -1442,13 +1442,13 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         m_input->prepareCanvases({ .shell = m_reply.capture });
         return;
     }
-    // The UI's clock, which ticked before this: headless at the fixed delta, so a run's click counts don't depend on the
-    // machine
     m_input->prepareCanvases({
         .playing = &shown.registry(),
         .shell = m_reply.capture,
         .gameCursor = m_reply.gameCursor,
         .gameView = gameViewExtent(views),
+        // The UI's clock, which ticked before this: headless at the fixed delta, so a run's click counts don't depend
+        // on the machine
         .time = m_clock.elapsed(),
     });
 }

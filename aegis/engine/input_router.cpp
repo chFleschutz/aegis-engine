@@ -6,7 +6,6 @@ import aegis.math;
 import aegis.platform;
 import aegis.rhi;
 import aegis.ui;
-import aegis.world;
 import :input_router;
 
 namespace aegis
