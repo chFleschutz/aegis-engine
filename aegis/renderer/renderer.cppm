@@ -88,8 +88,7 @@ public:
     [[nodiscard]] auto resize(rhi::Extent2D newSize) -> std::expected<void, Error>;
 
 private:
-    Renderer(rhi::Context& context,
-        rhi::Device& device,
+    Renderer(rhi::Device& device,
         std::optional<rhi::Swapchain>&& swapchain,
         rhi::Extent2D extent,
         rhi::Format targetFormat,
@@ -107,7 +106,6 @@ private:
     auto beginFrame() noexcept -> std::expected<FrameInfo, Error>;
     auto endFrame() noexcept -> std::expected<void, Error>;
 
-    rhi::Context& m_context;
     rhi::Device& m_device;
     std::optional<rhi::Swapchain> m_swapchain;    // nullopt when offscreen
     std::vector<rhi::Texture> m_offscreenTargets; // One per frame in flight; empty with a swapchain

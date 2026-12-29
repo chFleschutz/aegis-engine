@@ -73,7 +73,6 @@ auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Rendere
         return std::unexpected{ std::move(frameContext.error()) };
 
     auto renderer = std::unique_ptr<Renderer>{ new Renderer(
-        desc.context,
         desc.device,
         std::move(swapchain),
         extent,
@@ -91,15 +90,13 @@ auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Rendere
     return renderer;
 }
 
-Renderer::Renderer(rhi::Context& context,
-    rhi::Device& device,
+Renderer::Renderer(rhi::Device& device,
     std::optional<rhi::Swapchain>&& swapchain,
     rhi::Extent2D extent,
     rhi::Format targetFormat,
     rhi::PresentMode presentMode,
     rhi::CommandPool&& commandPool,
     std::vector<FrameContext>&& frameContext) :
-    m_context{ context },
     m_device{ device },
     m_swapchain{ std::move(swapchain) },
     m_extent{ extent },
