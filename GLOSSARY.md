@@ -351,6 +351,16 @@ The moment in each frame when the shell runs: input has been read, and no world 
 What the shell tells the engine about one frame: which worlds update and which one renders, who receives input, where the game's cursor is, which canvases show, which views render and the revision of the passes the shell declares (its graph revision, which rebuilds the frame graph when it changes). The shell gives one each frame, at the safe point.
 _Avoid_: frame decision, frame plan (the view plan is the frame graph's views)
 
+**InputRouter**:
+The engine's part that holds the one input a game reads, the window's or a headless run's own, and decides each frame who gets it: the shell keeps its part, the canvases of the shown world take theirs, and the worlds' scripts read the rest. One of the engine's internal parts: no game and no shell sees it.
+
+**PlayerStore**:
+The engine's part that holds the game state with its player data, and the player's rebindings, in memory and in their files. One of the engine's internal parts: no game and no shell sees it.
+_Avoid_: player profile
+
+**WorldHost**:
+The engine's part that holds its worlds and replaces a world's entities whole, in one place: with a scene, with a save game, or with nothing (a reset). One of the engine's internal parts: no game and no shell sees it.
+
 **Input action**:
 A named button a game reads instead of a key ("Jump"): down while any of its inputs (keys, mouse buttons, gamepad buttons or axes) is.
 _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)

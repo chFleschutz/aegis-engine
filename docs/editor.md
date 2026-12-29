@@ -127,6 +127,19 @@ runtime flavor keeps `GameShell` (the engine's default, `runGame`), the editor f
 shell before the game's `onStartup`. `Shell`, `GameShell`, `ShellReply` and `FrameContext` live in
 `aegis.engine`, next to `Engine` (`aegis/engine/engine.cppm`).
 
+`Engine` itself creates the services, starts the game and runs the frame's steps in order. Three parts of its
+own do the rest, and neither a shell nor a game sees them; `Engine`'s functions for their jobs forward to them:
+
+- `InputRouter` (`aegis/engine/input_router.cppm`): the one input the game reads, the window's or the headless
+  one, and who gets it each frame (the shell's capture, the canvases, then the scripts).
+- `PlayerStore` (`player_store.cppm`): the game state with its player data, and the rebindings, in memory and
+  in the save folder.
+- `WorldHost` (`world_host.cppm`): the worlds, and everything that replaces a world's entities (a scene, a
+  scene change, a save game load, a reset), with what the worlds' scripts spawn, save and change scenes through.
+
+Each is an implementation partition of `aegis.engine`, which `engine.cppm` only forward-declares: an edit to
+one rebuilds the engine's own files, not what imports `aegis.engine`.
+
 The shell answers the engine through one value per frame, its **shell reply** ([#836]): `onFrame` fills
 `frame.reply`, which starts from the defaults each frame, and the engine calls no other `Shell` function
 during a frame (`buildGraph` only on a rebuild of the frame graph). Something new the shell decides is a field
@@ -891,7 +904,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |
 | R5 | **Render views:** the shell supplies the camera (view, projection, position) instead of `extractFrameScene`'s main camera, and the scene renders into a graph texture of the view's own extent instead of the swapchain | Viewport texture, editor camera | [#192] | E2 |
 | R6 | **UI textures:** `Presentation::uiTexture(ImageViewHandle) -> std::uint64_t` (an `ImTextureID`) through `ImGui_ImplVulkan_AddTexture`, released after the frames in flight and re-registered on resize | Viewport image, later thumbnails | [#193] | E2 |
-| R7 | **Several worlds:** the engine creates and destroys worlds, a world-setup hook adds the engine's and the game's systems (today `Engine::resetWorld`), a clock and an `InstanceStore` with its `InstanceBridge` per world, and choosing the rendered world | Play-in-editor | [#194] | E5 |
+| R7 | **Several worlds:** the engine creates and destroys worlds, a world-setup hook adds the engine's and the game's systems (today `WorldHost::setUpWorld`), a clock and an `InstanceStore` with its `InstanceBridge` per world, and choosing the rendered world | Play-in-editor | [#194] | E5 |
 | R8 | **Edit-mode update:** `World::update(dt, UpdateMode)`; systems opt in to `Edit` (TransformSystem, CameraSystem) | Moving things without running the game | [#83] | E1 |
 | R9 | **Subtree snapshots:** `saveScene` of one entity and its descendants, and `instantiate` that keeps the IDs (undo) or gives new ones (duplicate, later paste) | Structural undo, Duplicate | [#195] | E4 |
 | R10 | **Asset database for the browser:** the asset type of every entry (from the importer and the sub-asset key prefix), adding a file the editor wrote, rescan | Typed browser, picker filter, Save As | [#196] | E5, E6 |

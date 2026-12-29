@@ -646,7 +646,11 @@ struct EngineStart
 };
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
-///        game. A game sees it as its GameContext.
+///        game. A game sees it as its GameContext. Engine itself creates the services in order, starts the game and
+///        runs each frame's steps in order. Three parts of its own, which no game and no shell sees, do the rest:
+///        InputRouter holds the input the game reads and decides who gets it, PlayerStore the game state, the player
+///        data and the player's input bindings, and WorldHost the worlds and what replaces their entities (a scene, a
+///        save game, a reset). Its functions for those jobs forward to them.
 class Engine final : public GameContext
 {
 public:
@@ -967,7 +971,8 @@ private:
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
-    ///        (PlayerStore::runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests),
+    ///        (PlayerStore::runSaveRequests, applyPlayerSettings, runQuitRequests, WorldHost::runSceneRequests and
+    ///        runLoadRequests),
     ///        lets the shell build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief Gives the canvases of the shown world this frame's input (InputRouter::prepareCanvases), if it updates in
@@ -1028,7 +1033,7 @@ private:
     ShellReply m_reply;
     ShellReply m_lastReply;
     const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
-    bool m_waitForPipelines{ false };              // waitForAssets ran: the next frame's prepare waits for its pipelines
+    bool m_waitForPipelines{ false };              // A wait for assets ran: the next frame's prepare waits for its pipelines
     /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
     struct CameraSource
     {

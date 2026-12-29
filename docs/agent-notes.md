@@ -97,7 +97,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   heap-owned members (`*m_renderer`, `*m_frameGraph`) instead.
 - **`Engine` member order is destruction order.** Everything owning GPU resources must be destroyed
   before the device. Construct `platform::Input` before `ImGui_ImplGlfw_InitForVulkan`, so that
-  ImGui's GLFW callbacks forward to it.
+  ImGui's GLFW callbacks forward to it. The same holds inside its parts: `WorldHost`
+  (`aegis/engine/world_host.cppm`) declares the worlds last, so they go before what their registries
+  point at.
 - **A class declared in one module and defined in another is `extern "C++"` in both.** That is how
   `aegis.assets.data` (`:asset_types`) names `StaticMesh`, `Material`, `Texture` and `Environment`
   for code without a GPU. Their member functions defined out of line in `module aegis.assets;` units
