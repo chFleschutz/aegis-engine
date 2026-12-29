@@ -184,6 +184,23 @@ auto findProjectScene(const assets::AssetDatabase& database, std::string_view pa
     return std::nullopt;
 }
 
+// Runs 'edit', an edit of the selected entities ('verb' names it: "delete"), and logs its failure about the entity that
+// was active before it: the edit may destroy or deselect it. Returns the text of an edit that gives one (Copy, Cut),
+// empty after a failure.
+template<class Edit>
+auto editSelection(EditorContext& editor, std::string_view verb, Edit&& edit)
+{
+    const auto subject = editor.selectedEntity() ? log::Subject::entity(editor.selection().active()->value) : log::Subject{};
+    auto result = edit(editor);
+    if (!result)
+    {
+        const log::SubjectScope scope{ subject };
+        log::warn("Cannot {} the selection: {}", verb, describe(result.error()));
+    }
+    if constexpr (std::same_as<decltype(result), std::expected<std::string, Error>>)
+        return result ? std::move(*result) : std::string{};
+}
+
 }
 
 EditorShell::EditorShell()
@@ -1625,44 +1642,52 @@ void EditorShell::buildActions()
         .icon = theme::icons::copy,
         .chord = chord(Key::C),
         .enabled = hasSelection,
-        .run = [this](FrameContext& frame) {
-            if (const auto text = copySelected(m_context, frame))
-                ImGui::SetClipboardText(text->c_str());
+        .run = [this](FrameContext&) {
+            if (const auto text = editSelection(m_context, "copy", copySelected); !text.empty())
+                ImGui::SetClipboardText(text.c_str());
         } });
     m_actions.add({ .id = "edit.cut",
         .label = "Cut",
         .icon = theme::icons::cut,
         .chord = chord(Key::X),
         .enabled = hasSelection,
-        .run = [this](FrameContext& frame) {
-            if (const auto text = cutSelected(m_context, frame))
-                ImGui::SetClipboardText(text->c_str());
+        .run = [this](FrameContext&) {
+            if (const auto text = editSelection(m_context, "cut", cutSelected); !text.empty())
+                ImGui::SetClipboardText(text.c_str());
         } });
     m_actions.add({ .id = "edit.paste",
         .label = "Paste",
         .icon = theme::icons::paste,
         .chord = chord(Key::V),
         .enabled = [this] { return clipboardHoldsSubtrees(); },
-        .run = [this](FrameContext& frame) {
+        .run = [this](FrameContext&) {
             const char* text = ImGui::GetClipboardText();
-            pasteText(m_context, frame, text ? text : ""); } });
+            editSelection(m_context, "paste", [text](EditorContext& editor) { return pasteText(editor, text ? text : ""); }); } });
     m_actions.add({ .id = "edit.duplicate",
         .label = "Duplicate",
         .icon = theme::icons::duplicate,
         .chord = chord(Key::D),
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
-        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? duplicateSelectedControls(m_context) : duplicateSelected(m_context, frame); } });
+        .run = [this, controlsInspected](FrameContext&) {
+            if (controlsInspected())
+                duplicateSelectedControls(m_context);
+            else
+                editSelection(m_context, "duplicate", duplicateSelected); } });
     m_actions.add({ .id = "edit.delete",
         .label = "Delete",
         .icon = theme::icons::destroy,
         .chord = chord(Key::Delete, false),
         .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
-        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? deleteSelectedControls(m_context) : destroySelected(m_context, frame); } });
+        .run = [this, controlsInspected](FrameContext&) {
+            if (controlsInspected())
+                deleteSelectedControls(m_context);
+            else
+                editSelection(m_context, "delete", destroySelected); } });
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
         .enabled = [this] { return m_context.inspected() == Inspected::Entities && canUnpackSelected(m_context); },
-        .run = [this](FrameContext& frame) { unpackSelected(m_context, frame); } });
+        .run = [this](FrameContext&) { editSelection(m_context, "unpack", unpackSelected); } });
     m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .icon = theme::icons::preferences, .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
     m_actions.add({ .id = "edit.rename",
         .label = "Rename",

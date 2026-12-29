@@ -26,36 +26,46 @@ namespace aegis::editor
 auto undoEdit(EditorContext& editor) -> bool;
 auto redoEdit(EditorContext& editor) -> bool;
 
-/// @brief Duplicates the selected roots (selectedRoots, through duplicateEntities) as one undo entry and selects the
-///        copies; false if nothing is selected or the copy failed (logged, and nothing changed).
-auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool;
+// The edits of the selected entities (Selection), for the menus and shortcuts. Without a world or a selection each
+// returns success and changes nothing. A failure is returned, for the caller to log.
 
-/// @brief Destroys the selected roots (selectedRoots) and their descendants as one undo entry and clears the
-///        selection; false if nothing is selected or every destroy failed (logged).
-auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool;
+/// @brief Duplicates the selected roots (selectedRoots, through duplicateEntities) as one undo entry and selects the
+///        copies.
+/// @return Why the copy failed (nothing changed then)
+auto duplicateSelected(EditorContext& editor) -> std::expected<void, Error>;
+
+/// @brief Destroys the selected roots (selectedRoots) and their descendants as one undo entry (destroyEntities) and
+///        clears the selection, also after a failure.
+/// @return The first root's failure; that root is skipped and the others are still destroyed
+auto destroySelected(EditorContext& editor) -> std::expected<void, Error>;
 
 /// @brief The selected roots (selectedRoots) as subtrees text for the clipboard (copySubtrees, serialize::writeSubtrees);
-///        none if nothing is selected or the copy failed (logged).
-[[nodiscard]] auto copySelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>;
+///        an empty text for an empty selection.
+/// @return Why the copy failed
+[[nodiscard]] auto copySelected(EditorContext& editor) -> std::expected<std::string, Error>;
 
-/// @brief copySelected, then destroySelected, as one undo entry ("Cut 3 entities"); none (and nothing destroyed) if the
-///        copy failed.
-[[nodiscard]] auto cutSelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>;
+/// @brief copySelected, then destroySelected, as one undo entry ("Cut 3 entities"); an empty text, and nothing
+///        destroyed, for an empty selection.
+/// @return Why the copy failed (nothing destroyed then), or destroySelected's failure
+[[nodiscard]] auto cutSelected(EditorContext& editor) -> std::expected<std::string, Error>;
 
 /// @brief Whether 'text' holds subtrees to paste (serialize::parseSubtrees, at least one).
 [[nodiscard]] auto holdsSubtrees(const reflect::TypeRegistry& types, std::string_view text) -> bool;
 
 /// @brief Pastes the subtrees 'text' holds (pasteSubtrees) as siblings after the active entity, or as root entities
-///        without one, as one undo entry, resolving their asset references, and selects the copies; false if 'text'
-///        holds none, the active entity belongs to a scene instance (as Duplicate refuses it) or the paste failed (logged).
-auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text) -> bool;
+///        without one, as one undo entry, resolving their asset references, and selects the copies. A text without
+///        subtrees changes nothing.
+/// @return NotEditable, naming the active entity, beside one that is not EntityAccess::Plain (as Duplicate refuses it),
+///         or why the paste failed; nothing changed then
+auto pasteText(EditorContext& editor, std::string_view text) -> std::expected<void, Error>;
 
 /// @brief Whether a selected root holds a scene instance that can be unpacked (canUnpack).
 [[nodiscard]] auto canUnpackSelected(const EditorContext& editor) -> bool;
 
-/// @brief Unpacks the scene instances the selected roots hold (unpackInstance) as one undo entry; false if none holds
-///        one or every unpack failed (logged).
-auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
+/// @brief Unpacks the scene instances the selected roots hold (those that canUnpack, through unpackInstances) as one
+///        undo entry.
+/// @return The first holder's failure; that holder is skipped and the others are still unpacked
+auto unpackSelected(EditorContext& editor) -> std::expected<void, Error>;
 
 /// @brief The canvas (UiCanvas) of 'registry' that shows the UI document 'asset': 'preferred' when it shows it (the
 ///        selected entity), else the first by sort order, then entity, as they draw; null for none.

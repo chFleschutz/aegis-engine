@@ -88,87 +88,60 @@ auto redoEdit(EditorContext& editor) -> bool
     return step(EditSide::New, editor);
 }
 
-auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool
+auto duplicateSelected(EditorContext& editor) -> std::expected<void, Error>
 {
     if (!editor.world())
-        return false;
+        return {};
     auto& registry = editor.world()->registry();
     const auto roots = selectedRoots(registry, editor.selection());
     if (roots.empty())
-        return false;
+        return {};
     auto copies = duplicateEntities(editor.edits(), editor.undoStack(), roots);
     if (!copies)
-    {
-        if (roots.size() == 1)
-        {
-            const log::SubjectScope subject{ subjectOf(registry, roots.front()) };
-            log::warn("Cannot duplicate '{}': {}", nameOf(registry, roots.front()), describe(copies.error()));
-        }
-        else
-            log::warn("Cannot duplicate the selection: {}", describe(copies.error()));
-        return false;
-    }
+        return std::unexpected{ std::move(copies.error()) };
     std::vector<StableId> ids;
     for (const auto copy : *copies)
         ids.push_back(registry.get<StableId>(copy));
     editor.selection().assign(ids);
-    return true;
+    return {};
 }
 
-auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool
+auto destroySelected(EditorContext& editor) -> std::expected<void, Error>
 {
     if (!editor.world())
-        return false;
-    auto& registry = editor.world()->registry();
-    const auto roots = selectedRoots(registry, editor.selection());
+        return {};
+    const auto roots = selectedRoots(editor.world()->registry(), editor.selection());
     if (roots.empty())
-        return false;
-    auto& history = editor.undoStack();
-    std::optional<UndoGroup> group;
-    if (roots.size() > 1)
-        group.emplace(history, std::format("Delete {} entities", roots.size()));
-
-    bool destroyed = false;
-    for (const auto root : roots)
-    {
-        const std::string name = nameOf(registry, root);
-        const log::SubjectScope subject{ subjectOf(registry, root) };
-        if (auto result = destroyEntity(editor.edits(), history, root))
-            destroyed = true;
-        else
-            log::warn("Cannot destroy '{}': {}", name, describe(result.error()));
-    }
-    editor.selection().clear();
+        return {};
+    auto destroyed = destroyEntities(editor.edits(), editor.undoStack(), roots);
+    editor.selection().clear(); // Also after a failure: the roots that could be destroyed are gone
     return destroyed;
 }
 
-auto copySelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>
+auto copySelected(EditorContext& editor) -> std::expected<std::string, Error>
 {
     if (!editor.world())
-        return std::nullopt;
-    auto& registry = editor.world()->registry();
-    const auto roots = selectedRoots(registry, editor.selection());
+        return std::string{};
+    const auto roots = selectedRoots(editor.world()->registry(), editor.selection());
     if (roots.empty())
-        return std::nullopt;
+        return std::string{};
     auto subtrees = copySubtrees(editor.edits(), roots);
     if (!subtrees)
-    {
-        log::warn("Cannot copy the selection: {}", describe(subtrees.error()));
-        return std::nullopt;
-    }
+        return std::unexpected{ std::move(subtrees.error()) };
     return serialize::writeSubtrees(*subtrees);
 }
 
-auto cutSelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>
+auto cutSelected(EditorContext& editor) -> std::expected<std::string, Error>
 {
-    auto text = copySelected(editor, frame);
-    if (!text)
-        return std::nullopt;
+    auto text = copySelected(editor);
+    if (!text || text->empty())
+        return text;
     auto& registry = editor.world()->registry();
     const auto roots = selectedRoots(registry, editor.selection());
     const std::string title = roots.size() == 1 ? std::format("Cut '{}'", nameOf(registry, roots.front())) : std::format("Cut {} entities", roots.size());
     const UndoGroup group{ editor.undoStack(), title };
-    destroySelected(editor, frame);
+    if (auto destroyed = destroySelected(editor); !destroyed)
+        return std::unexpected{ std::move(destroyed.error()) };
     return text;
 }
 
@@ -178,13 +151,14 @@ auto holdsSubtrees(const reflect::TypeRegistry& types, std::string_view text) ->
     return subtrees && !subtrees->empty();
 }
 
-auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text) -> bool
+auto pasteText(EditorContext& editor, std::string_view text) -> std::expected<void, Error>
 {
     if (!editor.world())
-        return false;
-    const auto subtrees = serialize::parseSubtrees(text, frame.types);
+        return {};
+    const auto edits = editor.edits();
+    const auto subtrees = serialize::parseSubtrees(text, edits.types);
     if (!subtrees || subtrees->empty())
-        return false;
+        return {};
 
     // After the active entity among its siblings; root entities have no order, so pasted ones come last
     auto& registry = editor.world()->registry();
@@ -193,10 +167,7 @@ auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text
     if (const auto active = editor.selectedEntity())
     {
         if (entityAccess(registry, active) != EntityAccess::Plain)
-        {
-            log::warn("Cannot paste beside '{}': it is part of a scene instance", nameOf(registry, active));
-            return false;
-        }
+            return makeError(ErrorCode::NotEditable, std::format("cannot paste beside '{}': it is part of a scene instance", nameOf(registry, active)));
         parent = registry.parent(active);
         if (parent)
         {
@@ -210,17 +181,14 @@ auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text
         }
     }
 
-    auto copies = pasteSubtrees(editor.edits(), editor.undoStack(), parent, index, *subtrees);
+    auto copies = pasteSubtrees(edits, editor.undoStack(), parent, index, *subtrees);
     if (!copies)
-    {
-        log::warn("Cannot paste the entities: {}", describe(copies.error()));
-        return false;
-    }
+        return std::unexpected{ std::move(copies.error()) };
     std::vector<StableId> ids;
     for (const auto copy : *copies)
         ids.push_back(registry.get<StableId>(copy));
     editor.selection().assign(ids);
-    return true;
+    return {};
 }
 
 auto canUnpackSelected(const EditorContext& editor) -> bool
@@ -231,10 +199,10 @@ auto canUnpackSelected(const EditorContext& editor) -> bool
     return std::ranges::any_of(selectedRoots(registry, editor.selection()), [&registry](world::Entity root) { return canUnpack(registry, root); });
 }
 
-auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool
+auto unpackSelected(EditorContext& editor) -> std::expected<void, Error>
 {
     if (!editor.world())
-        return false;
+        return {};
     auto& registry = editor.world()->registry();
     std::vector<world::Entity> holders;
     for (const auto root : selectedRoots(registry, editor.selection()))
@@ -243,22 +211,8 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool
             holders.push_back(root);
     }
     if (holders.empty())
-        return false;
-    auto& history = editor.undoStack();
-    std::optional<UndoGroup> group;
-    if (holders.size() > 1)
-        group.emplace(history, std::format("Unpack {} instances", holders.size()));
-
-    bool unpacked = false;
-    for (const auto holder : holders)
-    {
-        const log::SubjectScope subject{ subjectOf(registry, holder) };
-        if (auto result = unpackInstance(editor.edits(), history, holder))
-            unpacked = true;
-        else
-            log::warn("Cannot unpack '{}': {}", nameOf(registry, holder), describe(result.error()));
-    }
-    return unpacked;
+        return {};
+    return unpackInstances(editor.edits(), editor.undoStack(), holders);
 }
 
 auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity
