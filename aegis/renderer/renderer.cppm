@@ -1,6 +1,3 @@
-module;
-// <compare>: MSVC needs it wherever Vulkan-Hpp's defaulted operator<=> is instantiated.
-
 export module aegis.renderer;
 import std;
 export import :error;

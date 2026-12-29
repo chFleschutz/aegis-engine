@@ -31,7 +31,7 @@ constexpr auto toVulkan(detail::ImageLayout layout) noexcept -> vk::ImageLayout;
 constexpr auto toVulkan(detail::PipelineStage stages) noexcept -> vk::PipelineStageFlags2;
 constexpr auto toVulkan(detail::MemoryAccess access) noexcept -> vk::AccessFlags2;
 constexpr auto toVulkan(ResourceState state) noexcept -> VulkanState;
-auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue; // Not constexpr: MSVC rejects building the union in one
+constexpr auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue;
 constexpr auto toVulkan(AttachmentLoadOp op) noexcept -> vk::AttachmentLoadOp;
 constexpr auto toVulkan(AttachmentStoreOp op) noexcept -> vk::AttachmentStoreOp;
 constexpr auto toVulkan(BufferUsage usage) noexcept -> vk::BufferUsageFlags;
@@ -286,7 +286,7 @@ constexpr auto toVulkan(ResourceState state) noexcept -> VulkanState
     };
 }
 
-inline auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue
+constexpr auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue
 {
     return core::match(
         clearValue,

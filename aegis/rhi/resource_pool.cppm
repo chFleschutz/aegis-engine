@@ -43,11 +43,7 @@ public:
 
     [[nodiscard]] auto push(T resource) -> ResourceHandle<T>
     {
-        // Not a structured binding: MSVC resolves std::pair's tuple protocol in the instantiating
-        // translation unit, which need not include <utility>.
-        const auto next = fetchNextSlot();
-        const auto index = next.first;
-        auto& slot = next.second;
+        auto [index, slot] = fetchNextSlot();
         // The last index is never handed out: with the last generation it would pack to the invalid value.
         assert(index < ResourceHandle<T>::IndexMask);
         assert(!slot.resource.has_value());
