@@ -1341,7 +1341,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         }
 
         // The shell decided what the game doesn't see in its last reply, from the UI it built last frame.
-        captureInput(m_lastReply);
+        captureInput(m_lastReply.capture);
         m_platform->input->update();
     }
     // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
@@ -1359,7 +1359,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     mark(timer, FrameTimer::Mark::Shell);
     // A shortcut the shell ran this frame keeps its key from the game's update too.
     if (!headless)
-        captureInput(m_reply);
+        captureInput(m_reply.capture);
     // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
     const auto& views = m_reply.renderViews;
     updateCameraAspect(views);
@@ -1598,15 +1598,17 @@ void Engine::setClipboardText(std::string_view text)
         m_platform->headlessClipboard = text;
 }
 
-void Engine::captureInput(const ShellReply& reply)
+void Engine::captureInput(const InputCapture& shell)
 {
-    setCaptured(withCanvasCapture(reply.capture, m_canvasInput.consumed));
+    setCaptured(withCanvasCapture(shell, m_canvasInput.consumed));
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 {
     m_canvasInput.target = nullptr;
     const auto feed = std::exchange(m_canvasFeed, std::nullopt);
+    // A copy, so what the canvas system calls back (CanvasInput::routed) doesn't read the reply
+    m_shellCapture = m_reply.capture;
     auto& shown = shownWorld();
     const auto update = std::ranges::find(m_reply.updates, &shown, &ShellReply::WorldUpdate::world);
     if (update == m_reply.updates.end() || update->mode != world::UpdateMode::Play)
@@ -1614,7 +1616,7 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
         // again, from this frame's update)
         m_canvasInput.consumed = {};
-        captureInput(m_reply);
+        captureInput(m_shellCapture);
         return;
     }
 
@@ -1629,12 +1631,12 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     {
         // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
         // input is the one checks apply events to, which the scripts read with the same capture.
-        setCaptured(m_reply.capture);
+        setCaptured(m_shellCapture);
         // Only a control that takes text gets a paste, so without a text focus (as of the last routing) Ctrl+V reads no
         // clipboard: a game's own Ctrl and V bindings cost nothing
         const std::function<std::string()> clipboard = [this] { return clipboardText(); };
         m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor, time, m_canvasInput.consumed.textFocus ? clipboard : std::function<std::string()>{});
-        captureInput(m_reply);
+        captureInput(m_shellCapture);
     }
     m_canvasInput.routed = [this, fromPlatform = !feed] {
         // What a control copied or cut
@@ -1642,7 +1644,7 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
             setClipboardText(*copied);
         // What the canvases consumed of the platform's frame replaces last frame's, before the scripts read
         if (fromPlatform)
-            captureInput(m_reply);
+            captureInput(m_shellCapture);
     };
     m_canvasInput.target = &shown.registry();
 }

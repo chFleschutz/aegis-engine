@@ -978,8 +978,8 @@ private:
     [[nodiscard]] auto inputState() const -> const platform::InputState&;
     /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
     void setCaptured(const InputCapture& capture);
-    /// @brief Keeps from the game what 'reply''s capture asks for and what the canvases consumed.
-    void captureInput(const ShellReply& reply);
+    /// @brief Keeps from the game what the shell's capture 'shell' asks for and what the canvases consumed.
+    void captureInput(const InputCapture& shell);
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
     ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
     ///        checks applied) and this frame's reply's gameCursor, in the view that shows the game ('views', as
@@ -1073,6 +1073,7 @@ private:
     std::unique_ptr<CanvasFrameBuilder> m_canvasFrames; // Each frame's canvases; its draw lists hold assets
     CanvasInput m_canvasInput;                          // Each frame's, for the shown world's canvas system
     std::optional<ui::InputFrame> m_canvasFeed;         // feedCanvasInput's, for this frame
+    InputCapture m_shellCapture;                        // The reply's capture as of prepareCanvasInput, for CanvasInput::routed
     // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
     // assets' imports).
     core::JobSystem m_jobs;
