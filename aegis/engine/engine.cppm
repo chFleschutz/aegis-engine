@@ -88,7 +88,8 @@ struct AppDesc
     ///        so device tests don't depend on what earlier runs compiled: the folder is then ignored.
     bool pipelineCache{ true };
     /// @brief Where the pipeline cache is kept; empty keeps none. The launcher names it: `paths::cache()/pipelines` for
-    ///        a development run (useDevelopmentProject), `paths::userCache(game)/pipelines` for a shipped game.
+    ///        a development run (useDevelopmentProject) and a --pak run (LaunchFlavor::pak),
+    ///        `paths::userCache(game)/pipelines` for a shipped game.
     std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
@@ -99,7 +100,8 @@ struct AppDesc
     /// @brief Where save games, player data and the player's input bindings go (`<slot>.save`, `<type>.json`,
     ///        `input.json`); empty saves nowhere (Engine::saveGame and savePlayerData fail, player data starts with its
     ///        defaults and the input with the project's bindings). The launcher names it: `paths::saved(project)` for a
-    ///        development run (useDevelopmentProject), `paths::userData(game)/saves` for a shipped game.
+    ///        development run (useDevelopmentProject), `saved/` beside the pak for a --pak run (LaunchFlavor::pak),
+    ///        `paths::userData(game)/saves` for a shipped game.
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -585,9 +587,9 @@ struct LaunchFlavor
     /// @brief The player's settings apply (EngineStart::playerSettings): to the runtime, not to the editor.
     bool playerSettings{ false };
     /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
-    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
-    ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
-    ///        it, --pak is a shell option like any other.
+    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak and
+    ///        the pipeline cache where a run on the project keeps it (the runtime flavor of every build but Shipping,
+    ///        so device tests run the pak with validation on). Without it, --pak is a shell option like any other.
     bool pak{ false };
     /// @brief A run on the project keeps its save games in the project and its pipeline cache in the build tree
     ///        (useDevelopmentProject's folders). Off, it keeps neither: the editor of a Shipping build.
@@ -778,8 +780,9 @@ public:
     ///        shipped game), the folder created if needed and the file replaced atomically. Before run(), at the frame's
     ///        safe point (Shell::onFrame) or in a deferred command at the start of the world's update (World::defer),
     ///        where a script's saveGame runs it.
-    /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
-    ///         can't take, or a file that can't be written; the slot's file is then as it was.
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), without a save folder
+    ///         (AppDesc::saveFolder), for a world the snapshot can't take, or a file that can't be written; the slot's
+    ///         file is then as it was.
     [[nodiscard]] auto saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
 
     /// @brief Replaces the entities of 'world', one of the engine's, with the save game in the save slot 'slot': reads
@@ -791,9 +794,10 @@ public:
     ///        had queued, which the reset throws away, are answered as dropped
     ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
     ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
-    /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
-    ///         registered types: the world and the game state are then as they were. A restore that fails after the
-    ///         world was emptied leaves it empty, and the game state as it was.
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name, without a save folder (AppDesc::saveFolder), for a
+    ///         missing file or one that doesn't parse or fit the registered types: the world and the game state are
+    ///         then as they were. A restore that fails after the world was emptied leaves it empty, and the game state
+    ///         as it was.
     [[nodiscard]] auto loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what

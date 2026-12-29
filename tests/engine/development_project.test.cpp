@@ -29,6 +29,7 @@ TEST_SUITE("engine::useDevelopmentProject")
         CHECK(desc.assetStore != nullptr);
     }
 
+    // Reads the sample project's project file where the samples are checked out, and gets the defaults where not
     TEST_CASE("saves into the sample project without a project folder")
     {
         AppDesc desc;

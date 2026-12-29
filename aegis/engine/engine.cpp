@@ -638,7 +638,7 @@ void Engine::readPlayerData()
 {
     const auto folder = saveFolder();
     if (!folder)
-        return; // The launcher warned that nothing is saved
+        return; // No save folder (AppDesc::saveFolder): nothing to read
     gameState().readPlayerData([this, &folder](const reflect::TypeInfo& type, void* object) {
         const auto file = findPlayerDataFile(*folder, type);
         if (!file)
@@ -706,7 +706,7 @@ void Engine::readInputBindings()
 {
     const auto folder = saveFolder();
     if (!folder)
-        return; // The launcher warned that nothing is saved
+        return; // No save folder (AppDesc::saveFolder): nothing to read
     const auto file = inputBindingsFile(*folder);
     if (!fileExists(file))
         return;
