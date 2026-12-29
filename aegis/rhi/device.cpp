@@ -219,7 +219,7 @@ auto Device::createImageView(ImageHandle image, const ImageView::Desc& desc)
 {
     m_mainThread.assertSameThread();
     const auto& source = get(image);
-    return ImageView::create(*this, source.vk(), image, source.type(),
+    return ImageView::create(*this, source.vk(), source.type(),
         detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
         .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
@@ -228,7 +228,7 @@ auto Device::createImageView(vk::Image imageSrc, Extent3D extent, Format format,
     -> std::expected<ImageViewHandle, Error>
 {
     m_mainThread.assertSameThread();
-    return ImageView::create(*this, imageSrc, std::nullopt, ImageType::Dim2D, extent, format, desc)
+    return ImageView::create(*this, imageSrc, ImageType::Dim2D, extent, format, desc)
         .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
 
@@ -280,7 +280,7 @@ auto Device::replace(ImageViewHandle view, ImageHandle image, const ImageView::D
 {
     m_mainThread.assertSameThread();
     const auto& source = get(image);
-    return ImageView::create(*this, source.vk(), image, source.type(),
+    return ImageView::create(*this, source.vk(), source.type(),
         detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
         .and_then([&](auto&& imageView) -> std::expected<ImageViewHandle, Error> {
             auto& oldView = m_imageViews.get(view);

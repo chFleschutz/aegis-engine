@@ -72,18 +72,16 @@ public:
     auto setStorageDescriptor(StorageImageDescriptor descriptor) noexcept -> void { m_storageDescriptor = descriptor; }
 
 private:
-    /// @brief A view of 'imageSrc', which is 'image' when the rhi owns it; a swapchain image has no
-    ///        ImageHandle. 'imageType' picks the default view type; 'extent' is that of the view's
-    ///        base mip level, and 'format' the image's. Device takes both from the image when it has one.
-    [[nodiscard]] static auto create(const Device& device, vk::Image imageSrc, std::optional<ImageHandle> image,
-        ImageType imageType, Extent3D extent, Format format, const Desc& desc) -> std::expected<ImageView, Error>;
+    /// @brief A view of 'imageSrc'. 'imageType' picks the default view type; 'extent' is that of the view's
+    ///        base mip level, and 'format' the image's. Device takes them from the Image when the rhi owns
+    ///        it; a swapchain image has none.
+    [[nodiscard]] static auto create(const Device& device, vk::Image imageSrc, ImageType imageType, Extent3D extent,
+        Format format, const Desc& desc) -> std::expected<ImageView, Error>;
 
-    ImageView(vk::raii::ImageView view, vk::Image imageSrc, std::optional<ImageHandle> imageHandle,
-        Extent3D extent, Format format, Range range);
+    ImageView(vk::raii::ImageView view, vk::Image imageSrc, Extent3D extent, Format format, Range range);
 
     vk::raii::ImageView m_view;
     vk::Image m_imageSrc;
-    std::optional<ImageHandle> m_image;
     Extent3D m_extent;
     Format m_format;
     Range m_range;

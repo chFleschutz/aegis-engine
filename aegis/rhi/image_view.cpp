@@ -17,8 +17,8 @@ auto ImageView::storageDescriptor() const noexcept -> std::optional<StorageImage
     return m_storageDescriptor;
 }
 
-auto ImageView::create(const Device& device, vk::Image imageSrc, std::optional<ImageHandle> image,
-    ImageType imageType, Extent3D extent, Format format, const Desc& desc) -> std::expected<ImageView, Error>
+auto ImageView::create(const Device& device, vk::Image imageSrc, ImageType imageType, Extent3D extent,
+    Format format, const Desc& desc) -> std::expected<ImageView, Error>
 {
     vk::ImageViewCreateInfo viewInfo{
         .image = imageSrc,
@@ -42,18 +42,15 @@ auto ImageView::create(const Device& device, vk::Image imageSrc, std::optional<I
     return ImageView{
         std::move(*view),
         imageSrc,
-        image,
         extent,
         format,
         desc.range
     };
 }
 
-ImageView::ImageView(vk::raii::ImageView view, vk::Image imageSrc, std::optional<ImageHandle> imageHandle,
-    Extent3D extent, Format format, Range range) :
+ImageView::ImageView(vk::raii::ImageView view, vk::Image imageSrc, Extent3D extent, Format format, Range range) :
     m_view{ std::move(view) },
     m_imageSrc{ imageSrc },
-    m_image{ imageHandle },
     m_extent{ extent },
     m_format{ format },
     m_range{ range }
