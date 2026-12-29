@@ -24,6 +24,7 @@ class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
 class InputRouter;        // The engine's own (:input_router)
 class PlayerStore;        // The engine's own (:player_store)
+class WorldHost;          // The engine's own (:world_host)
 }
 
 export namespace aegis
@@ -923,10 +924,6 @@ private:
     /// @brief Replaces the shell (GameShell by default, which a null 'shell' keeps): start()'s, before the game's
     ///        onStartup.
     void setShell(std::unique_ptr<Shell> shell);
-    /// @brief Adds the game's systems to every world, after the engine's (scripts, transforms, cameras): to the worlds
-    ///        there are and to each new one, and again to each one a scene loads into. start() sets it before the
-    ///        first scene loads (GameModule::setupWorld).
-    void setWorldSetup(std::function<void(world::World& world)> setup);
     /// @brief start()'s scene: the first of AppDesc::scene, 'scene' and 'game''s startupScene that isn't empty, found in
     ///        the project and loaded (m_startupScene); nothing when all three are empty.
     [[nodiscard]] auto loadStartupScene(std::string_view scene, const GameModule* game) -> std::expected<void, EngineError>;
@@ -985,36 +982,10 @@ private:
     void updateWorlds(core::FrameClock::Clock::time_point now);
     /// @brief Restarts every clock at 'now', so the time until then (a minimized window) is no part of the next delta.
     void resetClocks(core::FrameClock::Clock::time_point now);
-    /// @brief Adds the engine's systems and the game's (setWorldSetup) to a new or reset world.
-    void setUpWorld(world::World& world);
-    /// @brief Empties 'world' and sets it up again, ready for a scene's entities. It has no scene file then, and what
-    ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
-    ///        written, without an answer.
-    void resetWorld(world::World& world);
-    /// @brief Forgets what the scripts of 'world' asked for, without an answer: its queued saves and its load, its scene
-    ///        change, its quit and its scene file, and that it asked to save player data, which is still written. For a
-    ///        world that was just emptied (resetWorld, destroyWorld), so what its scripts' onDestroy asked for goes too.
-    void forgetRequests(world::World& world);
-    /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
-    ///        goes through here.
-    void resetKeepingMusic(world::World& world);
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
     auto runQuitRequests(FrameContext& frame) -> std::vector<world::World*>;
-    /// @brief Runs the scene changes the worlds' scripts asked for (ScriptContext::loadScene), at the safe point, each
-    ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
-    ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
-    ///        With 'waitForAssets' (AppDesc::waitForStartupAssets) it waits for the assets of each scene that loaded.
-    /// @return Whether it waited for assets: the next frame's prepare then waits for its pipelines (m_waitForPipelines).
-    auto runSceneRequests(std::span<world::World* const> quitting, bool waitForAssets) -> bool;
-    /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
-    ///        with a SaveGameFinished in its world.
-    void runLoadRequests();
-    /// @brief Takes the assets that published since the last call (AssetLibrary::takeReadied): the worlds read their
-    ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
-    ///        their entities.
-    void takePublishedAssets();
     /// @brief The frame that began at 'begin' is done: waits for the rest of its interval under the frame limit.
     /// @return How long it waited, in milliseconds.
     auto limitFrame(std::chrono::steady_clock::time_point begin) -> double;
@@ -1044,19 +1015,15 @@ private:
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
-    std::unique_ptr<scripting::Spawner> m_spawner;     // What scripts spawn through: every world's registry context
-    std::unique_ptr<scripting::SaveGames> m_saveGames; // What scripts save and load through: every world's registry context
-    scripting::SceneChanges m_sceneChanges;            // What scripts change scenes and quit through: every world's registry context
     // The game state, from start() on, with its player data, and what scripts save player data, apply the player's
     // settings and change the input map through: every world's registry context. createAssets() makes it.
     std::unique_ptr<PlayerStore> m_player;
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
-    std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
-    // The worlds last of these: their entities hold the assets and their registries point at the spawner and
-    // the game state.
-    Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
-    world::World* m_mainWorld{ nullptr }; // The first of m_worlds
+    // The worlds, and what their scripts spawn, save, load and change scenes through; createAssets() makes it. Last of
+    // these: the worlds' entities hold the assets and their registries point at the input and the game state.
+    std::unique_ptr<WorldHost> m_host;
+    world::World* m_mainWorld{ nullptr }; // The first of the host's worlds
     // The shell's replies: this frame's, which it fills in onFrame, and the last frame's, which the frame reads before
     // onFrame (the first frame's from Shell::onStartup). destroyWorld keeps either from naming a gone world.
     ShellReply m_reply;

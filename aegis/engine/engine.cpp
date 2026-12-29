@@ -22,7 +22,7 @@ import :frame_limiter;
 import :frame_timer;
 import :input_router;
 import :player_store;
-import :save_folder;
+import :world_host;
 
 namespace aegis
 {
@@ -30,50 +30,6 @@ namespace
 {
 // A view's "Final" (RGBA16F) between frames: the UI pass samples it
 constexpr auto viewFinalState = rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
-
-// What ScriptContext::spawn instantiates through: the engine's asset library.
-class AssetSpawner final : public scripting::Spawner
-{
-public:
-    explicit AssetSpawner(AssetLibrary& assets) :
-        m_assets(assets)
-    {
-    }
-
-    auto spawn(world::World& world, assets::AssetId scene, world::Entity parent, std::uint64_t holderId)
-        -> std::expected<world::Entity, std::string> override
-    {
-        auto holder = m_assets.instantiateScene(world, scene, parent, holderId);
-        if (!holder)
-            return std::unexpected{ describe(holder.error()) };
-        return *holder;
-    }
-
-private:
-    AssetLibrary& m_assets;
-};
-
-// What ScriptContext::saveGame saves through: the engine's saveGame. The engine runs the loads itself
-// (Engine::runLoadRequests).
-class EngineSaveGames final : public scripting::SaveGames
-{
-public:
-    explicit EngineSaveGames(Engine& engine) :
-        m_engine(engine)
-    {
-    }
-
-    auto save(world::World& world, std::string_view slot) -> std::expected<void, std::string> override
-    {
-        auto saved = m_engine.saveGame(world, slot);
-        if (!saved)
-            return std::unexpected{ describe(saved.error()) };
-        return {};
-    }
-
-private:
-    Engine& m_engine;
-};
 
 // Fixed, so a headless run does not depend on the machine; one fixed step of the worlds per frame
 constexpr float HEADLESS_FRAME_DELTA_SEC{ world::FixedStep::DEFAULT_STEP_SEC };
@@ -106,19 +62,6 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
             },
         };
     };
-}
-
-// Why 'scene' can't replace a world's entities: an ID 'store' has no scene file or model file under. What
-// AssetLibrary::instantiateScene finds too, but only once the world is empty.
-auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> std::expected<void, std::string>
-{
-    const auto* entry = store.find(scene);
-    if (!entry)
-        return std::unexpected{ std::format("no asset has the ID {}", scene) };
-    const bool model = entry->key.empty() && assets::importerFor(entry->path) == "model";
-    if (!model && entry->type != serialize::Scene::assetType)
-        return std::unexpected{ std::format("{} ('{}') is not a scene or model file", scene, entry->path) };
-    return {};
 }
 
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
@@ -304,7 +247,7 @@ auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expec
 
 void FrameContext::update(world::World& world, world::UpdateMode mode)
 {
-    assert(engine.m_worlds.contains(world) && "FrameContext::update: not one of the engine's worlds");
+    assert(engine.m_host->contains(world) && "FrameContext::update: not one of the engine's worlds");
     auto& updates = reply.updates;
     if (const auto found = std::ranges::find(updates, &world, &ShellReply::WorldUpdate::world); found != updates.end())
         found->mode = mode;
@@ -314,14 +257,14 @@ void FrameContext::update(world::World& world, world::UpdateMode mode)
 
 void FrameContext::render(world::World& world)
 {
-    assert(engine.m_worlds.contains(world) && "FrameContext::render: not one of the engine's worlds");
+    assert(engine.m_host->contains(world) && "FrameContext::render: not one of the engine's worlds");
     reply.render = &world;
 }
 
 auto FrameContext::instances(const world::World& world) const -> const render_passes::InstanceStore&
 {
-    assert(engine.m_worlds.contains(world) && "FrameContext::instances: not one of the engine's worlds");
-    return engine.m_worlds.instances(world);
+    assert(engine.m_host->contains(world) && "FrameContext::instances: not one of the engine's worlds");
+    return engine.m_host->instances(world);
 }
 
 auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError>
@@ -331,63 +274,17 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
 
 auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>
 {
-    assert(m_worlds.contains(world) && "Engine::loadScene: not one of the engine's worlds");
-    resetWorld(world);
-    auto created = m_assets->instantiateScene(world, scene);
-    // After the new scene's requests: the assets it shares with the old one stay loaded
-    m_assets->collect();
-    if (!created)
-        return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
-    m_sceneChanges.setScene(world, scene);
-    return {};
+    return m_host->loadScene(world, scene);
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
 {
-    assert(m_worlds.contains(world) && "Engine::saveGame: not one of the engine's worlds");
-    const auto failed = [slot](std::string why) {
-        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to save the game to slot '{}': {}", slot, why)) };
-    };
-    auto file = saveGameFile(m_desc.saveFolder, slot);
-    if (!file)
-        return std::unexpected{ std::move(file.error()) };
-    auto saveGame = serialize::snapshot(world, m_types);
-    if (!saveGame)
-        return failed(serialize::describe(saveGame.error()));
-    if (auto written = writeSaveFile(*file, serialize::writeSaveGame(*saveGame)); !written)
-        return failed(std::move(written.error()));
-    return {};
+    return m_host->saveGame(world, slot);
 }
 
 auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
 {
-    assert(m_worlds.contains(world) && "Engine::loadGame: not one of the engine's worlds");
-    const auto failed = [slot](std::string why) {
-        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to load the game from slot '{}': {}", slot, why)) };
-    };
-    auto file = saveGameFile(m_desc.saveFolder, slot);
-    if (!file)
-        return std::unexpected{ std::move(file.error()) };
-    // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
-    auto text = core::readText(*file);
-    if (!text)
-        return failed(std::move(text.error()));
-    auto saveGame = serialize::parseSaveGame(*text, m_types);
-    if (!saveGame)
-        return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
-
-    resetKeepingMusic(world);
-    m_sceneChanges.forget(world); // After the scripts' onDestroy: a scene asked for there must not replace the restored world
-    m_player->forget(world);
-    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component); };
-    auto restored = serialize::restore(world, m_types, *saveGame, prepare);
-    // After the save game's requests: the assets it shares with the world it replaced stay loaded
-    m_assets->collect();
-    // The reset threw away the saves its scripts had queued
-    m_saveGames->dropQueuedSaves(world);
-    if (!restored)
-        return failed(serialize::describe(restored.error()));
-    return {};
+    return m_host->loadGame(world, slot);
 }
 
 auto Engine::savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>
@@ -397,97 +294,30 @@ auto Engine::savePlayerData(const reflect::TypeInfo& type) -> std::expected<void
 
 auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
 {
-    auto quitting = m_sceneChanges.takeQuits();
+    auto quitting = m_host->takeQuits();
     for (auto* asked : quitting)
     {
         // An earlier world's quit may have destroyed this one
-        if (m_worlds.contains(*asked))
+        if (m_host->contains(*asked))
             m_shell->onQuitRequested(frame, *asked);
     }
     return quitting;
 }
 
-auto Engine::runSceneRequests(std::span<world::World* const> quitting, bool waitForAssets) -> bool
-{
-    bool waited = false;
-    for (const auto& [world, scene] : m_sceneChanges.takeSceneRequests())
-    {
-        // Both refusals come before the world is touched
-        auto changed = std::ranges::contains(quitting, world) ? std::unexpected{ std::string{ "the world asked to quit" } } : checkSceneFile(m_assets->store(), scene);
-        if (changed)
-        {
-            if (auto loaded = loadScene(*world, scene); !loaded)
-            {
-                changed = std::unexpected{ describe(loaded.error()) };
-                log::error("Failed to change the scene: {}", changed.error());
-            }
-            else if (waitForAssets)
-            {
-                this->waitForAssets();
-                waited = true;
-            }
-        }
-        world->registry().events().emit(scripting::SceneChangeFinished{
-            .scene = scene,
-            .ok = changed.has_value(),
-            .message = changed ? std::string{} : std::move(changed.error()),
-        });
-    }
-    return waited;
-}
-
-void Engine::runLoadRequests()
-{
-    for (auto& request : m_saveGames->takeLoads())
-    {
-        auto loaded = loadGame(*request.world, request.slot);
-        request.world->registry().events().emit(scripting::SaveGameFinished{
-            .slot = std::move(request.slot),
-            .load = true,
-            .ok = loaded.has_value(),
-            .message = loaded ? std::string{} : describe(loaded.error()),
-        });
-    }
-}
-
 void Engine::waitForAssets()
 {
-    // The entities placed for a pending instance may request assets of their own: those are waited for too
-    do
-    {
-        m_assets->waitForAssets();
-        takePublishedAssets();
-    } while (m_assets->jobsInFlight() != 0);
+    m_host->waitForAssets();
     m_waitForPipelines = true;
-}
-
-void Engine::takePublishedAssets()
-{
-    if (m_assets->takeReadied().resync)
-    {
-        for (auto* each : m_worlds.all())
-            each->registry().invalidateStatic();
-    }
-    // A model file's scene publishes after its model: the holders that waited for it get their entities, whose meshes
-    // and materials are ready
-    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component); };
-    for (auto* each : m_worlds.all())
-        (void)serialize::placePendingInstances(each->registry(), m_types, prepare);
 }
 
 void Engine::buildScene(const std::function<void(SceneContext& context)>& initialize)
 {
-    resetWorld(world());
-    SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
-    initialize(context);
-    m_assets->collect(); // After its requests: the assets it shares with the old scene stay loaded
+    m_host->buildScene(world(), initialize);
 }
 
 void Engine::newScene()
 {
-    resetWorld(world());
-    // The old scene's assets that nothing holds any more (an editor's undo history and other worlds may)
-    m_assets->collect();
+    m_host->newScene(world());
 }
 
 void Engine::setTitle(std::string_view title)
@@ -580,7 +410,7 @@ void Engine::beginPlay()
 
 auto Engine::createWorld() -> world::World&
 {
-    auto& created = m_worlds.create();
+    auto& created = m_host->create();
     // Headless, a fixed step, so a run does not depend on the machine.
     created.clock() = m_desc.headless ? core::FrameClock::fixed(HEADLESS_FRAME_DELTA_SEC) : core::FrameClock::clamped(MAX_FRAME_DELTA_SEC);
     return created;
@@ -597,62 +427,7 @@ void Engine::destroyWorld(world::World& world)
     }
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
-    // Emptied first, so what its scripts ask for in their onDestroy is forgotten with the rest, without an answer
-    world.reset();
-    forgetRequests(world);
-    m_worlds.destroy(world);
-}
-
-void Engine::setWorldSetup(std::function<void(world::World& world)> setup)
-{
-    m_worldSetup = std::move(setup);
-    if (!m_worldSetup)
-        return;
-    for (auto* existing : m_worlds.all())
-        m_worldSetup(*existing);
-}
-
-void Engine::setUpWorld(world::World& world)
-{
-    // The engine's systems, always present. Their phases order them (animation, scripts, physics, then
-    // transforms, then cameras); the game's come after them (setWorldSetup), in the phase they declare.
-    world.addSystem<animation::AnimationSystem>(); // PreUpdate: poses and attached colliders are current before the fixed steps
-    // Headless, scripts see the input map and what checks apply, and have no cursor to change (a null device)
-    world.addSystem<scripting::ScriptSystem>(m_input->state(), m_input->device());
-    world.addSystem<physics::PhysicsSystem>(m_desc.projectFile.physics);         // After the scripts, whose fixed steps move kinematic bodies
-    world.addSystem<UiCanvasSystem>(*m_assets, m_types, m_input->canvasInput()); // PreUpdate: the scripts find this frame's trees and events
-    world.addSystem<world::TransformSystem>();
-    world.addSystem<world::CameraSystem>();
-    world.addSystem<particles::ParticleSystem>();
-    world.registry().setContext<scripting::Spawner>(*m_spawner);
-    world.registry().setContext<scripting::SaveGames>(*m_saveGames);
-    world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
-    m_player->attach(world.registry()); // The game state too, once start() made it: not yet for the main world
-    world.addSystem<audio::AudioSystem>(*m_platform->audio);
-    if (m_worldSetup)
-        m_worldSetup(world);
-}
-
-void Engine::resetWorld(world::World& world)
-{
-    resetKeepingMusic(world);
-    // A new scene: the requests of the old one's scripts go with it, those their onDestroy just made too, so a change
-    // can't chain into the next frame
-    forgetRequests(world);
-}
-
-void Engine::forgetRequests(world::World& world)
-{
-    m_saveGames->forget(world);
-    m_sceneChanges.forget(world);
-    m_player->forget(world);
-}
-
-void Engine::resetKeepingMusic(world::World& world)
-{
-    auto music = audio::takeMusic(world.registry());
-    m_worlds.reset(world);
-    audio::giveMusic(world.registry(), std::move(music));
+    m_host->destroy(world);
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
@@ -799,10 +574,10 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     }
     // The game state, of the types registered by now, and before the game's world setup, which may read it
     m_player->begin(start.playerSettings);
-    for (auto* existing : m_worlds.all())
+    for (auto* existing : m_host->all())
         m_player->attach(existing->registry());
     if (game && game->setupWorld)
-        setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
+        m_host->setGameSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
     setShell(start.createShell ? start.createShell(*this) : nullptr);
     if (game && game->onStartup)
     {
@@ -999,7 +774,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
     // static set.
     m_assets->update();
-    takePublishedAssets();
+    m_host->takePublishedAssets();
     mark(timer, FrameTimer::Mark::Assets);
     // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
     // derive from them (camera matrices included). In edit mode only the derived ones run.
@@ -1014,14 +789,14 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     mark(timer, FrameTimer::Mark::Flush);
     // The passes draw one world's instances, camera, lights and sky as its last update left them.
     auto& shown = shownWorld();
-    auto& instances = m_worlds.instances(shown);
+    auto& instances = m_host->instances(shown);
     // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
     if (&shown != m_lastRendered)
     {
         instances.markAllDirty();
         m_lastRendered = &shown;
     }
-    m_worlds.sync(shown);
+    m_host->sync(shown);
     const auto scene = frameScene(shown, instances, views);
     // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
     if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
@@ -1190,8 +965,15 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
         .projectInput = m_desc.projectFile.input,
         .saveFolder = m_desc.saveFolder,
     });
-    m_spawner = std::make_unique<AssetSpawner>(*m_assets);
-    m_saveGames = std::make_unique<EngineSaveGames>(*this);
+    m_host = std::make_unique<WorldHost>(WorldHost::Desc{
+        .assets = *m_assets,
+        .types = m_types,
+        .input = *m_input,
+        .audio = *m_platform->audio,
+        .physics = m_desc.projectFile.physics,
+        .player = *m_player,
+        .saveFolder = m_desc.saveFolder,
+    });
     if (auto registered = registerUiAssetLoaders(*m_assets, m_types); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
     // The default theme's text shares the asset's atlas with the themes that name it, and follows its hot reload
@@ -1252,29 +1034,29 @@ void Engine::runShell(float deltaSeconds)
         applyPlayerSettings();
     // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
     const auto quitting = runQuitRequests(frame);
-    if (runSceneRequests(quitting, m_desc.waitForStartupAssets))
+    if (m_host->runSceneRequests(quitting, m_desc.waitForStartupAssets))
         m_waitForPipelines = true; // As after every wait for assets (waitForAssets)
-    runLoadRequests();
+    m_host->runLoadRequests();
     m_shell->onFrame(frame);
     m_presentation->endFrame();
 }
 
 void Engine::updateWorlds(core::FrameClock::Clock::time_point now)
 {
-    for (auto* each : m_worlds.all())
+    for (auto* each : m_host->all())
     {
         const auto update = std::ranges::find(m_reply.updates, each, &ShellReply::WorldUpdate::world);
         if (update == m_reply.updates.end())
             each->clock().reset(now); // It stands still: the time until it updates again is no step
         else
-            m_worlds.update(*each, each->clock().tick(now), update->mode);
+            m_host->update(*each, each->clock().tick(now), update->mode);
     }
 }
 
 void Engine::resetClocks(core::FrameClock::Clock::time_point now)
 {
     m_clock.reset(now);
-    for (auto* each : m_worlds.all())
+    for (auto* each : m_host->all())
         each->clock().reset(now);
 }
 
@@ -1306,7 +1088,7 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
     if (extent.y == 0)
         return;
     const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
-    for (auto* each : m_worlds.all())
+    for (auto* each : m_host->all())
     {
         auto& registry = each->registry();
         if (const auto mainCamera = each->mainCamera(); mainCamera && registry.has<CameraMatrices>(mainCamera))

@@ -66,6 +66,7 @@ target_sources(
         scene_defaults.cpp
         scene_description.cpp
         ui_canvas.cpp
+        world_host.cpp
     PUBLIC
         FILE_SET CXX_MODULES
             FILES
@@ -84,6 +85,7 @@ target_sources(
                 scene_defaults.cppm
                 scene_description.cppm
                 ui_canvas.cppm
+                world_host.cppm
 )
 
 if(UNIX AND NOT APPLE)
