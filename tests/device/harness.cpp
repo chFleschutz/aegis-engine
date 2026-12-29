@@ -82,7 +82,7 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
 
     auto context = rhi::Context::create({
         .appName = "TestApp",
-        .window = harness.m_window.get(),
+        .window = harness.m_window ? harness.m_window->glfwWindow() : nullptr,
     });
     if (!context)
         return std::unexpected{ std::format("Failed to create rhi context: {}", rhi::describe(context.error())) };

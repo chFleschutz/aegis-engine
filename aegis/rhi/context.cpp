@@ -10,7 +10,6 @@ import :context;
 import :vulkan_conversions;
 import aegis.core;
 import aegis.rhi.types;
-import aegis.platform;
 
 namespace aegis::rhi
 {
@@ -218,7 +217,7 @@ auto Context::createSurface(
 
     VkSurfaceKHR surface;
     auto result = static_cast<vk::Result>(
-        glfwCreateWindowSurface(*instance, desc.window->glfwWindow(), nullptr, &surface));
+        glfwCreateWindowSurface(*instance, desc.window, nullptr, &surface));
     if (result != vk::Result::eSuccess)
         return makeError(toRHI(result));
 

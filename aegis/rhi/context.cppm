@@ -1,9 +1,16 @@
 export module aegis.rhi:context;
 import std;
 import :device;
-import aegis.platform;
 import aegis.rhi.types;
 import vulkan;
+
+// GLFW's window, named here so that this interface needs neither GLFW's header nor aegis.platform, whose input and
+// window interfaces would then rebuild everything that imports aegis.rhi. extern "C++" attaches the declaration to
+// the global module, where glfw3.h declares the same struct (aegis/assets/data/asset_types.cppm says why).
+extern "C++"
+{
+struct GLFWwindow;
+}
 
 export namespace aegis::rhi
 {
@@ -13,8 +20,9 @@ public:
     struct Desc
     {
         std::string_view appName;
-        /// @brief nullptr runs headless: no surface, and no window-system instance extensions.
-        const platform::Window* window{ nullptr };
+        /// @brief The window to present to (platform::Window::glfwWindow()). nullptr runs headless: no surface, and
+        ///        no window-system instance extensions.
+        GLFWwindow* window{ nullptr };
     };
 
     static constexpr std::uint32_t vulkanVersion{ vk::makeApiVersion(0, 1, 3, 0) };

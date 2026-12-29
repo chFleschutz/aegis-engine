@@ -1524,7 +1524,7 @@ void Engine::showProjectIcon()
 auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::expected<std::unique_ptr<Gpu>, EngineError>
 {
     auto created = std::make_unique<Gpu>();
-    auto context = rhi::Context::create({ .appName = desc.title.c_str(), .window = window });
+    auto context = rhi::Context::create({ .appName = desc.title.c_str(), .window = window ? window->glfwWindow() : nullptr });
     if (!context)
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to create the Vulkan context ({})", rhi::describe(context.error()))) };
     created->context = std::move(*context);
