@@ -123,9 +123,9 @@ struct ReloadRequest
 ///        registers its own.
 ///
 /// Loading an ID twice returns the same slot. A failed load is filled too, with its loader's fallback, so it fails
-/// once; only a load that could not run (a type without a loader) is not kept. Loading the same
-/// ID as two types (a model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots
-/// it has, so every reference sees the new contents (hot reload).
+/// once; only a load that could not run (a type without a loader) is not kept. Loading the same ID as two types (a
+/// model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots it has, so every
+/// reference sees the new contents (hot reload).
 ///
 /// A slot can also be reserved before its asset exists (reserve): it stays Pending until a fill (or a failure) outside
 /// a load of its own ID gives it the asset, and the cache records that it left Pending for takeReadied, so the users
@@ -206,7 +206,8 @@ public:
     ///        to it) and logs it, like a first load (unless 'logFailures' is false: a part whose owner's failure was
     ///        logged). A job of 'id' in flight is waited for and published first; a reload of it in the background
     ///        (requestReload) is superseded: it publishes nothing. A type whose loader does not reload
-    ///        (AssetLoader::reloads), or a pending slot that no job fills, is skipped. The hook setBeforeReload gave runs first. takeReloaded reports the slots.
+    ///        (AssetLoader::reloads), or a pending slot that no job fills, is skipped. The hook setBeforeReload gave
+    ///        runs first. takeReloaded reports the slots.
     /// @return The names of the asset types it reloaded 'id' as.
     auto reload(assets::AssetId id, bool logFailures = true) -> std::vector<std::string_view>
     {
@@ -481,7 +482,7 @@ private:
     // What reloadAs did with a slot.
     enum class Reload
     {
-        Skipped,   // Nothing: no slot, a pending one no request fills, or a loader that cannot run
+        Skipped,   // Nothing: no slot, a pending one no request fills, or a loader that does not reload
         Done,      // Reloaded at once
         Requested, // Reloading in the background
     };
@@ -674,7 +675,7 @@ private:
         return request;
     }
 
-    // Reloads the slot of 'id' as a T, if it has one that is not pending and T's loader can run: at once, or with
+    // Reloads the slot of 'id' as a T, if it has one that is not pending and T's loader reloads: at once, or with
     // 'background', a job system and a prepare step, as a request that publishes into it (requestReload). A pending slot
     // is reloaded only in the background, behind the request that fills it.
     template<Asset T>

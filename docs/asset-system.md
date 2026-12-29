@@ -835,7 +835,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     frame after the safe point that published it, so its static instances draw the old mesh object for that frame.
     `waitForAssets()` waits for the reloads too.
   `aegis-test --hot-reload` checks it on a temporary project, waiting for the reloads (`Engine::waitForAssets`).
-- **Testing it:** `AssetLibrary::create(store)` makes a library with no device, on the development store
+- **Testing it:** `AssetLibrary::create(store, types)` makes a library with no device, on the development store
   (`openProjectStore(sources, &assets::importer())`) or another (the tests' `MemoryStore`): scene files, audio clips and a game's types load
   as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,

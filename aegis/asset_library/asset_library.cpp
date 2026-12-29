@@ -969,8 +969,9 @@ private:
 
     AssetLoaderContext::Gpu m_gpu; // What registerGpuAssets gave; empty without it
     std::unique_ptr<assets::AssetStore> m_store;
-    assets::ProjectStore* m_project; // m_store if it is the development store, else null
-    core::JobSystem* m_jobs;         // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
+    assets::ProjectStore* m_project;      // m_store if it is the development store, else null
+    const reflect::TypeRegistry& m_types; // What a scene file may hold; read on the main thread, when a scene is read
+    core::JobSystem* m_jobs;              // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
     // A rescan's walk (beginRescan): its job and the result the job writes, which finishRescan reads once it is done
     using WalkResult = std::expected<assets::AssetDatabase::Walk, assets::Error>;
     struct PendingWalk
@@ -981,7 +982,6 @@ private:
     std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
-    const reflect::TypeRegistry& m_types; // What a scene file may hold; read on the main thread, when a scene is read
     // A model file's reload in flight (reloadFile): its parts in the database when it began, the parts its model's upload
     // filled (registerParts), and the request of its model if it had none loaded
     struct ModelReload

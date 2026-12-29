@@ -80,7 +80,7 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
-    /// @brief How a library loads, besides its store and job system.
+    /// @brief How a library loads, besides its store, types and job system.
     struct Desc
     {
         // How many requests may run their jobs, or hold their output until it uploads, at once; the rest wait in
