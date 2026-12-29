@@ -136,9 +136,10 @@ private:
     /// @brief Reverts the skeletons with unsaved changes and their loaded skeletons to the sockets as saved (Don't Save).
     void revertSkeletons(FrameContext& frame);
     /// @brief Opens the UI document file 'asset' (EditorContext::requestOpenUiDocument): reads and parses it against the
-    ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), then shows it
-    ///        in the UI Document panel. A file that can't be read or parsed is logged (with its line) and not opened.
-    void openUiDocument(std::uint64_t asset, FrameContext& frame);
+    ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), and names it
+    ///        as the one the UI Document panel shows. False for a file that can't be read or parsed, which is logged (with
+    ///        its line) and not opened.
+    [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool;
     /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
     ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document
     ///        rebuilds its tree, in the edit and the play world (UiCanvasSystem).
@@ -199,10 +200,11 @@ private:
     void drawSceneName(FrameContext& frame);
     /// @brief Runs the action 'id' if it can run now; a deferred one once the panels have drawn (ActionRegistry::run).
     void runAction(std::string_view id, FrameContext& frame);
-    /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene). Not
-    ///        while the panels draw: play.toggle is deferred.
+    /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene), after
+    ///        an autosave of the edit world; a world that can't be copied is logged and nothing plays. Not while the
+    ///        panels draw: play.toggle is deferred. A gizmo drag still going is ended before it (Viewport::endGizmoDrag).
     void startPlay(FrameContext& frame);
-    /// @brief Destroys the play world. Not while the panels draw: play.toggle is deferred.
+    /// @brief Destroys the play world and restores the cursor. Not while the panels draw: play.toggle is deferred.
     void stopPlay(FrameContext& frame);
     /// @brief Whether a play session runs: the panels show a play world (EditorContext::playing, the one store of it).
     [[nodiscard]] auto playing() const -> bool { return m_context.playing(); }
@@ -261,7 +263,17 @@ private:
     /// @brief Opens the autosave 'file' as the open scene: its file and ID stay, it is unsaved, its history empty.
     void restoreAutosave(const std::filesystem::path& file, FrameContext& frame);
 
+    /// @brief What play and the scene actions tell the viewport and the workspace.
+    struct Hooks
+    {
+        std::function<void()> playStarted;  ///< At the end of a startPlay that started a play session
+        std::function<void()> playStopped;  ///< At the end of a stopPlay that stopped one, once the cursor is restored
+        std::function<void()> sceneClosing; ///< Before New, Open or Restore replaces the scene
+        std::function<void()> sceneOpened;  ///< After New or Open, not after Restore
+    };
+
     EditorContext m_context;
+    Hooks m_hooks;
     log::SinkId m_logSink{};
     std::filesystem::path m_preferencesFile; // Empty keeps none
     EditorPreferences m_savedPreferences;

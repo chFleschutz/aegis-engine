@@ -204,7 +204,20 @@ auto editSelection(EditorContext& editor, std::string_view verb, Edit&& edit)
 
 }
 
-EditorShell::EditorShell()
+EditorShell::EditorShell() :
+    m_hooks{
+        .playStarted = [this] {
+            m_playedFrames = 0;
+            m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
+            m_viewport.setGameView(true);
+            m_workspace.play(m_context.preferences().fullViewportOnPlay); },
+        .playStopped = [this] {
+            ++m_stops;
+            m_viewport.setGameView(false);
+            m_workspace.stop(); },
+        .sceneClosing = [this] { m_viewport.leaveUiMode(m_context); }, // Its canvas is in the scene being replaced
+        .sceneOpened = [this] { m_viewport.resetCamera(); },
+    }
 {
     // The console sees every message from here on, and the log still writes to stderr.
     m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
@@ -519,8 +532,13 @@ void EditorShell::drawUi(FrameContext& frame)
         m_workspace.reveal(panels::skeleton); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::skeleton).c_str());
     }
-    if (const auto document = m_context.takeUiDocumentRequest())
-        openUiDocument(*document, frame);
+    if (const auto document = m_context.takeUiDocumentRequest(); document && openUiDocument(*document, frame))
+    {
+        // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
+        m_viewport.enterUiMode(m_context, *document);
+        m_workspace.reveal(panels::uiDocument);
+        ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
+    }
     if (m_context.revealRequested())
     {
         m_workspace.reveal(panels::content);     // Out of full viewport, which hides the drawer
@@ -572,7 +590,7 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
     std::optional<std::uint64_t> opened;
     std::optional<FileVersion> file;
     if (action.kind != SceneAction::Kind::Quit)
-        m_viewport.leaveUiMode(m_context); // Its canvas is in the scene being replaced
+        m_hooks.sceneClosing();
     switch (action.kind)
     {
     case SceneAction::Kind::Quit:
@@ -601,7 +619,7 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
     }
     m_document.opened(opened, opened ? file : std::nullopt);
     rememberScene(projectDatabase(frame.assets));
-    m_viewport.resetCamera();
+    m_hooks.sceneOpened();
     offerRecovery(projectDatabase(frame.assets));
 }
 
@@ -835,7 +853,7 @@ void EditorShell::revertSkeletons(FrameContext& frame)
     }
 }
 
-void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
+auto EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool
 {
     auto& documents = m_context.uiDocuments();
     if (!documents.find(asset))
@@ -846,32 +864,29 @@ void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
         if (!entry || entry->type != serialize::UiDocument::assetType)
         {
             log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
-            return;
+            return false;
         }
         const auto text = core::readText(database.absolutePath(*entry));
         if (!text)
         {
             log::warn("Cannot open '{}': the file cannot be read", entry->path);
-            return;
+            return false;
         }
         // Against the game's types, which its controls may be of
         const auto parsed = serialize::parseUiDocument(*text, frame.types);
         if (!parsed)
         {
             log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
-            return;
+            return false;
         }
         if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
         {
             log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
-            return;
+            return false;
         }
     }
     m_context.showUiDocument(asset);
-    // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
-    m_viewport.enterUiMode(m_context, asset);
-    m_workspace.reveal(panels::uiDocument);
-    ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
+    return true;
 }
 
 void EditorShell::publishUiDocuments(FrameContext& frame)
@@ -1273,14 +1288,10 @@ void EditorShell::startPlay(FrameContext& frame)
     // So a script can start the scene again: from its file, as last saved
     if (auto* changes = play.registry().context<scripting::SceneChanges>())
         changes->setScene(play, currentScene());
-    m_viewport.endGizmoDrag(m_context); // An edit still being dragged ends here
     m_context.undoStack().seal();
     m_context.enterPlay(play);
-    m_playedFrames = 0;
     m_play.play();
-    m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
-    m_viewport.setGameView(true);
-    m_workspace.play(m_context.preferences().fullViewportOnPlay);
+    m_hooks.playStarted();
     assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
 }
 
@@ -1293,11 +1304,9 @@ void EditorShell::stopPlay(FrameContext& frame)
         return;
     m_context.exitPlay();
     frame.engine.destroyWorld(*play);
-    ++m_stops;
     m_play.stop();
-    m_viewport.setGameView(false);
     frame.engine.restoreCursor(); // The game may have hidden it
-    m_workspace.stop();
+    m_hooks.playStopped();
     assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
 }
 
@@ -1749,7 +1758,15 @@ void EditorShell::buildActions()
         .chord = chord(Key::P),
         .deferred = true,
         .whileTyping = true,
-        .run = [this](FrameContext& frame) { playing() ? stopPlay(frame) : startPlay(frame); } });
+        .run = [this](FrameContext& frame) {
+            if (playing())
+            {
+                stopPlay(frame);
+                return;
+            }
+            // An edit still being dragged ends here, so the autosave on entering play holds it
+            m_viewport.endGizmoDrag(m_context);
+            startPlay(frame); } });
     m_actions.add({ .id = "play.pause",
         .label = "Pause",
         .icon = theme::icons::pause,
