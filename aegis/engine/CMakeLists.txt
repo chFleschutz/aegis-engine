@@ -74,6 +74,7 @@ target_sources(
                 frame_timer.cppm
                 game.cppm
                 input_capture.cppm
+                input_router.cppm
                 player_settings.cppm
                 project_file.cppm
                 scene_defaults.cppm

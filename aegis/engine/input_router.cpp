@@ -6,6 +6,8 @@ import aegis.math;
 import aegis.platform;
 import aegis.rhi;
 import aegis.ui;
+import aegis.world;
+import :input_router;
 
 namespace aegis
 {
@@ -140,5 +142,134 @@ auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> 
     if (cursor.x < 0.0 || cursor.y < 0.0 || cursor.x >= static_cast<double>(extent.x) || cursor.y >= static_cast<double>(extent.y))
         return std::nullopt;
     return math::Float2{ static_cast<float>(cursor.x), static_cast<float>(cursor.y) };
+}
+
+InputRouter::InputRouter(platform::Window* window, platform::Input* input) :
+    m_window{ window },
+    m_input{ input }
+{
+}
+
+auto InputRouter::state() const -> const platform::InputState&
+{
+    return m_input ? m_input->state() : m_headlessState;
+}
+
+auto InputRouter::device() const -> platform::Input*
+{
+    return m_input;
+}
+
+auto InputRouter::headlessState() -> platform::InputState*
+{
+    return m_window ? nullptr : &m_headlessState;
+}
+
+void InputRouter::setMap(platform::InputMap map)
+{
+    if (m_input)
+        m_input->setMap(std::move(map));
+    else
+        m_headlessState.setMap(std::move(map));
+}
+
+void InputRouter::capture(const InputCapture& shell)
+{
+    setCaptured(withCanvasCapture(shell, m_canvasInput.consumed));
+}
+
+auto InputRouter::cursor(rhi::Extent2D headlessTarget) const -> std::optional<math::Float2>
+{
+    if (!m_window)
+        return headlessCursor(m_headlessState, headlessTarget);
+    if (m_input->cursorMode() == platform::CursorMode::Disabled)
+        return std::nullopt;
+    const auto pixels = m_window->toPixels(m_input->state().cursor());
+    const auto [width, height] = m_window->extent();
+    if (pixels.x < 0.0 || pixels.y < 0.0 || pixels.x >= static_cast<double>(width) || pixels.y >= static_cast<double>(height))
+        return std::nullopt;
+    return math::Float2{ static_cast<float>(pixels.x), static_cast<float>(pixels.y) };
+}
+
+void InputRouter::restoreCursor()
+{
+    if (m_input)
+        m_input->setCursorMode(platform::CursorMode::Normal);
+}
+
+void InputRouter::feedCanvases(const ui::InputFrame& frame)
+{
+    m_canvasFeed = frame;
+}
+
+auto InputRouter::canvasInput() -> CanvasInput*
+{
+    return &m_canvasInput;
+}
+
+auto InputRouter::canvasTextFocus() const -> bool
+{
+    return m_canvasInput.consumed.textFocus;
+}
+
+void InputRouter::prepareCanvases(const CanvasTurn& turn)
+{
+    m_canvasInput.target = nullptr;
+    const auto feed = std::exchange(m_canvasFeed, std::nullopt);
+    // A copy, so what the canvas system calls back (CanvasInput::routed) doesn't read the reply
+    m_shell = turn.shell;
+    if (!turn.playing)
+    {
+        // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
+        // again, from this frame's update)
+        m_canvasInput.consumed = {};
+        capture(m_shell);
+        return;
+    }
+
+    m_canvasInput.viewSize = { static_cast<float>(turn.gameView.x), static_cast<float>(turn.gameView.y) };
+    if (feed)
+        m_canvasInput.frame = fedCanvasFrame(*feed, turn.time);
+    else
+    {
+        // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
+        // input is the one checks apply events to, which the scripts read with the same capture.
+        setCaptured(m_shell);
+        // Only a control that takes text gets a paste, so without a text focus (as of the last routing) Ctrl+V reads no
+        // clipboard: a game's own Ctrl and V bindings cost nothing
+        const std::function<std::string()> clipboard = [this] { return clipboardText(); };
+        m_canvasInput.frame = canvasInputFrame(state(), turn.gameCursor, turn.time, m_canvasInput.consumed.textFocus ? clipboard : std::function<std::string()>{});
+        capture(m_shell);
+    }
+    m_canvasInput.routed = [this, fromPlatform = !feed] {
+        // What a control copied or cut
+        if (const auto copied = std::exchange(m_canvasInput.consumed.clipboard, std::nullopt))
+            setClipboardText(*copied);
+        // What the canvases consumed of the platform's frame replaces last frame's, before the scripts read
+        if (fromPlatform)
+            capture(m_shell);
+    };
+    m_canvasInput.target = turn.playing;
+}
+
+void InputRouter::setCaptured(const InputCapture& capture)
+{
+    if (m_input)
+        m_input->setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
+    else
+        m_headlessState.setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
+}
+
+auto InputRouter::clipboardText() const -> std::string
+{
+    return m_window ? m_window->clipboardText() : m_headlessClipboard;
+}
+
+void InputRouter::setClipboardText(std::string_view text)
+{
+    if (m_window)
+        m_window->setClipboardText(text);
+    else
+        m_headlessClipboard = text;
 }
 }

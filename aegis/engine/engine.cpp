@@ -20,6 +20,7 @@ import :canvas_frames;
 import :device_files;
 import :frame_limiter;
 import :frame_timer;
+import :input_router;
 
 namespace aegis
 {
@@ -560,10 +561,10 @@ void Engine::runInputRequests()
     const auto requests = m_inputRequests.take();
     if (requests.empty())
         return;
-    auto map = inputState().map();
+    auto map = m_input->state().map();
     if (!applyInputRequests(map, m_desc.projectFile.input, requests))
         return;
-    setInputMap(std::move(map));
+    m_input->setMap(std::move(map));
     if (m_appliesPlayerSettings)
         saveInputBindings();
 }
@@ -594,7 +595,7 @@ void Engine::readInputBindings()
     skipped.append_range(layInputBindings(map, *bindings));
     for (const auto& [name, reason, line] : skipped)
         log::warn("The player's input bindings of '{}' in '{}' are skipped: {}{}", name, file.string(), line != 0 ? std::format("line {}: ", line) : "", reason);
-    setInputMap(std::move(map));
+    m_input->setMap(std::move(map));
 }
 
 void Engine::saveInputBindings()
@@ -604,7 +605,7 @@ void Engine::saveInputBindings()
     if (!folder)
         return failed("no user data folder was found");
     const auto file = inputBindingsFile(*folder);
-    const auto changed = changedInputBindings(inputState().map(), m_desc.projectFile.input);
+    const auto changed = changedInputBindings(m_input->state().map(), m_desc.projectFile.input);
     if (changed.empty())
     {
         std::error_code error;
@@ -615,14 +616,6 @@ void Engine::saveInputBindings()
     }
     if (const auto written = writeSaveFile(file, writeInputBindings(changed)); !written)
         failed(written.error());
-}
-
-void Engine::setInputMap(platform::InputMap map)
-{
-    if (m_platform->input)
-        m_platform->input->setMap(std::move(map));
-    else
-        m_platform->headlessInput.setMap(std::move(map));
 }
 
 auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
@@ -765,8 +758,7 @@ void Engine::applyVolumes(const PlayerSettings& settings)
 
 void Engine::restoreCursor()
 {
-    if (m_platform->input)
-        m_platform->input->setCursorMode(platform::CursorMode::Normal);
+    m_input->restoreCursor();
 }
 
 auto Engine::contentScale() const -> float
@@ -781,15 +773,17 @@ auto Engine::targetExtent() const -> rhi::Extent2D
 
 auto Engine::windowCursor() const -> std::optional<math::Float2>
 {
-    if (!m_platform->window)
-        return headlessCursor(m_platform->headlessInput, targetExtent());
-    if (m_platform->input->cursorMode() == platform::CursorMode::Disabled)
-        return std::nullopt;
-    const auto pixels = m_platform->window->toPixels(m_platform->input->state().cursor());
-    const auto [width, height] = m_platform->window->extent();
-    if (pixels.x < 0.0 || pixels.y < 0.0 || pixels.x >= static_cast<double>(width) || pixels.y >= static_cast<double>(height))
-        return std::nullopt;
-    return math::Float2{ static_cast<float>(pixels.x), static_cast<float>(pixels.y) };
+    return m_input->cursor(targetExtent());
+}
+
+void Engine::feedCanvasInput(const ui::InputFrame& frame)
+{
+    m_input->feedCanvases(frame);
+}
+
+auto Engine::headlessInput() -> platform::InputState*
+{
+    return m_input->headlessState();
 }
 
 auto Engine::gameState() -> scripting::GameState&
@@ -804,7 +798,7 @@ void Engine::beginPlay()
     gameState().reset();
     readPlayerData();
     if (!m_appliesPlayerSettings)
-        setInputMap(m_desc.projectFile.input); // Else its bindings are in their file, and stay
+        m_input->setMap(m_desc.projectFile.input); // Else its bindings are in their file, and stay
 }
 
 auto Engine::createWorld() -> world::World&
@@ -849,12 +843,10 @@ void Engine::setUpWorld(world::World& world)
     // The engine's systems, always present. Their phases order them (animation, scripts, physics, then
     // transforms, then cameras); the game's come after them (setWorldSetup), in the phase they declare.
     world.addSystem<animation::AnimationSystem>(); // PreUpdate: poses and attached colliders are current before the fixed steps
-    if (m_platform->input)
-        world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
-    else
-        world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
-    world.addSystem<physics::PhysicsSystem>(m_desc.projectFile.physics);     // After the scripts, whose fixed steps move kinematic bodies
-    world.addSystem<UiCanvasSystem>(*m_assets, m_types, &m_canvasInput);     // PreUpdate: the scripts find this frame's trees and events
+    // Headless, scripts see the input map and what checks apply, and have no cursor to change (a null device)
+    world.addSystem<scripting::ScriptSystem>(m_input->state(), m_input->device());
+    world.addSystem<physics::PhysicsSystem>(m_desc.projectFile.physics);         // After the scripts, whose fixed steps move kinematic bodies
+    world.addSystem<UiCanvasSystem>(*m_assets, m_types, m_input->canvasInput()); // PreUpdate: the scripts find this frame's trees and events
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
     world.addSystem<particles::ParticleSystem>();
@@ -950,6 +942,8 @@ auto Engine::initialize() -> std::expected<void, EngineError>
     if (!platform)
         return std::unexpected{ std::move(platform.error()) };
     m_platform = std::move(*platform);
+    // Before the first world, whose systems point at it, and before the project file's input map
+    m_input = std::make_unique<InputRouter>(m_platform->window.get(), m_platform->input.get());
     if (m_platform->window)
         m_platform->window->setCloseHandler([this] { return m_shell->canClose(); });
     applyProjectFile();
@@ -1208,7 +1202,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         }
 
         // The shell decided what the game doesn't see in its last reply, from the UI it built last frame.
-        captureInput(m_lastReply.capture);
+        m_input->capture(m_lastReply.capture);
         m_platform->input->update();
     }
     // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
@@ -1226,12 +1220,12 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     mark(timer, FrameTimer::Mark::Shell);
     // A shortcut the shell ran this frame keeps its key from the game's update too.
     if (!headless)
-        captureInput(m_reply.capture);
+        m_input->capture(m_reply.capture);
     // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
     const auto& views = m_reply.renderViews;
     updateCameraAspect(views);
     // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
-    // from those scripts in the same update (captureInput, through CanvasInput::routed).
+    // from those scripts in the same update (InputRouter::capture, through CanvasInput::routed).
     prepareCanvasInput(views);
     // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
     // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
@@ -1334,7 +1328,7 @@ auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_
 void Engine::applyProjectFile()
 {
     const auto& file = m_desc.projectFile;
-    setInputMap(file.input);
+    m_input->setMap(file.input);
     // The game's code can still change it, and the editor does
     if (m_platform->window && !file.name.empty())
         m_platform->window->setTitle(file.name);
@@ -1439,81 +1433,24 @@ auto Engine::resize() -> std::expected<void, EngineError>
     return m_presentation->targetResized();
 }
 
-auto Engine::inputState() const -> const platform::InputState&
-{
-    return m_platform->input ? m_platform->input->state() : m_platform->headlessInput;
-}
-
-void Engine::setCaptured(const InputCapture& capture)
-{
-    if (m_platform->input)
-        m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
-    else
-        m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
-}
-
-auto Engine::clipboardText() const -> std::string
-{
-    return m_platform->window ? m_platform->window->clipboardText() : m_platform->headlessClipboard;
-}
-
-void Engine::setClipboardText(std::string_view text)
-{
-    if (m_platform->window)
-        m_platform->window->setClipboardText(text);
-    else
-        m_platform->headlessClipboard = text;
-}
-
-void Engine::captureInput(const InputCapture& shell)
-{
-    setCaptured(withCanvasCapture(shell, m_canvasInput.consumed));
-}
-
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 {
-    m_canvasInput.target = nullptr;
-    const auto feed = std::exchange(m_canvasFeed, std::nullopt);
-    // A copy, so what the canvas system calls back (CanvasInput::routed) doesn't read the reply
-    m_shellCapture = m_reply.capture;
     auto& shown = shownWorld();
     const auto update = std::ranges::find(m_reply.updates, &shown, &ShellReply::WorldUpdate::world);
     if (update == m_reply.updates.end() || update->mode != world::UpdateMode::Play)
     {
-        // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
-        // again, from this frame's update)
-        m_canvasInput.consumed = {};
-        captureInput(m_shellCapture);
+        m_input->prepareCanvases({ .shell = m_reply.capture });
         return;
     }
-
-    const auto extent = gameViewExtent(views);
-    m_canvasInput.viewSize = { static_cast<float>(extent.x), static_cast<float>(extent.y) };
     // The UI's clock, which ticked before this: headless at the fixed delta, so a run's click counts don't depend on the
     // machine
-    const double time = m_clock.elapsed();
-    if (feed)
-        m_canvasInput.frame = fedCanvasFrame(*feed, time);
-    else
-    {
-        // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
-        // input is the one checks apply events to, which the scripts read with the same capture.
-        setCaptured(m_shellCapture);
-        // Only a control that takes text gets a paste, so without a text focus (as of the last routing) Ctrl+V reads no
-        // clipboard: a game's own Ctrl and V bindings cost nothing
-        const std::function<std::string()> clipboard = [this] { return clipboardText(); };
-        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor, time, m_canvasInput.consumed.textFocus ? clipboard : std::function<std::string()>{});
-        captureInput(m_shellCapture);
-    }
-    m_canvasInput.routed = [this, fromPlatform = !feed] {
-        // What a control copied or cut
-        if (const auto copied = std::exchange(m_canvasInput.consumed.clipboard, std::nullopt))
-            setClipboardText(*copied);
-        // What the canvases consumed of the platform's frame replaces last frame's, before the scripts read
-        if (fromPlatform)
-            captureInput(m_shellCapture);
-    };
-    m_canvasInput.target = &shown.registry();
+    m_input->prepareCanvases({
+        .playing = &shown.registry(),
+        .shell = m_reply.capture,
+        .gameCursor = m_reply.gameCursor,
+        .gameView = gameViewExtent(views),
+        .time = m_clock.elapsed(),
+    });
 }
 
 void Engine::runShell(float deltaSeconds)
@@ -1530,7 +1467,7 @@ void Engine::runShell(float deltaSeconds)
         .presentation = *m_presentation,
         .renderer = *m_gpu->renderer,
         .deltaSeconds = deltaSeconds,
-        .canvasTextFocus = m_canvasInput.consumed.textFocus,
+        .canvasTextFocus = m_input->canvasTextFocus(),
         .reply = m_reply,
     };
     // First, so the data is in its file whatever the quits, scene changes and loads end

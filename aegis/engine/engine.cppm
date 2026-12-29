@@ -22,6 +22,7 @@ namespace aegis
 class CanvasFrameBuilder; // The engine's own (:canvas_frames)
 class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
+class InputRouter;        // The engine's own (:input_router)
 }
 
 export namespace aegis
@@ -850,7 +851,7 @@ public:
     ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it. Its
     ///        time is the engine's, as a platform frame's (fedCanvasFrame): presses on one control fewer than 0.4 s
     ///        apart, 24 headless frames, count on as a double click.
-    void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
+    void feedCanvasInput(const ui::InputFrame& frame);
 
     /// @brief Ends run() after this frame, without asking the shell (Shell::canClose).
     void quit() override { m_quit = true; }
@@ -887,21 +888,19 @@ public:
     ///        canvases take their input from it too (with a cursor once the check places one, windowCursor), and keep
     ///        what they consume from the scripts as with a window. Null with a window, whose input comes from the
     ///        platform.
-    [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
+    [[nodiscard]] auto headlessInput() -> platform::InputState*;
 
 private:
     friend struct FrameContext; // Its asserts and instances read the worlds
 
-    /// @brief The OS's devices: the window and its input (none headless), the input state scripts read when headless,
-    ///        and the audio (without a device headless). The worlds' systems read the input and play through the audio.
+    /// @brief The OS's devices: the window and its input (none headless) and the audio (without a device headless). The
+    ///        worlds' systems read the input (through m_input, which holds the headless one) and play through the audio.
     struct Platform
     {
         [[nodiscard]] static auto create(const AppDesc& desc) -> std::expected<std::unique_ptr<Platform>, EngineError>;
 
         std::unique_ptr<platform::Window> window;
         std::unique_ptr<platform::Input> input; // After the window, whose callbacks it installs
-        platform::InputState headlessInput;     // The input map, and what checks apply
-        std::string headlessClipboard;          // The clipboard of a headless run: what a canvas copied, for a later paste
         std::unique_ptr<audio::AudioEngine> audio;
     };
 
@@ -945,7 +944,7 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (setInputMap), and its name to the
+    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (InputRouter::setMap), and its name to the
     ///        window's title.
     void applyProjectFile();
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
@@ -974,23 +973,11 @@ private:
     ///        (runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell
     ///        build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
-    [[nodiscard]] auto inputState() const -> const platform::InputState&;
-    /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
-    void setCaptured(const InputCapture& capture);
-    /// @brief Keeps from the game what the shell's capture 'shell' asks for and what the canvases consumed.
-    void captureInput(const InputCapture& shell);
-    /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
-    ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
-    ///        checks applied) and this frame's reply's gameCursor, in the view that shows the game ('views', as
-    ///        updateCameraAspect picks it); either at the UI clock's time. A frame from that input captures what the
-    ///        canvases consume once they routed it, before the world's scripts update; either frame's clipboard text
-    ///        (what a control copied) is written then.
+    /// @brief Gives the canvases of the shown world this frame's input (InputRouter::prepareCanvases), if it updates in
+    ///        Play mode: the frame feedCanvasInput gave, or else one from the input the scripts read and this frame's
+    ///        reply's gameCursor, in the view that shows the game ('views', as updateCameraAspect picks it); either at
+    ///        the UI clock's time. Otherwise no canvas takes input this frame.
     void prepareCanvasInput(const std::vector<RenderView>& views);
-    /// @brief The clipboard's text: the window's (platform::Window::clipboardText), or headless an in-process one.
-    [[nodiscard]] auto clipboardText() const -> std::string;
-    /// @brief Puts 'text' on that clipboard.
-    void setClipboardText(std::string_view text);
     /// @brief The world this frame renders: this frame's reply's, or the main world.
     [[nodiscard]] auto shownWorld() -> world::World& { return m_reply.render ? *m_reply.render : world(); }
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
@@ -1031,8 +1018,6 @@ private:
     /// @brief Writes the actions and axes that differ from the project's to `input.json`, or removes the file when none
     ///        does. A failure is logged.
     void saveInputBindings();
-    /// @brief The input map every world's scripts read: the platform's input's, or headless the headless one's.
-    void setInputMap(platform::InputMap map);
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
@@ -1071,9 +1056,9 @@ private:
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
     std::unique_ptr<CanvasFrameBuilder> m_canvasFrames; // Each frame's canvases; its draw lists hold assets
-    CanvasInput m_canvasInput;                          // Each frame's, for the shown world's canvas system
-    std::optional<ui::InputFrame> m_canvasFeed;         // feedCanvasInput's, for this frame
-    InputCapture m_shellCapture;                        // The reply's capture as of prepareCanvasInput, for CanvasInput::routed
+    // The input the game reads and who gets it; initialize() makes it right after the platform, whose window and input
+    // it points at. The worlds' systems point at it.
+    std::unique_ptr<InputRouter> m_input;
     // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
     // assets' imports).
     core::JobSystem m_jobs;
