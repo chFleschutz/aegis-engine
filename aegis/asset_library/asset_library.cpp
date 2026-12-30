@@ -550,7 +550,7 @@ private:
             StagedLoad<assets::Material, assets::AssetEntry, detail::PreparedMaterialFile>{
                 // Found above: stagedJob calls it at once and does not keep it
                 .source = [found](AssetId) -> std::expected<assets::AssetEntry, AssetLibraryError> { return *found; },
-                .prepare = [this, pbrTemplate = m_gpu.templates.pbr](const assets::AssetEntry& entry) { return prepareMaterialFile(*m_store, entry, pbrTemplate); },
+                .prepare = [this, templates = m_gpu.templates](const assets::AssetEntry& entry) { return prepareMaterialFile(*m_store, entry, templates); },
                 .request = [this](detail::PreparedMaterialFile& material) { return requestMaterialTextures(material); },
                 .upload = [this](const assets::AssetEntry& entry, detail::PreparedMaterialFile& material) { return uploadMaterialFile(entry, material); },
             });
@@ -798,14 +798,14 @@ private:
         return sharedScene(std::move(*scene));
     }
 
-    // The material file 'entry' of 'store', read and converted for its template, 'pbrTemplate' being the PBR template
+    // The material file 'entry' of 'store', read and converted for its template, one of 'templates'
     // (detail::prepareMaterialFile): the template's parameters with the file's values. A bad file, an unknown template
     // or a value the template's parameter cannot take fails the whole material (the checker fallback). It loads no
     // texture and calls no device, so it can run on a worker.
     static auto prepareMaterialFile(const assets::AssetStore& store, const assets::AssetEntry& entry,
-        std::shared_ptr<const assets::MaterialTemplate> pbrTemplate) -> Prepared<detail::PreparedMaterialFile>
+        const MaterialTemplates& templates) -> Prepared<detail::PreparedMaterialFile>
     {
-        if (!pbrTemplate)
+        if (!templates.pbr)
             return makeError(AssetLibraryErrorCode::Unsupported, std::format("cannot load '{}': the asset library has no material templates (no GPU assets)", entry.path));
         auto text = store.read(entry);
         if (!text)
@@ -813,7 +813,7 @@ private:
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return makeError(AssetLibraryErrorCode::ReadFailed, file.error(), std::format("cannot parse '{}'", entry.path));
-        auto prepared = detail::prepareMaterialFile(*file, std::move(pbrTemplate));
+        auto prepared = detail::prepareMaterialFile(*file, templates);
         if (!prepared)
             return inFile(entry.path, std::move(prepared.error()));
         return std::move(*prepared);
@@ -844,7 +844,7 @@ private:
     // The template a material file names (detail::materialFileTemplate).
     auto fileTemplate(const serialize::MaterialFile& file) const -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, AssetLibraryError>
     {
-        return detail::materialFileTemplate(file, m_gpu.templates.pbr);
+        return detail::materialFileTemplate(file, m_gpu.templates);
     }
 
     // A material file's value of the parameter 'value.key' (detail::materialFileValue). A texture loads by its ID (the

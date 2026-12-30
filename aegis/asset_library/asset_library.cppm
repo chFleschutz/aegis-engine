@@ -17,16 +17,6 @@ export import :typed_asset_id;
 
 export namespace aegis
 {
-/// @brief The engine's material templates (content/pbr.template and content/unlit.template): what the GPU assets
-///        (registerGpuAssets, aegis.asset_library.gpu) give the library. Null in a library without them.
-struct MaterialTemplates
-{
-    /// @brief The parameters named in the pbr namespace: what createMaterial and material files default to.
-    std::shared_ptr<assets::MaterialTemplate> pbr;
-    /// @brief A colour the lighting pass passes through, unlit.
-    std::shared_ptr<assets::MaterialTemplate> unlit;
-};
-
 class AssetLoaderContext;
 
 /// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what

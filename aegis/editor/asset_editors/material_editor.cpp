@@ -138,7 +138,8 @@ public:
             ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
         ImGui::Separator();
 
-        if (AssetId{ document->file().templateId } != assets::engine::pbrTemplate)
+        const auto materialTemplate = frame.assets.templates().find(AssetId{ document->file().templateId });
+        if (!materialTemplate)
         {
             ImGui::TextDisabled("%s is not a material template", std::format("{}", AssetId{ document->file().templateId }).c_str());
             return;
@@ -146,22 +147,27 @@ public:
         const bool readOnly = !entry || entry->root >= database.roots().size() || database.roots()[entry->root].readOnly;
         if (entry && readOnly)
             ImGui::TextDisabled("%s Engine content is read-only", theme::icons::locked);
+        showTemplate(materialTemplate);
         drawParameters(editor, frame, *document, readOnly);
     }
 
 private:
     using AssetId = assets::AssetId;
 
+    // Makes the rows those of 'materialTemplate', which changes when the file on disk names another one (a reload).
+    void showTemplate(const std::shared_ptr<const assets::MaterialTemplate>& materialTemplate)
+    {
+        if (materialTemplate == m_template)
+            return;
+        m_template = materialTemplate;
+        m_parameters = templateParameters(*m_template);
+        m_type = materialType(m_parameters);
+        m_rows = propertyRows(*m_type);
+    }
+
     // The parameters as a property grid with a reset button per row the file sets.
     void drawParameters(EditorContext& editor, FrameContext& frame, MaterialDocument& document, bool readOnly)
     {
-        if (!m_type)
-        {
-            m_parameters = templateParameters(*frame.assets.templates().pbr);
-            m_type = materialType(m_parameters);
-            m_rows = propertyRows(*m_type);
-        }
-
         float widest = 0.0f;
         for (const auto& row : m_rows)
             widest = std::max(widest, ImGui::CalcTextSize(row.label.c_str()).x);
@@ -175,8 +181,10 @@ private:
         ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 
         const auto& file = document.file();
+        // Mask cuts out below the cutoff: without that parameter (the unlit template) it would do nothing
+        const auto unused = m_template->parameter(assets::pbr::alphaCutoff) ? std::nullopt : std::optional{ assets::AlphaMode::Mask };
         if (const auto alphaMode = drawModeRow("Alpha Mode", "How the material uses its alpha: ignored, cut out below the cutoff, or blended",
-                file.alphaMode, alphaModes, readOnly))
+                file.alphaMode, alphaModes, readOnly, unused))
             editModes(editor, frame, document, *alphaMode, file.cullMode);
         if (const auto cullMode = drawModeRow("Cull Mode", "Which faces are not drawn: None draws both sides (foliage, cloth)", file.cullMode,
                 cullModes, readOnly))
@@ -227,11 +235,12 @@ private:
         ImGui::EndTable();
     }
 
-    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first).
+    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first). The
+    // combo leaves out 'unused', unless the file has it.
     // @return The mode picked, if one was.
     template<typename Mode, std::size_t N>
     static auto drawModeRow(const char* label, const char* tooltip, Mode current, const std::array<std::pair<const char*, Mode>, N>& modes,
-        bool readOnly) -> std::optional<Mode>
+        bool readOnly, std::optional<Mode> unused = std::nullopt) -> std::optional<Mode>
     {
         const bool set = current != modes.front().second;
         const auto found = std::ranges::find(modes, current, &std::pair<const char*, Mode>::second);
@@ -254,6 +263,8 @@ private:
         {
             for (const auto& [name, mode] : modes)
             {
+                if (mode == unused && mode != current)
+                    continue;
                 if (ImGui::Selectable(name, mode == current) && mode != current)
                     picked = mode;
                 if (mode == current)
@@ -284,6 +295,7 @@ private:
             log::warn("Cannot set {} of '{}': {}", parameter, document.fileName(), describe(edited.error()));
     }
 
+    std::shared_ptr<const assets::MaterialTemplate> m_template; // The one the rows below are for
     std::vector<MaterialParameterInfo> m_parameters;
     std::optional<reflect::TypeInfo> m_type; // Of m_parameters, which m_rows point into
     std::vector<PropertyRow> m_rows;
@@ -301,7 +313,7 @@ auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, 
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return makeError(file.error(), std::format("Cannot open '{}'", entry.path));
-        editor.materials().open(asset, entry.path, std::move(*file));
+        editor.materials().open(asset, entry.path, std::move(*file)).keepLoaded(frame.assets.request<assets::Material>(entry.id));
     }
     return std::make_unique<MaterialEditor>(asset);
 }
