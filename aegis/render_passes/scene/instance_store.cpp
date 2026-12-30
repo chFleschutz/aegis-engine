@@ -360,31 +360,53 @@ auto InstanceStore::updateMaterials(rhi::Device& device, std::uint32_t frameInde
     std::vector<std::byte> bytes;
     for (const auto& material : m_materials)
     {
-        auto* block = m_materialBlocks.find(*material);
-        if (!block)
-        {
-            const auto stride = detail::materialBlockStride(*material->materialTemplate());
-            auto buffer = device.createBuffer({
-                .name = "MaterialParameters",
-                .size = stride * framesInFlight,
-                .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
-                .memory = rhi::MemoryUsage::CpuWrite,
-            });
-            if (!buffer)
-                return render_graph::makeError(buffer.error(), "Failed to create a material parameter buffer");
-            if (const auto replaced = m_materialBlocks.add(material, *buffer, device.get(*buffer).deviceAddress(), stride, framesInFlight))
-                device.free(*replaced);
-            block = m_materialBlocks.find(*material);
-        }
-        assert(block->written.size() == framesInFlight);
-        if (!detail::MaterialBlockTable::claimSlot(*block, material->changeCount(), frameIndex))
-            continue;
-
-        bytes.assign(block->stride, std::byte{ 0 });
-        assets::writeParameterBlock(*material, bytes);
-        device.get(block->buffer).write(bytes.data(), bytes.size(), frameIndex * block->stride);
+        if (auto updated = updateMaterial(material, frameIndex, framesInFlight, bytes); !updated)
+            return updated;
+    }
+    for (const auto& material : m_heldMaterials)
+    {
+        if (auto updated = updateMaterial(material, frameIndex, framesInFlight, bytes); !updated)
+            return updated;
     }
     return {};
+}
+
+auto InstanceStore::updateMaterial(const std::shared_ptr<const assets::Material>& material, std::uint32_t frameIndex,
+    std::uint32_t framesInFlight, std::vector<std::byte>& bytes) -> std::expected<void, render_graph::Error>
+{
+    auto* block = m_materialBlocks.find(*material);
+    if (!block)
+    {
+        const auto stride = detail::materialBlockStride(*material->materialTemplate());
+        auto buffer = m_device->createBuffer({
+            .name = "MaterialParameters",
+            .size = stride * framesInFlight,
+            .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
+            .memory = rhi::MemoryUsage::CpuWrite,
+        });
+        if (!buffer)
+            return render_graph::makeError(buffer.error(), "Failed to create a material parameter buffer");
+        if (const auto replaced = m_materialBlocks.add(material, *buffer, m_device->get(*buffer).deviceAddress(), stride, framesInFlight))
+            m_device->free(*replaced);
+        block = m_materialBlocks.find(*material);
+    }
+    assert(block->written.size() == framesInFlight);
+    if (!detail::MaterialBlockTable::claimSlot(*block, material->changeCount(), frameIndex))
+        return {};
+
+    bytes.assign(block->stride, std::byte{ 0 });
+    assets::writeParameterBlock(*material, bytes);
+    m_device->get(block->buffer).write(bytes.data(), bytes.size(), frameIndex * block->stride);
+    return {};
+}
+
+auto InstanceStore::holdMaterials(std::vector<std::shared_ptr<const assets::Material>> materials) -> void
+{
+    assert(!std::ranges::contains(materials, nullptr) && "A held material must not be null");
+    std::ranges::sort(materials);
+    const auto repeated = std::ranges::unique(materials);
+    materials.erase(repeated.begin(), repeated.end());
+    m_heldMaterials = std::move(materials);
 }
 
 auto InstanceStore::parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress
@@ -438,6 +460,7 @@ auto InstanceStore::clear() -> void
     m_batchIds.clear();
     m_materials.clear();
     m_materialUses.clear();
+    m_heldMaterials.clear();
     for (std::uint32_t index = 0; index < m_skins.size(); ++index)
         dropSkin(index);
 }
