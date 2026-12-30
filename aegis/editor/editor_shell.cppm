@@ -27,7 +27,7 @@ export namespace aegis::editor
 ///        of the edit world in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
-///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor, the sockets edited in the skeleton editor and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically, and asks first if it changed on disk since it was opened or saved. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
@@ -42,8 +42,8 @@ export namespace aegis::editor
 ///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
 ///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
 ///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
-///        `--editor-edit-skeleton <id>` opens that skeleton in the Skeleton panel on the first frame (and logs an error
-///        unless the panel showed it with its joints),
+///        `--editor-edit-skeleton <id>` opens that skeleton in its asset editor on the first frame (and logs an error
+///        unless the editor showed it with its joints),
 ///        `--editor-edit-asset <path>` opens that asset in its asset editor on the first frame (and logs an error unless
 ///        the editor showed it),
 ///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
@@ -137,9 +137,11 @@ private:
     auto requestEditUi(FrameContext& frame) -> bool;
     /// @brief --editor-edit-ui: whether the canvas UI mode edits has a laid out tree, as the canvases it draws have.
     [[nodiscard]] auto uiModeCanvasLaidOut() const -> bool;
-    /// @brief --editor-edit-skeleton: asks the Skeleton panel to show that skeleton; false, logging the failure, for an
-    ///        ID that is no skeleton of the project.
+    /// @brief --editor-edit-skeleton: opens that skeleton in its asset editor; false, logging the failure, for an ID that
+    ///        is no skeleton of the project or one that can't be opened.
     auto requestEditSkeleton(FrameContext& frame) -> bool;
+    /// @brief Whether the open asset editor of the asset 'asset' has shown it (AssetEditor::wasShown).
+    [[nodiscard]] auto assetShown(std::uint64_t asset) const -> bool;
     /// @brief --editor-edit-asset: opens the asset at that path in its editor, keeping why it can't in m_editAssetError.
     void openEditAsset(FrameContext& frame);
     /// @brief --editor-edit-asset: logs whether the asset's editor showed it.
@@ -201,7 +203,7 @@ private:
     std::optional<std::uint64_t> m_editUiAsset;         // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                       // Its failure was logged
     std::optional<std::uint64_t> m_editSkeleton;        // --editor-edit-skeleton's asset ID
-    bool m_editSkeletonRequested{ false };              // The first frame asked the Skeleton panel to show it
+    bool m_editSkeletonRequested{ false };              // The first frame opened it, or failed to
     bool m_editSkeletonFailed{ false };                 // Its failure was logged
     std::string m_editAsset;                            // --editor-edit-asset's path; empty for none
     std::optional<std::uint64_t> m_editAssetId;         // Its asset ID, once the first frame opened it

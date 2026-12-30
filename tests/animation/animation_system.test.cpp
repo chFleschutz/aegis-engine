@@ -1340,7 +1340,7 @@ TEST_SUITE("animation")
         CHECK(count("'Tail' to the socket 'Tail' sits on the joint 'tail', which the Pose on 'Character' has not") == 1);
         CHECK(capture.warnings.size() == 2);
 
-        // A socket added to the loaded skeleton in place (as the editor's Skeleton panel does) shows on the next update
+        // A socket added to the loaded skeleton in place (as the editor's skeleton editor does) shows on the next update
         skeleton.get()->sockets.push_back(assets::Socket{ .name = "hip", .joint = "hip" });
         fixture.run(1, 0.25f);
         CHECK(near(fixture.registry().get<Transform>(cape).matrix(), fixture.registry().get<Pose>(root).matrices.at(0)));

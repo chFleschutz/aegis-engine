@@ -37,36 +37,47 @@ constexpr float labelShare{ 0.3f };
 // The indent of a joint below its parent in the joint tree.
 constexpr float jointIndent{ 12.0f };
 
-// One skeleton at a time (a Skeleton part of a model file), opened by a double click in Content or its Open: its sockets
-// as rows (name, joint, translation, rotation, scale), each with Remove, and Add; below them its joints as an indented
-// tree with a filter, read-only (a click picks the joint Add puts a new socket on). Edits change the loaded skeleton at
-// once, so every attachment shows them on the next frame, are undone with the scene's edits and are written by Save to
-// the model's sidecar. The engine content's skeletons, and those whose sidecar is not in the written form, are
-// read-only, with a note.
-class SkeletonPanel final : public Panel
+// What the editor of a skeleton shows of the asset database: its part, its model file and the model's other skeletons (one
+// per skin).
+struct SkeletonPart
+{
+    std::uint64_t id{ 0 };
+    std::uint64_t model{ 0 };
+    std::string path;                                             // The model file's
+    std::string key;                                              // The part's sub-asset key ("Skeleton/#0")
+    std::vector<std::pair<std::uint64_t, std::string>> skeletons; // The model's skeletons by ID and key, this one too
+};
+
+// The editor of one skeleton (a Skeleton part of a model file): its sockets as rows (name, joint, translation, rotation,
+// scale), each with Remove, and Add; below them its joints as an indented tree with a filter, read-only (a click picks the
+// joint Add puts a new socket on). Edits change the loaded skeleton at once, so every attachment shows them on the next
+// frame, are undone with the scene's edits and are written by Save to the model's sidecar. The engine content's skeletons,
+// and those whose sidecar is not in the written form, are read-only, with a note.
+class SkeletonEditor final : public AssetEditor
 {
 public:
-    [[nodiscard]] auto name() const -> std::string_view override { return panels::skeleton; }
+    // 'ref' is the skeleton, requested: its model may still load. Its document opens once it is ready, or is the one
+    // opened before, which keeps its edits.
+    SkeletonEditor(SkeletonPart part, assets::AssetRef<assets::Skeleton> ref) :
+        AssetEditor{ part.id },
+        m_part{ std::move(part) },
+        m_ref{ std::move(ref) }
+    {
+    }
+
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::skeleton; }
-    [[nodiscard]] auto placement() const -> Placement override { return Placement::Float; }
+
+    // The model file's name and the part's key: a model's skeletons have a window each
+    [[nodiscard]] auto title(const EditorContext&) const -> std::string override { return std::format("{} · {}", fileName(), m_part.key); }
+
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.skeletons().find(asset());
+        return document && document->dirty();
+    }
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
-        if (const auto request = editor.takeSkeletonRequest())
-            open(frame, *request);
-        if (!m_error.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
-            ImGui::TextWrapped("%s", m_error.c_str());
-            ImGui::PopStyleColor();
-        }
-        if (!m_skeleton)
-        {
-            if (m_error.empty())
-                drawCenteredHint("Double-click a skeleton among a model's parts in Content to edit its sockets here");
-            return;
-        }
-
         drawHeader(editor);
         // Requested, not loaded: a model still loading in the background is waited for, not loaded on this frame
         const auto& skeleton = m_ref;
@@ -75,7 +86,7 @@ public:
             ImGui::TextDisabled("Loading the skeleton...");
             return;
         }
-        auto* document = editor.skeletons().find(m_skeleton->id);
+        auto* document = editor.skeletons().find(m_part.id);
         // Null for a skeleton that failed to load: one a reimport removed still shows its document, read-only
         const auto* loaded = skeleton.state() == assets::AssetState::Ready ? skeleton.get() : nullptr;
         if (!loaded && (!document || !document->removed()))
@@ -87,16 +98,16 @@ public:
         }
         if (!document)
         {
-            document = &editor.skeletons().open(m_skeleton->id, m_skeleton->model, m_skeleton->path, m_skeleton->key, loaded->sockets);
+            document = &editor.skeletons().open(m_part.id, m_part.model, m_part.path, m_part.key, loaded->sockets);
             document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
         }
         if (loaded)
-            editor.showSkeleton(m_skeleton->id);
+            markShown();
 
         if (document->removed())
         {
             ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
-            ImGui::TextWrapped("'%s' no longer has this skeleton (a reimport removed it): its sockets are read-only", m_skeleton->path.c_str());
+            ImGui::TextWrapped("'%s' no longer has this skeleton (a reimport removed it): its sockets are read-only", m_part.path.c_str());
             ImGui::PopStyleColor();
         }
         else if (!document->readOnlyReason().empty())
@@ -115,78 +126,43 @@ public:
     }
 
 private:
-    // The skeleton shown: its part's ID, its model file and the model's other skeletons (one per skin).
-    struct Shown
+    // The model file's name without its folder ("Fox.gltf")
+    [[nodiscard]] auto fileName() const -> std::string_view
     {
-        std::uint64_t id{ 0 };
-        std::uint64_t model{ 0 };
-        std::string path;                                             // The model file's
-        std::string key;                                              // The part's sub-asset key ("Skeleton/#0")
-        std::vector<std::pair<std::uint64_t, std::string>> skeletons; // The model's skeletons by ID and key, this one too
-    };
-
-    // Shows the skeleton 'id', requesting it (its model may still load); its document opens once it is ready, or is the
-    // one opened before, which keeps its edits.
-    void open(FrameContext& frame, std::uint64_t id)
-    {
-        m_error.clear();
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(AssetId{ id });
-        if (!entry || entry->type != assets::Skeleton::assetType || entry->key.empty())
-        {
-            m_error = std::format("{} is not a skeleton", AssetId{ id });
-            return;
-        }
-        const auto model = database.find(entry->root, entry->path);
-        if (!model)
-        {
-            m_error = std::format("'{}' has no model of its skeleton {}", entry->path, entry->key);
-            return;
-        }
-        Shown shown{ .id = id, .model = model->value, .path = entry->path, .key = entry->key, .skeletons = {} };
-        for (const auto& part : database.entries())
-        {
-            if (part.root == entry->root && part.path == entry->path && part.type == assets::Skeleton::assetType && !part.key.empty())
-                shown.skeletons.emplace_back(part.id.value, part.key);
-        }
-        std::ranges::sort(shown.skeletons, {}, &std::pair<std::uint64_t, std::string>::second);
-        m_skeleton = std::move(shown);
-        m_ref = frame.assets.request<assets::Skeleton>(AssetId{ id });
-        m_selectedJoint.clear();
-        m_renaming.reset();
+        const std::string_view path{ m_part.path };
+        return path.substr(path.rfind('/') + 1); // The whole path without a '/': npos + 1 is 0
     }
 
-    // The model file and the skeleton, with a combo of the model's skeletons when it has several (one per skin).
+    // The model file and the skeleton, with a combo that opens the model's other skeletons when it has several (one per
+    // skin).
     void drawHeader(EditorContext& editor)
     {
-        const auto* document = editor.skeletons().find(m_skeleton->id);
-        const bool dirty = document && document->dirty();
+        const bool unsaved = dirty(editor);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(assetIconColor(AssetKind::Model)), "%s", theme::icons::skeleton);
         ImGui::SameLine();
-        const auto slash = m_skeleton->path.rfind('/');
-        const std::string_view file = slash == std::string::npos ? std::string_view{ m_skeleton->path } : std::string_view{ m_skeleton->path }.substr(slash + 1);
-        ImGui::Text("%.*s%s", static_cast<int>(file.size()), file.data(), dirty ? "*" : "");
-        ImGui::SetItemTooltip("%s%s", m_skeleton->path.c_str(), dirty ? "\nUnsaved changes: File > Save writes them to its sidecar" : "");
+        const auto file = fileName();
+        ImGui::Text("%.*s%s", static_cast<int>(file.size()), file.data(), unsaved ? "*" : "");
+        ImGui::SetItemTooltip("%s%s", m_part.path.c_str(), unsaved ? "\nUnsaved changes: File > Save writes them to its sidecar" : "");
         ImGui::SameLine();
-        if (m_skeleton->skeletons.size() < 2)
+        if (m_part.skeletons.size() < 2)
         {
-            ImGui::TextDisabled("%s", m_skeleton->key.c_str());
+            ImGui::TextDisabled("%s", m_part.key.c_str());
             return;
         }
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo("##skeleton", m_skeleton->key.c_str()))
+        if (ImGui::BeginCombo("##skeleton", m_part.key.c_str()))
         {
             std::optional<std::uint64_t> picked;
-            for (const auto& [id, key] : m_skeleton->skeletons)
+            for (const auto& [id, key] : m_part.skeletons)
             {
-                if (ImGui::Selectable(key.c_str(), id == m_skeleton->id) && id != m_skeleton->id)
+                if (ImGui::Selectable(key.c_str(), id == m_part.id) && id != m_part.id)
                     picked = id;
             }
             ImGui::EndCombo();
             if (picked)
-                editor.requestOpenSkeleton(*picked); // Taken at the next draw
+                editor.requestOpenAsset(*picked); // In a window of its own, or the one open for it
         }
-        ImGui::SetItemTooltip("This model has %zu skeletons, one per skin", m_skeleton->skeletons.size());
+        ImGui::SetItemTooltip("This model has %zu skeletons, one per skin", m_part.skeletons.size());
     }
 
     void drawSockets(EditorContext& editor, FrameContext& frame, SkeletonDocument& document, const assets::Skeleton& skeleton)
@@ -385,9 +361,8 @@ private:
         }
     }
 
-    std::optional<Shown> m_skeleton;
-    assets::AssetRef<assets::Skeleton> m_ref; // Holds it while shown
-    std::string m_error;                      // Why the last one asked for could not be shown
+    SkeletonPart m_part;
+    assets::AssetRef<assets::Skeleton> m_ref; // Holds it while the window is open
     std::string m_selectedJoint;              // The joint picked in the tree, which Add puts a new socket on
     std::string m_jointFilter;
     std::string m_jointPickFilter;         // The joint combo's
@@ -399,8 +374,19 @@ private:
 };
 }
 
-auto makeSkeletonPanel() -> std::unique_ptr<Panel>
+auto makeSkeletonEditor(const assets::AssetEntry& entry, EditorContext&, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error>
 {
-    return std::make_unique<SkeletonPanel>();
+    const auto& database = projectDatabase(frame.assets);
+    const auto model = database.find(entry.root, entry.path);
+    if (!model)
+        return makeError(ErrorCode::AssetFailed, std::format("'{}' has no model of its skeleton {}", entry.path, entry.key));
+    SkeletonPart shown{ .id = entry.id.value, .model = model->value, .path = entry.path, .key = entry.key, .skeletons = {} };
+    for (const auto& part : database.entries())
+    {
+        if (part.root == entry.root && part.path == entry.path && part.type == assets::Skeleton::assetType && !part.key.empty())
+            shown.skeletons.emplace_back(part.id.value, part.key);
+    }
+    std::ranges::sort(shown.skeletons, {}, &std::pair<std::uint64_t, std::string>::second);
+    return std::make_unique<SkeletonEditor>(std::move(shown), frame.assets.request<assets::Skeleton>(entry.id));
 }
 }

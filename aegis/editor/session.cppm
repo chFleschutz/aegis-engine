@@ -147,7 +147,7 @@ private:
     [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;
     /// @brief Reverts the material files with unsaved changes and their loaded materials to the files as saved (Don't Save).
     void revertMaterials(FrameContext& frame);
-    /// @brief The Skeleton panel's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
+    /// @brief The skeleton editor's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
     ///        without unsaved edits takes the sockets of the new skeleton; one with them keeps them, puts them on the new
     ///        skeleton and warns. A skeleton the reload removed (it failed to load) leaves its document read-only, its
     ///        unsaved edits dropped with a warning. Each reads its read-only reason again (skeletonReadOnlyReason).
