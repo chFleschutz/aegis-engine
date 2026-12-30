@@ -139,9 +139,15 @@ private:
         return path.substr(path.rfind('/') + 1); // The whole path without a '/': npos + 1 is 0
     }
 
-    // Reads the model's skeletons, by key.
+    // Reads the model's skeletons, by key, and where the model file is now: it may have moved, which keeps the IDs.
     void listSkeletons(const assets::AssetDatabase& database)
     {
+        if (const auto* entry = database.find(AssetId{ m_part.id }))
+        {
+            m_part.root = entry->root;
+            m_part.path = entry->path;
+            m_part.key = entry->key;
+        }
         m_skeletons.clear();
         for (const auto& part : database.entries())
         {
