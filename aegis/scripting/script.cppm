@@ -102,7 +102,7 @@ public:
     }
 
     /// @brief Destroys the entity and its descendants at the start of the next update (their scripts get onDestroy
-    ///        then); an entity that is gone by then is skipped
+    ///        then); an entity that is gone by then is skipped. Registry::destroy does it at once.
     /// @note Does nothing, with a warning, in a registry without a World.
     auto destroy(world::Entity entity) const -> void;
 

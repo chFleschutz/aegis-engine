@@ -88,7 +88,7 @@ TEST_SUITE("world::Registry")
         }
     }
 
-    TEST_CASE("detaches every child when the parent is destroyed")
+    TEST_CASE("destroyKeepingChildren makes the children roots")
     {
         Registry registry;
         const auto parent = registry.create("parent");
@@ -99,6 +99,9 @@ TEST_SUITE("world::Registry")
 
         registry.destroyKeepingChildren(parent);
 
+        CHECK_FALSE(registry.valid(parent));
+        REQUIRE(registry.valid(first));
+        REQUIRE(registry.valid(second));
         checkDetached(registry, first);
         checkDetached(registry, second);
     }
@@ -122,6 +125,94 @@ TEST_SUITE("world::Registry")
         CHECK(registry.valid(outside));
         CHECK(registry.get<aegis::Children>(outside).first == Entity{});
         CHECK(registry.entityCount() == 1);
+    }
+
+    TEST_CASE("destroy calls the listener once per entity when the listener destroys entities of the subtree")
+    {
+        Registry registry;
+        const auto root = registry.create("root");
+        const auto first = registry.create("first");
+        const auto second = registry.create("second");
+        const auto below = registry.create("below first");
+        REQUIRE(registry.setParent(first, root));
+        REQUIRE(registry.setParent(second, root));
+        REQUIRE(registry.setParent(below, first));
+        std::string trigger;
+        Entity target;
+        std::vector<std::string> order;
+        registry.addDestroyListener(&order, [&](Registry& r, Entity e) {
+            const auto name = r.get<aegis::Name>(e).name;
+            order.push_back(name);
+            if (name == trigger)
+                r.destroy(target);
+        });
+
+        SUBCASE("a sibling")
+        {
+            trigger = "second";
+            target = first;
+            // The walk skips "first" afterwards
+            registry.destroy(root);
+            CHECK(order == std::vector<std::string>{ "below first", "second", "first", "root" });
+        }
+        SUBCASE("the parent")
+        {
+            trigger = "second";
+            target = root;
+            registry.destroy(second);
+            CHECK(order == std::vector<std::string>{ "second", "below first", "first", "root" });
+        }
+        SUBCASE("the dying entity itself")
+        {
+            trigger = "second";
+            target = second;
+            registry.destroy(root);
+            CHECK(order == std::vector<std::string>{ "below first", "second", "first", "root" });
+        }
+        CHECK(registry.entityCount() == 0);
+    }
+
+    TEST_CASE("destroyKeepingChildren keeps the children when a listener destroys the parent")
+    {
+        Registry registry;
+        const auto root = registry.create("root");
+        const auto dying = registry.create("dying");
+        const auto kept = registry.create("kept");
+        REQUIRE(registry.setParent(dying, root));
+        REQUIRE(registry.setParent(kept, dying));
+        registry.addDestroyListener(&registry, [&](Registry& r, Entity e) {
+            if (e == dying)
+                r.destroy(root);
+        });
+
+        registry.destroyKeepingChildren(dying);
+
+        CHECK(registry.entityCount() == 1);
+        REQUIRE(registry.valid(kept));
+        checkDetached(registry, kept);
+    }
+
+    TEST_CASE("an entity that a destroy listener puts below a dying one stays alive as a root")
+    {
+        Registry registry;
+        const auto root = registry.create("root");
+        const auto child = registry.create("child");
+        REQUIRE(registry.setParent(child, root));
+        std::vector<Entity> added;
+        registry.addDestroyListener(&added, [&added](Registry& r, Entity e) {
+            added.push_back(r.create("added"));
+            CHECK(r.setParent(added.back(), e));
+        });
+
+        registry.destroy(root);
+
+        REQUIRE(added.size() == 2); // Once for the child, once for the root
+        CHECK(registry.entityCount() == 2);
+        for (const auto entity : added)
+        {
+            REQUIRE(registry.valid(entity));
+            checkDetached(registry, entity);
+        }
     }
 
     TEST_CASE("unlinks a removed child and keeps its siblings linked")
