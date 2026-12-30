@@ -1,5 +1,7 @@
 # Static/dynamic: hybrid
 
+Superseded by [`0023-global-transforms-follow-by-comparison.md`](0023-global-transforms-follow-by-comparison.md).
+
 Formerly D2. Decided 2026-10-17.
 
 Static entities stay frozen after `begin`. Structural changes

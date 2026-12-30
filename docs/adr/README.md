@@ -7,7 +7,7 @@ issues and commits still resolve through the last column.
 | ADR | Decision | Status | Formerly |
 | --- | --- | --- | --- |
 | [0001](0001-one-error-type-per-module.md) | Error types: one type per module, same shape | Accepted | D1 |
-| [0002](0002-static-dynamic-hybrid.md) | Static/dynamic: hybrid | Accepted | D2 |
+| [0002](0002-static-dynamic-hybrid.md) | Static/dynamic: hybrid | Superseded by [0023](0023-global-transforms-follow-by-comparison.md) | D2 |
 | [0003](0003-drop-aegis-log.md) | Logging: drop the `aegis-log` dependency | Accepted | D3 |
 | [0004](0004-foundation-module-name.md) | Foundation module: `aegis.base` now, renamed `aegis.core` once the legacy core is gone | Accepted | D4 |
 | [0005](0005-alpha-mask-in-material-system.md) | Sponza alpha-mask/double-sided materials: a feature of the material system, not foundation work | Accepted | D5 |
@@ -28,3 +28,4 @@ issues and commits still resolve through the last column.
 | [0020](0020-pipelines-compile-on-jobs.md) | A job may compile a graphics pipeline inside rhi, started and taken by the main thread | Accepted | |
 | [0021](0021-clang-is-the-compiler.md) | Clang is the engine's compiler; MSVC is not supported | Accepted | |
 | [0022](0022-depth-is-reversed.md) | Depth runs from 1 at the near plane to 0 at the far plane, in every view | Accepted | |
+| [0023](0023-global-transforms-follow-by-comparison.md) | Writing a Transform moves the entity and what is below it, found by comparing; DynamicTag only picks the instance set | Accepted | |

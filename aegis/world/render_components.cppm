@@ -21,7 +21,6 @@ struct MeshRenderer
 ///        below another, the nearest above a renderer counts.
 /// @note Only what is drawn changes, and only in a world that began in Play: the transforms, physics and scripts see
 ///       nothing of it (viewModelTransform gives a script the drawn one), and in the editor the meshes show in place.
-/// @note It does not move them: what hangs below a moving camera needs a DynamicTag on every entity, as anything that moves.
 /// @note Camera::near still clips: lower it below depthScale times the distance of the nearest part held.
 struct ViewModel
 {
@@ -68,7 +67,7 @@ struct Billboard
 ///       nothing of its color and blackens the surface.
 /// @note Everything opaque inside the box receives it, a character or a ViewModel too, but no blended surface; on an
 ///       unlit surface it shows nothing.
-/// @note It follows a moving object only as its child, with a DynamicTag on it and on every entity between.
+/// @note It follows a moving object only as its child.
 struct Decal
 {
     assets::AssetRef<assets::Material> material;

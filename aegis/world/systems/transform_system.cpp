@@ -4,6 +4,29 @@ import std;
 
 namespace aegis::world
 {
+namespace
+{
+// Bit by bit, so a NaN equals itself: an entity with one isn't recomputed in every update. Every entity is compared in
+// each update, and this takes half the time of a std::memcmp call.
+auto sameBits(const Transform& a, const Transform& b) -> bool
+{
+    using Bits = std::array<std::uint64_t, 5>; // As large as the 10 floats, so there is no padding to compare
+    const auto left = std::bit_cast<Bits>(a);
+    const auto right = std::bit_cast<Bits>(b);
+    return ((left[0] ^ right[0]) | (left[1] ^ right[1]) | (left[2] ^ right[2]) | (left[3] ^ right[3]) | (left[4] ^ right[4])) == 0;
+}
+
+// Fills 'marked' with the entities that have a StaticDirtyTag and removes the tags
+void takeMarks(Registry& registry, std::vector<Entity>& marked)
+{
+    marked.clear();
+    for (const auto entity : registry.view<StaticDirtyTag>())
+        marked.emplace_back(entity);
+    for (const auto entity : marked)
+        registry.remove<StaticDirtyTag>(entity);
+}
+}
+
 auto compose(const GlobalTransform& parentGlobal, const Transform& local) -> GlobalTransform
 {
     return { parentGlobal.matrix * local.matrix() };
@@ -21,114 +44,65 @@ auto globalFromTransforms(const Registry& registry, Entity entity) -> GlobalTran
     return compose(parent ? globalFromTransforms(registry, parent) : GlobalTransform{}, registry.get<Transform>(entity));
 }
 
-void TransformSystem::onAttach(Registry& registry)
-{
-    registry.onDestroy<DynamicTag>().connect<&TransformSystem::onDynamicDestroy>(this);
-}
-
-void TransformSystem::onDetach(Registry& registry)
-{
-    registry.onDestroy<DynamicTag>().disconnect(this);
-    m_lostDynamic.clear();
-}
-
-void TransformSystem::onDynamicDestroy(entt::registry&, entt::entity entity)
-{
-    // Also when the entity is destroyed: onUpdate skips it then.
-    m_lostDynamic.emplace_back(entity);
-}
-
 void TransformSystem::onBegin(Registry& registry)
 {
-    m_lostDynamic.clear(); // begin computes them all
-
     // Calculate initial global transforms for all entities
-    for (auto&& [entity, globalTransform] : registry.view<GlobalTransform>().each())
+    for (auto&& [entity, transform, globalTransform, computed] : registry.view<Transform, GlobalTransform, ComputedTransform>().each())
+    {
         globalTransform = globalFromTransforms(registry, Entity{ entity });
-    std::ignore = takeStaticDirty(registry);
+        computed.transform = transform;
+    }
+    takeMarks(registry, m_changed);
     registry.invalidateStatic(); // Every global transform may have moved
 }
 
 void TransformSystem::onUpdate(Registry& registry, float deltaSeconds)
 {
-    // An entity that became static is where its Transform puts it now, which may be past its last global transform
-    for (const auto entity : m_lostDynamic)
-    {
-        if (registry.valid(entity) && !registry.has<DynamicTag>(entity))
-            registry.markStaticDirty(entity);
-    }
-    m_lostDynamic.clear();
+    collectChanged(registry);
 
-    updateStaticDirty(registry);
-    updateDynamic(registry);
-}
-
-void TransformSystem::updateDynamic(Registry& registry)
-{
-    m_dynamic.clear();
-    for (auto&& [entity, transform, globalTransform, parent] : registry.view<Transform, GlobalTransform, Parent, DynamicTag>().each())
-    {
-        std::uint32_t depth = 0;
-        for (Entity ancestor = parent.entity; ancestor; ancestor = registry.parent(ancestor))
-            ++depth;
-        m_dynamic.push_back({ depth, Entity{ entity } });
-    }
-    std::ranges::sort(m_dynamic, {}, &Ranked::depth);
-
-    for (const auto& [depth, entity] : m_dynamic)
-    {
-        const Entity parent = registry.parent(entity);
-        auto& globalTransform = registry.get<GlobalTransform>(entity);
-        if (!parent || !registry.has<GlobalTransform>(parent))
-            globalTransform.matrix = registry.get<Transform>(entity).matrix();
-        else
-            globalTransform = compose(registry.get<GlobalTransform>(parent), registry.get<Transform>(entity));
-    }
-}
-
-void TransformSystem::updateStaticDirty(Registry& registry)
-{
-    for (const auto entity : takeStaticDirty(registry))
-        updateSubtree(registry, entity);
-}
-
-auto TransformSystem::takeStaticDirty(Registry& registry) -> std::vector<Entity>
-{
-    const auto belowMarked = [&registry](Entity entity) {
+    // Those with a changed entity above them are computed with its subtree
+    std::erase_if(m_changed, [&registry](Entity entity) {
         for (Entity ancestor = registry.parent(entity); ancestor; ancestor = registry.parent(ancestor))
         {
-            if (registry.has<StaticDirtyTag>(ancestor))
+            if (registry.get<ComputedTransform>(ancestor).changed)
                 return true;
         }
         return false;
-    };
-
-    std::vector<Entity> marked;
-    std::vector<Entity> topmost;
-    for (auto&& [entity] : registry.view<StaticDirtyTag>().each())
+    });
+    for (const auto entity : m_changed)
     {
-        marked.emplace_back(Entity{ entity });
-        if (!belowMarked(marked.back()))
-            topmost.push_back(marked.back());
+        const Entity parent = registry.parent(entity);
+        updateSubtree(registry, entity, parent ? registry.get<GlobalTransform>(parent) : GlobalTransform{});
     }
-    for (const auto entity : marked)
-        registry.remove<StaticDirtyTag>(entity);
-    return topmost;
 }
 
-void TransformSystem::updateSubtree(Registry& registry, Entity entity)
+void TransformSystem::collectChanged(Registry& registry)
 {
-    if (!registry.has<Transform, GlobalTransform, Parent, Children>(entity))
-        return;
+    takeMarks(registry, m_changed);
+    for (const auto entity : m_changed)
+        registry.get<ComputedTransform>(entity).changed = true;
 
-    const Entity parent = registry.parent(entity);
-    const GlobalTransform parentGlobal =
-        parent && registry.has<GlobalTransform>(parent) ? registry.get<GlobalTransform>(parent) : GlobalTransform{};
-    registry.get<GlobalTransform>(entity) = compose(parentGlobal, registry.get<Transform>(entity));
-    if (!registry.has<RenderDirtyTag>(entity))
+    for (auto&& [entity, transform, computed] : registry.view<Transform, ComputedTransform>().each())
+    {
+        if (computed.changed || sameBits(transform, computed.transform))
+            continue;
+        computed.changed = true;
+        m_changed.emplace_back(entity);
+    }
+}
+
+void TransformSystem::updateSubtree(Registry& registry, Entity entity, const GlobalTransform& parentGlobal)
+{
+    const auto& transform = registry.get<Transform>(entity);
+    auto& globalTransform = registry.get<GlobalTransform>(entity);
+    globalTransform = compose(parentGlobal, transform);
+    registry.get<ComputedTransform>(entity) = { .transform = transform, .changed = false };
+
+    // The instance bridge reads the dynamic ones in every sync
+    if (!registry.has<DynamicTag>(entity) && !registry.has<RenderDirtyTag>(entity))
         registry.add<RenderDirtyTag>(entity);
 
     for (const auto child : registry.children(entity))
-        updateSubtree(registry, child);
+        updateSubtree(registry, child, globalTransform);
 }
 }

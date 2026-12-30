@@ -242,11 +242,11 @@ A field that names an entity by its stable ID (`EntityRef`), written in a scene 
 _Avoid_: entity pointer, entity link, entity handle
 
 **Static entity**:
-An entity without a `DynamicTag`: frozen after `begin`, and part of the static set the renderer keeps.
+An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves.
 _Avoid_: fixed entity, immovable entity
 
 **Dynamic entity**:
-An entity with a `DynamicTag`, free to move in any frame.
+An entity with a `DynamicTag`: it moves in most frames, so the renderer reads it in every one.
 _Avoid_: movable entity
 
 **System**:
