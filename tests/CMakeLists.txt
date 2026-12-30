@@ -574,7 +574,9 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # The firing range (#1099): the Weapon script fires 14 shots by the Fire action, and each leaves one impact and one
     # tracer. An impact on the moving target moves with it and one on the wall stays, its sparks live and die, and after ten
     # shots and a wait the world has as many entities as before. The last frame, against its reference: the muzzle flash, a
-    # tracer, sparks and three marks. On both geometry paths; `long`, as 451 frames at 640x360 with bloom and shadows.
+    # tracer, sparks and three marks, within 1 per channel: now and then a frame differs by that in a few pixels from run to
+    # run (#1033), and temporal AA carries it on to the last one. On both geometry paths; `long`, as 451 frames at 640x360
+    # with bloom and shadows.
     aegis_add_device_test(aegis-test-shots ARGS --headless --shots LABELS long)
     aegis_add_device_test(
         aegis-test-shots-gpu-driven
@@ -585,12 +587,14 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_golden_test(
         aegis-test-golden-shots
         REFERENCE shots.png
+        TOLERANCE 1
         ARGS --headless --shots
         LABELS long
     )
     aegis_add_golden_test(
         aegis-test-golden-shots-gpu-driven
         REFERENCE shots-gpu-driven.png
+        TOLERANCE 1
         ARGS --headless --shots --gpu-driven
         LABELS long mesh-shaders
     )

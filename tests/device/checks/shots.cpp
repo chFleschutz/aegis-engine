@@ -118,6 +118,10 @@ public:
             fire(platform::KeyAction::Release);
 
         frame.update(frame.world, world::UpdateMode::Play);
+        // The first shot's spawn requests what its prefabs name, which would show whenever the jobs are done: in one frame or
+        // another from run to run
+        if (m_frame > 0 && isShot(m_frame - 1))
+            frame.engine.waitForAssets();
         ++m_frame;
     }
 
