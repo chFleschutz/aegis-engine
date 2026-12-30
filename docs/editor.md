@@ -1040,7 +1040,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
-[#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1098]: https://github.com/chFleschutz/aegis-engine/issues/1098
+[#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
