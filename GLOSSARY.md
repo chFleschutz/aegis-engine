@@ -15,11 +15,11 @@ The older conventions, from before that rewrite, kept by the code it hasn't reac
 _Avoid_: old style, old code
 
 **Main thread**:
-The thread that creates the `Device` and runs the frame loop; the only thread that touches the device, asset slots and the profiler. Worker threads produce CPU data only.
+The thread that creates the `Device` and runs the frame loop; the only thread that calls the device, writes asset slots and records into the profiler. Worker threads run jobs.
 _Avoid_: render thread, owner thread
 
 **Job**:
-A piece of CPU work the engine's job system runs, on a worker thread or on the thread that waits for it; it touches no device, asset slot or profiler.
+A piece of work the engine's job system runs, on a worker thread or on the thread that waits for it. It produces CPU data and never calls the device, writes an asset slot or records into the profiler; the one exception is the job the device starts itself to create a pending pipeline.
 _Avoid_: task, work item
 
 **Log subject**:
@@ -509,7 +509,7 @@ A game's folder of data, found by the launcher. The sample project is the `games
 _Avoid_: game folder
 
 **Project file**:
-A project's settings, `<project>/project.aegis`, read when the engine starts. So far it holds the input map and the collision layers.
+A project's settings, `<project>/project.aegis`, read when the engine starts: the game's name, version and icon, the input map, the collision layers, what the cook takes besides what the scenes reach, and the scenes it leaves out.
 _Avoid_: project settings, project manifest
 
 **Project content**:
