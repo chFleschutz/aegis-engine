@@ -152,7 +152,8 @@ auto assetWindows() -> std::vector<std::string>
     return { names.begin(), names.end() };
 }
 
-// Whether ImGui knows where the window 'title' goes: it floats, or its dock node is still there. Not after its settings
+// Whether ImGui knows where the asset editor's window 'title' goes: it floats, or its dock node is still there. Not in the
+// viewport's node, which a closed one is given when ImGui merges the emptied node beside it back. Not after its settings
 // were cleared (Reset Layout), which ImGui marks by the window's NoSavedSettings until it is begun again.
 auto hasPlace(std::string_view title) -> bool
 {
@@ -162,7 +163,7 @@ auto hasPlace(std::string_view title) -> bool
         return false;
     const ImGuiID id = dockIdOf(title);
     const ImGuiDockNode* node = id != 0 ? ImGui::DockBuilderGetNode(id) : nullptr;
-    return id == 0 || (node && node->IsLeafNode());
+    return id == 0 || (node && node->IsLeafNode() && !node->IsCentralNode());
 }
 
 // A docked, floating or dialog panel's window with its contents; its close button closes the panel. A dialog is centered
