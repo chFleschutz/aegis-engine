@@ -402,7 +402,7 @@ resources
     Edit/Normal: texture RGBA16_SFLOAT
     Edit/Albedo: texture RGBA8_UNORM
     Edit/ARM: texture RGBA8_UNORM
-    Edit/Emissive: texture RGBA8_UNORM
+    Edit/Emissive: texture RGBA16_SFLOAT
     Edit/MotionVectors: texture RG16_SFLOAT
     Edit/Depth: texture D32_SFLOAT
     Edit/DepthPyramid: texture R32_SFLOAT
@@ -427,7 +427,7 @@ resources
     Play/Normal: texture RGBA16_SFLOAT
     Play/Albedo: texture RGBA8_UNORM
     Play/ARM: texture RGBA8_UNORM
-    Play/Emissive: texture RGBA8_UNORM
+    Play/Emissive: texture RGBA16_SFLOAT
     Play/MotionVectors: texture RG16_SFLOAT
     Play/Depth: texture D32_SFLOAT
     Play/DepthPyramid: texture R32_SFLOAT

@@ -119,7 +119,7 @@ resources
     Main/Normal: texture RGBA16_SFLOAT
     Main/Albedo: texture RGBA8_UNORM
     Main/ARM: texture RGBA8_UNORM
-    Main/Emissive: texture RGBA8_UNORM
+    Main/Emissive: texture RGBA16_SFLOAT
     Main/MotionVectors: texture RG16_SFLOAT
     Main/PreviousModels: buffer, host written
     Main/Depth: texture D32_SFLOAT
