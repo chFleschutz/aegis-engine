@@ -59,9 +59,17 @@ inline auto assetWindowTitle(std::uint64_t asset) -> std::string
 }
 
 /// @brief The label of the window of the asset 'asset': the icon, the title and a `*` while 'dirty'. ImGui identifies the
-///        window by the asset (assetWindowTitle), so a rename or the `*` keeps its place.
+///        window by the asset (assetWindowTitle), so a rename or the `*` keeps its place. A "##" in the title is written
+///        "# #", since ImGui shows a label only up to the first one.
 inline auto assetEditorLabel(const char* icon, std::string_view title, bool dirty, std::uint64_t asset) -> std::string
 {
-    return std::format("{} {}{}###{}", icon, title, dirty ? "*" : "", assetWindowTitle(asset));
+    std::string shown;
+    for (const char c : title)
+    {
+        if (c == '#' && shown.ends_with('#'))
+            shown += ' ';
+        shown += c;
+    }
+    return std::format("{} {}{}###{}", icon, shown, dirty ? "*" : "", assetWindowTitle(asset));
 }
 }

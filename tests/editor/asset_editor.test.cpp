@@ -23,4 +23,10 @@ TEST_SUITE("editor::assetEditorLabel")
         CHECK(label == "i a.material*###Asset/000000000000002a");
         CHECK(label.ends_with(windowName(assetWindowTitle(0x2a))));
     }
+
+    TEST_CASE("shows a name with number signs in full")
+    {
+        CHECK(assetEditorLabel("i", "a#1.material", false, 0x2a) == "i a#1.material###Asset/000000000000002a");
+        CHECK(assetEditorLabel("i", "a###b.material", true, 0x2a) == "i a# # #b.material*###Asset/000000000000002a");
+    }
 }
