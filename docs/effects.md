@@ -94,14 +94,12 @@ hit's normal.
 
 **On something that moves** a decal is a child of it, and every entity from the moving one down to the
 decal needs a `DynamicTag`: one without it stays where it was placed. A prefab brings the tags of its
-own entities, but not one for the holder that `ScriptContext::spawn` makes for it. That holder exists
-only from the next update on, so `Weapon` keeps its ID and tags it then:
+own entities, but not one for the holder that `ScriptContext::spawn` makes for it, so `Weapon` tags the
+holder it gets back:
 
 ```cpp
-const auto holder = context.spawn(impact, hit.entity, placed); // An ID; the entity comes with the next update
-// ... in the next onUpdate
-if (const auto entity = context.find(holder))
-    context.registry().add<aegis::DynamicTag>(entity);
+if (const auto holder = context.spawn(impact, hit.entity, placed)) // Null if it couldn't, which the log says
+    context.registry().add<aegis::DynamicTag>(holder);
 ```
 
 A child's `Transform` is in its parent's space, so the hit's pose is turned into the target's first
