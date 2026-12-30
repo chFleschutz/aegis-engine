@@ -6,8 +6,7 @@ import modules.lighting;
 // closed form along the ray from the camera to each point, so it costs a few instructions and needs no volume. A view's
 // lighting block holds it (lighting::Fog, render_passes::LightingUniforms' fog members, from aegis::HeightFog). It is
 // applied in HDR, before temporal AA and auto exposure: by the lighting pass to every G-buffer pixel, and by the
-// forward pass to the blended surfaces and the sprites at their own depth, the sky at the view's far plane and the
-// point-light billboards at their lights.
+// forward pass to the blended surfaces and the sprites at their own depth and the sky at the view's far plane.
 
 namespace fog
 {

@@ -71,7 +71,7 @@ TEST_SUITE("render_passes::PipelineLibrary")
         }
 
         const std::array otherEntry{ stages[0], ShaderEntry{ ShaderStage::Fragment, "sky_box.slang.spv", "depthFragmentMain" } };
-        const std::array otherFile{ stages[0], ShaderEntry{ ShaderStage::Fragment, "point_light.slang.spv", "fragmentMain" } };
+        const std::array otherFile{ stages[0], ShaderEntry{ ShaderStage::Fragment, "sprite.slang.spv", "fragmentMain" } };
         const std::array vertexOnly{ stages[0] };
         CHECK(graphicsPipelineKey(skyBox(), otherEntry) != base);
         CHECK(graphicsPipelineKey(skyBox(), otherFile) != base);

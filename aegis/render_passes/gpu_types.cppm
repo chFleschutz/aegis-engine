@@ -518,16 +518,6 @@ struct ExposureAverageConstants
     float darker;
 };
 
-/// @brief point_light.slang
-struct PointLightConstants
-{
-    math::Float4 worldPosition;
-    math::Float4 color;
-    float radius;
-    rhi::DeviceAddress camera;
-    rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
-};
-
 /// @brief sprite.slang's Sprite: one entry of "Sprites".
 struct SpriteData
 {

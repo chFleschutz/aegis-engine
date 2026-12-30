@@ -518,7 +518,6 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .color = light.color,
             .intensity = light.intensity,
             .range = light.range,
-            .scale = math::length(math::Float3{ transform.matrix.column(0) }),
             .castsShadows = light.castsShadows,
             .shadowBias = light.shadowBias,
         });

@@ -79,7 +79,6 @@ struct FrameScene
         math::Float3 color{ 1.0f };
         float intensity{ 1.0f };
         float range{ 20.0f };       // Meters; the light fades to zero there
-        float scale{ 1.0f };        // The length of the transform's x axis, which sizes the light's billboard
         bool castsShadows{ false }; // Whether it competes for a point light's shadow views (selectShadowedPointLights)
         float shadowBias{ 1.0f };   // Shadow-map texels a shaded point moves along its normal
         /// @brief The index in 'views' of the first of the six point shadow views it casts its shadow through, one per
@@ -127,7 +126,7 @@ struct FrameScene
     };
 
     /// @brief The world's height fog (aegis::HeightFog), which the lighting applies to everything a main view draws
-    ///        lit, the sky, the sprites and the point-light billboards (fog::apply in shaders/modules/fog.slang).
+    ///        lit, the sky and the sprites (fog::apply in shaders/modules/fog.slang).
     struct Fog
     {
         math::Float3 color{ 0.5f, 0.6f, 0.7f }; // Linear
