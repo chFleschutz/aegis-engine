@@ -240,6 +240,7 @@ concepts in depth.
 
 - [GLOSSARY.md](GLOSSARY.md) - the engine's terms
 - [docs/asset-system.md](docs/asset-system.md) - assets, IDs, the import cache and scene files
+- [docs/effects.md](docs/effects.md) - flashes, sparks, bullet holes, a held weapon and glowing materials in a game
 - [docs/editor.md](docs/editor.md) - the editor's architecture and plan
 - [docs/adr/](docs/adr/README.md) - architecture decision records
 - [Milestones](https://github.com/chFleschutz/aegis-engine/milestones) - planned work, as [GitHub issues](https://github.com/chFleschutz/aegis-engine/issues) grouped by goal
