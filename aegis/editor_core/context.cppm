@@ -76,12 +76,10 @@ public:
     [[nodiscard]] auto materials() -> MaterialDocuments& { return m_materials; }
     [[nodiscard]] auto materials() const -> const MaterialDocuments& { return m_materials; }
 
-    /// @brief The skeletons whose sockets were opened in the Skeleton panel, with their edits.
+    /// @brief The skeletons whose sockets were opened in the skeleton editor, with their edits; closing its window keeps
+    ///        them.
     [[nodiscard]] auto skeletons() -> SkeletonDocuments& { return m_skeletons; }
     [[nodiscard]] auto skeletons() const -> const SkeletonDocuments& { return m_skeletons; }
-    /// @brief The asset ID of the skeleton the Skeleton panel shows with its joints; 0 for none.
-    [[nodiscard]] auto shownSkeleton() const -> std::uint64_t { return m_shownSkeleton; }
-    void showSkeleton(std::uint64_t skeleton) { m_shownSkeleton = skeleton; }
 
     /// @brief The UI document files opened in the editor, with their edits.
     [[nodiscard]] auto uiDocuments() -> EditedUiDocuments& { return m_uiDocuments; }
@@ -137,18 +135,11 @@ public:
     [[nodiscard]] auto takeSceneRequest() -> std::optional<std::uint64_t> { return std::exchange(m_sceneRequest, std::nullopt); }
 
     /// @brief Asks the shell to open the asset 'asset' (an asset ID) in its asset editor, or to focus the one open for it:
-    ///        a double click in the content browser, or a new material. A later request this frame replaces it.
+    ///        a double click in the content browser, a new material, or another skeleton picked in a skeleton editor. A
+    ///        later request this frame replaces it.
     void requestOpenAsset(std::uint64_t asset) { m_assetRequest = asset; }
     /// @brief The requested asset, once; none if nothing was requested since.
     [[nodiscard]] auto takeAssetRequest() -> std::optional<std::uint64_t> { return std::exchange(m_assetRequest, std::nullopt); }
-
-    /// @brief Asks the Skeleton panel to show the skeleton 'skeleton' (an asset ID, a model file's Skeleton part): a double
-    ///        click in the content browser, or its Open. A later request this frame replaces it.
-    void requestOpenSkeleton(std::uint64_t skeleton) { m_skeletonRequest = skeleton; }
-    /// @brief Whether a skeleton was requested and not taken yet.
-    [[nodiscard]] auto skeletonRequested() const -> bool { return m_skeletonRequest.has_value(); }
-    /// @brief The requested skeleton, once; none if nothing was requested since.
-    [[nodiscard]] auto takeSkeletonRequest() -> std::optional<std::uint64_t> { return std::exchange(m_skeletonRequest, std::nullopt); }
 
     /// @brief Asks the shell to open the UI document file 'document' (an asset ID) and show it in the UI Document panel:
     ///        a double click in the content browser, a canvas's Edit button, or a new document. A later request this
@@ -217,7 +208,6 @@ private:
     EditorPreferences m_preferences;
     MaterialDocuments m_materials;
     SkeletonDocuments m_skeletons;
-    std::uint64_t m_shownSkeleton{ 0 };
     EditedUiDocuments m_uiDocuments;
     ControlSelection m_controlSelection;
     std::uint64_t m_shownUiDocument{ 0 };
@@ -228,7 +218,6 @@ private:
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
     std::optional<std::uint64_t> m_assetRequest;
-    std::optional<std::uint64_t> m_skeletonRequest;
     std::optional<std::uint64_t> m_uiDocumentRequest;
     std::optional<std::uint64_t> m_revealRequest;
     bool m_renameRequest{ false };

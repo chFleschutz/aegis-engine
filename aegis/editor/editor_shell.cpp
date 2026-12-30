@@ -195,7 +195,6 @@ EditorShell::EditorShell() :
     m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
-    m_workspace.add(makeSkeletonPanel());
     m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
     m_workspace.add(makeProfilerPanel());
@@ -204,6 +203,7 @@ EditorShell::EditorShell() :
     m_workspace.add(makeShortcutsPanel(m_actions));
     m_workspace.add(makeAboutPanel());
     m_workspace.addAssetEditor(AssetEditorKind::Material, makeMaterialEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
@@ -296,10 +296,10 @@ void EditorShell::onShutdown()
     if (m_editSkeletonRequested && !m_editSkeletonFailed)
     {
         const auto* document = m_session.context().skeletons().find(*m_editSkeleton);
-        if (m_session.context().shownSkeleton() != *m_editSkeleton || !document)
-            log::error("Editor skeleton check failed: the Skeleton panel never showed {}", assets::AssetId{ *m_editSkeleton });
+        if (!assetShown(*m_editSkeleton) || !document)
+            log::error("Editor skeleton check failed: the editor of the skeleton {} never showed it", assets::AssetId{ *m_editSkeleton });
         else
-            log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
+            log::info("Editor skeleton check passed: '{}' {} was shown in its editor with {} socket(s)", document->path(), document->key(),
                 document->sockets().size());
     }
     if (!m_editAsset.empty())
@@ -378,7 +378,7 @@ void EditorShell::onFrame(FrameContext& frame)
 
     // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
     const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
-    // --editor-edit-skeleton: the first frame asks the Skeleton panel to show it, which it does once it has loaded
+    // --editor-edit-skeleton: the first frame opens it in its editor, which shows it once it has loaded
     if (m_editSkeleton && !std::exchange(m_editSkeletonRequested, true))
         m_editSkeletonFailed = !requestEditSkeleton(frame);
     // --editor-edit-asset: the first frame opens it
@@ -386,7 +386,7 @@ void EditorShell::onFrame(FrameContext& frame)
         openEditAsset(frame);
     drawUi(frame);
     if (m_editAssetId && !m_editAssetShown)
-        m_editAssetShown = std::ranges::any_of(m_workspace.assetEditors(), [this](const auto& editor) { return editor->asset() == *m_editAssetId && editor->wasShown(); });
+        m_editAssetShown = assetShown(*m_editAssetId);
     if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
     {
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
@@ -448,11 +448,6 @@ void EditorShell::drawUi(FrameContext& frame)
     {
         if (auto opened = m_workspace.openAsset(*asset, frame); !opened)
             log::warn("Cannot open the asset: {}", describe(opened.error()));
-    }
-    if (m_session.context().skeletonRequested())
-    {
-        m_workspace.reveal(panels::skeleton); // It takes the request when it draws
-        ImGui::SetWindowFocus(windowName(panels::skeleton).c_str());
     }
     if (const auto document = m_session.context().takeUiDocumentRequest(); document && m_session.openUiDocument(*document, frame))
     {
@@ -686,8 +681,17 @@ auto EditorShell::requestEditSkeleton(FrameContext& frame) -> bool
         log::error("Editor skeleton check failed: {} is not a skeleton of the project", assets::AssetId{ *m_editSkeleton });
         return false;
     }
-    m_session.context().requestOpenSkeleton(*m_editSkeleton);
+    if (auto opened = m_workspace.openAsset(*m_editSkeleton, frame); !opened)
+    {
+        log::error("Editor skeleton check failed: {} was not opened: {}", assets::AssetId{ *m_editSkeleton }, describe(opened.error()));
+        return false;
+    }
     return true;
+}
+
+auto EditorShell::assetShown(std::uint64_t asset) const -> bool
+{
+    return std::ranges::any_of(m_workspace.assetEditors(), [asset](const auto& editor) { return editor->asset() == asset && editor->wasShown(); });
 }
 
 void EditorShell::openEditAsset(FrameContext& frame)

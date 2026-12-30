@@ -140,8 +140,8 @@ enum class SocketChange
     Offset, ///< Its translation, rotation or scale
 };
 
-/// @brief A socket of a skeleton added, removed, renamed, moved to another joint or given another offset (the Skeleton
-///        panel), each side all of the skeleton's sockets. It changes the editor's copy of them (SkeletonDocuments) and
+/// @brief A socket of a skeleton added, removed, renamed, moved to another joint or given another offset (the skeleton
+///        editor), each side all of the skeleton's sockets. It changes the editor's copy of them (SkeletonDocuments) and
 ///        the loaded skeleton, not the world; Save writes them to the model's sidecar.
 struct SocketEdit
 {

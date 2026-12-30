@@ -323,7 +323,6 @@ private:
         Scene,
         Editor, // Its asset editor (assetEditorKind)
         UiDocument,
-        Skeleton,
     };
 
     // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
@@ -705,7 +704,7 @@ private:
         if (assetEditorKind(view.item->type, view.item->key))
             return Opens::Editor;
         if (view.part)
-            return view.item->type == assets::Skeleton::assetType ? Opens::Skeleton : Opens::Nothing;
+            return Opens::Nothing;
         if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
             return Opens::Scene;
         if (view.item->type == serialize::UiDocument::assetType)
@@ -721,12 +720,10 @@ private:
             editor.requestOpenAsset(asset);
         else if (what == Opens::UiDocument)
             editor.requestOpenUiDocument(asset);
-        else if (what == Opens::Skeleton)
-            editor.requestOpenSkeleton(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file in its asset editor, a
-    // UI document in the UI Document panel, a skeleton part in the Skeleton panel, a model shows or hides its parts.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file and a model's
+    // skeleton in their asset editors, a UI document in the UI Document panel, a model shows or hides its parts.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)

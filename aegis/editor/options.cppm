@@ -31,8 +31,8 @@ struct EditorOptions
     /// @brief --editor-edit-ui <path>: open the UI document at this asset path on the first frame and enter UI mode on
     ///        the canvas that shows it; the run fails if it isn't a UI document or no canvas shows it. Empty for none.
     std::string editUi;
-    /// @brief --editor-edit-skeleton <asset id>: show this skeleton (a model file's Skeleton part, by its 16-digit ID) in the
-    ///        Skeleton panel from the first frame; the run fails unless the panel showed it with its joints. None for none.
+    /// @brief --editor-edit-skeleton <asset id>: show this skeleton (a model file's Skeleton part, by its 16-digit ID) in its
+    ///        asset editor from the first frame; the run fails unless the editor showed it with its joints. None for none.
     std::optional<std::uint64_t> editSkeleton;
     /// @brief --editor-edit-asset <path>: open the asset at this asset path in its asset editor on the first frame; the run
     ///        fails if it is no asset of the project, nothing opens it or its editor never showed it. Empty for none.
@@ -56,7 +56,7 @@ inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-fold", "Start with the right column folded into the side rail and the Inspector\nin its flyout." },
     OptionHelp{ "--editor-check-stats", "Check that during play the statistics count the play world (a test,\nwith --editor-play)." },
     OptionHelp{ "--editor-edit-ui <path>", "Open the UI document at this asset path and edit it in UI mode on the\ncanvas that shows it (a test)." },
-    OptionHelp{ "--editor-edit-skeleton <id>", "Show the skeleton with this asset ID (16 hex digits) in the Skeleton panel\n(a test)." },
+    OptionHelp{ "--editor-edit-skeleton <id>", "Open the skeleton with this asset ID (16 hex digits) in its editor (a test)." },
     OptionHelp{ "--editor-edit-asset <path>", "Open the asset at this asset path in its editor (a test)." },
     OptionHelp{ "--editor-check-graph", "Check that the frame graph is built once, before the first frame (a test)." },
     OptionHelp{ "--editor-inspect <name>", "Preview this frame-graph texture (its full name, e.g. Main/Normal) in the\nRenderer panel, pinned in front (a test)." },

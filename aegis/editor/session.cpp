@@ -382,7 +382,7 @@ void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const
                       "choose Don't Save",
                 document->sidecarName(), document->readOnlyReason(), document->key());
         else
-            log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
+            log::warn("'{}' changed on disk; the skeleton editor keeps the unsaved socket edits of {}, which Save writes over the change",
                 document->sidecarName(), document->key());
     }
 }

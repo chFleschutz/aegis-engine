@@ -99,7 +99,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material
+├─ asset_editors/   the built-in asset editors: material, skeleton
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
@@ -465,8 +465,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file (in its asset editor), a UI document (in the UI Document panel) or a model's
-  skeleton (in the Skeleton panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
+  opens a scene file, a material file or a model's skeleton (each in its asset editor) or a UI document (in the UI
+  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
   document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
@@ -477,8 +477,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The editor rescans the asset folders about twice a second and reloads what changed ([#143]); the Rescan button
   does it at once.
 - **Asset editors** ([#1176]): an asset opens in a window of its own, one per asset ID, titled by its file's name as
-  written (not in capitals, as file names differ by case) with a `*` while it has unsaved edits. Opening an open asset
-  focuses its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
+  written (not in capitals, as file names differ by case), a part's
+  followed by its key ("Fox.gltf · Skeleton/#0"), with a `*` while it has unsaved edits. Opening an open asset focuses
+  its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
@@ -499,9 +500,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. A material file removed from the project keeps its window, with a note that its edits can't be
   saved. A model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
-- **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
-  by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
-  its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
+- **Skeleton editor** ([#975], [#1177]): the asset editor of one skeleton (a `Skeleton` part of a model file, opened
+  by a double click on it among the model's parts in Content or by its Open), so a model's skeletons open side by side;
+  with several skins, a combo opens the model's others. The window opens at once and says that the skeleton loads until
+  its model has. Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
   and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
   filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
@@ -512,10 +514,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
   new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
-  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning. Engine content's skeletons, and
-  those whose sidecar is not in the written form (comments, unknown keys, hand edits: the library keeps such a
-  sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset. `--editor-edit-skeleton <id>`
-  opens a skeleton in it on the first frame, a headless check that it shows the skeleton (`game-examples-editor-skeleton`).
+  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning, and its window stays. Engine
+  content's skeletons, and those whose sidecar is not in the written form (comments, unknown keys, hand edits: the
+  library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
+  `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
+  joints (`game-examples-editor-skeleton`).
 - **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
   opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
   icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
@@ -1060,5 +1063,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
+[#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

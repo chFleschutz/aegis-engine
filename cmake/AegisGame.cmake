@@ -6,7 +6,7 @@
 #       [SCENES <path> ...]     # scene files of the project to run as device tests (--scene)
 #       [EDITOR_SELECT <name>]  # an entity of the first scene the editor test selects (--editor-select)
 #       [EDITOR_UI <scene> <document> ...] # UI documents the editor edits in UI mode on that scene's canvases
-#       [EDITOR_SKELETON <scene> <asset id>] # a skeleton the editor shows in its Skeleton panel on that scene
+#       [EDITOR_SKELETON <scene> <asset id>] # a skeleton the editor opens in its asset editor on that scene
 #       [EDITOR_ASSETS <scene> <path> ...]) # assets the editor opens in their asset editors on that scene
 #
 # Creates
@@ -47,7 +47,7 @@
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
 # <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out), and with
 # EDITOR_SKELETON once more (game-<name>-editor-skeleton: --scene <scene> --editor-edit-skeleton <asset id>, which fails
-# unless the Skeleton panel shows the skeleton with its joints), and once per path of EDITOR_ASSETS
+# unless its asset editor shows the skeleton with its joints), and once per path of EDITOR_ASSETS
 # (game-<name>-editor-asset-<file stem>: --scene <scene> --editor-edit-asset <path>, which fails unless the asset's
 # editor shows it). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
@@ -715,7 +715,7 @@ function(aegis_add_game name)
                 )
             endforeach()
         endif()
-        # The Skeleton panel, a floating window --editor-panels all leaves closed: it opens on the first frame with the
+        # A skeleton in its asset editor: it opens on the first frame, docked left of the viewport, and shows the
         # skeleton's sockets and joints once its model has loaded. Not `slow`, like the UI mode runs.
         if(G_EDITOR_SKELETON)
             list(GET G_EDITOR_SKELETON 0 skeleton_scene)

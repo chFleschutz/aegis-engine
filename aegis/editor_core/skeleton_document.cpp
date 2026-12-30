@@ -175,6 +175,8 @@ auto socketOffsetType() -> reflect::TypeInfo
 {
     reflect::TypeInfo type{ .name = "Socket", .category = reflect::TypeCategory::Settings, .type = typeid(assets::Socket) };
     const auto socketOf = [](const void* object) -> const assets::Socket& { return *static_cast<const assets::Socket*>(object); };
+    // What a click on an axis strip resets to: a new socket's offset, whose scale is 1
+    type.construct = [] { return std::make_shared<assets::Socket>(); };
     type.fields.push_back({
         .name = "translation",
         .kind = reflect::FieldKind::Vec3,

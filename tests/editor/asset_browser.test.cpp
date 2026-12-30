@@ -316,10 +316,23 @@ TEST_SUITE("editor::assetEditorKind")
         CHECK_FALSE(assetEditorKind("Material", "Material/Helmet").has_value());
     }
 
+    TEST_CASE("a model's skeleton opens in the skeleton editor")
+    {
+        CHECK(assetEditorKind("Skeleton", "Skeleton/#0") == AssetEditorKind::Skeleton);
+    }
+
+    TEST_CASE("a skeleton that is no part of a model opens in no asset editor")
+    {
+        CHECK_FALSE(assetEditorKind("Skeleton", "").has_value());
+    }
+
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "Scene", "StaticMesh", "Skeleton", "UiDocument", "material", "" })
+        for (const char* type : { "Texture", "Scene", "StaticMesh", "UiDocument", "material", "" })
+        {
             CHECK_FALSE(assetEditorKind(type, "").has_value());
+            CHECK_FALSE(assetEditorKind(type, "Part/#0").has_value());
+        }
     }
 }
 

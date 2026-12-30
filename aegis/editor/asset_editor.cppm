@@ -7,8 +7,8 @@ export namespace aegis::editor
 {
 /// @brief One open asset in a window of its own (the glossary's asset editor): its settings and its preview. The
 ///        workspace owns the open ones, one per asset (Workspace::openAsset), and begins and ends their windows; an asset
-///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments), so closing the
-///        window keeps them.
+///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments, SkeletonDocuments),
+///        so closing the window keeps them.
 class AssetEditor
 {
 public:
@@ -28,14 +28,19 @@ public:
     [[nodiscard]] auto asset() const -> std::uint64_t { return m_asset; }
     /// @brief The icon its tab shows before the title (one of theme::icons).
     [[nodiscard]] virtual auto icon() const -> const char* = 0;
-    /// @brief Its window's title: the file's name with its extension, as written.
+    /// @brief Its window's title: the file's name with its extension, as written; a part's sub-asset key follows it.
     [[nodiscard]] virtual auto title(const EditorContext& editor) const -> std::string = 0;
     /// @brief Whether the asset has unsaved edits, which the window's label marks with a `*`.
     [[nodiscard]] virtual auto dirty(const EditorContext& editor) const -> bool = 0;
     /// @brief Draws the window's contents at the frame's safe point, inside the window the workspace began for it.
     virtual void draw(EditorContext& editor, FrameContext& frame) = 0;
 
-    /// @brief Whether a draw showed the asset, not a note that it can't; for --editor-edit-asset's check.
+    /// @brief Finishes an edit still going on (a name being typed, say): the window closes, or is hidden this frame, so no
+    ///        draw sees its widget left. Called every frame while hidden.
+    virtual void finishEdits(EditorContext&, FrameContext&) {}
+
+    /// @brief Whether a draw showed the asset, not a note that it can't; for the checks of --editor-edit-asset and
+    ///        --editor-edit-skeleton.
     [[nodiscard]] auto wasShown() const -> bool { return m_shown; }
 
 protected:

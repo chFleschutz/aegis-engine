@@ -62,6 +62,7 @@ target_sources(
     PRIVATE
         actions.cpp
         asset_editors/material_editor.cpp
+        asset_editors/skeleton_editor.cpp
         create_menu.cpp
         edits.cpp
         editor_shell.cpp
@@ -75,7 +76,6 @@ target_sources(
         panels/console_panel.cpp
         panels/preferences_panel.cpp
         panels/inspector_panel.cpp
-        panels/skeleton_panel.cpp
         panels/profiler_panel.cpp
         panels/renderer_panel.cpp
         panels/scene_panel.cpp
