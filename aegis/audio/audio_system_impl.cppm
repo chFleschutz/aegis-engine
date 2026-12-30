@@ -91,8 +91,9 @@ struct AudioSystem::Impl
 
 struct SystemAccess
 {
-    // The state of the registry's AudioSystem, or null without one
-    static auto impl(const world::Registry& registry) -> AudioSystem::Impl*
+    // The state of the registry's AudioSystem, or null without one. Inline, which a function defined in a class of a
+    // named module is not by itself, so that audio_system.cpp and music.cpp each compile it into their own calls.
+    static inline auto impl(const world::Registry& registry) -> AudioSystem::Impl*
     {
         const auto* system = registry.context<AudioSystem>();
         return system ? system->m_impl.get() : nullptr;
