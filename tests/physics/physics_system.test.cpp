@@ -340,17 +340,17 @@ TEST_SUITE("physics::PhysicsSystem")
         Fixture restored;
         saveAndRestore(original.world, restored.world);
         // The save game holds the motion; only the dynamic body has any
-        const auto& saved = original.registry().get<RigidBody>(ball);
-        CHECK(saved.stepPoseSet);
+        const auto& saved = original.registry().get<RigidBody>(ball).saved;
+        CHECK(saved.set);
         CHECK(math::length(saved.velocity) > 1.0f);
-        CHECK(math::length(saved.angularSpeed) > 1.0f);
+        CHECK(math::length(saved.angularVelocity) > 1.0f);
         const auto copy = restored.registry().find(original.registry().get<StableId>(ball));
         REQUIRE(copy);
-        CHECK(restored.registry().get<RigidBody>(copy).stepPoseSet);
+        CHECK(restored.registry().get<RigidBody>(copy).saved.set);
         CHECK_FALSE(restored.registry().has<RigidBody>(restored.registry().find(original.registry().get<StableId>(ground))));
 
         restored.world.begin();
-        CHECK_FALSE(restored.registry().get<RigidBody>(copy).stepPoseSet); // Used up by the body it made
+        CHECK_FALSE(restored.registry().get<RigidBody>(copy).saved.set); // Used up by the body it made
         original.run(60);
         restored.run(60);
 
@@ -360,6 +360,46 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto& rotation = restored.registry().get<Transform>(copy).rotation;
         const auto& expected = original.registry().get<Transform>(ball).rotation;
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
+    }
+
+    TEST_CASE("keeps loading the golden save game of a flying box and a falling character, and writes it back unchanged")
+    {
+        std::ifstream file{ std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "moving_bodies.save", std::ios::binary };
+        REQUIRE(file.good());
+        const std::string text{ std::istreambuf_iterator<char>{ file }, {} };
+        reflect::TypeRegistry types;
+        REQUIRE(world::registerComponents(types).has_value());
+        REQUIRE(physics::registerComponents(types).has_value());
+        auto parsed = serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        REQUIRE(serialize::restore(fixture.world, types, *parsed).has_value());
+        auto again = serialize::snapshot(fixture.world, types);
+        REQUIRE(again.has_value());
+        CHECK(serialize::writeSaveGame(*again).value() == text);
+
+        const auto crate = registry.find(StableId{ 0x1cdc00fcfc7c07cd });
+        const auto hero = registry.find(StableId{ 0x787d50bb40f23dc2 });
+        REQUIRE(crate);
+        REQUIRE(hero);
+        const auto crateMotion = registry.get<RigidBody>(crate).saved;
+        CHECK(crateMotion.set);
+        CHECK(near(crateMotion.velocity, { 2.0f, -1.0f, -1.905f }, 1.0e-3f));
+        CHECK(near(crateMotion.angularVelocity, { 0.4876f, 3.9012f, 0.9753f }, 1.0e-3f));
+        CHECK(near(crateMotion.location, { 2.0f, 1.5f, 6.2329f }, 1.0e-3f));
+        CHECK(crateMotion.rotation.w == doctest::Approx(0.5190785f));
+        const auto heroMotion = registry.get<physics::CharacterController>(hero).saved;
+        CHECK(heroMotion.set);
+        CHECK(near(heroMotion.velocity, { 1.5f, 0.0f, -4.905f }, 1.0e-3f));
+        CHECK(near(heroMotion.location, { -2.25f, 0.0f, 3.7329f }, 1.0e-3f));
+
+        // They play on from it
+        fixture.world.begin();
+        CHECK(near(*physics::linearVelocity(registry, crate), crateMotion.velocity, 1.0e-4f));
+        CHECK(near(*physics::angularVelocity(registry, crate), crateMotion.angularVelocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(registry, hero), heroMotion.velocity, 1.0e-4f));
     }
 
     TEST_CASE("steps a restored world exactly as the saved one, its boxes toppling")
@@ -436,10 +476,10 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.world.begin();
         fixture.run(30);
         fixture.system().onSnapshot(fixture.registry());
-        REQUIRE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+        REQUIRE(fixture.registry().get<RigidBody>(box).saved.set);
 
         fixture.run(1);
-        CHECK_FALSE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+        CHECK_FALSE(fixture.registry().get<RigidBody>(box).saved.set);
         // A changed RigidBody makes a new body where its Transform is, at rest
         fixture.registry().get<Transform>(box).location = { 5.0f, 0.0f, 10.0f };
         fixture.registry().remove<RigidBody>(box);

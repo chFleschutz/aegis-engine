@@ -1323,11 +1323,11 @@ struct PhysicsSystem::Impl
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
         auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
         // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
-        const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
+        const bool fromSave = rigidBody && rigidBody->saved.set && motionType == MotionType::Dynamic;
         if (fromSave)
         {
-            pose.location = rigidBody->stepLocation;
-            pose.rotation = rigidBody->stepRotation;
+            pose.location = rigidBody->saved.location;
+            pose.rotation = rigidBody->saved.rotation;
         }
 
         auto& collider = registry.get<Collider>(entity);
@@ -1370,8 +1370,8 @@ struct PhysicsSystem::Impl
             }
             if (fromSave)
             {
-                settings.mLinearVelocity = toJolt(rigidBody->velocity);
-                settings.mAngularVelocity = toJolt(rigidBody->angularSpeed);
+                settings.mLinearVelocity = toJolt(rigidBody->saved.velocity);
+                settings.mAngularVelocity = toJolt(rigidBody->saved.angularVelocity);
             }
         }
 
@@ -1395,7 +1395,7 @@ struct PhysicsSystem::Impl
         if (saved && !saved->state.empty())
             restoring.emplace_back(entity.id(), std::move(saved->state));
         if (rigidBody)
-            rigidBody->stepPoseSet = false;
+            rigidBody->saved.set = false;
         bodies.emplace(entity.id(), Body{
                                         .id = id,
                                         .motionType = motionType,
@@ -1432,8 +1432,8 @@ struct PhysicsSystem::Impl
 
         // A restored character starts from its feet at the last step, not the Transform's blended ones, and its inner
         // body takes its saved ID
-        const bool fromSave = controller.stepPoseSet;
-        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
+        const bool fromSave = controller.saved.set;
+        const auto feet = fromSave ? controller.saved.location : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
         auto saved = takePhysicsState(registry, entity, controller.physicsState);
         if (saved)
             settings->mInnerBodyIDOverride = saved->body;
@@ -1458,9 +1458,9 @@ struct PhysicsSystem::Impl
         };
         if (fromSave)
         {
-            character.character->SetLinearVelocity(toJolt(controller.velocity));
-            character.velocity = controller.velocity;
-            controller.stepPoseSet = false;
+            character.character->SetLinearVelocity(toJolt(controller.saved.velocity));
+            character.velocity = controller.saved.velocity;
+            controller.saved.set = false;
         }
         // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
         if (saved && !saved->state.empty())
@@ -1584,15 +1584,15 @@ struct PhysicsSystem::Impl
         if (registry.has<CharacterController>(entity))
         {
             auto& controller = registry.get<CharacterController>(entity);
-            controller.stepLocation = location;
+            controller.saved.location = location;
             controller.physicsState.clear();
             return;
         }
         registry.get<Collider>(entity).physicsState.clear();
         auto& rigidBody = registry.get<RigidBody>(entity);
-        rigidBody.stepLocation = location;
+        rigidBody.saved.location = location;
         if (rotation)
-            rigidBody.stepRotation = *rotation;
+            rigidBody.saved.rotation = *rotation;
     }
 
     auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
@@ -1745,13 +1745,13 @@ struct PhysicsSystem::Impl
             if (!registry.valid(entity))
                 continue;
             if (registry.has<RigidBody>(entity))
-                registry.get<RigidBody>(entity).stepPoseSet = false;
+                registry.get<RigidBody>(entity).saved.set = false;
             if (registry.has<Collider>(entity))
                 registry.get<Collider>(entity).physicsState.clear();
             if (registry.has<CharacterController>(entity))
             {
                 auto& controller = registry.get<CharacterController>(entity);
-                controller.stepPoseSet = false;
+                controller.saved.set = false;
                 controller.physicsState.clear();
             }
         }
@@ -1914,18 +1914,18 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         if (body.motionType != MotionType::Dynamic || !registry.has<RigidBody>(entity))
             continue;
         auto& rigidBody = registry.get<RigidBody>(entity);
-        rigidBody.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
-        rigidBody.angularSpeed = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
-        rigidBody.stepLocation = body.location;
-        rigidBody.stepRotation = body.rotation;
-        rigidBody.stepPoseSet = true;
+        rigidBody.saved.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
+        rigidBody.saved.angularVelocity = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
+        rigidBody.saved.location = body.location;
+        rigidBody.saved.rotation = body.rotation;
+        rigidBody.saved.set = true;
     }
     for (const auto& [id, character] : m_impl->characters)
     {
         auto& controller = registry.get<CharacterController>(world::Entity{ id });
-        controller.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
-        controller.stepLocation = character.location;
-        controller.stepPoseSet = true;
+        controller.saved.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
+        controller.saved.location = character.location;
+        controller.saved.set = true;
         const auto inner = character.character->GetInnerBodyID();
         controller.physicsState = inner.IsInvalid() ? std::string{} : savePhysicsState(physics, inner, statics, character.character.GetPtr());
         m_impl->saved.push_back(id);

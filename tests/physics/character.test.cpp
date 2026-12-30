@@ -594,12 +594,12 @@ TEST_SUITE("physics::CharacterController")
 
         Fixture restored;
         saveAndRestore(original.world, restored.world);
-        CHECK(original.controller(character).velocity.z < -3.0f);
+        CHECK(original.controller(character).saved.velocity.z < -3.0f);
         const auto copy = restored.registry().find(original.registry().get<StableId>(character));
         REQUIRE(copy);
         restored.world.begin();
         CHECK(restored.system().hasCharacter(copy));
-        CHECK_FALSE(restored.controller(copy).stepPoseSet);
+        CHECK_FALSE(restored.controller(copy).saved.set);
         CHECK(restored.velocity(copy) == original.velocity(character));
         original.run(60);
         restored.run(60);
