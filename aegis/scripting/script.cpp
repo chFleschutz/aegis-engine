@@ -184,7 +184,7 @@ auto ScriptContext::destroy(world::Entity entity) const -> void
     }
     owner->defer([entity](world::Registry& registry) {
         if (registry.valid(entity))
-            registry.destroySubtree(entity);
+            registry.destroy(entity);
     });
 }
 

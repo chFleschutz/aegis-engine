@@ -76,7 +76,7 @@ void Registry::destroyKeepingChildren(Entity entity)
     m_registry.destroy(entity.id());
 }
 
-void Registry::destroySubtree(Entity root)
+void Registry::destroy(Entity root)
 {
     std::vector<Entity> entities{ root };
     for (std::size_t i = 0; i < entities.size(); ++i)

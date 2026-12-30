@@ -284,13 +284,13 @@ auto instantiateEntity(const EditWorld& world, UndoStack& history, world::Entity
         return std::unexpected{ holder.error() };
     if (auto acyclic = checkNoInstanceCycle(world, *holder); !acyclic)
     {
-        registry.destroySubtree(*holder);
+        registry.destroy(*holder);
         return std::unexpected{ std::move(acyclic.error()) };
     }
     auto scene = snapshot(world, *holder);
     if (!scene)
     {
-        registry.destroySubtree(*holder);
+        registry.destroy(*holder);
         return std::unexpected{ scene.error() };
     }
     history.record(SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(*holder), .parent = idOf(registry, parent), .index = indexOf(registry, *holder) });
@@ -330,7 +330,7 @@ auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<con
     std::vector<std::pair<world::Entity, std::size_t>> places; // Each copy's parent and index as it was created
     const auto rollback = [&registry, &copies] {
         for (const auto copy : copies)
-            registry.destroySubtree(copy);
+            registry.destroy(copy);
     };
     for (std::size_t i = 0; i < roots.size(); ++i)
     {
@@ -424,7 +424,7 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
     std::vector<world::Entity> copies;
     const auto rollback = [&registry, &copies] {
         for (const auto copy : copies)
-            registry.destroySubtree(copy);
+            registry.destroy(copy);
     };
     for (std::size_t i = 0; i < renamed.size(); ++i)
     {

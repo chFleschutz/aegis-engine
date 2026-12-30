@@ -323,7 +323,7 @@ struct ScriptEntry
 };
 
 /// @brief The scripts of an entity, in attach order. The ScriptSystem runs them.
-/// @note The scripts end with the entity: Registry::destroyKeepingChildren and World::reset call onDestroy first.
+/// @note The scripts end with the entity: Registry::destroy and World::reset call onDestroy first.
 struct Scripts
 {
     Scripts() = default;

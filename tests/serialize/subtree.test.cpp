@@ -209,7 +209,7 @@ TEST_SUITE("serialize::scene subtrees")
         const Scene scene = capture(registry, types, entity(registry, lampId));
         const std::string before = aegis::serialize::writeScene(scene).value();
 
-        registry.destroySubtree(entity(registry, lampId));
+        registry.destroy(entity(registry, lampId));
         CHECK(ids(registry) == std::set<std::uint64_t>{ rootId, floorId });
 
         const Entity root = entity(registry, rootId);
@@ -301,7 +301,7 @@ TEST_SUITE("serialize::scene subtrees")
         CHECK(scene.entities.size() == 4);
         CHECK_FALSE(std::ranges::contains(scene.entities, deriveEntityId(holderId, 1), &aegis::serialize::SceneEntity::id));
 
-        registry.destroySubtree(entity(registry, lampId));
+        registry.destroy(entity(registry, lampId));
         CHECK(ids(registry) == std::set<std::uint64_t>{ rootId, floorId });
         auto restored = aegis::serialize::instantiate(registry, types, scene, entity(registry, rootId), 0, EntityIds::Keep, prepareWith(prop));
         REQUIRE(restored.has_value());
@@ -415,7 +415,7 @@ TEST_SUITE("serialize::scene subtrees")
         buildWorld(registry, types);
         auto world = aegis::serialize::saveScene(registry, types, snapshotId);
         REQUIRE(world.has_value());
-        registry.destroySubtree(entity(registry, rootId));
+        registry.destroy(entity(registry, rootId));
 
         // The whole world has one root; without it, the floor and the lamp are two
         std::erase_if(world->entities, [](const auto& saved) { return saved.id == rootId; });

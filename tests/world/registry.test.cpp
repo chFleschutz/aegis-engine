@@ -103,7 +103,7 @@ TEST_SUITE("world::Registry")
         checkDetached(registry, second);
     }
 
-    TEST_CASE("destroySubtree destroys the root and its descendants, deepest first")
+    TEST_CASE("destroy destroys the root and its descendants, deepest first")
     {
         Registry registry;
         const auto outside = registry.create("outside");
@@ -116,7 +116,7 @@ TEST_SUITE("world::Registry")
         std::vector<std::string> order;
         registry.addDestroyListener(&order, [&order](Registry& r, Entity e) { order.push_back(r.get<aegis::Name>(e).name); });
 
-        registry.destroySubtree(root);
+        registry.destroy(root);
 
         CHECK(order == std::vector<std::string>{ "grandchild", "child", "root" });
         CHECK(registry.valid(outside));
