@@ -195,7 +195,6 @@ EditorShell::EditorShell() :
     m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
-    m_workspace.add(makeMaterialPanel());
     m_workspace.add(makeSkeletonPanel());
     m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
@@ -204,6 +203,7 @@ EditorShell::EditorShell() :
     m_workspace.add(makePreferencesPanel()); // The dialogs: Edit > Preferences... and the Help menu open them
     m_workspace.add(makeShortcutsPanel(m_actions));
     m_workspace.add(makeAboutPanel());
+    m_workspace.addAssetEditor(AssetEditorKind::Material, makeMaterialEditor);
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
@@ -247,6 +247,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
         m_graphBuilds = 0;
     m_editUi = options->editUi;
     m_editSkeleton = options->editSkeleton;
+    m_editAsset = options->editAsset;
     if (!options->inspect.empty())
     {
         m_preview.inspect(options->inspect);
@@ -301,6 +302,8 @@ void EditorShell::onShutdown()
             log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
                 document->sockets().size());
     }
+    if (!m_editAsset.empty())
+        logEditAssetCheck();
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
     if (m_inspectCheck)
@@ -378,7 +381,12 @@ void EditorShell::onFrame(FrameContext& frame)
     // --editor-edit-skeleton: the first frame asks the Skeleton panel to show it, which it does once it has loaded
     if (m_editSkeleton && !std::exchange(m_editSkeletonRequested, true))
         m_editSkeletonFailed = !requestEditSkeleton(frame);
+    // --editor-edit-asset: the first frame opens it
+    if (!m_editAsset.empty() && !m_editAssetId && m_editAssetError.empty())
+        openEditAsset(frame);
     drawUi(frame);
+    if (m_editAssetId && !m_editAssetShown)
+        m_editAssetShown = std::ranges::any_of(m_workspace.assetEditors(), [this](const auto& editor) { return editor->asset() == *m_editAssetId && editor->wasShown(); });
     if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
     {
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
@@ -436,10 +444,10 @@ void EditorShell::drawUi(FrameContext& frame)
         m_workspace.reveal(panels::inspector); // The name field is there
     if (m_session.context().controlRenameRequested())
         m_workspace.reveal(panels::uiDocument); // The control's row is there
-    if (m_session.context().materialRequested())
+    if (const auto asset = m_session.context().takeAssetRequest())
     {
-        m_workspace.reveal(panels::material); // It takes the request when it draws
-        ImGui::SetWindowFocus(windowName(panels::material).c_str());
+        if (auto opened = m_workspace.openAsset(*asset, frame); !opened)
+            log::warn("Cannot open the asset: {}", describe(opened.error()));
     }
     if (m_session.context().skeletonRequested())
     {
@@ -680,6 +688,27 @@ auto EditorShell::requestEditSkeleton(FrameContext& frame) -> bool
     }
     m_session.context().requestOpenSkeleton(*m_editSkeleton);
     return true;
+}
+
+void EditorShell::openEditAsset(FrameContext& frame)
+{
+    const auto id = frame.assets.find(m_editAsset);
+    if (!id)
+        m_editAssetError = "it is not an asset of the project";
+    else if (auto opened = m_workspace.openAsset(id->value, frame); !opened)
+        m_editAssetError = describe(opened.error());
+    else
+        m_editAssetId = id->value;
+}
+
+void EditorShell::logEditAssetCheck() const
+{
+    if (!m_editAssetError.empty())
+        log::error("Editor asset check failed: '{}' was not opened: {}", m_editAsset, m_editAssetError);
+    else if (!m_editAssetShown)
+        log::error("Editor asset check failed: the editor of '{}' never showed it", m_editAsset);
+    else
+        log::info("Editor asset check passed: '{}' was shown in its editor", m_editAsset);
 }
 
 auto EditorShell::uiModeCanvasLaidOut() const -> bool

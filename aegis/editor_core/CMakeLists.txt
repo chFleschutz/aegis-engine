@@ -1,4 +1,4 @@
-# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the Material panel edits, the skeletons' sockets the Skeleton panel edits, the UI documents' controls, the frame times the Profiler panel graphs, and the rows of the Renderer panel's resource table. No ImGui, no GPU; tested by aegis-tests-editor.
+# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the material editor edits, the skeletons' sockets the Skeleton panel edits, the UI documents' controls, the frame times the Profiler panel graphs, and the rows of the Renderer panel's resource table. No ImGui, no GPU; tested by aegis-tests-editor.
 add_library(aegis-editor-core STATIC)
 
 target_link_libraries(

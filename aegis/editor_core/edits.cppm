@@ -105,7 +105,7 @@ struct SubtreeEdit
     bool destroy{ false };
 };
 
-/// @brief A parameter of a material file set, changed or removed (the Material panel). It changes the editor's copy of
+/// @brief A parameter of a material file set, changed or removed (the material editor). It changes the editor's copy of
 ///        the file (MaterialDocuments) and the loaded material, not the world; Save writes the file.
 struct MaterialEdit
 {

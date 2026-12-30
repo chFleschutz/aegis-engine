@@ -8,7 +8,7 @@ import :error;
 
 export namespace aegis::editor
 {
-/// @brief A parameter of a material's template as the Material panel shows it: the kind of its value (Int, UInt, Float,
+/// @brief A parameter of a material's template as the material editor shows it: the kind of its value (Int, UInt, Float,
 ///        Vec2, Vec3, Vec4, or AssetRef for a texture) and the default a material file without it takes. A texture's
 ///        default is 0: the template's solid colour, which no asset ID names. 'min' and 'max' are the template's range
 ///        for a number or each element of a vector, which the panel's drag keeps the value in (none: no limit).
@@ -85,7 +85,7 @@ private:
     std::map<std::uint64_t, MaterialDocument> m_documents;
 };
 
-/// @brief The value the Material panel shows for 'parameter': the file's, or the default without one (or for a value
+/// @brief The value the material editor shows for 'parameter': the file's, or the default without one (or for a value
 ///        that does not read as the parameter's kind).
 [[nodiscard]] auto parameterValue(const MaterialDocument& document, const MaterialParameterInfo& parameter) -> reflect::Value;
 
@@ -98,7 +98,7 @@ private:
 ///        "0.50" is the editor's 0.5.
 [[nodiscard]] auto sameParameter(const std::optional<reflect::Node>& a, const std::optional<reflect::Node>& b) -> bool;
 
-/// @brief The registered type the Material panel draws the parameters with (the inspector's property grid): a field
+/// @brief The registered type the material editor draws the parameters with (the inspector's property grid): a field
 ///        per parameter in their order, read from a MaterialDocument (parameterValue). A Vec3 is a colour, a number
 ///        drags by 0.01 and a texture is an asset slot of "Texture". It has no setter: edits go through editMaterial.
 [[nodiscard]] auto materialType(std::span<const MaterialParameterInfo> parameters) -> reflect::TypeInfo;

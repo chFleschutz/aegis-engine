@@ -235,6 +235,16 @@ TEST_SUITE("editor::EditorContext saving")
         CHECK_FALSE(context.unsaved());
     }
 
+    TEST_CASE("hands out an asset request once")
+    {
+        EditorContext context;
+        CHECK_FALSE(context.takeAssetRequest());
+        context.requestOpenAsset(5);
+        context.requestOpenAsset(7); // The later one wins
+        CHECK(context.takeAssetRequest() == std::optional<std::uint64_t>{ 7 });
+        CHECK_FALSE(context.takeAssetRequest());
+    }
+
     TEST_CASE("a rename or focus request is taken once")
     {
         EditorContext context;

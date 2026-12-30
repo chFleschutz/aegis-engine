@@ -6,6 +6,7 @@
 // Partitions:
 //   :actions        ActionRegistry: the actions the menus and the shortcuts share.
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
+//   :asset_editor   AssetEditor, the window of one open asset, and the factory that opens it.
 //   :editor_shell   EditorShell.
 //   :session        EditorSession: what is edited and played, without the UI (the context, the scene document's
 //                   saves, play, hot reload); EditorShell owns it. Not re-exported.
@@ -14,12 +15,14 @@
 //   :palette        CommandPalette: the Ctrl+K search over the actions, panels, entities, assets and scenes.
 //   :view_modes     The viewport's view-mode menu's names of the lighting view modes, and the settings it sets.
 //   :viewport       Viewport: the scene view with the editor camera, the gizmo and picking; EditorShell owns it.
-//   :workspace      Workspace: the panels and where they sit (dock, column and side rail, drawer, full viewport).
+//   :workspace      Workspace: the panels and the open asset editors, and where they sit (dock, column and side rail,
+//                   drawer, full viewport).
 //   :panels         (internal) The built-in panels, created by name.
 export module aegis.editor;
 
 export import aegis.editor.core;
 export import :actions;
+export import :asset_editor;
 export import :editor_shell;
 export import :options;
 export import :panel;

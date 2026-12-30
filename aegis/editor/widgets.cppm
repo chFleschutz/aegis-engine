@@ -58,7 +58,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     const std::function<void(std::uint64_t document)>& openDocument = {}, const std::function<void(const std::string& group)>& groupHeader = {});
 
 /// @brief The widget of the property grid's row 'row' (of a field of 'type') showing 'value': for a grid of the panel's own
-///        (the Material panel's). The new value when it was edited this frame; ImGui's last item is the widget.
+///        (the material editor's). The new value when it was edited this frame; ImGui's last item is the widget.
 [[nodiscard]] auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value,
     const assets::AssetDatabase& database, bool editable) -> std::optional<reflect::Value>;
 

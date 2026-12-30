@@ -32,7 +32,7 @@ auto matches(std::string_view text, std::string_view filter) -> bool
     return filter.empty() || !std::ranges::search(text, filter, {}, lower, lower).empty();
 }
 
-// The label column's share of the width, as the inspector's and the Material panel's.
+// The label column's share of the width, as the inspector's and the material editor's.
 constexpr float labelShare{ 0.3f };
 // The indent of a joint below its parent in the joint tree.
 constexpr float jointIndent{ 12.0f };

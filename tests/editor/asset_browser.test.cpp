@@ -10,6 +10,8 @@ namespace
 {
 using aegis::editor::acceptsAsset;
 using aegis::editor::assetDisplayName;
+using aegis::editor::AssetEditorKind;
+using aegis::editor::assetEditorKind;
 using aegis::editor::AssetFilter;
 using aegis::editor::AssetItem;
 using aegis::editor::AssetKind;
@@ -299,6 +301,25 @@ TEST_SUITE("editor::dropPoint")
         CHECK(dropPoint(level, 100.0f, 5.0f).x == doctest::Approx(5.0f));
         const Ray far{ .origin = { 0.0f, 0.0f, 1000.0f }, .direction = { 0.0f, 0.0f, -1.0f } };
         CHECK(dropPoint(far, 100.0f, 5.0f).z == doctest::Approx(995.0f));
+    }
+}
+
+TEST_SUITE("editor::assetEditorKind")
+{
+    TEST_CASE("a material file opens in the material editor")
+    {
+        CHECK(assetEditorKind("Material", "") == AssetEditorKind::Material);
+    }
+
+    TEST_CASE("a model's own material opens in no asset editor")
+    {
+        CHECK_FALSE(assetEditorKind("Material", "Material/Helmet").has_value());
+    }
+
+    TEST_CASE("any other type opens in no asset editor")
+    {
+        for (const char* type : { "Texture", "Scene", "StaticMesh", "Skeleton", "UiDocument", "material", "" })
+            CHECK_FALSE(assetEditorKind(type, "").has_value());
     }
 }
 

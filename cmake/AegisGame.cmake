@@ -6,7 +6,8 @@
 #       [SCENES <path> ...]     # scene files of the project to run as device tests (--scene)
 #       [EDITOR_SELECT <name>]  # an entity of the first scene the editor test selects (--editor-select)
 #       [EDITOR_UI <scene> <document> ...] # UI documents the editor edits in UI mode on that scene's canvases
-#       [EDITOR_SKELETON <scene> <asset id>]) # a skeleton the editor shows in its Skeleton panel on that scene
+#       [EDITOR_SKELETON <scene> <asset id>] # a skeleton the editor shows in its Skeleton panel on that scene
+#       [EDITOR_ASSETS <scene> <path> ...]) # assets the editor opens in their asset editors on that scene
 #
 # Creates
 # - <Name>-module: the game's sources, compiled once. An OBJECT library, because a static one would let the
@@ -46,7 +47,9 @@
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
 # <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out), and with
 # EDITOR_SKELETON once more (game-<name>-editor-skeleton: --scene <scene> --editor-edit-skeleton <asset id>, which fails
-# unless the Skeleton panel shows the skeleton with its joints). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# unless the Skeleton panel shows the skeleton with its joints), and once per path of EDITOR_ASSETS
+# (game-<name>-editor-asset-<file stem>: --scene <scene> --editor-edit-asset <path>, which fails unless the asset's
+# editor shows it). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
 # their last frame to <build>/screenshots/<test>.png; in a Debug build each has a golden test, <test>-golden, when the
 # engine has its reference image (tests/device/golden/game-<name>.png, game-<name>-editor.png; tests/README.md,
@@ -348,7 +351,7 @@ function(aegis_add_game name)
         G
         ""
         "PROJECT;EDITOR_SELECT"
-        "SOURCES;SCENES;EDITOR_UI;EDITOR_SKELETON"
+        "SOURCES;SCENES;EDITOR_UI;EDITOR_SKELETON;EDITOR_ASSETS"
         ${ARGN}
     )
     if(NOT G_SOURCES OR NOT G_PROJECT)
@@ -363,6 +366,13 @@ function(aegis_add_game name)
         message(
             FATAL_ERROR
             "aegis_add_game(${name}): EDITOR_SKELETON needs a scene, then a skeleton's asset ID"
+        )
+    endif()
+    list(LENGTH G_EDITOR_ASSETS editor_assets_count)
+    if(editor_assets_count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "aegis_add_game(${name}): EDITOR_ASSETS needs a scene, then asset paths"
         )
     endif()
     cmake_path(ABSOLUTE_PATH G_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
@@ -726,6 +736,31 @@ function(aegis_add_game name)
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load;Editor skeleton check failed"
             )
+        endif()
+        # Assets in their asset editors: each opens on the first frame, docked left of the viewport (the screenshot), which
+        # must resize the viewport's view and not build the frame graph again. Not `slow`, like the UI mode runs.
+        if(G_EDITOR_ASSETS)
+            list(POP_FRONT G_EDITOR_ASSETS asset_scene)
+            foreach(asset IN LISTS G_EDITOR_ASSETS)
+                cmake_path(GET asset STEM stem)
+                string(TOLOWER "game-${lowered}-editor-asset-${stem}" asset_test)
+                add_test(
+                    NAME ${asset_test}
+                    COMMAND
+                        ${name}-Editor --headless --frames 60 --width 1280 --height 720 --scene
+                        ${asset_scene} --editor-edit-asset ${asset} --editor-check-graph
+                        --screenshot "${PROJECT_BINARY_DIR}/screenshots/${asset_test}.png"
+                )
+                set_tests_properties(
+                    ${asset_test}
+                    PROPERTIES
+                        LABELS "device;game;editor"
+                        RESOURCE_LOCK gpu
+                        TIMEOUT 300
+                        FAIL_REGULAR_EXPRESSION
+                            "Failed to load;Editor asset check failed;Editor graph check failed"
+                )
+            endforeach()
         endif()
     endif()
 endfunction()

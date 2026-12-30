@@ -293,20 +293,20 @@ void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const
             if (auto applied = frame.assets.applyMaterialFile(material, document->file()); !applied)
                 log::warn("'{}' changed on disk, and its unsaved edits cannot be applied again: {}", document->path(), describe(applied.error()));
             else
-                log::warn("'{}' changed on disk; the Material panel keeps its unsaved edits, which Save writes over the change", document->path());
+                log::warn("'{}' changed on disk; the material editor keeps its unsaved edits, which Save writes over the change", document->path());
             continue;
         }
         const auto* entry = database.find(material);
         const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
         if (!text)
         {
-            log::warn("'{}' changed on disk and cannot be read again; the Material panel shows it as it was", document->path());
+            log::warn("'{}' changed on disk and cannot be read again; the material editor shows it as it was", document->path());
             continue;
         }
         auto file = serialize::parseMaterial(*text);
         if (!file)
         {
-            log::warn("'{}' changed on disk and does not parse ({}); the Material panel shows it as it was", document->path(), serialize::describe(file.error()));
+            log::warn("'{}' changed on disk and does not parse ({}); the material editor shows it as it was", document->path(), serialize::describe(file.error()));
             continue;
         }
         document->reload(std::move(*file));

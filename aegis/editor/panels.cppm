@@ -1,6 +1,9 @@
 module aegis.editor:panels;
 import std;
+import aegis.editor.core;
+import aegis.engine;
 import :actions;
+import :asset_editor;
 import :panel;
 import :texture_preview;
 
@@ -13,7 +16,6 @@ inline constexpr std::string_view scene = "Scene"; // Its window is titled "Hier
 inline constexpr std::string_view inspector = "Inspector";
 inline constexpr std::string_view content = "Content";
 inline constexpr std::string_view console = "Console";
-inline constexpr std::string_view material = "Material";
 inline constexpr std::string_view skeleton = "Skeleton";
 inline constexpr std::string_view uiDocument = "UI Document";
 inline constexpr std::string_view preferences = "Preferences";
@@ -29,7 +31,6 @@ inline constexpr std::string_view about = "About";
 [[nodiscard]] auto makeInspectorPanel() -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeContentPanel() -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeConsolePanel() -> std::unique_ptr<Panel>;
-[[nodiscard]] auto makeMaterialPanel() -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeSkeletonPanel() -> std::unique_ptr<Panel>;
 // The open UI documents' controls; a column panel, docked as a tab beside the Hierarchy. Its menus show the actions'
 // labels and shortcuts, so 'actions' must outlive it.
@@ -41,4 +42,9 @@ inline constexpr std::string_view about = "About";
 [[nodiscard]] auto makeRendererPanel(TexturePreview& preview) -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeStatisticsPanel() -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeProfilerPanel() -> std::unique_ptr<Panel>;
+
+// The built-in asset editors' factories (AssetEditorFactory), each defined in its own .cpp (asset_editors/).
+// The editor of the material file 'entry': reads the file, unless it was opened before (then it keeps its edits).
+[[nodiscard]] auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)
+    -> std::expected<std::unique_ptr<AssetEditor>, Error>;
 }

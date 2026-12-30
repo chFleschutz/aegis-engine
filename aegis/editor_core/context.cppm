@@ -72,7 +72,7 @@ public:
     [[nodiscard]] auto preferences() -> EditorPreferences& { return m_preferences; }
     [[nodiscard]] auto preferences() const -> const EditorPreferences& { return m_preferences; }
 
-    /// @brief The material files opened in the Material panel, with their edits.
+    /// @brief The material files opened in the material editor, with their edits; closing its window keeps them.
     [[nodiscard]] auto materials() -> MaterialDocuments& { return m_materials; }
     [[nodiscard]] auto materials() const -> const MaterialDocuments& { return m_materials; }
 
@@ -136,13 +136,11 @@ public:
     /// @brief The requested scene, once; none if nothing was requested since.
     [[nodiscard]] auto takeSceneRequest() -> std::optional<std::uint64_t> { return std::exchange(m_sceneRequest, std::nullopt); }
 
-    /// @brief Asks the Material panel to show the material file 'material' (an asset ID): a double click in the content
-    ///        browser, or a new material. A later request this frame replaces it.
-    void requestOpenMaterial(std::uint64_t material) { m_materialRequest = material; }
-    /// @brief Whether a material was requested and not taken yet.
-    [[nodiscard]] auto materialRequested() const -> bool { return m_materialRequest.has_value(); }
-    /// @brief The requested material, once; none if nothing was requested since.
-    [[nodiscard]] auto takeMaterialRequest() -> std::optional<std::uint64_t> { return std::exchange(m_materialRequest, std::nullopt); }
+    /// @brief Asks the shell to open the asset 'asset' (an asset ID) in its asset editor, or to focus the one open for it:
+    ///        a double click in the content browser, or a new material. A later request this frame replaces it.
+    void requestOpenAsset(std::uint64_t asset) { m_assetRequest = asset; }
+    /// @brief The requested asset, once; none if nothing was requested since.
+    [[nodiscard]] auto takeAssetRequest() -> std::optional<std::uint64_t> { return std::exchange(m_assetRequest, std::nullopt); }
 
     /// @brief Asks the Skeleton panel to show the skeleton 'skeleton' (an asset ID, a model file's Skeleton part): a double
     ///        click in the content browser, or its Open. A later request this frame replaces it.
@@ -229,7 +227,7 @@ private:
     ApplySockets m_applySockets;
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
-    std::optional<std::uint64_t> m_materialRequest;
+    std::optional<std::uint64_t> m_assetRequest;
     std::optional<std::uint64_t> m_skeletonRequest;
     std::optional<std::uint64_t> m_uiDocumentRequest;
     std::optional<std::uint64_t> m_revealRequest;

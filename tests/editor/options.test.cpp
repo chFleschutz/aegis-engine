@@ -43,6 +43,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(options->checkGraph);
         CHECK(options->editUi.empty());
         CHECK_FALSE(options->editSkeleton);
+        CHECK(options->editAsset.empty());
         CHECK(options->inspect.empty());
         CHECK_FALSE(options->noTimings);
     }
@@ -52,7 +53,7 @@ TEST_SUITE("editor::parseOptions")
         const auto options = parse({ valued("--editor-panels", "all"), valued("--editor-select", "Helmet"), flag("--editor-play"),
             valued("--editor-stop", "10"), flag("--editor-full-viewport"), flag("--editor-fold"), flag("--editor-check-stats"),
             flag("--editor-check-graph"), valued("--editor-edit-ui", "ui/hud.ui"), valued("--editor-edit-skeleton", "35e129819b99264f"),
-            valued("--editor-inspect", "Main/Normal"), flag("--editor-no-timings") });
+            valued("--editor-edit-asset", "materials/brushed_metal.material"), valued("--editor-inspect", "Main/Normal"), flag("--editor-no-timings") });
         REQUIRE(options.has_value());
         CHECK(options->allPanels);
         CHECK(options->select == "Helmet");
@@ -64,6 +65,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->checkGraph);
         CHECK(options->editUi == "ui/hud.ui");
         CHECK(options->editSkeleton == std::optional<std::uint64_t>{ 0x35e129819b99264f });
+        CHECK(options->editAsset == "materials/brushed_metal.material");
         CHECK(options->inspect == "Main/Normal");
         CHECK(options->noTimings);
     }
@@ -129,6 +131,8 @@ TEST_SUITE("editor::parseOptions")
         // An asset ID is 16 lowercase hex digits, not a path
         for (const char* id : { "", "models/fox/Fox.gltf", "35E129819B99264F", "35e129819b99264", "0000000000000000" })
             CHECK_FALSE(parse({ valued("--editor-edit-skeleton", id) }).has_value());
+        CHECK_FALSE(parse({ flag("--editor-edit-asset") }).has_value());
+        CHECK_FALSE(parse({ valued("--editor-edit-asset", "") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-inspect") }).has_value());
         CHECK_FALSE(parse({ valued("--editor-inspect", "") }).has_value());
     }

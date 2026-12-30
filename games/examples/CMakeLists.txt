@@ -36,4 +36,5 @@ aegis_add_game(
     EDITOR_SKELETON
         scenes/animation.scene
         35e129819b99264f # The Fox's skeleton (models/fox/Fox.gltf, Skeleton/#0) and its Hat socket
+    EDITOR_ASSETS scenes/smoke.scene materials/brushed_metal.material
 )

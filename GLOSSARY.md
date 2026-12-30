@@ -330,7 +330,11 @@ What the editor is editing and playing, apart from its UI: the open scene and th
 _Avoid_: editor state
 
 **Workspace**:
-The editor's panels and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
+The editor's panels and open asset editors, and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
+
+**Asset editor**:
+A window of the editor that shows one open asset, its settings and its preview; there is one per open asset.
+_Avoid_: asset panel, document window
 
 **Editor action**:
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.

@@ -12,7 +12,7 @@ import aegis.rhi;
 import aegis.serialize;
 
 // --material-file: a scene that names a material file renders with it, a changed file renders differently, and so does
-// an edited copy of the file given to the loaded material (AssetLibrary::applyMaterialFile, the editor's Material panel).
+// an edited copy of the file given to the loaded material (AssetLibrary::applyMaterialFile, the editor's material editor).
 // The project is written to a temporary folder, so the run needs no sample project: a camera looks at the engine's
 // cube, whose material is the file's. The material is black and lit by nothing (no lights, and a Sky that names no
 // environment, which is drawn with the default black one: the lighting pass needs it to run), so the cube shows only its emissive colour; rewriting the file swaps that colour and a second engine renders it again. A

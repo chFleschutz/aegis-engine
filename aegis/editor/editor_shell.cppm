@@ -27,7 +27,7 @@ export namespace aegis::editor
 ///        of the edit world in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
-///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically, and asks first if it changed on disk since it was opened or saved. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
@@ -44,6 +44,8 @@ export namespace aegis::editor
 ///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
 ///        `--editor-edit-skeleton <id>` opens that skeleton in the Skeleton panel on the first frame (and logs an error
 ///        unless the panel showed it with its joints),
+///        `--editor-edit-asset <path>` opens that asset in its asset editor on the first frame (and logs an error unless
+///        the editor showed it),
 ///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
 ///        an error unless the preview showed it).
 ///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
@@ -138,6 +140,10 @@ private:
     /// @brief --editor-edit-skeleton: asks the Skeleton panel to show that skeleton; false, logging the failure, for an
     ///        ID that is no skeleton of the project.
     auto requestEditSkeleton(FrameContext& frame) -> bool;
+    /// @brief --editor-edit-asset: opens the asset at that path in its editor, keeping why it can't in m_editAssetError.
+    void openEditAsset(FrameContext& frame);
+    /// @brief --editor-edit-asset: logs whether the asset's editor showed it.
+    void logEditAssetCheck() const;
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
     ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
     void drawStatusBar(FrameContext& frame);
@@ -197,6 +203,10 @@ private:
     std::optional<std::uint64_t> m_editSkeleton;        // --editor-edit-skeleton's asset ID
     bool m_editSkeletonRequested{ false };              // The first frame asked the Skeleton panel to show it
     bool m_editSkeletonFailed{ false };                 // Its failure was logged
+    std::string m_editAsset;                            // --editor-edit-asset's path; empty for none
+    std::optional<std::uint64_t> m_editAssetId;         // Its asset ID, once the first frame opened it
+    bool m_editAssetShown{ false };                     // Its editor showed it, also if closed since
+    std::string m_editAssetError;                       // Why it could not be opened
     bool m_inspectCheck{ false };                       // --editor-inspect: the preview must have shown its texture
     std::optional<std::uint32_t> m_graphBuilds;         // --editor-check-graph: the frame graphs built, as of the last frame
     bool m_showTimings{ true };                         // Off with --editor-no-timings

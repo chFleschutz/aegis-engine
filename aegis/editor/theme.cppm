@@ -76,7 +76,7 @@ inline constexpr const char* empty = lucide::boxSelect;
 // An empty asset slot.
 inline constexpr const char* none = lucide::ban;
 
-// The Material panel's button that resets a parameter to the template's default.
+// The material editor's button that resets a parameter to the template's default.
 inline constexpr const char* resetValue = lucide::rotateCcw;
 // The menu of a row of the inspector's Theme Overrides section (Remove).
 inline constexpr const char* rowMenu = lucide::ellipsisVertical;
