@@ -259,10 +259,9 @@ test-visible signatures (no `vk::` types, `export import` from the umbrella, par
 
     ctest --preset windows-clang-debug -LE device         # skips the device checks (no GPU needed)
     ctest --preset windows-clang-debug -L rhi             # one module, by label
-    ctest --preset windows-clang-debug -R "<case words>"  # cases by their TEST_CASE text
+    build/windows-clang-debug/tests/rhi/aegis-tests-rhi -tc="*<case words>*"  # cases by their TEST_CASE text
 
-**A `TEST_CASE` name has no `;`**: CTest discovery splits on it and both halves run zero cases while
-showing green (`tools/check-test-names.sh` checks it in CI).
+CTest has one test per executable, not per case, so `ctest -R` finds no `TEST_CASE`.
 
 ## Verifying device code
 Green unit tests are *not* sufficient when device code changed. `aegis-test` (`tests/device/`) is
