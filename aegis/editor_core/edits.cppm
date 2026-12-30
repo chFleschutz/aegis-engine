@@ -121,11 +121,13 @@ struct MaterialEdit
     [[nodiscard]] auto sameTarget(const MaterialEdit& other) const -> bool { return material == other.material && templateId == other.templateId && parameter == other.parameter; }
 };
 
-/// @brief The alpha mode and cull mode of a material file changed: the variant its material draws with.
+/// @brief The alpha mode and cull mode of a material file changed: the variant its material draws with. Stepped over like a
+///        MaterialEdit while the file names another template.
 struct MaterialModeEdit
 {
-    std::uint64_t material{ 0 }; ///< The material file's asset ID
-    std::string file;            ///< The file's name, for titles ("brick.material")
+    std::uint64_t material{ 0 };   ///< The material file's asset ID
+    std::uint64_t templateId{ 0 }; ///< The asset ID of the template the file named
+    std::string file;              ///< The file's name, for titles ("brick.material")
     assets::AlphaMode oldAlphaMode{ assets::AlphaMode::Opaque };
     assets::AlphaMode newAlphaMode{ assets::AlphaMode::Opaque };
     rhi::CullMode oldCullMode{ rhi::CullMode::Back };

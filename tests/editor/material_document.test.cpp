@@ -327,23 +327,30 @@ TEST_SUITE("editor::editMaterial")
         };
         UndoStack history;
         REQUIRE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
-        REQUIRE(applied == 1);
+        REQUIRE(editMaterialModes(edits, history, brick, AlphaMode::Mask, CullMode::None).has_value());
+        REQUIRE(applied == 2);
 
         auto other = brickFile();
         other.templateId = templateId + 1;
         other.parameters.items.clear();
+        other.alphaMode = AlphaMode::Additive;
         document.reload(other);
-        CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
-        CHECK_FALSE(document.parameter("roughness"));
-        CHECK(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
-        CHECK_FALSE(document.parameter("roughness"));
-        CHECK(applied == 1);
+        for (int i = 0; i < 2; ++i)
+            CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK_FALSE(document.dirty());
+        for (int i = 0; i < 2; ++i)
+            CHECK(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK_FALSE(document.dirty());
+        CHECK(applied == 2);
 
-        // Back on its template, the edit applies again
+        // Back on its template, the edits apply again
         document.reload(brickFile());
-        REQUIRE(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
-        REQUIRE(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        for (int i = 0; i < 2; ++i)
+            REQUIRE(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        for (int i = 0; i < 2; ++i)
+            REQUIRE(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
         CHECK(floatOf(document, "roughness") == 0.3);
+        CHECK(document.file().alphaMode == AlphaMode::Mask);
     }
 
     TEST_CASE("refuses a material that is not open")

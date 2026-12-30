@@ -877,6 +877,7 @@ auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t
     return perform(world, history,
         MaterialModeEdit{
             .material = material,
+            .templateId = document->file().templateId,
             .file = std::string{ document->fileName() },
             .oldAlphaMode = document->file().alphaMode,
             .newAlphaMode = alphaMode,
