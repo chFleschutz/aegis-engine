@@ -81,7 +81,9 @@ auto triangleGltf(std::string_view name = "tri") -> std::string
   "images": [ {{ "uri": "data:image/png;base64,{}" }}, {{ "uri": "tex.png" }} ],
   "samplers": [ {{ "magFilter": 9728, "minFilter": 9729, "wrapS": 33071, "wrapT": 33071 }} ],
   "textures": [ {{ "sampler": 0, "source": 0 }}, {{ "source": 1 }} ],
-  "materials": [ {{ "name": "m", "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }}, "metallicRoughnessTexture": {{ "index": 1 }} }} }} ],
+  "extensionsUsed": [ "KHR_materials_emissive_strength" ],
+  "materials": [ {{ "name": "m", "emissiveFactor": [1, 0.5, 0.25], "extensions": {{ "KHR_materials_emissive_strength": {{ "emissiveStrength": 5 }} }},
+    "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }}, "metallicRoughnessTexture": {{ "index": 1 }} }} }} ],
   "meshes": [ {{ "name": "{}", "primitives": [ {{ "attributes": {{ "POSITION": 0, "TEXCOORD_0": 1 }}, "indices": 2, "material": 0 }} ] }} ],
   "nodes": [ {{ "name": "n", "mesh": 0, "translation": [1, 2, 3] }} ],
   "scenes": [ {{ "nodes": [0] }} ]
@@ -303,6 +305,8 @@ TEST_SUITE("assets::ImportCache")
         REQUIRE(b.materials.size() == 1);
         CHECK(b.materials[0].baseColorImage == a.materials[0].baseColorImage);
         CHECK(b.materials[0].metalRoughnessImage == a.materials[0].metalRoughnessImage);
+        CHECK(b.materials[0].emissive.y == 0.5f);
+        CHECK(b.materials[0].emissiveStrength == 5.0f);
         REQUIRE(b.nodes.size() == 1);
         CHECK(b.nodes[0].translation.x == 1.0f);
         CHECK(b.nodes[0].translation.y == 2.0f);
