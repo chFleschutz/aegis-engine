@@ -625,7 +625,7 @@ TEST_SUITE("editor::entityRefLabel")
         CHECK(aegis::editor::entityRefLabel(registry, id).text == "Gate");
         CHECK_FALSE(aegis::editor::entityRefLabel(registry, id).missing);
 
-        registry.destroy(gate);
+        registry.destroyKeepingChildren(gate);
         const auto missing = aegis::editor::entityRefLabel(registry, id);
         CHECK(missing.text == "Missing");
         CHECK(missing.missing);

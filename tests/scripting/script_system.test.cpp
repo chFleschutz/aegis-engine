@@ -62,10 +62,21 @@ struct Suicide : Script
     void onUpdate(ScriptContext& context, float) override
     {
         g_log.push_back("suicide.update");
-        context.registry().destroy(context.entity());
+        context.registry().destroyKeepingChildren(context.entity());
         g_log.push_back("suicide.after");
     }
     void onDestroy(ScriptContext&) override { g_log.push_back("suicide.destroy"); }
+};
+
+// Destroys its entity's parent, and so its own entity, when it ends
+struct ParentDestroyer : Script
+{
+    void onDestroy(ScriptContext& context) override
+    {
+        g_log.push_back("parentDestroyer.destroy");
+        if (const auto parent = context.registry().parent(context.entity()))
+            context.registry().destroy(parent);
+    }
 };
 
 // Spawns an entity with a Recorder in the first update
@@ -156,6 +167,7 @@ struct Fixture
         REQUIRE(registerScript<Mover>(types, "Mover")->field("speed", &Mover::speed).status());
         REQUIRE(registerScript<Stepper>(types, "Stepper"));
         REQUIRE(registerScript<Suicide>(types, "Suicide"));
+        REQUIRE(registerScript<ParentDestroyer>(types, "ParentDestroyer"));
         REQUIRE(registerScript<EntitySpawner>(types, "EntitySpawner"));
         REQUIRE(registerScript<NoDefault>(types, "NoDefault"));
         REQUIRE(registerScript<MultiBase>(types, "MultiBase"));
@@ -285,7 +297,7 @@ TEST_SUITE("scripting::attachScript")
         f.scene.begin();
         f.scene.update(0.016f);
         CHECK(g_log == std::vector<std::string>{ "multi.update" });
-        f.scene.registry().destroy(entity); // Destroys through the right pointer
+        f.scene.registry().destroyKeepingChildren(entity); // Destroys through the right pointer
     }
 
     TEST_CASE("refuses a script registered without its Script base")
@@ -453,7 +465,7 @@ TEST_SUITE("scripting::ScriptSystem")
 
         SubjectCapture capture;
         f.scene.update(0.25f);
-        f.scene.registry().destroy(second);
+        f.scene.registry().destroyKeepingChildren(second);
         log::info("outside");
 
         // The view's order of the two entities is entt's, so look each message up by its subject
@@ -526,7 +538,7 @@ TEST_SUITE("scripting::ScriptSystem")
         f.scene.update(0.016f);
         CHECK(g_log == std::vector<std::string>{ "first.create", "second.create", "first.update", "second.update" });
         g_log.clear();
-        f.scene.registry().destroy(entity);
+        f.scene.registry().destroyKeepingChildren(entity);
         CHECK(g_log == std::vector<std::string>{ "first.destroy", "second.destroy" });
     }
 
@@ -537,7 +549,7 @@ TEST_SUITE("scripting::ScriptSystem")
         f.scene.begin();
         g_log.clear();
 
-        f.scene.registry().destroy(entity);
+        f.scene.registry().destroyKeepingChildren(entity);
         CHECK(g_log == std::vector<std::string>{ "a.destroy" }); // No "!": Transform and Name were still there
         f.scene.update(0.016f);
         CHECK(g_log == std::vector<std::string>{ "a.destroy" }); // Not updated any more
@@ -547,7 +559,7 @@ TEST_SUITE("scripting::ScriptSystem")
     {
         Fixture f;
         const auto entity = f.spawnRecorder("a");
-        f.scene.registry().destroy(entity);
+        f.scene.registry().destroyKeepingChildren(entity);
         CHECK(g_log.empty());
     }
 
@@ -575,6 +587,31 @@ TEST_SUITE("scripting::ScriptSystem")
         CHECK(std::ranges::count(g_log, "a.destroy") == 1); // With the entity intact
         CHECK(std::ranges::count(g_log, "b.destroy") == 1);
         CHECK(f.scene.registry().entityCount() == 0);
+    }
+
+    TEST_CASE("a script can destroy its entity's parent when it ends")
+    {
+        Fixture f;
+        auto& registry = f.scene.registry();
+        const auto parent = f.spawnRecorder("parent");
+        const auto child = f.spawn("ParentDestroyer");
+        REQUIRE(registry.setParent(child, parent));
+        f.scene.begin();
+        f.scene.update(0.016f);
+        g_log.clear();
+
+        SUBCASE("on reset")
+        {
+            f.scene.reset();
+        }
+        SUBCASE("with its entity")
+        {
+            registry.destroy(child);
+        }
+        CHECK(std::ranges::count(g_log, "parentDestroyer.destroy") == 1);
+        CHECK(std::ranges::count(g_log, "parent.destroy") == 1);
+        CHECK(g_log.size() == 2);
+        CHECK(registry.entityCount() == 0);
     }
 
     TEST_CASE("does not end a script twice")
@@ -617,7 +654,7 @@ TEST_SUITE("scripting::ScriptSystem")
         const auto entity = f.spawnRecorder("new");
         f.scene.begin();
         f.scene.update(0.016f);
-        f.scene.registry().destroy(entity); // Only the new system's destroy listener is left
+        f.scene.registry().destroyKeepingChildren(entity); // Only the new system's destroy listener is left
         CHECK(g_log == std::vector<std::string>{ "new.create", "new.update", "new.destroy" });
     }
 
@@ -908,7 +945,7 @@ TEST_SUITE("scripting::ScriptContext")
         const auto target = f.scene.registry().create("Target");
         const ScriptContext context{ f.scene.registry(), target, platform::InputState{} };
         context.destroy(target);
-        f.scene.registry().destroy(target);
+        f.scene.registry().destroyKeepingChildren(target);
         const auto other = f.scene.registry().create("Other"); // May reuse the slot
         f.scene.update(0.016f);
         CHECK(f.scene.registry().valid(other));

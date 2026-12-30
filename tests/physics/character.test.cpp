@@ -647,7 +647,7 @@ TEST_SUITE("physics::CharacterController")
         const auto box = original.addBox({ 1.2f, 0.2f, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .mass = 10.0f });
         original.addBox({ 2.3f, -0.1f, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .mass = 10.0f }); // Which the first pushes
         original.world.begin();
-        original.registry().destroy(gone);
+        original.registry().destroyKeepingChildren(gone);
         original.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
         original.run(40); // Saved mid-push
 
@@ -1217,7 +1217,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(box).z == doctest::Approx(0.9f + 0.25f).epsilon(0.03));
         CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
 
-        fixture.registry().destroy(box);
+        fixture.registry().destroyKeepingChildren(box);
         CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
 
         // Nor is the sensor its ground, once it floats in it

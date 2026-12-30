@@ -112,7 +112,7 @@ TEST_SUITE("editor::copyWorld")
             for (auto&& [entity, health] : registry.view<Health>().each())
                 health.value = 0.0f;
             registry.create("Spawned");
-            registry.destroy(registry.find(f.guard));
+            registry.destroyKeepingChildren(registry.find(f.guard));
         }
         CHECK(f.text(f.edit) == before);
     }
