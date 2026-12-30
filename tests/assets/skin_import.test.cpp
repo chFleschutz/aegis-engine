@@ -5,8 +5,8 @@
 import std;
 import aegis.assets.data;
 import aegis.assets.importers;
-import aegis.core;
 import aegis.math;
+import test_support;
 
 namespace
 {
@@ -14,28 +14,7 @@ using namespace aegis;
 using assets::ErrorCode;
 using assets::SkinWeights;
 
-// Collects log warnings while alive.
-class LogCapture
-{
-public:
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    ~LogCapture() { log::setSink({}); }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-
-    [[nodiscard]] auto mentions(std::string_view text) const -> bool
-    {
-        return std::ranges::any_of(warnings, [&](const std::string& w) { return w.contains(text); });
-    }
-
-    std::vector<std::string> warnings;
-};
+using test_support::LogCapture;
 
 // The skinned document with 'from' replaced by 'to', which must be in it.
 auto skinned(std::string_view from = {}, std::string_view to = {}) -> std::string

@@ -7,6 +7,7 @@ aegis_add_test(
         error.test.cpp
         material_file.test.cpp
         model_parts.test.cpp
+        staged_loader.test.cpp
     LIBS
         aegis-asset-library
         aegis-asset-library-gpu # loadEngineTemplates
@@ -15,6 +16,7 @@ aegis_add_test(
         aegis-paths # The engine content and the compiled shaders' layouts
         aegis-assets
         aegis-assets-import # The development store's importers
+        aegis-assets-store
         aegis-math
         aegis-reflect
         aegis-rhi-types # rhi::CullMode of a prepared material file

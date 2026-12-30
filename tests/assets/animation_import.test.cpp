@@ -5,8 +5,8 @@
 import std;
 import aegis.assets.data;
 import aegis.assets.importers;
-import aegis.core;
 import aegis.math;
+import test_support;
 
 namespace
 {
@@ -15,28 +15,7 @@ using assets::AnimationInterpolation;
 using assets::AnimationProperty;
 using assets::ErrorCode;
 
-// Collects log warnings while alive.
-class LogCapture
-{
-public:
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    ~LogCapture() { log::setSink({}); }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-
-    [[nodiscard]] auto count(std::string_view text) const -> std::size_t
-    {
-        return static_cast<std::size_t>(std::ranges::count_if(warnings, [&](const std::string& w) { return w.contains(text); }));
-    }
-
-    std::vector<std::string> warnings;
-};
+using test_support::LogCapture;
 
 // The animated document with 'from' replaced by 'to', which must be in it.
 auto animated(std::string_view from = {}, std::string_view to = {}) -> std::string

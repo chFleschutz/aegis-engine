@@ -219,7 +219,7 @@ private:
         {
             // On the joint picked in the tree, else the root
             const auto joint = m_selectedJoint.empty() && !skeleton.joints.empty() ? skeleton.joints.front().name : m_selectedJoint;
-            if (auto added = addSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), joint); !added)
+            if (auto added = addSocket(editor.edits(), editor.undoStack(), document.asset(), joint); !added)
                 log::warn("Cannot add a socket to '{}': {}", document.fileName(), describe(added.error()));
         }
         ImGui::EndDisabled();
@@ -282,7 +282,7 @@ private:
                 const bool current = joint.name == socket.joint;
                 if (ImGui::Selectable(joint.name.c_str(), current) && !current)
                 {
-                    if (auto set = setSocketJoint(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name, joint.name); !set)
+                    if (auto set = setSocketJoint(editor.edits(), editor.undoStack(), document.asset(), socket.name, joint.name); !set)
                         log::warn("Cannot move the socket '{}' to '{}': {}", socket.name, joint.name, describe(set.error()));
                 }
                 if (current && ImGui::IsWindowAppearing())
@@ -310,7 +310,7 @@ private:
         ImGui::BeginDisabled(!editable);
         if (ImGui::SmallButton(std::format("{} Remove", theme::icons::destroy).c_str()))
         {
-            if (auto removed = removeSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name); !removed)
+            if (auto removed = removeSocket(editor.edits(), editor.undoStack(), document.asset(), socket.name); !removed)
                 log::warn("Cannot remove the socket '{}': {}", socket.name, describe(removed.error()));
         }
         ImGui::EndDisabled();
@@ -330,7 +330,7 @@ private:
         m_renaming.reset();
         if (newName == socket)
             return;
-        if (auto renamed = renameSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), socket, newName); !renamed)
+        if (auto renamed = renameSocket(editor.edits(), editor.undoStack(), document.asset(), socket, newName); !renamed)
             log::warn("Cannot rename the socket '{}' to '{}': {}", socket, newName, describe(renamed.error()));
     }
 
@@ -349,7 +349,7 @@ private:
             scale = std::get<math::Float3>(value);
         else
             return;
-        if (auto set = setSocketOffset(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name, translation, rotation, scale, continuous); !set)
+        if (auto set = setSocketOffset(editor.edits(), editor.undoStack(), document.asset(), socket.name, translation, rotation, scale, continuous); !set)
             log::warn("Cannot move the socket '{}': {}", socket.name, describe(set.error()));
     }
 

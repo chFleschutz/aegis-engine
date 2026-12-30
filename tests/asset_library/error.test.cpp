@@ -3,6 +3,7 @@
 import std;
 import aegis.asset_library;
 import aegis.assets;
+import aegis.reflect;
 import aegis.serialize;
 
 namespace
@@ -24,6 +25,7 @@ TEST_SUITE("AssetLibraryError")
         CHECK(error.message == "no asset 'a.png' in the project");
         CHECK_FALSE(error.assets);
         CHECK_FALSE(error.serialize);
+        CHECK_FALSE(error.reflect);
     }
 
     TEST_CASE("makeError keeps a cause of the assets module")
@@ -44,6 +46,16 @@ TEST_SUITE("AssetLibraryError")
         CHECK_FALSE(error.assets);
     }
 
+    TEST_CASE("makeError keeps a cause of the reflection")
+    {
+        const reflect::Error cause{ .code = reflect::ErrorCode::TypeMismatch, .message = "expected a number" };
+        const auto error = makeError(AssetLibraryErrorCode::InvalidValue, cause, "cannot read the value of 'cutoff'").error();
+        REQUIRE(error.reflect);
+        CHECK(error.reflect->code == reflect::ErrorCode::TypeMismatch);
+        CHECK_FALSE(error.assets);
+        CHECK_FALSE(error.serialize);
+    }
+
     TEST_CASE("describe writes the code, the message and the cause")
     {
         const auto plain = describe(makeError(AssetLibraryErrorCode::NotFound, "no asset 'a.png' in the project").error());
@@ -57,6 +69,10 @@ TEST_SUITE("AssetLibraryError")
         const serialize::Error sceneCause{ .code = serialize::ErrorCode::Syntax, .message = "unexpected end", .line = 7 };
         const auto withScene = describe(makeError(AssetLibraryErrorCode::ReadFailed, sceneCause, "cannot parse 'a.scene'").error());
         CHECK(contains(withScene, serialize::describe(sceneCause)));
+
+        const reflect::Error valueCause{ .code = reflect::ErrorCode::TypeMismatch, .message = "expected a number" };
+        const auto withValue = describe(makeError(AssetLibraryErrorCode::InvalidValue, valueCause, "cannot read the value of 'cutoff'").error());
+        CHECK(withValue == std::format("InvalidValue: cannot read the value of 'cutoff' (caused by {})", reflect::describe(valueCause)));
     }
 
     TEST_CASE("names every code")
@@ -69,5 +85,6 @@ TEST_SUITE("AssetLibraryError")
         CHECK(errorCodeName(Code::InstantiateFailed) == "InstantiateFailed");
         CHECK(errorCodeName(Code::InvalidValue) == "InvalidValue");
         CHECK(errorCodeName(Code::AlreadyRegistered) == "AlreadyRegistered");
+        CHECK(errorCodeName(Code::Unsupported) == "Unsupported");
     }
 }

@@ -3,6 +3,7 @@ export module aegis.asset_library.gpu;
 import std;
 import aegis.asset_library;
 import aegis.assets;
+import aegis.assets.store;
 import aegis.rhi;
 
 // The asset types whose objects live on the GPU, for an AssetLibrary on a device. The library itself needs no device,

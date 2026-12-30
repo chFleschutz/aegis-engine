@@ -1,5 +1,6 @@
 export module aegis.assets.importers:importer;
 import aegis.assets.data;
+import aegis.assets.store;
 
 export namespace aegis::assets
 {

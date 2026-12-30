@@ -2,6 +2,7 @@
 
 import std;
 import aegis.editor.core;
+import test_support;
 
 namespace
 {
@@ -9,30 +10,24 @@ using aegis::editor::RecentScenes;
 using Paths = std::vector<std::string>;
 
 // A fresh folder under the temp directory, removed afterwards.
-class TempFolder
+struct TempFolder : test_support::TempFolder
 {
-public:
     TempFolder() :
-        m_path{ std::filesystem::temp_directory_path() / std::format("aegis-recent-{}", std::chrono::steady_clock::now().time_since_epoch().count()) }
+        test_support::TempFolder{ "aegis-recent" }
     {
-        std::filesystem::create_directories(m_path);
     }
-    ~TempFolder()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(m_path, error);
-    }
-
-    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
-
-private:
-    std::filesystem::path m_path;
 };
 
 void write(const std::filesystem::path& file, std::string_view text)
 {
     std::ofstream stream{ file, std::ios::binary };
     stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+}
+
+auto read(const std::filesystem::path& file) -> std::string
+{
+    std::ifstream stream{ file, std::ios::binary };
+    return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
 }
 
@@ -77,6 +72,14 @@ TEST_SUITE("editor::RecentScenes")
         CHECK(*loaded == saved);
     }
 
+    TEST_CASE("is saved as JSON indented by two spaces, with one line end after it")
+    {
+        TempFolder folder;
+        const auto file = aegis::editor::recentScenesPath(folder.path());
+        REQUIRE(aegis::editor::saveRecentScenes({ .paths = { "scenes/b.scene", "scenes/a.scene" } }, file));
+        CHECK(read(file) == "{\n  \"paths\": [\n    \"scenes/b.scene\",\n    \"scenes/a.scene\"\n  ]\n}\n");
+    }
+
     TEST_CASE("is empty when the file does not exist")
     {
         TempFolder folder;
@@ -108,5 +111,38 @@ TEST_SUITE("editor::RecentScenes")
         const auto file = folder.path() / "recent_scenes.json";
         write(file, "{ not json");
         CHECK_FALSE(aegis::editor::loadRecentScenes(file));
+    }
+
+    TEST_CASE("reports a file that is not valid as a JSON error that names the file")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "recent_scenes.json";
+        write(file, "{ not json");
+
+        const auto loaded = aegis::editor::loadRecentScenes(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+        CHECK(loaded.error().message.starts_with(std::format("'{}': ", file.string())));
+    }
+
+    TEST_CASE("reports an empty file as a JSON error, unlike a missing one")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "recent_scenes.json";
+        write(file, "");
+
+        const auto loaded = aegis::editor::loadRecentScenes(file);
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::JsonFailed);
+    }
+
+    TEST_CASE("reports a file that cannot be opened by its path as it was given")
+    {
+        TempFolder folder; // A folder where the file should be: it exists and is no file to open
+
+        const auto loaded = aegis::editor::loadRecentScenes(folder.path());
+        REQUIRE_FALSE(loaded);
+        CHECK(loaded.error().code == aegis::editor::ErrorCode::FileFailed);
+        CHECK(loaded.error().message == std::format("cannot open '{}'", folder.path().string()));
     }
 }

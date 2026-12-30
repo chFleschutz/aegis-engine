@@ -92,6 +92,11 @@ lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the s
 given the block in their push constants. A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only
 dims what covers nothing (an additive sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
 
+`modules/color_space.slang` holds a color's Rec. 709 luminance (`colorSpace::luminance`) and the sRGB transfer functions
+(`colorSpace::encodeSrgb`, `colorSpace::decodeSrgb`): a shader calls them and never writes its own. Two other curves
+are not copies of them and stay: `bloom/downsample.slang`'s `toSRGB` (gamma 2.2 without a clamp, which its Karis
+average weighs by) and the view's gamma that `post_process.slang` writes "Final" with (`push.gamma`).
+
 `modules/depth.slang` says which way depth runs (`depth::NEAR`, 1, to `depth::FAR`, 0;
 [`docs/adr/0022-depth-is-reversed.md`](../../docs/adr/0022-depth-is-reversed.md)) and turns a view's "Depth" back into
 positions. Compare, reduce and clear-test depths through its functions (`isCleared`, `isNearer`, `nearest`, `farthest`,

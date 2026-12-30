@@ -136,6 +136,7 @@ auto usePakGame(const GameModule& game, AppDesc& desc, const std::filesystem::pa
         return exitFailure;
     }
     desc.saveFolder = pak.parent_path() / "saved";
+    desc.pipelineCacheFolder = developmentPipelineCacheFolder();
     log::info("Pak '{}', shaders '{}', save games '{}'", pak.string(), paths::shaders().string(), desc.saveFolder.string());
     return std::nullopt;
 }
@@ -160,7 +161,8 @@ auto useProjectFolder(const GameModule& game, AppDesc& desc, const std::filesyst
     return true;
 }
 
-// The project folder and the development store; or the exit code, after a failure or once --dump-asset is done.
+// The project folder, the development store and the folders the run keeps its files in (useDevelopmentProject); or the
+// exit code, after a failure or once --dump-asset is done.
 auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesystem::path& configuredProject,
     const assets::Importer* importer) -> std::optional<int>
 {

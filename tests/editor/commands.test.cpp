@@ -25,6 +25,7 @@ using aegis::editor::applyEdits;
 using aegis::editor::attachScript;
 using aegis::editor::componentToText;
 using aegis::editor::createEntity;
+using aegis::editor::destroyEntities;
 using aegis::editor::destroyEntity;
 using aegis::editor::detachScript;
 using aegis::editor::duplicateEntities;
@@ -39,6 +40,7 @@ using aegis::editor::renameEntity;
 using aegis::editor::resetFields;
 using aegis::editor::TransformDrag;
 using aegis::editor::UndoStack;
+using aegis::editor::unpackInstances;
 using aegis::reflect::TypeRegistry;
 using aegis::world::Entity;
 using aegis::world::Registry;
@@ -58,6 +60,12 @@ struct Patrol : aegis::scripting::Script
 struct Wander : aegis::scripting::Script
 {
     float radius{ 5.0f };
+};
+
+// A script with a vector field, registered by the case that needs it
+struct Drift : aegis::scripting::Script
+{
+    math::Float3 offset{};
 };
 
 // A game's component that names another entity
@@ -461,6 +469,111 @@ TEST_SUITE("editor::destroyEntity")
     }
 }
 
+TEST_SUITE("editor::destroyEntities")
+{
+    TEST_CASE("two roots are one undo entry that undo restores together")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto lamp = registry.create("Lamp");
+        REQUIRE(registry.addChild(lamp, registry.create("Bulb")).has_value());
+        const auto helmet = registry.create("Helmet");
+        const auto kept = registry.create("Kept");
+        const auto lampId = f.idOf(lamp);
+        const auto helmetId = f.idOf(helmet);
+        const std::array roots{ lamp, helmet };
+
+        REQUIRE(destroyEntities(f.edits(), f.history, roots).has_value());
+        CHECK_FALSE(f.find(lampId));
+        CHECK_FALSE(f.find(helmetId));
+        CHECK(registry.valid(kept));
+        CHECK(registry.entityCount() == 1);
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), registry) == "Delete 2 entities");
+
+        CHECK(f.undo());
+        CHECK(f.find(lampId));
+        CHECK(f.find(helmetId));
+        CHECK(registry.entityCount() == 4);
+        CHECK_FALSE(f.history.canUndo());
+        CHECK(f.redo());
+        CHECK(registry.entityCount() == 1);
+    }
+
+    TEST_CASE("one root records the entry of its own destroy")
+    {
+        Fixture f;
+        const auto lamp = f.registry().create("Lamp");
+        const std::array roots{ lamp };
+        REQUIRE(destroyEntities(f.edits(), f.history, roots).has_value());
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), f.registry()) == "Delete 'Lamp'");
+    }
+
+    TEST_CASE("skips a root that fails, destroys the others and returns the first failure")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto member = registry.create("Member");
+        registry.add<aegis::serialize::InstanceMember>(member);
+        const auto lamp = registry.create("Lamp");
+        const auto lampId = f.idOf(lamp);
+        const std::array roots{ member, lamp };
+
+        const auto destroyed = destroyEntities(f.edits(), f.history, roots);
+        REQUIRE_FALSE(destroyed.has_value());
+        CHECK(destroyed.error().code == aegis::editor::ErrorCode::NotEditable);
+        CHECK(registry.valid(member));
+        CHECK_FALSE(f.find(lampId));
+        CHECK(f.undo());
+        CHECK(f.find(lampId));
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::unpackInstances")
+{
+    TEST_CASE("two holders are one undo entry that undo links again")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto first = registry.create("First");
+        const auto second = registry.create("Second");
+        registry.add<aegis::serialize::SceneInstance>(first);
+        registry.add<aegis::serialize::SceneInstance>(second);
+        const std::array holders{ first, second };
+
+        REQUIRE(unpackInstances(f.edits(), f.history, holders).has_value());
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(second));
+        CHECK(aegis::editor::entryTitle(f.history.nextUndo(), f.history.nextUndoTitle(), registry) == "Unpack 2 instances");
+
+        CHECK(f.undo());
+        CHECK(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK(registry.has<aegis::serialize::SceneInstance>(second));
+        CHECK_FALSE(f.history.canUndo());
+        CHECK(f.redo());
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(first));
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(second));
+    }
+
+    TEST_CASE("skips an entity that holds no instance, unpacks the others and returns the first failure")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto plain = registry.create("Plain");
+        const auto holder = registry.create("Holder");
+        registry.add<aegis::serialize::SceneInstance>(holder);
+        const std::array holders{ plain, holder };
+
+        const auto unpacked = unpackInstances(f.edits(), f.history, holders);
+        REQUIRE_FALSE(unpacked.has_value());
+        CHECK(unpacked.error().code == aegis::editor::ErrorCode::MissingComponent);
+        CHECK_FALSE(registry.has<aegis::serialize::SceneInstance>(holder));
+        CHECK(f.undo());
+        CHECK(registry.has<aegis::serialize::SceneInstance>(holder));
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
 TEST_SUITE("editor::duplicateEntities")
 {
     TEST_CASE("a copy, and an entity whose delete is undone, are placed in a world that has begun")
@@ -826,8 +939,8 @@ TEST_SUITE("editor::pasteSubtrees")
         REQUIRE(registry.addChild(oldParent, lamp).has_value());
         REQUIRE(registry.addChild(lamp, bulb).has_value());
         registry.get<Transform>(oldParent).location = math::Float3{ 20.0f, 0.0f, 0.0f };
-        const auto lampWorld = aegis::editor::worldTransform(registry, lamp).location();
-        const auto bulbWorld = aegis::editor::worldTransform(registry, bulb).location();
+        const auto lampWorld = aegis::world::globalFromTransforms(registry, lamp).location();
+        const auto bulbWorld = aegis::world::globalFromTransforms(registry, bulb).location();
         const auto newParent = registry.create("New", math::Float3{ 0.0f, 5.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f });
 
         // Through the clipboard's text, as Copy and Paste take it
@@ -842,14 +955,14 @@ TEST_SUITE("editor::pasteSubtrees")
 
         const auto copy = pasted->front();
         CHECK(f.parentOf(copy) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, copy).location(), lampWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, copy).location(), lampWorld));
         CHECK(near(registry.get<Transform>(copy).location, math::Float3{ 10.5f, -2.5f, 0.0f }));
         CHECK(f.history.nextUndoTitle() == "Paste 'Lamp'");
         const auto copyChildren = f.childIds(copy);
         REQUIRE(copyChildren.size() == 1);
         // Its child keeps its local Transform, so the whole subtree keeps its world pose
         CHECK(near(registry.get<Transform>(f.find(copyChildren[0])).location, math::Float3{ 0.0f, 0.0f, 1.0f }));
-        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyChildren[0])).location(), bulbWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, f.find(copyChildren[0])).location(), bulbWorld));
 
         // Redo restores the copy where the paste put it
         const auto copyId = f.idOf(copy);
@@ -857,7 +970,7 @@ TEST_SUITE("editor::pasteSubtrees")
         CHECK_FALSE(f.find(copyId));
         CHECK(f.redo());
         REQUIRE(f.find(copyId));
-        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyId)).location(), lampWorld));
+        CHECK(near(aegis::world::globalFromTransforms(registry, f.find(copyId)).location(), lampWorld));
     }
 }
 
@@ -999,11 +1112,11 @@ TEST_SUITE("editor::moveEntity")
         for (const auto child : { first, entity, last })
             REQUIRE(registry.addChild(oldParent, child).has_value());
         const auto newParent = registry.create("New", math::Float3{ 0.0f, 5.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f });
-        const auto worldBefore = aegis::editor::worldTransform(registry, entity).location();
+        const auto worldBefore = aegis::world::globalFromTransforms(registry, entity).location();
 
         REQUIRE(moveEntity(f.edits(), f.history, entity, newParent, 0).has_value());
         CHECK(f.parentOf(entity) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, entity).location(), worldBefore));
+        CHECK(near(aegis::world::globalFromTransforms(registry, entity).location(), worldBefore));
         CHECK(near(registry.get<Transform>(entity).location, math::Float3{ 5.5f, -2.5f, 0.0f }));
 
         CHECK(f.undo());
@@ -1013,7 +1126,7 @@ TEST_SUITE("editor::moveEntity")
 
         CHECK(f.redo());
         CHECK(f.parentOf(entity) == newParent);
-        CHECK(near(aegis::editor::worldTransform(registry, entity).location(), worldBefore));
+        CHECK(near(aegis::world::globalFromTransforms(registry, entity).location(), worldBefore));
     }
 
     TEST_CASE("reordering among the siblings keeps the local Transform")
@@ -1442,7 +1555,7 @@ TEST_SUITE("editor::editField")
         const std::array entities{ left, right };
         const auto doorId = f.idOf(door);
 
-        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
+        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), std::nullopt, "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
         CHECK(f.targetOf(left) == doorId);
         CHECK(f.targetOf(right) == doorId);
 
@@ -1468,6 +1581,74 @@ TEST_SUITE("editor::editField")
         CHECK(static_cast<Wander*>(entries[1].script.get())->radius == 8.0f);
         CHECK(f.undo());
         CHECK(static_cast<Wander*>(entries[1].script.get())->radius == 5.0f);
+    }
+
+    TEST_CASE("the edits of several entities reach one entity's script through scriptIndex")
+    {
+        Fixture f;
+        const auto entity = f.registry().create("Guard");
+        const auto& wander = *f.types.find("Wander");
+        REQUIRE(attachScript(f.edits(), f.history, entity, wander).has_value());
+        REQUIRE(attachScript(f.edits(), f.history, entity, wander).has_value());
+        const auto& entries = f.registry().get<aegis::scripting::Scripts>(entity).entries;
+        const auto radius = [&entries](std::size_t index) { return static_cast<Wander*>(entries[index].script.get())->radius; };
+        const std::array entities{ entity };
+
+        REQUIRE(editField(f.edits(), f.history, entities, wander, 1, "radius", aegis::reflect::Value{ 8.0f }, aegis::editor::VectorElements::All).has_value());
+        CHECK(radius(0) == 5.0f);
+        CHECK(radius(1) == 8.0f);
+
+        const auto text = componentToText(wander, entries[1].object);
+        REQUIRE(text.has_value());
+        REQUIRE(resetFields(f.edits(), f.history, entities, wander, 1).has_value());
+        CHECK(radius(1) == 5.0f);
+
+        REQUIRE(pasteFields(f.edits(), f.history, entities, wander, 1, *text).has_value());
+        CHECK(radius(0) == 5.0f);
+        CHECK(radius(1) == 8.0f);
+
+        // Each was that entity's own edit
+        CHECK(f.undo());
+        CHECK(radius(1) == 5.0f);
+        CHECK(f.undo());
+        CHECK(radius(1) == 8.0f);
+        CHECK(f.undo());
+        CHECK(radius(1) == 5.0f);
+    }
+
+    TEST_CASE("a vector element set on two entities' scripts of one index keeps each script's other elements")
+    {
+        Fixture f;
+        auto registered = aegis::scripting::registerScript<Drift>(f.types, "Drift");
+        REQUIRE(registered.has_value());
+        registered->field("offset", &Drift::offset);
+        const auto& drift = *f.types.find("Drift");
+        const auto a = f.registry().create("A");
+        const auto b = f.registry().create("B");
+        for (const auto entity : { a, b })
+        {
+            REQUIRE(attachScript(f.edits(), f.history, entity, drift).has_value());
+            REQUIRE(attachScript(f.edits(), f.history, entity, drift).has_value());
+        }
+        const auto offset = [&f](Entity entity, std::size_t index) -> math::Float3& {
+            return static_cast<Drift*>(f.registry().get<aegis::scripting::Scripts>(entity).entries[index].script.get())->offset;
+        };
+        offset(a, 1) = { 1.0f, 2.0f, 3.0f };
+        offset(b, 1) = { 1.0f, 4.0f, 0.0f };
+        const std::array entities{ a, b };
+
+        // x of the active entity's second script changed: y and z are each script's own, and the first scripts stay
+        REQUIRE(editField(f.edits(), f.history, entities, drift, 1, "offset", aegis::reflect::Value{ math::Float3{ 9.0f, 2.0f, 3.0f } }, aegis::editor::VectorElements::X).has_value());
+        CHECK(offset(a, 1) == math::Float3{ 9.0f, 2.0f, 3.0f });
+        CHECK(offset(b, 1) == math::Float3{ 9.0f, 4.0f, 0.0f });
+        CHECK(offset(a, 0) == math::Float3{});
+        CHECK(offset(b, 0) == math::Float3{});
+        CHECK(f.history.nextUndoTitle() == "Edit Drift.offset on 2 entities");
+
+        // One entry for both
+        CHECK(f.undo());
+        CHECK(offset(a, 1) == math::Float3{ 1.0f, 2.0f, 3.0f });
+        CHECK(offset(b, 1) == math::Float3{ 1.0f, 4.0f, 0.0f });
     }
 
     TEST_CASE("refuses an unknown field, a missing component and an entity of a scene instance")

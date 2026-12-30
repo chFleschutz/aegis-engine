@@ -20,7 +20,7 @@ struct overloads : Ts...
 ///     [](auto v) { /* everything else */ });
 /// @endcode
 template<typename V, typename... Ts>
-auto match(V&& variant, Ts&&... funcs)
+constexpr auto match(V&& variant, Ts&&... funcs)
 {
     return std::visit(overloads{ std::forward<Ts>(funcs)... }, std::forward<V>(variant));
 }

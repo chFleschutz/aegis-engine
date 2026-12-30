@@ -3,8 +3,9 @@ import std;
 import :error;
 import :image_data;
 
-// A texture as the import cache keeps it (see :texture_blob): every mip level and layer of the image, in the
-// format it is sampled in. Plain data without GPU state; Texture::create(TextureData) uploads it as it is.
+// A texture as the import cache keeps it (see aegis.assets.store's :texture_blob): every mip level and layer of the
+// image, in the format it is sampled in. Plain data without GPU state; Texture::create(TextureData) uploads it as it
+// is.
 
 export namespace aegis::assets
 {

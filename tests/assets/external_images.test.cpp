@@ -2,8 +2,9 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.assets.importers;
-import aegis.core;
+import test_support;
 
 using namespace aegis;
 using namespace aegis::assets;
@@ -54,22 +55,7 @@ struct TempRoot
     }
 };
 
-class LogCapture
-{
-public:
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    ~LogCapture() { log::setSink({}); }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-
-    std::vector<std::string> warnings;
-};
+using test_support::LogCapture;
 
 // 'text' in UTF-8 as a path, whatever the process's code page.
 auto utf8Path(std::string_view text) -> std::filesystem::path

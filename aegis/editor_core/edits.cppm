@@ -330,10 +330,6 @@ struct EditWorld
 [[nodiscard]] auto sameValue(const reflect::Value& a, const reflect::Value& b) -> bool;
 [[nodiscard]] auto sameValues(const FieldValues& a, const FieldValues& b) -> bool;
 
-/// @brief The entity's world transform composed from the local Transforms of it and its ancestors (no
-///        GlobalTransform needed, which only the TransformSystem keeps up to date).
-[[nodiscard]] auto worldTransform(world::Registry& registry, world::Entity entity) -> GlobalTransform;
-
 /// @brief Writes one side of 'edit' to the world through the type registry, with the component's change hook, as
 ///        the editor's own edits do.
 /// @return Why it no longer applies (the entity, component or script is gone, a type or field is not registered,

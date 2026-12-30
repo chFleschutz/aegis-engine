@@ -16,6 +16,7 @@ target_link_libraries(
         aegis-asset-library
         aegis-assets
         aegis-assets-data # UiCanvas names its document by an AssetRef; aegis.game re-exports it
+        aegis-assets-store # aegis.game re-exports it
         aegis-audio # aegis.game re-exports it: GameContext::audio, and scripts play sounds
         aegis-core
         aegis-math # aegis.game re-exports it
@@ -55,13 +56,17 @@ target_sources(
         cook.cpp
         engine.cpp
         game.cpp
+        input_router.cpp
         launch.cpp
         player_settings.cpp
+        player_store.cpp
         presentation.cpp
         project_file.cpp
+        save_folder.cpp
         scene_defaults.cpp
         scene_description.cpp
         ui_canvas.cpp
+        world_host.cpp
     PUBLIC
         FILE_SET CXX_MODULES
             FILES
@@ -71,11 +76,16 @@ target_sources(
                 frame_limiter.cppm
                 frame_timer.cppm
                 game.cppm
+                input_capture.cppm
+                input_router.cppm
                 player_settings.cppm
+                player_store.cppm
                 project_file.cppm
+                save_folder.cppm
                 scene_defaults.cppm
                 scene_description.cppm
                 ui_canvas.cppm
+                world_host.cppm
 )
 
 if(UNIX AND NOT APPLE)

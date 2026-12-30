@@ -2,7 +2,7 @@
 add_library(aegis-serialize STATIC)
 
 # PUBLIC: the module interfaces import aegis.world, aegis.ui, aegis.assets.data (AssetRef), aegis.rhi.types (CullMode)
-# and aegis.reflect. PRIVATE: glaze and xxHash stay in .cpp files, only the implementation attaches scripts and logs,
+# and aegis.reflect. PRIVATE: glaze and xxHash stay in .cpp files, only the implementation attaches scripts, logs and writes files,
 # material_template.cpp imports aegis.math, and model.cpp aegis.animation (a skinned model's components).
 target_link_libraries(
     aegis-serialize

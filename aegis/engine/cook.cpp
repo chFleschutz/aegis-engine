@@ -10,18 +10,6 @@ namespace aegis
 {
 namespace
 {
-auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<std::byte>, std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::unexpected{ std::format("cannot open '{}'", path.string()) };
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, {} };
-    if (stream.bad())
-        return std::unexpected{ std::format("cannot read '{}'", path.string()) };
-    const auto bytes = std::as_bytes(std::span{ text });
-    return std::vector<std::byte>{ bytes.begin(), bytes.end() };
-}
-
 // 'path' as a depfile spells it: `/` separators, and GCC's escapes. A backslash is itself, except before a space, where
 // each one is doubled.
 auto depfilePath(const std::filesystem::path& path) -> std::string
@@ -114,7 +102,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
     core::JobSystem jobs;
-    auto library = AssetLibrary::create(std::move(*store), &jobs);
+    auto library = AssetLibrary::create(std::move(*store), types, &jobs);
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 
@@ -149,7 +137,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     std::error_code error;
     if (std::filesystem::exists(projectFile, error))
     {
-        auto bytes = readFile(projectFile);
+        auto bytes = core::readFile(projectFile);
         if (!bytes)
             return failed(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file: {}", bytes.error()));
         if (auto added = cooked->pak.addNamed(std::string{ PROJECT_FILE_NAME }, *bytes); !added)

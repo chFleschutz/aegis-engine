@@ -68,6 +68,8 @@ replaced the hand-written type lists and `ComponentTraits` with the type registr
 aegis/editor_core/                aegis-editor-core, module aegis.editor.core (no ImGui)
 ├─ context          EditorContext: project, edit/play worlds, selection, undo stack, play state
 ├─ selection        set of StableIds + the active one; drops entities that no longer exist
+├─ selection_edits  the edits of the selected entities the menus and shortcuts run (Duplicate, Delete, Copy, Cut,
+│                   Paste, Unpack), on the context's EditWorld (EditorContext::edits); failures are returned
 ├─ commands         Command interface; SetField, Rename, Create/Destroy/Duplicate entity,
 │                   Add/Remove component, Attach/Detach script, Reparent
 ├─ undo_stack       history, merging of continuous edits, the saved marker (dirty flag)
@@ -90,12 +92,17 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
-├─ editor_shell     implements Shell; owns the context, the viewport and the workspace; menus, status bar, scene
+├─ editor_shell     implements Shell; owns the session, the viewport and the workspace; menus, bars and popups
+├─ session          EditorSession: the context, the open scene's saves, autosaves and recovery, play, hot reload,
+│                   the recent scenes and the preferences, without ImGui; saveAssetFile and createAssetFile, the
+│                   editor's writes of asset files
 ├─ workspace        the panels and where they sit: dockspace, column and rail, drawer and pins, full viewport
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
-├─ edits            the world edits the menus and panels share (undo, redo, duplicate, delete, instantiate)
-├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
+├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
+│                   delete and duplicate, instantiate)
+├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu,
+│                   and the property grid (property_grid.cpp)
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
 ├─ view_modes       the view-mode menu's names of the lighting view modes, and the lighting settings it sets
@@ -120,6 +127,20 @@ runtime flavor keeps `GameShell` (the engine's default, `runGame`), the editor f
 `editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) through `Engine::start`, which creates the
 shell before the game's `onStartup`. `Shell`, `GameShell`, `ShellReply` and `FrameContext` live in
 `aegis.engine`, next to `Engine` (`aegis/engine/engine.cppm`).
+
+`Engine` itself creates the services, starts the game and runs the frame's steps in order. Three parts of its
+own hold the input, the player's data and the worlds, and neither a shell nor a game sees them; `Engine`'s
+functions for their jobs forward to them:
+
+- `InputRouter` (`aegis/engine/input_router.cppm`): the one input the game reads, the window's or the headless
+  one, and who gets it each frame (the shell's capture, the canvases, then the scripts).
+- `PlayerStore` (`player_store.cppm`): the game state with its player data, and the rebindings, in memory and
+  in the save folder.
+- `WorldHost` (`world_host.cppm`): the worlds, and everything that replaces a world's entities (a scene, a
+  scene change, a save game load, a reset), with what the worlds' scripts spawn, save and change scenes through.
+
+Each is an implementation partition of `aegis.engine`, which `engine.cppm` only forward-declares: an edit to
+one rebuilds the engine's own files, not what imports `aegis.engine`.
 
 The shell answers the engine through one value per frame, its **shell reply** ([#836]): `onFrame` fills
 `frame.reply`, which starts from the defaults each frame, and the engine calls no other `Shell` function
@@ -421,8 +442,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
   is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
   console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
-- **Hierarchy:** rows come from `Parent` / `Children` / `Siblings`, walked iteratively (as today),
-  with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
+- **Hierarchy:** rows come from the entity hierarchy, read through `Registry::parent` / `Registry::children` and
+  walked iteratively, with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
   rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
   only a drag that moves a child, which becomes a root ("Make a root entity"; `rowDropZone` in `editor_core/hierarchy`).
   F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
@@ -466,7 +487,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
   its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
-  and translation, rotation and scale (the inspector's widgets), each with Remove, then Add, which names a new socket
+  and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
   filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
   keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
@@ -489,8 +510,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
   mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (into the play
-  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the shell puts it in the
-  document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
+  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the editor session puts it in
+  the document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
@@ -555,14 +576,15 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
   window ask about unsaved changes (`Shell::canClose`, R12). There are no native file dialogs. A save
-  writes `.<name>.tmp` next to the scene and renames it over the scene, so a failed save leaves the
+  writes a temporary dot-file next to the scene and renames it over the scene, so a failed save leaves the
   last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
   Cancel. Reload keeps the scene as it is when the file is no longer a scene file. `SceneDocument` (editor core) is
-  the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, performs the
-  engine calls it asks for once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
-  `EditorShell::onStartup`) ([#393]).
+  the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, and its
+  editor session (`EditorSession`) performs the engine calls the document asks for once the panels are drawn, and opens
+  the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to
+  `EditorSession::start`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
   skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
@@ -656,7 +678,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   editor's write path.
 - **The editor touching Vulkan,** the ImGui Vulkan backend or render-graph internals, and new
   ImGui calls in passes: a pass's tunables are a `Settings` struct registered with the type registry
-  (`RenderPass::settings()`), which the Renderer panel draws with the inspector's property grid.
+  (`RenderPass::settings()`), which the Renderer panel draws with the property grid.
 - **Whole-world snapshots per edit** for undo. Field edits store two values; structural edits store
   only the affected subtree.
 - **ImGui multi-viewport** (panels as OS windows): it multiplies the swapchain and backend work and is
@@ -884,7 +906,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |
 | R5 | **Render views:** the shell supplies the camera (view, projection, position) instead of `extractFrameScene`'s main camera, and the scene renders into a graph texture of the view's own extent instead of the swapchain | Viewport texture, editor camera | [#192] | E2 |
 | R6 | **UI textures:** `Presentation::uiTexture(ImageViewHandle) -> std::uint64_t` (an `ImTextureID`) through `ImGui_ImplVulkan_AddTexture`, released after the frames in flight and re-registered on resize | Viewport image, later thumbnails | [#193] | E2 |
-| R7 | **Several worlds:** the engine creates and destroys worlds, a world-setup hook adds the engine's and the game's systems (today `Engine::resetWorld`), a clock and an `InstanceStore` with its `InstanceBridge` per world, and choosing the rendered world | Play-in-editor | [#194] | E5 |
+| R7 | **Several worlds:** the engine creates and destroys worlds, a world-setup hook adds the engine's and the game's systems (today `WorldHost::setUpWorld`), a clock and an `InstanceStore` with its `InstanceBridge` per world, and choosing the rendered world | Play-in-editor | [#194] | E5 |
 | R8 | **Edit-mode update:** `World::update(dt, UpdateMode)`; systems opt in to `Edit` (TransformSystem, CameraSystem) | Moving things without running the game | [#83] | E1 |
 | R9 | **Subtree snapshots:** `saveScene` of one entity and its descendants, and `instantiate` that keeps the IDs (undo) or gives new ones (duplicate, later paste) | Structural undo, Duplicate | [#195] | E4 |
 | R10 | **Asset database for the browser:** the asset type of every entry (from the importer and the sub-asset key prefix), adding a file the editor wrote, rescan | Typed browser, picker filter, Save As | [#196] | E5, E6 |

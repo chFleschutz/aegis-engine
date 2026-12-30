@@ -11,6 +11,7 @@ target_sources(
             FILES
                 core.cppm
                 align.cppm
+                file.cppm
                 flags.cppm
                 frame_clock.cppm
                 job_system.cppm
@@ -19,7 +20,7 @@ target_sources(
                 profiler.cppm
                 text.cppm
                 thread_check.cppm
-    PRIVATE job_system.cpp log.cpp
+    PRIVATE file.cpp job_system.cpp log.cpp
 )
 
 # enkiTS stays in job_system.cpp: no module interface names it.

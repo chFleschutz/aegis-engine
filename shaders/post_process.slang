@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 
 // HDR color ("TemporalColor", + bloom) -> exposed, color graded, tone mapped, looked up in the color lookup table,
 // gamma corrected final image. A lighting view mode's channel (viewChannel) skips bloom, exposure, grading, tone mapping
@@ -42,11 +43,6 @@ struct PushConstants
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
 
-func luminance(float3 color) -> float
-{
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 // 'color' graded by push's steps; 'pixel' and 'size' place the vignette
 func grade(float3 color, uint2 pixel, uint2 size) -> float3
 {
@@ -61,7 +57,7 @@ func grade(float3 color, uint2 pixel, uint2 size) -> float3
     }
     if ((push.grading & GRADE_SATURATION) != 0)
     {
-        let grey = luminance(color);
+        let grey = colorSpace::luminance(color);
         color = max(grey + (color - grey) * push.saturation, float3(0.0));
     }
     if ((push.grading & GRADE_VIGNETTE) != 0)
@@ -101,23 +97,11 @@ func applyToneMapping(float3 color) -> float3
     }
 }
 
-func encodeSrgb(float3 value) -> float3
-{
-    let c = saturate(value);
-    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
-}
-
-func decodeSrgb(float3 value) -> float3
-{
-    let c = saturate(value);
-    return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
-}
-
 // 'color', tone mapped (0 to 1, linear), through the color lookup table: looked up and lerped by its intensity sRGB
 // encoded, as the table was graded in an image editor, then decoded back to linear
 func applyColorLut(float3 color) -> float3
 {
-    let encoded = encodeSrgb(color);
+    let encoded = colorSpace::encodeSrgb(color);
     let n = float(push.colorLutSize);
     // Red and green in the slice at texel centers, filtered linearly between them, so the neutral table maps each
     // color to itself; the two nearest slices along blue lerped
@@ -128,7 +112,7 @@ func applyColorLut(float3 color) -> float3
     let v = (encoded.g * (n - 1.0) + 0.5) / n;
     let lower = push.colorLut.sampleLevel(float2(u + first / n, v), 0.0).rgb;
     let upper = push.colorLut.sampleLevel(float2(u + (first + 1.0) / n, v), 0.0).rgb;
-    return decodeSrgb(lerp(encoded, lerp(lower, upper, along), push.colorLutIntensity));
+    return colorSpace::decodeSrgb(lerp(encoded, lerp(lower, upper, along), push.colorLutIntensity));
 }
 
 [shader("compute")]

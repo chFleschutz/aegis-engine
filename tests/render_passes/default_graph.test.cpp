@@ -30,17 +30,13 @@ auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
     return text;
 }
 
-// MSVC marks getenv deprecated; this is a test-only read of one variable.
+// Microsoft's C runtime marks getenv deprecated; this is a test-only read of one variable.
 auto updateRequested() -> bool
 {
-#if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#endif
     return std::getenv("AEGIS_UPDATE_SNAPSHOTS") != nullptr;
-#if defined(__clang__)
 #pragma clang diagnostic pop
-#endif
 }
 
 auto planOfDefaultGraph(bool gpuDriven, bool shown = false,

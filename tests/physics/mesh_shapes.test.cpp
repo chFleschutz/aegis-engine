@@ -3,10 +3,10 @@
 import std;
 import aegis.asset_library;
 import aegis.assets.data;
-import aegis.core;
 import aegis.math;
 import aegis.physics;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -53,22 +53,7 @@ auto cubeCorners() -> CollisionMesh
     return mesh;
 }
 
-// Keeps the warnings logged while it lives.
-struct WarningCapture
-{
-    std::vector<std::string> warnings;
-
-    WarningCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    WarningCapture(const WarningCapture&) = delete;
-    auto operator=(const WarningCapture&) -> WarningCapture& = delete;
-    ~WarningCapture() { log::setSink({}); }
-};
+using test_support::LogCapture;
 
 // A playing world with the engine's order of systems: physics, then the transforms.
 struct Fixture
@@ -160,7 +145,7 @@ TEST_SUITE("physics::mesh shapes")
             CAPTURE(static_cast<int>(motionType));
             Fixture fixture;
             const auto entity = fixture.add("Rock", { 0.0f, 0.0f, 3.0f }, MeshShape{ .mesh = loaded(floorMesh()) }, RigidBody{ .motionType = motionType });
-            WarningCapture capture;
+            LogCapture capture;
             fixture.world.begin();
             fixture.run(10);
             CHECK_FALSE(fixture.system().hasBody(entity));
@@ -188,7 +173,7 @@ TEST_SUITE("physics::mesh shapes")
         const auto failedSlot = std::make_shared<assets::AssetSlot<CollisionMesh>>(
             assets::AssetSlot<CollisionMesh>{ assets::AssetState::Failed, std::make_shared<CollisionMesh>(floorMesh()), "missing file" });
         const auto failed = fixture.add("Failed", {}, MeshShape{ .mesh = AssetRef<CollisionMesh>{ assets::AssetId::generate(), failedSlot } }, std::nullopt);
-        WarningCapture capture;
+        LogCapture capture;
         fixture.world.begin();
 
         CHECK(fixture.system().bodyCount() == 0);
@@ -218,7 +203,7 @@ TEST_SUITE("physics::mesh shapes")
         AssetCache cache;
         constexpr assets::AssetId meshId{ 0x4d48 };
         const auto floor = fixture.add("Floor", {}, MeshShape{ .mesh = cache.reserve<CollisionMesh>(meshId) }, std::nullopt);
-        WarningCapture capture;
+        LogCapture capture;
         fixture.world.begin();
         fixture.run(3);
         CHECK_FALSE(fixture.system().hasBody(floor));

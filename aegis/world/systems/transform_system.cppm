@@ -19,17 +19,7 @@ export namespace aegis::world
 /// @note Read the GlobalTransform component instead, unless it may be stale: before the TransformSystem has run (at
 ///       begin), or in the same update as a script that moved the entity or an ancestor. The entity must be alive.
 [[nodiscard]] auto globalFromTransforms(const Registry& registry, Entity entity) -> GlobalTransform;
-}
 
-export namespace aegis::world::detail
-{
-// The editor still names them here; they go once it calls world::compose and world::toLocal (#852)
-using world::compose;
-using world::toLocal;
-}
-
-export namespace aegis::world
-{
 /// @brief Computes the global transforms from the hierarchy: every one at begin (invalidating the static set), then
 ///        each frame the dynamic entities' (parents first, so a dynamic child follows its parent in the same frame)
 ///        and the static ones marked with Registry::markStaticDirty (a new entity is), each of which it tags with

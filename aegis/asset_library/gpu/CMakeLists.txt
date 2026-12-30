@@ -3,9 +3,9 @@
 add_library(aegis-asset-library-gpu STATIC)
 target_link_libraries(
     aegis-asset-library-gpu
-    PUBLIC aegis-asset-library aegis-assets aegis-rhi
+    PUBLIC aegis-asset-library aegis-assets aegis-assets-store aegis-rhi
     PRIVATE
-        aegis-core # Logs a model part larger than the upload budget
+        aegis-core # Logs a model part larger than the upload budget, and reads the shader layouts
         aegis-paths # The compiled shaders' layouts of the engine templates
         aegis-serialize # Parses the engine templates
 )

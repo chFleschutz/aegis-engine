@@ -2,9 +2,11 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.assets.importers;
 import aegis.core;
 import aegis.math;
+import test_support;
 
 namespace
 {
@@ -133,28 +135,7 @@ auto pngDataUri() -> std::string
     return "data:image/png;base64," + base64(pngBytes);
 }
 
-// Collects log output while alive.
-class LogCapture
-{
-public:
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    ~LogCapture() { log::setSink({}); }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-
-    [[nodiscard]] auto mentions(std::string_view text) const -> bool
-    {
-        return std::ranges::any_of(warnings, [&](const std::string& w) { return w.contains(text); });
-    }
-
-    std::vector<std::string> warnings;
-};
+using test_support::LogCapture;
 
 auto same(math::Float3 a, math::Float3 b) -> bool
 {

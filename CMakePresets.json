@@ -50,29 +50,6 @@
             }
         },
         {
-            "name": "windows-msvc",
-            "inherits": "windows-base",
-            "hidden": true,
-            "condition": {
-                "type": "notEquals",
-                "lhs": "$env{VSCMD_VER}",
-                "rhs": ""
-            },
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "toolset": {
-                "value": "host=x64",
-                "strategy": "external"
-            },
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "cl",
-                "CMAKE_CXX_COMPILER": "cl",
-                "CMAKE_LINKER": "link"
-            }
-        },
-        {
             "name": "linux-clang-debug",
             "inherits": "linux-clang",
             "displayName": "Linux Clang Debug",
@@ -136,30 +113,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Shipping",
                 "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/export/${presetName}"
-            }
-        },
-        {
-            "name": "windows-msvc-debug",
-            "inherits": "windows-msvc",
-            "displayName": "Windows MSVC Debug",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "windows-msvc-dev",
-            "inherits": "windows-msvc",
-            "displayName": "Windows MSVC Development",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Development"
-            }
-        },
-        {
-            "name": "windows-msvc-release",
-            "inherits": "windows-msvc",
-            "displayName": "Windows MSVC Release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
             }
         }
     ],
@@ -203,21 +156,6 @@
             "name": "windows-clang-shipping",
             "displayName": "Windows Clang Shipping",
             "configurePreset": "windows-clang-shipping"
-        },
-        {
-            "name": "windows-msvc-debug",
-            "displayName": "Windows MSVC Debug",
-            "configurePreset": "windows-msvc-debug"
-        },
-        {
-            "name": "windows-msvc-dev",
-            "displayName": "Windows MSVC Development",
-            "configurePreset": "windows-msvc-dev"
-        },
-        {
-            "name": "windows-msvc-release",
-            "displayName": "Windows MSVC Release",
-            "configurePreset": "windows-msvc-release"
         }
     ],
     "testPresets": [
@@ -296,24 +234,6 @@
                 "APPDATA": "${sourceDir}/build/${presetName}/user/roaming",
                 "LOCALAPPDATA": "${sourceDir}/build/${presetName}/user/local"
             }
-        },
-        {
-            "name": "windows-msvc-debug",
-            "inherits": "base",
-            "displayName": "Windows MSVC Debug",
-            "configurePreset": "windows-msvc-debug"
-        },
-        {
-            "name": "windows-msvc-dev",
-            "inherits": "base",
-            "displayName": "Windows MSVC Development",
-            "configurePreset": "windows-msvc-dev"
-        },
-        {
-            "name": "windows-msvc-release",
-            "inherits": "base",
-            "displayName": "Windows MSVC Release",
-            "configurePreset": "windows-msvc-release"
         }
     ]
 }

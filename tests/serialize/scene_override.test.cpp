@@ -2,15 +2,14 @@
 
 import std;
 import aegis.assets.data;
-import aegis.core;
 import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
+import test_support;
 
 namespace
 {
-namespace log = aegis::log;
 using aegis::PointLight;
 using aegis::StableId;
 using aegis::assets::AssetId;
@@ -121,22 +120,7 @@ auto lampIntensity(Registry& registry, std::uint64_t holder, std::uint64_t local
     return registry.get<PointLight>(entity(registry, deriveEntityId(holder, localId))).intensity;
 }
 
-class LogCapture
-{
-public:
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    ~LogCapture() { log::setSink({}); }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-
-    std::vector<std::string> warnings;
-};
+using test_support::LogCapture;
 
 // A component whose 'radius' (a name sorted before 'shape') only a round shape has, like a Collider's: switching the
 // shape resets it, and writing it to a square does nothing.

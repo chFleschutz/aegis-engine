@@ -429,7 +429,7 @@ auto restore(world::World& world, const reflect::TypeRegistry& types, const Save
             const world::Entity child = registry.find(StableId{ childId });
             if (!child)
                 return makeError(ErrorCode::MissingEntity, std::format("the child {} is not in the save game", formatId(childId)), saved.entity.line);
-            if (registry.get<Parent>(child).entity)
+            if (registry.parent(child))
                 return makeError(ErrorCode::DuplicateEntity, std::format("{} is listed as a child twice", formatId(childId)), saved.entity.line);
             if (!registry.addChild(parent, child))
                 return makeError(ErrorCode::Cycle, std::format("{} is its own ancestor", formatId(saved.entity.id)), saved.entity.line);

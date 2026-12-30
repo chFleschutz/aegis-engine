@@ -35,7 +35,6 @@ public:
 
     auto beginLabel(std::string_view name, std::array<float, 4> color = {}) const -> void;
     auto endLabel() const -> void;
-    auto insertLabel(std::string_view name, std::array<float, 4> color = {}) const -> void;
 
     /// @brief Also binds the bindless set, the first time a pipeline of its bind point is bound.
     auto bindPipeline(const Pipeline& pipeline) const -> void;

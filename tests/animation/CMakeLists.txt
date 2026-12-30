@@ -4,9 +4,9 @@ aegis_add_test(
     LIBS
         aegis-animation
         aegis-assets-data
-        aegis-core
         aegis-math
         aegis-reflect
         aegis-serialize
+        aegis-test-support
         aegis-world
 )

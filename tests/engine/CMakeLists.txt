@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         canvas_input.test.cpp
         cook_main.test.cpp
+        development_project.test.cpp
         engine_create.test.cpp
         frame_limit.test.cpp
         graph_build.test.cpp
@@ -14,6 +15,7 @@ aegis_add_test(
     LIBS
         aegis-asset-library # registerUiAssetLoaders' library
         aegis-assets-data
+        aegis-assets-store # The pak the cook writes
         aegis-audio
         aegis-core
         aegis-engine
@@ -27,6 +29,7 @@ aegis_add_test(
         aegis-rhi
         aegis-scripting
         aegis-serialize
+        aegis-test-support
         aegis-ui
         aegis-ui-render # The canvas passes' source and atlases
         aegis-world

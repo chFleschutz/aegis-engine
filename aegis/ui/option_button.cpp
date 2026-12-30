@@ -3,6 +3,7 @@ import std;
 import aegis.assets.data;
 import aegis.math;
 import :drawing;
+import :rects;
 
 namespace aegis::ui
 {
@@ -11,11 +12,6 @@ namespace
 // U+25BC, a black down-pointing triangle: Inter lacks the smaller U+25BE, so this one is drawn smaller
 constexpr std::string_view arrowGlyph{ "\xE2\x96\xBC" };
 constexpr float arrowScale = 0.6f;
-
-auto inside(const Rect& rect, math::Float2 point) -> bool
-{
-    return point.x >= rect.left() && point.x < rect.right() && point.y >= rect.top() && point.y < rect.bottom();
-}
 
 // The OptionButton's list: a single press on an item activates it, as a dropdown's choice is one-shot
 class PickList : public ItemList

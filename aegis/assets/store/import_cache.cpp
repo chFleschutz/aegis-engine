@@ -3,7 +3,7 @@ module;
 #include <glaze/glaze.hpp>
 #include <xxhash.h>
 
-module aegis.assets.data;
+module aegis.assets.store;
 import std;
 import aegis.core;
 import aegis.math;
@@ -254,18 +254,11 @@ auto keyText(std::uint64_t key) -> std::string
     return std::format("{:016x}", key);
 }
 
+// The bytes of an entry's file; none for one that is missing or cannot be read
 auto readBytes(const std::filesystem::path& path) -> std::optional<std::vector<std::byte>>
 {
-    std::ifstream file{ path, std::ios::binary };
-    if (!file)
-        return std::nullopt;
-    std::vector<std::byte> bytes;
-    file.seekg(0, std::ios::end);
-    bytes.resize(static_cast<std::size_t>(file.tellg()));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
-        return std::nullopt;
-    return bytes;
+    auto bytes = core::readFile(path);
+    return bytes ? std::optional{ std::move(*bytes) } : std::nullopt;
 }
 
 auto writeBytes(const std::filesystem::path& path, std::span<const std::byte> bytes) -> bool

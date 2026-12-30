@@ -4,6 +4,7 @@ module;
 
 module aegis.editor.core;
 import std;
+import :settings_file;
 
 namespace aegis::editor
 {
@@ -65,18 +66,15 @@ auto recentPicksPath(const std::filesystem::path& project) -> std::filesystem::p
 
 auto loadRecentPicks(const std::filesystem::path& file) -> std::expected<RecentPicks, Error>
 {
-    std::error_code error;
-    if (!std::filesystem::exists(file, error))
+    const auto text = readSettingsText(file);
+    if (!text)
+        return std::unexpected{ text.error() };
+    if (!*text)
         return RecentPicks{};
 
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-
     RecentPicksFile read;
-    if (const auto parsed = glz::read<readOptions>(read, text); parsed)
-        return makeError(ErrorCode::JsonFailed, std::format("'{}': {}", file.string(), glz::format_error(parsed, text)));
+    if (const auto parsed = glz::read<readOptions>(read, **text); parsed)
+        return makeError(ErrorCode::JsonFailed, std::format("'{}': {}", file.string(), glz::format_error(parsed, **text)));
     // A hand-edited file: added from the oldest, so the order stays and the limit and duplicates hold
     RecentPicks picks;
     for (const auto& pick : read.picks | std::views::reverse)
@@ -95,16 +93,6 @@ auto saveRecentPicks(const RecentPicks& picks, const std::filesystem::path& file
     std::string text;
     if (const auto failed = glz::write<writeOptions>(written, text); failed)
         return makeError(ErrorCode::JsonFailed, std::format("cannot serialize the recent picks: {}", glz::format_error(failed, text)));
-
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    if (error)
-        return makeError(ErrorCode::FileFailed, std::format("cannot create '{}': {}", file.parent_path().string(), error.message()));
-
-    std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
-    stream << text << '\n';
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot write '{}'", file.string()));
-    return {};
+    return writeSettingsText(file, text);
 }
 }

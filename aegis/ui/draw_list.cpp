@@ -2,6 +2,7 @@ module aegis.ui;
 import std;
 import aegis.assets.data;
 import aegis.math;
+import :rects;
 
 namespace aegis::ui
 {
@@ -10,15 +11,6 @@ namespace
 auto scaled(const Sides& sides, float scale) -> Sides
 {
     return { sides.left * scale, sides.top * scale, sides.right * scale, sides.bottom * scale };
-}
-
-auto intersect(const Rect& a, const Rect& b) -> Rect
-{
-    const float left = std::max(a.left(), b.left());
-    const float top = std::max(a.top(), b.top());
-    const float right = std::min(a.right(), b.right());
-    const float bottom = std::min(a.bottom(), b.bottom());
-    return { .position = { left, top }, .size = { std::max(right - left, 0.0f), std::max(bottom - top, 0.0f) } };
 }
 }
 

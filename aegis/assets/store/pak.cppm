@@ -1,10 +1,8 @@
-export module aegis.assets.data:pak;
+export module aegis.assets.store:pak;
 import std;
 import :asset_database;
-import :asset_id;
 import :asset_store;
-import :error;
-import :image_data;
+import aegis.assets.data;
 import aegis.core;
 
 // The pak (docs/asset-system.md, "Finding an asset by ID", Shipping): one file that holds a shipped game's cooked

@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 import modules.common;
 import modules.depth;
 
@@ -103,13 +104,6 @@ func vertexMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID, ou
     output.across = corner.y * halfWidth;
 }
 
-// Linear to sRGB, for a target that holds encoded values.
-func encodeSrgb(float3 value) -> float3
-{
-    let c = saturate(value);
-    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
-}
-
 [shader("fragment")]
 func fragmentMain(VSOut input, out float4 color : SV_Target)
 {
@@ -126,6 +120,6 @@ func fragmentMain(VSOut input, out float4 color : SV_Target)
     let hidden = input.viewDepth > sceneViewDepth * (1.0 + push.depthBias);
 
     let alpha = input.color.a * coverage * (hidden ? push.hiddenAlpha : 1.0);
-    let rgb = push.encodeSrgb != 0 ? encodeSrgb(input.color.rgb) : input.color.rgb;
+    let rgb = push.encodeSrgb != 0 ? colorSpace::encodeSrgb(input.color.rgb) : input.color.rgb;
     color = float4(rgb * alpha, alpha);
 }

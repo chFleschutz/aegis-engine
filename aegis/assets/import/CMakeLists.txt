@@ -1,4 +1,4 @@
-# aegis.assets.importers, the importers: the decoders behind assets::Importer (aegis.assets.data's :importer). Only what
+# aegis.assets.importers, the importers: the decoders behind assets::Importer (aegis.assets.store's :importer). Only what
 # imports links it: the development launchers, the tests and the device checks. The decoding libraries are PRIVATE, so
 # they reach no other target; tools/check-confined-uses.sh keeps their names out of every other CMake file.
 add_library(aegis-assets-import STATIC)
@@ -18,6 +18,7 @@ target_link_libraries(
     aegis-assets-import
     PUBLIC
         aegis-assets-data
+        aegis-assets-store # importer() is an assets::Importer
         aegis-core # importModel takes a core::JobSystem
         aegis-math # MeshPreprocessor's input streams
     PRIVATE ${decoders}

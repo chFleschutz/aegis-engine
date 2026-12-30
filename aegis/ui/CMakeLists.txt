@@ -34,6 +34,7 @@ target_sources(
                 line_edit.cppm
                 option_button.cppm
                 popup.cppm
+                rects.cppm
                 registration.cppm
                 scroll_bar.cppm
                 scroll_container.cppm

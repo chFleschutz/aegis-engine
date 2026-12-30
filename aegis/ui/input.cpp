@@ -2,6 +2,7 @@ module aegis.ui;
 import std;
 import aegis.core;
 import aegis.math;
+import :rects;
 
 namespace aegis::ui
 {
@@ -13,18 +14,6 @@ struct Candidate
     Control* control{ nullptr };
     std::optional<Rect> clip;
 };
-
-auto inside(const Rect& rect, math::Float2 point) -> bool
-{
-    return point.x >= rect.left() && point.x < rect.right() && point.y >= rect.top() && point.y < rect.bottom();
-}
-
-auto intersect(const Rect& a, const Rect& b) -> Rect
-{
-    const math::Float2 start{ std::max(a.left(), b.left()), std::max(a.top(), b.top()) };
-    const math::Float2 end{ std::min(a.right(), b.right()), std::min(a.bottom(), b.bottom()) };
-    return Rect{ .position = start, .size = math::max(end - start, math::Float2{}) };
-}
 
 auto hits(const Candidate& candidate, math::Float2 point) -> bool
 {
@@ -62,20 +51,6 @@ constexpr std::array CONTROL_KEYS{
 };
 constexpr InputKey ALL_CONTROL_KEYS = std::ranges::fold_left(CONTROL_KEYS, InputKey::None, std::bit_or{});
 constexpr InputKey ALL_KEYS = ALL_CONTROL_KEYS | InputKey::Tab | InputKey::Escape;
-}
-
-namespace
-{
-// Whether `control` is `ancestor` or below it
-auto isWithin(const Control& control, const Control& ancestor) -> bool
-{
-    for (const Control* current = &control; current; current = current->parent())
-    {
-        if (current == &ancestor)
-            return true;
-    }
-    return false;
-}
 }
 
 // Walks the tree in draw order: the shown controls become candidates, and controls that may no longer have input

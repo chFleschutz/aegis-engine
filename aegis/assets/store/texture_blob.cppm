@@ -1,7 +1,6 @@
-export module aegis.assets.data:texture_blob;
+export module aegis.assets.store:texture_blob;
 import std;
-import :error;
-import :texture_data;
+import aegis.assets.data;
 
 // The cooked form of a texture, as the import cache keeps it and export packs it: a KTX2 file (libktx) with
 // every level of TextureData, its VkFormat, zstd supercompression and the import cache key in its key/value data,

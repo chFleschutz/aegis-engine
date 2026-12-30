@@ -67,6 +67,12 @@ using CreateInstance = std::function<std::expected<world::Entity, Error>(world::
 /// @brief Destroys 'entity' and its descendants; undo restores them with their StableIds.
 auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity entity) -> std::expected<void, Error>;
 
+/// @brief Destroys each of 'roots' (no one a descendant of another, as selectedRoots gives them) with its descendants
+///        (destroyEntity), as one undo entry ("Delete 3 entities"); one root records its own entry. A root that fails
+///        is skipped and the others are still destroyed.
+/// @return The first failure
+auto destroyEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<void, Error>;
+
 /// @brief Copies 'roots' (no one a descendant of another, as selectedRoots gives them) and their descendants with new
 ///        StableIds, each right after its original among its siblings, as one undo entry ("Duplicate 2 entities").
 ///        The copies get their IDs together (serialize::renameSubtrees), so a reference between two of the entities, or
@@ -243,23 +249,25 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
 
 // The edits of several selected entities (the inspector's multi-edit): each is one undo entry titled for the number of
 // entities ("Edit Health.value on 3 entities"); for one entity it is that entity's edit. An entity the edit fails for
-// is skipped and the others are still edited; the first failure is returned.
+// is skipped and the others are still edited; the first failure is returned. With 'scriptIndex' the field edits change
+// each entity's script of that number and type, as the edits of one entity do.
 
 /// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField); of several entities, of a
 ///        vector other than a color only the 'elements' (those the widget edited, All for the whole value), each entity
-///        keeping its others; one entity is given 'value' whole. With 'continuous' (the widget is still being dragged) the
-///        next edit of the same field on the same entities extends the entry, until UndoStack::seal.
+///        keeping its others; one entity is given 'value' as it is. With 'continuous' (the widget is still being dragged)
+///        the next edit of the same field on the same entities extends the entry, until UndoStack::seal.
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous = false) -> std::expected<void, Error>;
+    std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous = false)
+    -> std::expected<void, Error>;
 
 /// @brief Sets every field of the component 'type' of each of 'entities' to its default (resetFields).
-auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
-    -> std::expected<void, Error>;
+auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::optional<std::size_t> scriptIndex = std::nullopt) -> std::expected<void, Error>;
 
 /// @brief Writes the fields 'text' holds to the component 'type' of each of 'entities' (pasteFields).
 /// @return Why 'text' does not apply; nothing is changed then
 auto pasteFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view text) -> std::expected<void, Error>;
+    std::optional<std::size_t> scriptIndex, std::string_view text) -> std::expected<void, Error>;
 
 /// @brief Gives a default instance of the component 'type' to those of 'entities' that lack it (addComponent);
 ///        titled for their number ("Add Health to 2 entities"). Nothing to do when all have it.
@@ -311,6 +319,11 @@ auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity e
 ///        SceneInstance. The instances those entities hold stay instances. Undo links them again.
 /// @return An error (nothing changed) for an entity that holds no instance, is part of one or waits for its scene (canUnpack)
 auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity holder) -> std::expected<void, Error>;
+
+/// @brief Unpacks the scene instance each of 'holders' holds (unpackInstance), as one undo entry ("Unpack 2 instances");
+///        one holder records its own entry. A holder that fails is skipped and the others are still unpacked.
+/// @return The first failure
+auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const world::Entity> holders) -> std::expected<void, Error>;
 
 /// @brief Attaches a new script of type 'type' to 'entity', after its other scripts.
 auto attachScript(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type)

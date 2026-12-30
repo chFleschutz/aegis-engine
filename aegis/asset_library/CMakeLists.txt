@@ -5,6 +5,7 @@ target_link_libraries(
     aegis-asset-library
     PUBLIC
         aegis-assets-data
+        aegis-assets-store # AssetLibrary is created on an assets::AssetStore
         aegis-core # AssetCache checks its thread with core::ThreadCheck
         aegis-reflect
         aegis-rhi-types # rhi::CullMode of a prepared material file
@@ -27,6 +28,7 @@ target_sources(
                 load_queue.cppm
                 material_file.cppm
                 model_parts.cppm
+                staged_loader.cppm
                 typed_asset_id.cppm
     PRIVATE
         asset_cache.cpp

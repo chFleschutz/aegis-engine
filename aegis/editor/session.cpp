@@ -1,0 +1,825 @@
+module;
+
+#include <cassert>
+
+module aegis.editor;
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.core;
+import aegis.scripting;
+import aegis.serialize;
+import aegis.world;
+import :edits;
+import :panel;
+import :session;
+
+namespace aegis::editor
+{
+namespace
+{
+// How often the editor looks for changed asset files (hot reload): polling is portable, and a rescan rereads only
+// the files that changed.
+constexpr auto assetPollInterval = std::chrono::milliseconds{ 500 };
+
+// The file of 'scene'; empty for none, or one that is not in 'database'.
+auto sceneFile(const assets::AssetDatabase& database, std::optional<assets::AssetId> scene) -> std::filesystem::path
+{
+    const auto* entry = scene ? database.find(*scene) : nullptr;
+    return entry ? database.absolutePath(*entry) : std::filesystem::path{};
+}
+
+// The scene file at 'path' in one of the project's (writable) roots, if the database has it and it is still there.
+auto findProjectScene(const assets::AssetDatabase& database, std::string_view path) -> std::optional<assets::AssetId>
+{
+    for (std::size_t root = 0; root < database.roots().size(); ++root)
+    {
+        if (database.roots()[root].readOnly)
+            continue;
+        const auto id = database.find(root, path);
+        const auto* entry = id ? database.find(*id) : nullptr;
+        std::error_code error;
+        if (entry && entry->type == "Scene" && std::filesystem::exists(database.absolutePath(*entry), error))
+            return id;
+    }
+    return std::nullopt;
+}
+}
+
+auto saveAssetFile(AssetLibrary& library, const assets::AssetEntry& entry, std::string_view text) -> std::expected<void, Error>
+{
+    if (auto written = serialize::writeFileAtomically(projectDatabase(library).absolutePath(entry), text); !written)
+        return makeError(written.error(), "cannot write the file");
+    if (entry.root != 0)
+        return {};
+    const std::string path = entry.path; // A copy: adding the file moves the database's entries
+    if (auto added = library.addFile(path); !added)
+        log::warn("'{}' was saved, but the asset database does not take it: {}", path, describe(added.error()));
+    return {};
+}
+
+auto createAssetFile(AssetLibrary& library, std::string_view path, std::string_view text) -> std::expected<assets::AssetId, Error>
+{
+    const auto file = projectDatabase(library).roots().front().path / std::filesystem::path{ std::u8string{ path.begin(), path.end() } };
+    if (auto written = serialize::writeFileAtomically(file, text); !written)
+        return makeError(written.error(), "cannot write the file");
+    auto added = library.addFile(path);
+    if (!added)
+        return makeAssetError(describe(added.error()), "saved, but the asset database does not take it");
+    return *added;
+}
+
+EditorSession::EditorSession(Hooks hooks) :
+    m_hooks{ std::move(hooks) }
+{
+    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && "EditorSession needs all four hooks");
+    // The console sees every message from here on, and the log still writes to stderr.
+    m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
+}
+
+EditorSession::~EditorSession()
+{
+    log::removeSink(m_logSink);
+}
+
+void EditorSession::start(Engine& engine, std::optional<assets::AssetId> startupScene)
+{
+    m_engine = &engine;
+    // The edits are recorded through the types, and the UI documents' unsaved changes are compared through them
+    m_context.setTypes(engine.types());
+    // What the edits need of the asset library (EditorContext::edits): it resolves the references of written components,
+    // and material and socket edits show in the loaded material and skeleton. Control edits change the context's UI
+    // documents, which publishUiDocuments gives to their asset slots
+    auto& library = engine.assets();
+    m_context.setAssetHooks(
+        resolveAssets(library),
+        [&library](const MaterialDocument& document) -> std::expected<void, Error> {
+            if (auto applied = library.applyMaterialFile(assets::AssetId{ document.asset() }, document.file()); !applied)
+                return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
+            return {};
+        },
+        [&library](const SkeletonDocument& document) -> std::expected<void, Error> {
+            if (auto set = library.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
+                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
+            return {};
+        });
+    m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made at startup
+    // The scene file Engine::start loaded is the document's; none starts with a new scene
+    m_document.opened(startupScene ? std::optional{ startupScene->value } : std::nullopt, readFileVersion(sceneFile(projectDatabase(engine.assets()), startupScene)));
+    // A headless run (a test, a screenshot) neither reads nor changes the project's recent scenes and autosaves.
+    if (!engine.headless() && !engine.project().empty())
+    {
+        m_recentFile = recentScenesPath(engine.project());
+        m_document.setAutosaveFolder(autosaveFolder(engine.project()));
+        if (auto loaded = loadRecentScenes(m_recentFile))
+            m_recent = std::move(*loaded);
+        else
+            log::warn("The recent scenes are reset: {}", describe(loaded.error()));
+    }
+    // Likewise the preferences: a headless run neither reads nor changes them.
+    if (!engine.headless())
+    {
+        m_preferencesFile = preferencesPath();
+        if (m_preferencesFile.empty())
+            log::warn("The editor preferences are not kept: no user config folder");
+        else if (auto loaded = loadPreferences(m_preferencesFile))
+            m_context.preferences() = std::move(*loaded);
+        else
+            log::warn("The editor preferences are reset: {}", describe(loaded.error()));
+        m_savedPreferences = m_context.preferences(); // What the file holds
+        if (!engine.project().empty())
+            m_context.preferences().addRecentProject(engine.project());
+        savePreferencesIfChanged();
+    }
+    rememberScene(projectDatabase(engine.assets()));
+    offerRecovery(projectDatabase(engine.assets()));
+}
+
+void EditorSession::beginFrame(FrameContext& frame)
+{
+    if (!m_context.playing())
+        m_context.setWorld(frame.world);
+    // Before the panels draw, so they show what was reloaded
+    pollAssets(frame);
+    m_context.selection().prune(m_context.world()->registry());
+    pruneControlSelection();
+    if (m_document.update(std::chrono::steady_clock::now()))
+        autosave(frame);
+}
+
+void EditorSession::endFrame(FrameContext& frame)
+{
+    publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
+    updateWorlds(frame);
+}
+
+void EditorSession::setPanelsDrawing(bool drawing)
+{
+    m_drawing = drawing;
+}
+
+void EditorSession::runSceneActions(FrameContext& frame)
+{
+    // A restore that fails asks to reopen the scene: that runs in the same frame
+    while (auto action = m_document.takeAction())
+        run(*action, frame);
+}
+
+void EditorSession::run(const SceneAction& action, FrameContext& frame)
+{
+    assert(!m_drawing && "A scene action replaces the world while the panels draw: run it from runSceneActions");
+    std::optional<std::uint64_t> opened;
+    std::optional<FileVersion> file;
+    if (action.kind != SceneAction::Kind::Quit)
+        m_hooks.sceneClosing();
+    switch (action.kind)
+    {
+    case SceneAction::Kind::Quit:
+        frame.engine.quit();
+        return;
+    case SceneAction::Kind::Restore:
+        restoreAutosave(action.autosave, frame);
+        return;
+    case SceneAction::Kind::New:
+        stopPlay(frame);
+        frame.engine.newScene();
+        break;
+    case SceneAction::Kind::Open:
+        stopPlay(frame);
+        file = readFileVersion(sceneFile(projectDatabase(frame.assets), assets::AssetId{ action.scene })); // Before the load reads it
+        if (auto loaded = frame.engine.loadScene(assets::AssetId{ action.scene }); loaded)
+        {
+            opened = action.scene;
+            // The editor keeps drawing while its assets arrive; a headless run (a test) renders them from the next frame
+            if (frame.engine.headless())
+                frame.engine.waitForAssets();
+        }
+        else
+            log::warn("Cannot open the scene: {}", describe(loaded.error()));
+        break;
+    }
+    m_document.opened(opened, opened ? file : std::nullopt);
+    rememberScene(projectDatabase(frame.assets));
+    m_hooks.sceneOpened();
+    offerRecovery(projectDatabase(frame.assets));
+}
+
+auto EditorSession::currentScene() const -> std::optional<assets::AssetId>
+{
+    return m_document.scene().transform([](std::uint64_t scene) { return assets::AssetId{ scene }; });
+}
+
+auto EditorSession::currentSceneFile(const assets::AssetDatabase& database) const -> std::filesystem::path
+{
+    return sceneFile(database, currentScene());
+}
+
+void EditorSession::pollAssets(FrameContext& frame)
+{
+    // The reloads run in the background; the last safe point published these
+    const auto published = frame.assets.takeReloaded();
+    applyReloaded(frame, published.resync, published.reloaded);
+
+    // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
+    const auto now = std::chrono::steady_clock::now();
+    if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
+    {
+        m_nextAssetPoll = now + assetPollInterval;
+        frame.assets.beginRescan();
+    }
+    auto finished = frame.assets.finishRescan();
+    if (!finished)
+        return;
+    auto& changes = *finished;
+    if (!changes)
+    {
+        // A broken file stays broken until it is fixed: said once, not twice a second
+        auto message = describe(changes.error());
+        if (message != m_assetPollError)
+            log::warn("Cannot look for changed assets: {}", message);
+        m_assetPollError = std::move(message);
+        return;
+    }
+    m_assetPollError.clear();
+    const bool firstPoll = !std::exchange(m_assetsPolled, true);
+    if (changes->empty())
+        return;
+    m_context.assetsChanged();
+    // The editor's own saves are no change: the database records them (addFile)
+    const auto& database = projectDatabase(frame.assets);
+    const auto scene = currentScene();
+    const auto* entry = scene ? database.find(*scene) : nullptr;
+    if (entry && std::ranges::contains(changes->changed, assets::SourceFile{ .root = entry->root, .path = entry->path }))
+    {
+        // The first poll compares with the scan before Engine::start loaded the scene; EditorSession::start read the file after it
+        if (firstPoll)
+            m_document.fileUnknown();
+        if (m_document.fileChanged(database.absolutePath(*entry)))
+            log::warn("'{}' changed on disk; the editor keeps the scene as it was opened, and Save asks before it overwrites the change", entry->path);
+    }
+    const auto reloaded = frame.assets.reload(*changes);
+    applyReloaded(frame, reloaded.resync, reloaded.reloaded);
+}
+
+void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
+{
+    if (resync)
+    {
+        // Static instances keep the mesh and material objects they read until their static set is read again
+        for (auto* world : { m_context.editWorld(), playWorld() })
+        {
+            if (world)
+                world->registry().invalidateStatic();
+        }
+    }
+    if (reloaded.empty())
+        return;
+    reloadMaterialDocuments(frame, reloaded);
+    reloadSkeletonDocuments(frame, reloaded);
+    reloadUiDocuments(frame, reloaded);
+}
+
+void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
+{
+    const auto& database = projectDatabase(frame.assets);
+    for (const auto material : materials)
+    {
+        auto* document = m_context.materials().find(material.value);
+        if (!document)
+            continue;
+        if (document->dirty())
+        {
+            // The loaded material is the file's now: the edits go back on it
+            if (auto applied = frame.assets.applyMaterialFile(material, document->file()); !applied)
+                log::warn("'{}' changed on disk, and its unsaved edits cannot be applied again: {}", document->path(), describe(applied.error()));
+            else
+                log::warn("'{}' changed on disk; the Material panel keeps its unsaved edits, which Save writes over the change", document->path());
+            continue;
+        }
+        const auto* entry = database.find(material);
+        const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
+        if (!text)
+        {
+            log::warn("'{}' changed on disk and cannot be read again; the Material panel shows it as it was", document->path());
+            continue;
+        }
+        auto file = serialize::parseMaterial(*text);
+        if (!file)
+        {
+            log::warn("'{}' changed on disk and does not parse ({}); the Material panel shows it as it was", document->path(), serialize::describe(file.error()));
+            continue;
+        }
+        document->reload(std::move(*file));
+    }
+}
+
+auto EditorSession::saveMaterials(FrameContext& frame) -> bool
+{
+    const auto& database = projectDatabase(frame.assets);
+    bool saved = true;
+    for (auto* document : m_context.materials().unsaved())
+    {
+        const auto* entry = database.find(assets::AssetId{ document->asset() });
+        if (!entry)
+        {
+            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
+            saved = false;
+            continue;
+        }
+        const auto text = serialize::writeMaterial(document->file());
+        if (!text)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(text.error()));
+            saved = false;
+            continue;
+        }
+        // The database records the file as written, so the next poll does not reload what the material already shows
+        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
+            saved = false;
+            continue;
+        }
+        document->markSaved();
+    }
+    return saved;
+}
+
+void EditorSession::revertMaterials(FrameContext& frame)
+{
+    for (const auto material : m_context.materials().revert())
+    {
+        const auto* document = m_context.materials().find(material);
+        if (auto applied = frame.assets.applyMaterialFile(assets::AssetId{ material }, document->file()); !applied)
+            log::warn("Cannot revert '{}': {}", document->path(), describe(applied.error()));
+    }
+}
+
+void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons)
+{
+    for (const auto id : skeletons)
+    {
+        auto* document = m_context.skeletons().find(id.value);
+        if (!document)
+            continue;
+        const auto skeleton = frame.assets.request<assets::Skeleton>(id); // Published: its slot is ready or failed
+        if (skeleton.state() != assets::AssetState::Ready)
+        {
+            if (document->markRemoved())
+                log::warn("'{}' no longer has the skeleton {}: its unsaved socket edits are dropped", document->path(), document->key());
+            continue;
+        }
+        document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+        // Kept edits that match the disk now leave nothing unsaved
+        if (!document->reload(skeleton->sockets) || !document->dirty())
+            continue;
+        // The new skeleton has the sockets on disk: the edits go back on it
+        if (auto set = frame.assets.setSkeletonSockets(id, document->sockets()); !set)
+            log::warn("'{}' changed on disk, and the unsaved socket edits of {} cannot be applied again: {}", document->sidecarName(), document->key(),
+                describe(set.error()));
+        else if (!document->editable())
+            log::warn("'{}' changed on disk and is read-only now ({}): Save cannot write the unsaved socket edits of {}, so undo them or "
+                      "choose Don't Save",
+                document->sidecarName(), document->readOnlyReason(), document->key());
+        else
+            log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
+                document->sidecarName(), document->key());
+    }
+}
+
+auto EditorSession::saveSkeletons(FrameContext& frame) -> bool
+{
+    // One write per sidecar, with the sockets of each of its model's skeletons
+    std::map<std::uint64_t, std::vector<SkeletonDocument*>> byModel;
+    for (auto* document : m_context.skeletons().unsaved())
+        byModel[document->model()].push_back(document);
+    auto* project = frame.assets.projectStore();
+    bool saved = true;
+    for (const auto& [model, documents] : byModel)
+    {
+        const auto name = documents.front()->sidecarName();
+        // Read again: the library may have recorded new parts in it since the skeleton was opened
+        auto sidecar = frame.assets.modelSidecar(assets::AssetId{ model });
+        const auto* entry = project ? project->database().find(assets::AssetId{ model }) : nullptr;
+        if (!sidecar || !entry)
+        {
+            log::warn("Cannot save '{}': {}", name, sidecar ? std::string{ "the model is no longer in the project" } : describe(sidecar.error()));
+            saved = false;
+            continue;
+        }
+        if (!sidecar->keepReason.empty())
+        {
+            log::warn("Cannot save the sockets to '{}': {}", name, sidecar->keepReason);
+            saved = false;
+            continue;
+        }
+        for (const auto* document : documents)
+            document->writeTo(sidecar->sidecar);
+        // A copy: the write moves the database's entries
+        const assets::AssetEntry file = *entry;
+        if (auto written = project->writeSidecar(file, sidecar->sidecar); !written)
+        {
+            log::warn("Cannot save '{}': {}", name, assets::describe(written.error()));
+            saved = false;
+            continue;
+        }
+        for (auto* document : documents)
+            document->markSaved();
+    }
+    return saved;
+}
+
+void EditorSession::revertSkeletons(FrameContext& frame)
+{
+    for (const auto skeleton : m_context.skeletons().revert())
+    {
+        const auto* document = m_context.skeletons().find(skeleton);
+        if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ skeleton }, document->sockets()); !set)
+            log::warn("Cannot revert the sockets of '{}' {}: {}", document->path(), document->key(), describe(set.error()));
+    }
+}
+
+auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool
+{
+    auto& documents = m_context.uiDocuments();
+    if (!documents.find(asset))
+    {
+        const log::SubjectScope subject{ log::Subject::asset(asset) };
+        const auto& database = projectDatabase(frame.assets);
+        const auto* entry = database.find(assets::AssetId{ asset });
+        if (!entry || entry->type != serialize::UiDocument::assetType)
+        {
+            log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
+            return false;
+        }
+        const auto text = core::readText(database.absolutePath(*entry));
+        if (!text)
+        {
+            log::warn("Cannot open '{}': the file cannot be read", entry->path);
+            return false;
+        }
+        // Against the game's types, which its controls may be of
+        const auto parsed = serialize::parseUiDocument(*text, frame.types);
+        if (!parsed)
+        {
+            log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
+            return false;
+        }
+        if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
+        {
+            log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
+            return false;
+        }
+    }
+    m_context.showUiDocument(asset);
+    return true;
+}
+
+void EditorSession::publishUiDocuments(FrameContext& frame)
+{
+    for (auto* document : m_context.uiDocuments().all())
+    {
+        if (!document->unpublished())
+            continue;
+        // Said once per change, not every frame: the canvases keep showing the tree as last published
+        document->markPublished();
+        auto captured = document->capture(frame.types);
+        if (!captured)
+        {
+            log::warn("Cannot show the edits of '{}': {}", document->path(), describe(captured.error()));
+            continue;
+        }
+        (void)frame.assets.fill<serialize::UiDocument>(assets::AssetId{ document->asset() }, std::move(*captured));
+    }
+}
+
+void EditorSession::reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents)
+{
+    for (const auto asset : documents)
+    {
+        auto* document = m_context.uiDocuments().find(asset.value);
+        if (!document)
+            continue;
+        if (document->dirty(frame.types))
+        {
+            // The slot holds the file's document now: the edits go back over it
+            document->markChanged();
+            log::warn("'{}' changed on disk; the UI Document panel keeps its unsaved edits, which Save writes over the change", document->path());
+            continue;
+        }
+        const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
+        if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
+        {
+            log::warn("'{}' changed on disk and cannot be read again; the UI Document panel shows it as it was", document->path());
+            continue;
+        }
+        if (auto done = document->reload(*reloaded.get(), frame.types); !done)
+            log::warn("'{}' changed on disk and cannot be shown ({}); the UI Document panel shows it as it was", document->path(), describe(done.error()));
+    }
+    pruneControlSelection();
+}
+
+auto EditorSession::saveUiDocuments(FrameContext& frame) -> bool
+{
+    const auto& database = projectDatabase(frame.assets);
+    bool saved = true;
+    for (auto* document : m_context.uiDocuments().unsaved(frame.types))
+    {
+        const auto* entry = database.find(assets::AssetId{ document->asset() });
+        if (!entry)
+        {
+            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
+            saved = false;
+            continue;
+        }
+        auto text = document->text(frame.types);
+        if (!text)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), describe(text.error()));
+            saved = false;
+            continue;
+        }
+        // The database records the file as written, so the next poll does not reload what the canvases already show
+        if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
+            saved = false;
+            continue;
+        }
+        document->markSaved(std::move(*text));
+    }
+    return saved;
+}
+
+void EditorSession::revertUiDocuments(FrameContext& frame)
+{
+    if (auto reverted = m_context.uiDocuments().revert(frame.types); !reverted)
+        log::warn("Cannot revert the UI documents: {}", describe(reverted.error()));
+    pruneControlSelection();
+}
+
+void EditorSession::pruneControlSelection()
+{
+    auto& selection = m_context.controlSelection();
+    if (const auto* document = m_context.uiDocuments().find(selection.document()))
+        selection.prune(document->tree());
+}
+
+void EditorSession::save(FrameContext& frame)
+{
+    // Every file is tried, so one that fails doesn't keep the others unsaved
+    const bool materials = saveMaterials(frame);
+    const bool skeletons = saveSkeletons(frame);
+    const bool documents = saveUiDocuments(frame);
+    if (!materials || !skeletons || !documents)
+    {
+        m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
+        return;
+    }
+    if (m_document.save(currentSceneFile(projectDatabase(frame.assets))))
+        writeScene(frame);
+}
+
+void EditorSession::overwrite(FrameContext& frame)
+{
+    if (m_document.overwrite(currentSceneFile(projectDatabase(frame.assets))))
+        writeScene(frame);
+}
+
+void EditorSession::discardChanges(FrameContext& frame)
+{
+    revertMaterials(frame);   // The loaded materials show their files again
+    revertSkeletons(frame);   // And the loaded skeletons their sockets
+    revertUiDocuments(frame); // And the canvases their documents, once published
+    m_document.discard();
+}
+
+void EditorSession::writeScene(FrameContext& frame)
+{
+    const auto scene = currentScene();
+    const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
+    assert(entry && "SceneDocument asks to write only a scene that has a file");
+    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, scene->value);
+    // The database records the file as written, so the next poll does not take the save for a change
+    const auto written = text ? saveAssetFile(frame.assets, *entry, *text) : std::unexpected{ text.error() };
+    if (!written)
+    {
+        log::warn("Cannot save the scene: {}", describe(written.error()));
+        m_document.saveFailed();
+        return;
+    }
+    m_document.saved(fileVersion(*text));
+    rememberScene(projectDatabase(frame.assets));
+}
+
+auto EditorSession::saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>
+{
+    const auto path = sceneFilePath(typed);
+    if (!path)
+        return std::unexpected{ path.error() };
+    const auto& database = projectDatabase(frame.assets);
+    const auto file = database.roots().front().path / std::filesystem::path{ std::u8string{ path->begin(), path->end() } };
+    std::error_code error;
+    if (std::filesystem::exists(file, error))
+        return makeError(ErrorCode::FileExists, std::format("'{}' exists already", *path));
+    std::filesystem::create_directories(file.parent_path(), error);
+    if (error)
+        return makeError(ErrorCode::FileFailed, std::format("cannot create the folder of '{}': {}", *path, error.message()));
+    const auto id = assets::AssetId::generate();
+    const auto text = sceneText(m_context.editWorld()->registry(), frame.types, id.value);
+    if (!text)
+        return std::unexpected{ text.error() };
+    const auto created = createAssetFile(frame.assets, *path, *text);
+    if (!created)
+        return std::unexpected{ created.error() };
+    m_document.savedAs(created->value, fileVersion(*text));
+    rememberScene(database);
+    return {};
+}
+
+auto EditorSession::sceneFileName() const -> std::string
+{
+    const auto scene = currentScene();
+    const auto* entry = scene && m_engine ? projectDatabase(m_engine->assets()).find(*scene) : nullptr;
+    return entry ? std::filesystem::path{ entry->path }.filename().string() : std::string{ "Untitled" };
+}
+
+auto EditorSession::sceneName() const -> std::string
+{
+    return std::format("{}{}", sceneFileName(), m_document.unsaved() ? "*" : "");
+}
+
+auto EditorSession::recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>
+{
+    // One lookup per path: prune asks about each path once, in the list's order (std::erase_if), and the paths it keeps
+    // are the result
+    std::vector<RecentScene> scenes;
+    scenes.reserve(m_recent.paths.size());
+    const bool pruned = m_recent.prune([&database, &scenes](std::string_view path) {
+        const auto scene = findProjectScene(database, path);
+        if (scene)
+            scenes.push_back({ .path = std::string{ path }, .scene = *scene });
+        return scene.has_value();
+    });
+    assert(std::ranges::equal(scenes, m_recent.paths, {}, &RecentScene::path) && "RecentScenes::prune asks in the list's order");
+    if (pruned)
+        saveRecentScenes();
+    return scenes;
+}
+
+void EditorSession::rememberScene(const assets::AssetDatabase& database)
+{
+    const auto scene = currentScene();
+    const auto* entry = scene ? database.find(*scene) : nullptr;
+    if (!entry || database.roots()[entry->root].readOnly)
+        return;
+    m_recent.add(entry->path);
+    saveRecentScenes();
+}
+
+void EditorSession::saveRecentScenes()
+{
+    if (m_recentFile.empty())
+        return;
+    if (const auto saved = aegis::editor::saveRecentScenes(m_recent, m_recentFile); !saved)
+        log::warn("The recent scenes are not saved: {}", describe(saved.error()));
+}
+
+void EditorSession::updateWorlds(FrameContext& frame)
+{
+    auto* play = playWorld();
+    if (!play)
+    {
+        frame.update(frame.world, world::UpdateMode::Edit); // Moved entities update and particle emitters preview; nothing else plays
+        return;
+    }
+    // Paused, edits still show (as in the edit world), but nothing plays.
+    frame.update(*play, m_play.shouldUpdate() ? world::UpdateMode::Play : world::UpdateMode::Edit);
+    frame.render(*play);
+}
+
+auto EditorSession::playWorld() const -> world::World*
+{
+    return m_context.playing() ? m_context.world() : nullptr;
+}
+
+void EditorSession::togglePause()
+{
+    if (m_play.state() == PlaySession::State::Paused)
+        m_play.play();
+    else
+        m_play.pause();
+}
+
+void EditorSession::stepPlay()
+{
+    m_play.step();
+}
+
+void EditorSession::startPlay(FrameContext& frame)
+{
+    assert(!m_drawing && "Play creates a world while the panels draw: make its action deferred");
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+    if (m_context.playing())
+        return;
+    // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
+    autosave(frame);
+    frame.engine.beginPlay(); // Before the world is set up: the game's setup may read the game state
+    auto& play = frame.engine.createWorld();
+    if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame.assets)); !copied)
+    {
+        log::warn("Cannot play: {}", describe(copied.error()));
+        frame.engine.destroyWorld(play);
+        return;
+    }
+    // So a script can start the scene again: from its file, as last saved
+    if (auto* changes = play.registry().context<scripting::SceneChanges>())
+        changes->setScene(play, currentScene());
+    m_context.undoStack().seal();
+    m_context.enterPlay(play);
+    m_play.play();
+    m_hooks.playStarted();
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+}
+
+void EditorSession::stopPlay(FrameContext& frame)
+{
+    assert(!m_drawing && "Stop destroys a world while the panels draw: make its action deferred");
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+    auto* play = playWorld();
+    if (!play)
+        return;
+    m_context.exitPlay();
+    frame.engine.destroyWorld(*play);
+    m_play.stop();
+    frame.engine.restoreCursor(); // The game may have hidden it
+    m_hooks.playStopped();
+    assert(m_play.active() == m_context.playing() && "The play session runs exactly while the context shows a play world");
+}
+
+void EditorSession::selectByName(std::string_view name)
+{
+    auto& registry = m_context.world()->registry();
+    // The view runs from the newest entity to the oldest, so its last match is the first one created
+    std::optional<StableId> found;
+    for (const auto handle : registry.view<StableId>())
+    {
+        const world::Entity entity{ handle };
+        if (registry.has<Name>(entity) && registry.get<Name>(entity).name == name)
+            found = registry.get<StableId>(entity);
+    }
+    if (found)
+        m_context.selection().select(*found);
+    else
+        log::warn("--editor-select: no entity is called '{}'", name);
+}
+
+void EditorSession::savePreferencesIfChanged()
+{
+    auto& preferences = m_context.preferences();
+    if (m_preferencesFile.empty() || preferences == m_savedPreferences)
+        return;
+    preferences.clamp();
+    m_savedPreferences = preferences; // Also after a failure: it is reported once, not every frame
+    if (const auto saved = savePreferences(preferences, m_preferencesFile); !saved)
+        log::warn("The editor preferences are not saved: {}", describe(saved.error()));
+}
+
+void EditorSession::autosave(FrameContext& frame)
+{
+    if (auto written = m_document.autosave(frame.types, std::chrono::steady_clock::now()); !written)
+        log::warn("The scene is not autosaved: {}", describe(written.error()));
+}
+
+void EditorSession::offerRecovery(const assets::AssetDatabase& database)
+{
+    m_document.offerRecovery(currentSceneFile(database));
+}
+
+void EditorSession::restoreAutosave(const std::filesystem::path& file, FrameContext& frame)
+{
+    assert(!m_drawing && "Restore replaces the world while the panels draw: run it from runSceneActions");
+    const auto text = readAutosave(file);
+    if (!text)
+    {
+        log::warn("Cannot restore the autosave: {}", describe(text.error()));
+        return;
+    }
+    const auto scene = serialize::parseScene(*text, frame.types);
+    if (!scene)
+    {
+        log::warn("Cannot restore the autosave '{}': {}", file.string(), serialize::describe(scene.error()));
+        return;
+    }
+    stopPlay(frame);
+    frame.engine.newScene();
+    if (auto created = serialize::instantiate(frame.world.registry(), frame.types, *scene, resolveAssets(frame.assets)); !created)
+    {
+        // Nothing was created: the scene as its file has it again (runSceneActions reopens it), and the bar with it
+        log::warn("Cannot restore the autosave '{}': {}", file.string(), serialize::describe(created.error()));
+        m_document.restoreFailed();
+        return;
+    }
+    m_document.restored();
+}
+}

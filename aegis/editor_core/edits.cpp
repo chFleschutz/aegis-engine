@@ -522,18 +522,6 @@ auto sameValues(const FieldValues& a, const FieldValues& b) -> bool
     return std::ranges::equal(a, b, [](const FieldValue& left, const FieldValue& right) { return left.field == right.field && sameValue(left.value, right.value); });
 }
 
-auto worldTransform(world::Registry& registry, world::Entity entity) -> GlobalTransform
-{
-    std::vector<world::Entity> chain;
-    for (auto current = entity; current; current = registry.has<Parent>(current) ? registry.get<Parent>(current).entity : world::Entity{})
-        chain.push_back(current);
-
-    GlobalTransform global;
-    for (const auto current : chain | std::views::reverse)
-        global = world::detail::compose(global, registry.get<Transform>(current));
-    return global;
-}
-
 namespace
 {
 // Writes one side of a material edit to its file, then to its loaded material; a failure leaves the file as it was.

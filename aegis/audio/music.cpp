@@ -3,8 +3,9 @@ module aegis.audio;
 import std;
 import aegis.core;
 import aegis.world;
+import :audio_system_impl;
 
-// The world's music: AudioSystem's part of it, CarriedMusic and the free functions
+// The world's music: AudioSystem::Impl's part of it, CarriedMusic and the free functions
 namespace aegis::audio
 {
 CarriedMusic::CarriedMusic(AudioEngine& engine, Tracks tracks) :
@@ -49,7 +50,7 @@ void CarriedMusic::stop()
     m_tracks = {};
 }
 
-auto AudioSystem::playMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
+auto AudioSystem::Impl::playMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
     -> std::expected<void, Error>
 {
     if (m_music.waiting && m_music.waiting->clip == clip)
@@ -72,7 +73,7 @@ auto AudioSystem::playMusic(const world::Registry& registry, const assets::Asset
     return startMusic(registry, clip, desc);
 }
 
-auto AudioSystem::startMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
+auto AudioSystem::Impl::startMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
     -> std::expected<void, Error>
 {
     if (!clip)
@@ -87,7 +88,7 @@ auto AudioSystem::startMusic(const world::Registry& registry, const assets::Asse
     return {};
 }
 
-void AudioSystem::startWaitingMusic(const world::Registry& registry)
+void AudioSystem::Impl::startWaitingMusic(const world::Registry& registry)
 {
     if (!m_music.waiting || m_music.waiting->clip.state() == assets::AssetState::Pending)
         return;
@@ -96,13 +97,13 @@ void AudioSystem::startWaitingMusic(const world::Registry& registry)
         log::warn("The music does not play: {}", describe(started.error()));
 }
 
-void AudioSystem::stopMusic(float fadeSeconds)
+void AudioSystem::Impl::stopMusic(float fadeSeconds)
 {
     m_music.waiting.reset();
     fadeOutMusic(fadeSeconds);
 }
 
-void AudioSystem::fadeOutMusic(float fadeSeconds)
+void AudioSystem::Impl::fadeOutMusic(float fadeSeconds)
 {
     if (const auto track = std::exchange(m_music.playing, std::nullopt))
         m_music.fading.push_back(track->sound);
@@ -113,7 +114,7 @@ void AudioSystem::fadeOutMusic(float fadeSeconds)
     });
 }
 
-auto AudioSystem::music() const -> std::optional<assets::AssetId>
+auto AudioSystem::Impl::music() const -> std::optional<assets::AssetId>
 {
     if (m_music.waiting)
         return m_music.waiting->clip.id();
@@ -122,7 +123,7 @@ auto AudioSystem::music() const -> std::optional<assets::AssetId>
     return std::nullopt;
 }
 
-auto AudioSystem::takeMusic() -> CarriedMusic
+auto AudioSystem::Impl::takeMusic() -> CarriedMusic
 {
     if (!musicPlays())
         m_music.playing.reset();
@@ -130,7 +131,7 @@ auto AudioSystem::takeMusic() -> CarriedMusic
     return CarriedMusic{ *m_engine, std::exchange(m_music, {}) };
 }
 
-void AudioSystem::giveMusic(CarriedMusic& carried)
+void AudioSystem::Impl::giveMusic(CarriedMusic& carried)
 {
     if (carried.empty() || carried.m_engine != m_engine)
         return;
@@ -144,17 +145,17 @@ void AudioSystem::giveMusic(CarriedMusic& carried)
     m_music = std::move(tracks);
 }
 
-auto AudioSystem::musicPlays() const -> bool
+auto AudioSystem::Impl::musicPlays() const -> bool
 {
     return m_music.playing && m_engine->isPlaying(m_music.playing->sound);
 }
 
-auto AudioSystem::pausesMusic(const world::Registry& registry) -> bool
+auto AudioSystem::Impl::pausesMusic(const world::Registry& registry) -> bool
 {
     return registry.time().mode == world::UpdateMode::Edit;
 }
 
-void AudioSystem::applyMusicPause(const world::Registry& registry)
+void AudioSystem::Impl::applyMusicPause(const world::Registry& registry)
 {
     if (!m_music.playing)
         return;
@@ -166,34 +167,34 @@ void AudioSystem::applyMusicPause(const world::Registry& registry)
 
 auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc) -> std::expected<void, Error>
 {
-    auto* system = registry.context<AudioSystem>();
-    if (!system)
+    auto* impl = SystemAccess::impl(registry);
+    if (!impl)
         return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return system->playMusic(registry, clip, desc);
+    return impl->playMusic(registry, clip, desc);
 }
 
 void stopMusic(world::Registry& registry, float fadeSeconds)
 {
-    if (auto* system = registry.context<AudioSystem>())
-        system->stopMusic(fadeSeconds);
+    if (auto* impl = SystemAccess::impl(registry))
+        impl->stopMusic(fadeSeconds);
 }
 
 auto music(const world::Registry& registry) -> std::optional<assets::AssetId>
 {
-    const auto* system = registry.context<AudioSystem>();
-    return system ? system->music() : std::nullopt;
+    const auto* impl = SystemAccess::impl(registry);
+    return impl ? impl->music() : std::nullopt;
 }
 
 auto takeMusic(world::Registry& registry) -> CarriedMusic
 {
-    auto* system = registry.context<AudioSystem>();
-    return system ? system->takeMusic() : CarriedMusic{};
+    auto* impl = SystemAccess::impl(registry);
+    return impl ? impl->takeMusic() : CarriedMusic{};
 }
 
 void giveMusic(world::Registry& registry, CarriedMusic&& carried)
 {
     auto given = std::move(carried); // Stops here unless a system takes it
-    if (auto* system = registry.context<AudioSystem>())
-        system->giveMusic(given);
+    if (auto* impl = SystemAccess::impl(registry))
+        impl->giveMusic(given);
 }
 }

@@ -16,6 +16,7 @@ import aegis.serialize;
 import aegis.world;
 import :edits;
 import :panels;
+import :session;
 import :theme;
 import :widgets;
 
@@ -646,20 +647,21 @@ private:
             return std::filesystem::exists(fileOf(candidate), error) || error;
         });
         const serialize::MaterialFile material{ .id = assets::AssetId::generate().value, .templateId = assets::engine::pbrTemplate.value };
-        if (auto written = serialize::writeFileAtomically(fileOf(path), serialize::writeMaterial(material)); !written)
+        const auto text = serialize::writeMaterial(material);
+        if (!text)
         {
-            log::warn("Cannot create '{}': {}", path, serialize::describe(written.error()));
+            log::warn("Cannot create '{}': {}", path, serialize::describe(text.error()));
             return;
         }
-        auto added = frame.assets.addFile(path);
-        if (!added)
+        const auto created = createAssetFile(frame.assets, path, *text);
+        if (!created)
         {
-            log::warn("'{}' was written, but the asset database does not take it: {}", path, describe(added.error()));
+            log::warn("Cannot create '{}': {}", path, describe(created.error()));
             return;
         }
         rebuild(database);
         m_selected = std::format("f0/{}", path);
-        editor.requestOpenMaterial(added->value);
+        editor.requestOpenMaterial(created->value);
     }
 
     // Writes "New UI Document.ui" (numbered while taken) into the open folder of the project, atomically: a root Control
@@ -679,20 +681,15 @@ private:
             log::warn("Cannot create '{}': {}", path, describe(text.error()));
             return;
         }
-        if (auto written = serialize::writeFileAtomically(fileOf(path), *text); !written)
+        const auto created = createAssetFile(frame.assets, path, *text);
+        if (!created)
         {
-            log::warn("Cannot create '{}': {}", path, serialize::describe(written.error()));
-            return;
-        }
-        auto added = frame.assets.addFile(path);
-        if (!added)
-        {
-            log::warn("'{}' was written, but the asset database does not take it: {}", path, describe(added.error()));
+            log::warn("Cannot create '{}': {}", path, describe(created.error()));
             return;
         }
         rebuild(database);
         m_selected = std::format("f0/{}", path);
-        editor.requestOpenUiDocument(added->value);
+        editor.requestOpenUiDocument(created->value);
     }
 
     // Whether the line is a material that is part of a model, which the Material panel cannot open.

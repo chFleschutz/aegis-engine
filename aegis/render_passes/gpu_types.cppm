@@ -27,9 +27,6 @@ inline constexpr std::uint32_t computeGroupSize{ 16 };
 inline constexpr std::uint32_t cullingGroupSize{ 64 };
 /// @brief Threads per workgroup of the skinning shader, a vertex each: [numthreads(64, 1, 1)] in skinning.slang.
 inline constexpr std::uint32_t skinningGroupSize{ 64 };
-/// @brief Threads per workgroup of the draw compaction shader: GROUP_SIZE in gpu_driven/compaction.slang. Each
-///        workgroup packs one draw batch.
-inline constexpr std::uint32_t compactionGroupSize{ 64 };
 /// @brief BIN_COUNT in auto_exposure/*.slang: the bins of "ExposureHistogram", which span the log2 luminance from
 ///        FrameScene::PostProcess::minExposure to maxExposure. Also the threads of the clear and average workgroup.
 inline constexpr std::uint32_t exposureHistogramBins{ 256 };

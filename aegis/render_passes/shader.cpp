@@ -98,14 +98,4 @@ auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipe
     // The code may go once it returns: the creation copied it.
     return device.startPipeline(jobs, desc);
 }
-
-auto createGraphicsPipeline(rhi::Device& device, std::string_view shaderPath, rhi::Pipeline::GraphicsDesc desc)
-    -> std::expected<rhi::Pipeline, render_graph::Error>
-{
-    const std::array stages{
-        ShaderEntry{ rhi::ShaderStage::Vertex, shaderPath, "vertexMain" },
-        ShaderEntry{ rhi::ShaderStage::Fragment, shaderPath, "fragmentMain" },
-    };
-    return createGraphicsPipeline(device, desc, stages);
-}
 }

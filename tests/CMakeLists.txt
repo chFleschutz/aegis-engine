@@ -49,6 +49,7 @@ add_subdirectory(renderer)
 add_subdirectory(rhi)
 add_subdirectory(scripting)
 add_subdirectory(serialize)
+add_subdirectory(support) # aegis-test-support: what the tests of several modules share
 add_subdirectory(ui)
 add_subdirectory(ui_render)
 add_subdirectory(world)

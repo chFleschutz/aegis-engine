@@ -5,6 +5,7 @@ module aegis.test;
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 import aegis.audio;
 import aegis.core;
 import aegis.engine;
@@ -35,6 +36,8 @@ constexpr assets::AssetId unknownScene{ 0xF10F'0000'DEAD'0001 };
 constexpr std::string_view missingSlot{ "aegis-test-flow-missing" };
 // The slot the flow saves its game in
 constexpr std::string_view saveSlot{ "aegis-test-flow-slot" };
+// The slot an engine without a save folder is asked to save in: no file of it is ever written
+constexpr std::string_view noFolderSlot{ "aegis-test-flow-no-folder" };
 // The music that plays on across a scene change
 constexpr std::string_view musicFile{ "sounds/music_a.wav" };
 // The run ends by a quit long before these frames ran out
@@ -845,6 +848,48 @@ void checkNextRuns(std::vector<std::string>& errors)
     checkBindingsOfOnePlay(errors);
     checkBindingsFiles(errors);
 }
+
+// An engine whose launcher named no save folder (as a shipped game that found no user data folder): in every build type
+// it saves and loads no game and saves no player data, with no folder of its own to fall back to
+void checkNoSaveFolder(std::vector<std::string>& errors)
+{
+    AppDesc desc{
+        .title = "aegis-test",
+        .width = flowExtent.x,
+        .height = flowExtent.y,
+        .headless = true,
+        .frames = flowFrameLimit,
+        .waitForStartupAssets = true,
+        .pipelineCache = false,
+    };
+    if (const auto used = useDevelopmentProject(desc, &assets::importer()); !used)
+        return errors.push_back(std::format("the engine without a save folder: {}", describe(used.error())));
+    desc.saveFolder.clear(); // The project's saved folder, which useDevelopmentProject named
+    auto engine = Engine::create(desc);
+    if (!engine)
+        return errors.push_back(std::format("failed to create the engine without a save folder: {}", describe(engine.error())));
+    if (const auto started = (*engine)->start({ .game = &flowGame }); !started)
+        return errors.push_back(std::format("the engine without a save folder: {}", describe(started.error())));
+
+    auto& world = (*engine)->world();
+    if (const auto saved = (*engine)->saveGame(world, noFolderSlot); saved || saved.error().code != EngineErrorCode::SaveGameFailed)
+        errors.push_back("an engine without a save folder saved a game, or failed with another code than SaveGameFailed");
+    if (const auto loaded = (*engine)->loadGame(world, noFolderSlot); loaded || loaded.error().code != EngineErrorCode::SaveGameFailed)
+        errors.push_back("an engine without a save folder loaded a game, or failed with another code than SaveGameFailed");
+    const auto* record = (*engine)->types().find(recordName);
+    if (!record)
+        return errors.push_back("the engine without a save folder doesn't know the flow's player data");
+    if (const auto saved = (*engine)->savePlayerData(*record); saved || saved.error().code != EngineErrorCode::PlayerDataFailed)
+        errors.push_back("an engine without a save folder saved player data, or failed with another code than PlayerDataFailed");
+    // Where a fallback to the project's saved folder would have put them
+    for (const auto& name : { std::format("{}.save", noFolderSlot), std::format("{}.json", recordName) })
+    {
+        const auto file = paths::saved(paths::project()) / name;
+        std::error_code ignored;
+        if (std::filesystem::remove(file, ignored))
+            errors.push_back(std::format("an engine without a save folder wrote '{}'", file.string()));
+    }
+}
 }
 
 auto runFlow() -> int
@@ -883,6 +928,8 @@ auto runFlow() -> int
     if (run.errors.empty())
         checkNextRuns(run.errors);
     if (run.errors.empty())
+        checkNoSaveFolder(run.errors);
+    if (run.errors.empty())
     {
         const SavesGuard sampleGuard; // The sample starts as for a new player
         run.errors = checkFlowSample(flowSaves());
@@ -894,7 +941,7 @@ auto runFlow() -> int
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play and came back with a save game, player data "
                  "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the inputs a script bound outlasted "
-                 "the run but not a play in the editor, the music played on across scene changes, a scene that doesn't load left its world empty, a quit ended the run, and the Examples game's menu and level "
+                 "the run but not a play in the editor, an engine without a save folder saved nothing, the music played on across scene changes, a scene that doesn't load left its world empty, a quit ended the run, and the Examples game's menu and level "
                  "were played through");
     return exitSuccess;
 }

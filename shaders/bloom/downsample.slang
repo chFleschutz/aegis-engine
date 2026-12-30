@@ -1,4 +1,5 @@
 import modules.bindless;
+import modules.color_space;
 import modules.constants;
 
 // Bloom, step 2: each mip is a 13-tap filtered downsample of the one above.
@@ -18,14 +19,9 @@ func toSRGB(float3 color) -> float3
     return pow(color, float3(constants::INV_GAMMA));
 }
 
-func luminance(float3 color) -> float
-{
-    return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 func karisAverage(float3 color) -> float3
 {
-    return 1.0 / (1.0 + luminance(toSRGB(color)) * 0.25);
+    return 1.0 / (1.0 + colorSpace::luminance(toSRGB(color)) * 0.25);
 }
 
 [shader("compute")]

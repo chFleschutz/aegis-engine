@@ -28,6 +28,7 @@ aegis_add_test(
         aegis-rhi-types
         aegis-math
         aegis-core
+        aegis-test-support
 )
 
 # Scene and material files and their tests build without the GPU stack (#347): the configure fails if this links it again.

@@ -183,7 +183,7 @@ private:
         const auto parent = active && document.tree().find(*active) ? *active : document.tree().root().id();
         if (const auto* type = drawTypePicker(frame, true))
         {
-            addControlTo(document, parent, *type, editor, frame);
+            addControlTo(document, parent, *type, editor);
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -225,9 +225,9 @@ private:
     }
 
     // Adds a control of 'type' as the last child of 'parent', selects it and starts its rename.
-    void addControlTo(EditedUiDocument& document, ui::ControlId parent, const reflect::TypeInfo& type, EditorContext& editor, FrameContext& frame)
+    void addControlTo(EditedUiDocument& document, ui::ControlId parent, const reflect::TypeInfo& type, EditorContext& editor)
     {
-        const auto added = addControl(editWorld(editor, frame), editor.undoStack(), document.asset(), type.name, parent);
+        const auto added = addControl(editor.edits(), editor.undoStack(), document.asset(), type.name, parent);
         if (!added)
         {
             log::warn("Cannot add a {} to '{}': {}", type.name, document.fileName(), describe(added.error()));
@@ -266,7 +266,7 @@ private:
 
         if (drop)
         {
-            const auto moved = moveControls(editWorld(editor, frame), editor.undoStack(), document.asset(), drop->controls, drop->target, drop->zone, keepRectOnCanvas(editor, document.asset()));
+            const auto moved = moveControls(editor.edits(), editor.undoStack(), document.asset(), drop->controls, drop->target, drop->zone, keepRectOnCanvas(editor, document.asset()));
             if (!moved)
                 log::warn("Cannot move the controls in '{}': {}", document.fileName(), describe(moved.error()));
         }
@@ -315,7 +315,7 @@ private:
         ImGui::PopStyleColor();
         ImGui::SameLine();
         if (m_renaming == id)
-            drawRenameField(document, *row.control, rowMax.x - eye - ImGui::GetStyle().ItemSpacing.x, editor, frame);
+            drawRenameField(document, *row.control, rowMax.x - eye - ImGui::GetStyle().ItemSpacing.x, editor);
         else
         {
             if (hidden)
@@ -337,7 +337,7 @@ private:
         if (toggled)
         {
             const std::array ids{ id };
-            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }, VectorElements::All); !written)
+            if (auto written = editControlFields(editor.edits(), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }, VectorElements::All); !written)
                 log::warn("Cannot {} '{}': {}", hidden ? "show" : "hide", row.control->name(), describe(written.error()));
         }
         if (m_renaming == id && !m_renameError.empty())
@@ -439,7 +439,7 @@ private:
     // The name of the control being renamed, typed in its row: Enter or a click elsewhere takes it as one rename, Escape
     // leaves the name as it was. A name checkControlName refuses isn't recorded: Enter keeps the field open with the
     // reason below it, a click elsewhere logs the reason.
-    void drawRenameField(EditedUiDocument& document, ui::Control& control, float right, EditorContext& editor, FrameContext& frame)
+    void drawRenameField(EditedUiDocument& document, ui::Control& control, float right, EditorContext& editor)
     {
         const bool focus = std::exchange(m_renameFocus, false);
         if (focus)
@@ -468,7 +468,7 @@ private:
             m_renaming.reset(); // The same name records nothing
             return;
         }
-        if (auto renamed = renameControl(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
+        if (auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
         {
             m_renameError = describe(renamed.error());
             if (entered)
@@ -499,7 +499,7 @@ private:
         {
             if (const auto* type = drawTypePicker(frame))
             {
-                addControlTo(document, control->id(), *type, editor, frame);
+                addControlTo(document, control->id(), *type, editor);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndMenu();

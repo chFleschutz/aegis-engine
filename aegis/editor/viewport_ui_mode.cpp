@@ -306,7 +306,7 @@ void Viewport::drawControlOutlines(const EditorContext& editor, const ui::Contro
     drawList->PopClipRect();
 }
 
-void Viewport::editControls(EditorContext& editor, FrameContext& frame, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize)
+void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize)
 {
     const ImGuiIO& io = ImGui::GetIO();
     const math::Float2 cursor{ io.MousePos.x, io.MousePos.y };
@@ -346,7 +346,7 @@ void Viewport::editControls(EditorContext& editor, FrameContext& frame, const ui
         offsets.reserve(drag.start.size());
         for (const auto& start : drag.start)
             offsets.push_back({ .control = start.control, .offsets = draggedOffsets(start.offsets, drag.edges, travelInView, tree.scale(), snap) });
-        if (auto moved = setControlOffsets(editWorld(editor, frame), editor.undoStack(), document, offsets, drag.title, true); !moved)
+        if (auto moved = setControlOffsets(editor.edits(), editor.undoStack(), document, offsets, drag.title, true); !moved)
         {
             log::warn("Cannot move the controls: {}", describe(moved.error()));
             endControlDrag(editor);
@@ -451,7 +451,7 @@ void Viewport::drawAnchorsButton(EditorContext& editor, FrameContext& frame)
         // Each keeps the rectangle its canvas shows, as last laid out; a canvas not laid out, or one that doesn't show the
         // document's edits yet (published at the end of the frame), keeps the offsets
         const auto shown = edited->unpublished() ? FindShownRect{} : shownRects(canvas ? canvas->tree() : nullptr);
-        if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document, controls, *preset, shown); !anchored)
+        if (auto anchored = anchorControls(editor.edits(), editor.undoStack(), document, controls, *preset, shown); !anchored)
             log::warn("Cannot anchor the controls in '{}': {}", edited->fileName(), describe(anchored.error()));
         ImGui::CloseCurrentPopup();
     }
@@ -505,7 +505,7 @@ void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, con
     std::optional<ui::Sides> offsets;
     if (!parent->placesChildren())
         offsets = dropOffsets(target.rect(), *point, tree->scale(), snapping() ? std::optional{ controlSnapStep } : std::nullopt);
-    const auto added = dropControl(editWorld(editor, frame), editor.undoStack(), document, typeName, target.id(), offsets);
+    const auto added = dropControl(editor.edits(), editor.undoStack(), document, typeName, target.id(), offsets);
     if (!added)
     {
         log::warn("Cannot add a {} to '{}': {}", typeName, edited->fileName(), describe(added.error()));

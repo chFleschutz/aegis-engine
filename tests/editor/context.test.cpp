@@ -2,6 +2,7 @@
 
 import std;
 import aegis.editor.core;
+import aegis.reflect;
 import aegis.ui;
 import aegis.world;
 
@@ -123,6 +124,58 @@ TEST_SUITE("editor::EditorContext play")
         CHECK_FALSE(context.playing());
         CHECK(context.world() == &edit);
         CHECK(context.selectedEntity() == entity);
+    }
+
+    TEST_CASE("edits() names the play world's registry between enterPlay and exitPlay")
+    {
+        World edit;
+        World play;
+        aegis::reflect::TypeRegistry types;
+        EditorContext context;
+        context.setTypes(types);
+        context.setWorld(edit);
+        CHECK(&context.edits().registry == &edit.registry());
+
+        context.enterPlay(play);
+        CHECK(&context.edits().registry == &play.registry());
+
+        context.exitPlay();
+        CHECK(&context.edits().registry == &edit.registry());
+    }
+
+    TEST_CASE("edits() carries the types, the asset hooks, the opened files and the scene")
+    {
+        World world;
+        aegis::reflect::TypeRegistry types;
+        REQUIRE(aegis::world::registerComponents(types).has_value());
+        EditorContext context;
+        context.setTypes(types);
+        context.setWorld(world);
+
+        // Unset hooks leave EditWorld's defaults
+        const auto bare = context.edits();
+        CHECK(&bare.types == &types);
+        CHECK_FALSE(bare.prepare);
+        CHECK_FALSE(bare.applyMaterial);
+        CHECK_FALSE(bare.applySockets);
+        CHECK(bare.materials == &context.materials());
+        CHECK(bare.uiDocuments == &context.uiDocuments());
+        CHECK(bare.skeletons == &context.skeletons());
+        CHECK(bare.scene == 0);
+
+        int prepared = 0;
+        context.setAssetHooks(
+            [&prepared](const aegis::reflect::TypeInfo&, void*) { ++prepared; },
+            [](const aegis::editor::MaterialDocument&) -> std::expected<void, aegis::editor::Error> { return {}; },
+            [](const aegis::editor::SkeletonDocument&) -> std::expected<void, aegis::editor::Error> { return {}; });
+        context.setScene(7);
+        const auto edits = context.edits();
+        REQUIRE(edits.prepare);
+        edits.prepare(*types.find<aegis::Transform>(), nullptr);
+        CHECK(prepared == 1);
+        CHECK(edits.applyMaterial);
+        CHECK(edits.applySockets);
+        CHECK(edits.scene == 7);
     }
 
     TEST_CASE("edits while playing have their own history and leave the edit world's dirty flag")

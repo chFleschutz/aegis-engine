@@ -51,7 +51,8 @@ but don't fail, and the count is process-wide). A run is verified only if it exi
 instead of the test triangle. `--headless --flow` (`checks/game_flow.cpp`) plays a game's flow between two
 sample scenes, asked for as scripts ask (`scripting::SceneChanges`): a case is a function of its shell
 that adds steps, one per frame, and game state is checked across them and through a save game. Player
-data is checked in new engines too, and so are the player's settings and input bindings. It then plays the `Examples` game's
+data is checked in new engines too, and so are the player's settings and input bindings; an engine whose launcher
+named no save folder must save nothing. It then plays the `Examples` game's
 menu and level (`checks/game_flow_sample.cpp`) by clicks and keys, each step polled once per frame until what it waits for
 is there: the goal, a restart, the best time, the settings, a rebinding and Quit. All these files are in a folder of their own,
 `.aegis/saved/aegis-test-flow/` in the samples, removed before and after. CTest runs the headless form (label `device`); the windowed
@@ -73,10 +74,12 @@ Its input is timed for the scene's layout and speeds, so a change to either may 
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
-engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
-`assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (`aegis.asset_library.gpu`, given an
-`assets::ProjectStore` of the content folder; as `checks/assets.cpp` does with a samples model). Text is measured in
-the UI's default font, which the engine gives at startup: a test executable without an engine links
+engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads with `loadModel`
+(`loaders.cpp`: `assets::prepareModel`, then `assets::Loader::upload`) and the `DefaultAssets` of
+`createDefaultAssets` (same file: built from `loadEngineTemplates`, `aegis.asset_library.gpu`, given
+an `assets::ProjectStore` of the content folder; as `checks/assets.cpp` does with a samples model).
+Text is measured in the UI's default
+font, which the engine gives at startup: a test executable without an engine links
 `aegis-test-default-font` (`tests/default_font.cpp`), which gives the content's Inter before `main`. A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs
@@ -211,6 +214,7 @@ tests/
   <module>/            # rhi, math, assets, render_graph, render_passes, world, platform
     CMakeLists.txt
     *.test.cpp
+  support/             # test_support: LogCapture and TempFolder, for the tests of any module
   device/              # aegis-test, the device-level harness (not doctest), and its golden/ references
 ```
 
@@ -267,7 +271,22 @@ each case with CTest via `doctest_discover_tests`. Nothing central needs editing
 
 > **Import the smallest module:** an assets test that needs no device type imports `aegis.assets.data`
 > (and `aegis.rhi.types` for `rhi::Error` or a descriptor), not `aegis.assets` / `aegis.rhi`, so an rhi
-> edit doesn't rebuild it.
+> edit doesn't rebuild it; one that reads a store (the database, the import cache, a pak) or a mesh or
+> texture blob adds `aegis.assets.store`.
+
+**Shared helpers (`tests/support/`):** the module `test_support` (library `aegis-test-support`, named in the test's
+`LIBS`) has what the tests of several modules need; a new test uses these instead of a copy of its own:
+- `test_support::LogCapture` keeps the warnings logged while it lives (`warnings`, `mentions(text)`, `count(text)`). It
+  replaces the log's sink (`log::setSink`) and restores stderr at the end. A test that needs other levels, the
+  message's subject or a sink beside the current one (`log::addSink`) keeps its own capture.
+- `test_support::TempFolder{ "aegis-<what>" }` is a new folder under the temp directory, removed with its files at
+  the end; `path()` is the folder. Its name is the prefix, the steady clock's time and a count of the process's
+  folders. A test file with several folders names its prefix once, in a local
+  `struct TempFolder : test_support::TempFolder` whose constructor passes it (`tests/editor/preferences.test.cpp`).
+
+The module's name has no `aegis.` prefix: `tools/check-imports-linked.py` reads `import aegis.*` as an engine module
+and finds no library for this one. A fixture with methods of its own (a project folder that writes its project file)
+stays in its test file and holds or derives from the shared class.
 
 ## Growing the testable surface: extract, don't mock
 

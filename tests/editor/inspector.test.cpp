@@ -647,8 +647,8 @@ TEST_SUITE("editor::editField of several entities")
         const auto& type = *types.find<aegis::PointLight>();
 
         // A drag over two frames, then the release
-        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 40.0f }, VectorElements::All, true).has_value());
-        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 50.0f }, VectorElements::All, true).has_value());
+        REQUIRE(editField(edits, history, entities, type, std::nullopt, "intensity", aegis::reflect::Value{ 40.0f }, VectorElements::All, true).has_value());
+        REQUIRE(editField(edits, history, entities, type, std::nullopt, "intensity", aegis::reflect::Value{ 50.0f }, VectorElements::All, true).has_value());
         history.seal();
         for (const auto entity : entities)
             CHECK(registry.get<aegis::PointLight>(entity).intensity == 50.0f);
@@ -675,7 +675,7 @@ TEST_SUITE("editor::editField of several entities")
         const std::array entities{ a, b };
 
         // x of the active entity's location changed: y and z are each entity's own
-        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 5.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::Transform>(), std::nullopt, "location", aegis::reflect::Value{ math::Float3{ 5.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
         CHECK(registry.get<aegis::Transform>(a).location == math::Float3{ 5.0f, 2.0f, 3.0f });
         CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 5.0f, 4.0f, 0.0f });
     }
@@ -695,7 +695,7 @@ TEST_SUITE("editor::editField of several entities")
         const std::array entities{ a, b };
 
         // x was set to 0 (the axis strip's reset), the value the first entity has
-        REQUIRE(editField(edits, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 0.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
+        REQUIRE(editField(edits, history, entities, *types.find<aegis::Transform>(), std::nullopt, "location", aegis::reflect::Value{ math::Float3{ 0.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
         CHECK(registry.get<aegis::Transform>(a).location == math::Float3{ 0.0f, 2.0f, 3.0f });
         CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 0.0f, 4.0f, 0.0f });
         CHECK(history.nextUndoTitle() == "Edit Transform.location on 2 entities");
@@ -719,7 +719,7 @@ TEST_SUITE("editor::editField of several entities")
         const std::array entities{ a, b };
 
         // A pick that keeps the active entity's y and z still gives every entity the picked color
-        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }, VectorElements::X).has_value());
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), std::nullopt, "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }, VectorElements::X).has_value());
         CHECK(registry.get<aegis::PointLight>(b).color == math::Float3{ 0.5f, 0.2f, 1.0f });
     }
 
@@ -752,7 +752,7 @@ TEST_SUITE("editor::editField of several entities")
         const Health copied{ .value = 3.0f };
         const auto text = componentToText(health, &copied);
         REQUIRE(text.has_value());
-        REQUIRE(pasteFields(edits, history, all, health, *text).has_value());
+        REQUIRE(pasteFields(edits, history, all, health, std::nullopt, *text).has_value());
         CHECK(history.nextUndoTitle() == "Paste Health on 3 entities");
         CHECK(registry.get<Health>(b).value == 3.0f);
 

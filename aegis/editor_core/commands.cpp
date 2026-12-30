@@ -78,20 +78,19 @@ auto idOf(world::Registry& registry, world::Entity entity) -> std::optional<Stab
     return entity ? std::optional{ registry.get<StableId>(entity) } : std::nullopt;
 }
 
-auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    return registry.has<Parent>(entity) ? registry.get<Parent>(entity).entity : world::Entity{};
-}
-
 // The entity's index among its parent's children; 0 for a root.
 auto indexOf(world::Registry& registry, world::Entity entity) -> std::size_t
 {
-    const auto parent = parentOf(registry, entity);
+    const auto parent = registry.parent(entity);
     if (!parent)
         return 0;
     std::size_t index = 0;
-    for (auto child = registry.get<Children>(parent).first; child && child != entity; child = registry.get<Siblings>(child).next)
+    for (const auto child : registry.children(parent))
+    {
+        if (child == entity)
+            break;
         ++index;
+    }
     return index;
 }
 
@@ -307,7 +306,7 @@ auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity ent
     if (!scene)
         return std::unexpected{ scene.error() };
     return perform(world, history,
-        SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, parentOf(registry, entity)), .index = indexOf(registry, entity), .destroy = true });
+        SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, registry.parent(entity)), .index = indexOf(registry, entity), .destroy = true });
 }
 
 auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<std::vector<world::Entity>, Error>
@@ -335,7 +334,7 @@ auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<con
     };
     for (std::size_t i = 0; i < roots.size(); ++i)
     {
-        const auto parent = parentOf(registry, roots[i]);
+        const auto parent = registry.parent(roots[i]);
         const auto index = indexOf(registry, roots[i]) + 1;
         auto copy = serialize::instantiate(registry, world.types, renamed[i], parent, index, serialize::EntityIds::Keep, world.prepare);
         if (!copy)
@@ -384,7 +383,7 @@ auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots) 
             return makeError(scene.error(), "cannot capture the entities");
 
         // The root's Transform, written as its world transform
-        const Transform global = world::detail::toLocal(GlobalTransform{}, worldTransform(registry, root).matrix);
+        const Transform global = world::toLocal(GlobalTransform{}, world::globalFromTransforms(registry, root).matrix);
         const std::uint64_t rootId = registry.get<StableId>(root).value;
         auto& entity = *std::ranges::find(scene->entities, rootId, &serialize::SceneEntity::id);
         const auto component = std::ranges::find(entity.components, transformType, &serialize::SceneComponent::type);
@@ -421,7 +420,7 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
     const auto renamed = serialize::renameSubtrees(subtrees, registry, serialize::EntityIds::NewIfUsed);
 
     // Every copy is created before any is recorded, so a failure leaves nothing behind
-    const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
+    const auto parentGlobal = parent ? world::globalFromTransforms(registry, parent) : GlobalTransform{};
     std::vector<world::Entity> copies;
     const auto rollback = [&registry, &copies] {
         for (const auto copy : copies)
@@ -445,7 +444,7 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
 
         // The subtree holds the root's world transform
         auto& transform = registry.get<Transform>(*copy);
-        const Transform local = world::detail::toLocal(parentGlobal, transform.matrix());
+        const Transform local = world::toLocal(parentGlobal, transform.matrix());
         if (auto written = writeComponent(*transformType, registry, *copy, &transform, fieldValues(*transformType, &local), world.prepare); !written)
         {
             rollback();
@@ -741,13 +740,13 @@ auto moveEntity(const EditWorld& world, UndoStack& history, world::Entity entity
             return makeError(world::HierarchyError::Cycle, "cannot move the entity into its own subtree");
     }
 
-    const auto oldParent = parentOf(registry, entity);
+    const auto oldParent = registry.parent(entity);
     const HierarchyPlace oldPlace{ .parent = idOf(registry, oldParent), .index = indexOf(registry, entity), .transform = registry.get<Transform>(entity) };
     HierarchyPlace newPlace{ .parent = idOf(registry, parent), .index = parent ? index : 0, .transform = oldPlace.transform };
     if (parent != oldParent) // A reorder keeps the local Transform as it is
     {
-        const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
-        newPlace.transform = world::detail::toLocal(parentGlobal, worldTransform(registry, entity).matrix);
+        const auto parentGlobal = parent ? world::globalFromTransforms(registry, parent) : GlobalTransform{};
+        newPlace.transform = world::toLocal(parentGlobal, world::globalFromTransforms(registry, entity).matrix);
     }
     return perform(world, history, MoveEdit{ .entity = registry.get<StableId>(entity), .oldPlace = oldPlace, .newPlace = newPlace });
 }
@@ -760,10 +759,10 @@ auto moveEntityBeside(const EditWorld& world, UndoStack& history, world::Entity 
         return makeError(ErrorCode::MissingEntity, "the target entity is null or destroyed");
     if (sibling == entity)
         return {};
-    const auto parent = parentOf(registry, sibling);
+    const auto parent = registry.parent(sibling);
     auto index = indexOf(registry, sibling) + (after ? 1 : 0);
     // moveEntity counts the index without the entity itself
-    if (parent && registry.valid(entity) && parentOf(registry, entity) == parent && indexOf(registry, entity) < index)
+    if (parent && registry.valid(entity) && registry.parent(entity) == parent && indexOf(registry, entity) < index)
         --index;
     return moveEntity(world, history, entity, parent, index);
 }
@@ -1061,35 +1060,39 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 }
 
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
+    std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous)
+    -> std::expected<void, Error>
 {
+    // One entity is given 'value' as it is
+    if (entities.size() == 1)
+        return editField(world, history, entities.front(), type, scriptIndex, field, value, continuous);
     // A vector's elements the edit leaves alone keep each entity's value. A color is picked as a whole (its mixed state
     // shows no channels), so it is written whole
     const auto* info = type.findField(field);
-    const bool whole = !info || entities.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
+    const bool whole = !info || info->meta.widget == reflect::FieldWidget::Color;
     const VectorElements changed = whole ? VectorElements::All : elements;
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
-            const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
+            const void* object = info ? findObject(world, entity, type, scriptIndex) : nullptr;
             const auto entityValue = object ? replaceElements(info->getter(object), value, changed) : value;
-            return editField(world, history, entity, type, std::nullopt, field, entityValue, continuous);
+            return editField(world, history, entity, type, scriptIndex, field, entityValue, continuous);
         });
 }
 
-auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
-    -> std::expected<void, Error>
+auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::optional<std::size_t> scriptIndex) -> std::expected<void, Error>
 {
     return applyToEach(history, entities, std::format("Reset {} on {} entities", type.name, entities.size()), false,
-        [&](world::Entity entity) { return resetFields(world, history, entity, type); });
+        [&](world::Entity entity) { return resetFields(world, history, entity, type, scriptIndex); });
 }
 
 auto pasteFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view text) -> std::expected<void, Error>
+    std::optional<std::size_t> scriptIndex, std::string_view text) -> std::expected<void, Error>
 {
     if (auto pasted = componentFromText(type, text); !pasted)
         return std::unexpected{ pasted.error() };
     return applyToEach(history, entities, std::format("Paste {} on {} entities", type.name, entities.size()), false,
-        [&](world::Entity entity) { return pasteFields(world, history, entity, type, std::nullopt, text); });
+        [&](world::Entity entity) { return pasteFields(world, history, entity, type, scriptIndex, text); });
 }
 
 auto addComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
@@ -1113,6 +1116,12 @@ auto removeComponent(const EditWorld& world, UndoStack& history, std::span<const
 {
     return applyToEach(history, entities, std::format("Remove {} from {} entities", type.name, entities.size()), false,
         [&](world::Entity entity) { return removeComponent(world, history, entity, type); });
+}
+
+auto destroyEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<void, Error>
+{
+    return applyToEach(history, roots, std::format("Delete {} entities", roots.size()), false,
+        [&](world::Entity root) { return destroyEntity(world, history, root); });
 }
 
 auto entityAccess(world::Registry& registry, world::Entity entity) -> EntityAccess
@@ -1212,6 +1221,12 @@ auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity ho
     }
     std::ranges::sort(edit.members, {}, [](const UnpackedMember& member) { return member.entity.value; });
     return perform(world, history, std::move(edit));
+}
+
+auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const world::Entity> holders) -> std::expected<void, Error>
+{
+    return applyToEach(history, holders, std::format("Unpack {} instances", holders.size()), false,
+        [&](world::Entity holder) { return unpackInstance(world, history, holder); });
 }
 
 TransformDrag::TransformDrag(const EditWorld& world, std::span<const world::Entity> entities, std::string verb) :

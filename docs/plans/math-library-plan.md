@@ -319,8 +319,7 @@ private:
   `operator[]`.** Every glm-style `m[i]` and `m[c][r]` therefore fails to compile instead of silently
   reading a column as a row; rows and columns are explicit (`m.row(i)`, `m.column(i)`, `setRow`,
   `setColumn`). The flat storage makes `[r, c]` a direct array access, so the generic kernels are
-  plain loops that the optimiser unrolls. Clang supports the syntax since 15; MSVC support is
-  checked when its presets build again.
+  plain loops that the optimiser unrolls. Clang supports the syntax since 15.
 - `row(i)` returns by value although rows are contiguous: one rule for rows and columns, and no
   reference into the flat array that would need a cast.
 

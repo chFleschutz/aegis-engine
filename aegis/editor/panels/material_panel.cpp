@@ -94,14 +94,6 @@ constexpr auto cullModes = std::to_array<std::pair<const char*, rhi::CullMode>>(
     { "Front", rhi::CullMode::Front },
 });
 
-auto readText(const std::filesystem::path& file) -> std::optional<std::string>
-{
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 // The label column's share of the width, as the inspector's: at least, and at most for a long label.
 constexpr float labelMinShare{ 0.3f };
 constexpr float labelMaxShare{ 0.4f };
@@ -176,7 +168,7 @@ private:
             m_error = std::format("{} is not a material file", AssetId{ id });
             return;
         }
-        const auto text = readText(database.absolutePath(*entry));
+        const auto text = core::readText(database.absolutePath(*entry));
         if (!text)
         {
             m_error = std::format("Cannot read '{}'", entry->path);
@@ -313,13 +305,13 @@ private:
 
     static void editModes(EditorContext& editor, FrameContext& frame, const MaterialDocument& document, assets::AlphaMode alphaMode, rhi::CullMode cullMode)
     {
-        if (auto edited = editMaterialModes(editWorld(editor, frame), editor.undoStack(), document.asset(), alphaMode, cullMode); !edited)
+        if (auto edited = editMaterialModes(editor.edits(), editor.undoStack(), document.asset(), alphaMode, cullMode); !edited)
             log::warn("Cannot set the modes of '{}': {}", document.fileName(), describe(edited.error()));
     }
 
     static void edit(EditorContext& editor, FrameContext& frame, const MaterialDocument& document, const std::string& parameter, std::optional<reflect::Node> value, bool continuous)
     {
-        if (auto edited = editMaterial(editWorld(editor, frame), editor.undoStack(), document.asset(), parameter, std::move(value), continuous); !edited)
+        if (auto edited = editMaterial(editor.edits(), editor.undoStack(), document.asset(), parameter, std::move(value), continuous); !edited)
             log::warn("Cannot set {} of '{}': {}", parameter, document.fileName(), describe(edited.error()));
     }
 

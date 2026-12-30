@@ -34,10 +34,6 @@ struct ShaderEntry
 [[nodiscard]] auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipeline::GraphicsDesc desc,
     std::span<const ShaderEntry> stages) -> std::expected<rhi::PendingPipeline, render_graph::Error>;
 
-/// @brief The usual case: a vertex and a fragment stage, "vertexMain" and "fragmentMain".
-[[nodiscard]] auto createGraphicsPipeline(rhi::Device& device, std::string_view shaderPath,
-    rhi::Pipeline::GraphicsDesc desc) -> std::expected<rhi::Pipeline, render_graph::Error>;
-
 /// @brief Workgroups to cover 'size' threads with groups of 'groupSize'.
 [[nodiscard]] constexpr auto groupCount(std::uint32_t size, std::uint32_t groupSize) noexcept -> std::uint32_t
 {

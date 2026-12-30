@@ -6,6 +6,7 @@ import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
+import test_support;
 
 namespace math = aegis::math;
 
@@ -17,22 +18,11 @@ using aegis::editor::writeSceneFile;
 using aegis::reflect::TypeRegistry;
 using aegis::world::World;
 
-// A file in the temp folder, removed at the end of the test.
+// The path of a file in a folder of its own under the temp directory, which is removed with its files at the end of
+// the test. The test writes the file.
 class TempFile
 {
 public:
-    TempFile() :
-        m_path{ std::filesystem::temp_directory_path() / std::format("aegis-scene-{}.scene", std::chrono::steady_clock::now().time_since_epoch().count()) }
-    {
-    }
-    TempFile(const TempFile&) = delete;
-    auto operator=(const TempFile&) -> TempFile& = delete;
-    ~TempFile()
-    {
-        std::error_code ignored;
-        std::filesystem::remove(m_path, ignored);
-    }
-
     [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
     [[nodiscard]] auto read() const -> std::string
     {
@@ -41,7 +31,8 @@ public:
     }
 
 private:
-    std::filesystem::path m_path;
+    test_support::TempFolder m_folder{ "aegis-scene" };
+    std::filesystem::path m_path{ m_folder.path() / "test.scene" };
 };
 }
 
@@ -102,6 +93,37 @@ TEST_SUITE("editor::writeSceneFile")
         REQUIRE(written.error().serialize.has_value());
         CHECK(written.error().serialize->code == aegis::serialize::ErrorCode::FileFailed);
         CHECK_FALSE(std::filesystem::exists(missing.parent_path()));
+    }
+}
+
+TEST_SUITE("editor::readSceneText")
+{
+    TEST_CASE("returns the file's bytes unchanged, and readFileVersion their version")
+    {
+        TempFile file;
+        const std::string_view written = "{\r\n  \"id\": 7\r\n}\n";
+        std::ofstream{ file.path(), std::ios::binary } << written;
+
+        const auto text = aegis::editor::readSceneText(file.path());
+        REQUIRE(text.has_value());
+        CHECK(*text == written);
+        const auto version = aegis::editor::readFileVersion(file.path());
+        REQUIRE(version.has_value());
+        CHECK((*version == aegis::editor::fileVersion(written)));
+    }
+
+    TEST_CASE("fails with FileFailed for a file that does not exist and for a folder, which have no version")
+    {
+        const TempFile missing; // Never written
+        const auto folder = std::filesystem::temp_directory_path();
+        for (const auto& path : { missing.path(), folder })
+        {
+            CAPTURE(path.string());
+            const auto text = aegis::editor::readSceneText(path);
+            REQUIRE_FALSE(text.has_value());
+            CHECK(text.error().code == aegis::editor::ErrorCode::FileFailed);
+            CHECK_FALSE(aegis::editor::readFileVersion(path).has_value());
+        }
     }
 }
 

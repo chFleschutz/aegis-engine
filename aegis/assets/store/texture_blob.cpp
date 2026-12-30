@@ -2,7 +2,7 @@ module;
 
 #include <ktx.h>
 
-module aegis.assets.data;
+module aegis.assets.store;
 import std;
 
 namespace aegis::assets

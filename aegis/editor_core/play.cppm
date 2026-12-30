@@ -16,7 +16,7 @@ export namespace aegis::editor
     -> std::expected<void, Error>;
 
 /// @brief Whether the play world runs: Play starts it, Pause and Step hold it and run one frame, Stop ends it. Pure
-///        state; the editor shell creates and destroys the play world.
+///        state; the editor session (aegis.editor's EditorSession) creates and destroys the play world.
 class PlaySession
 {
 public:

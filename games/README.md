@@ -126,8 +126,10 @@ console on Windows: it keeps its save games, player data, log and pipeline cache
 importers and finds the project, but has no configured engine content, so the target passes
 `--content`. It writes a model's new parts into its `.meta` sidecar, as the editor does, and logs a line
 per sidecar it wrote: commit them. Building `<Name>` builds no editor source; `<Name>-Editor` and
-`aegis-test` still build as targets of their own and link the importers, and keep no pipeline cache and
-save no games. Release still runs on loose content, so release builds are tested without a cook.
+`aegis-test` still build as targets of their own and link the importers; they save games into the project
+and keep the pipeline cache as in every other build, where the build knows its folders (the test preset
+names them through the environment, below). Release still runs on loose content, so release builds are
+tested without a cook.
 
 ```
 cmake --preset windows-clang-shipping

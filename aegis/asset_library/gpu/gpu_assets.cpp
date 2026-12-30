@@ -13,14 +13,6 @@ using assets::AssetState;
 
 namespace
 {
-auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 template<std::size_t N>
 auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& results) -> std::expected<void, AssetLibraryError>
 {
@@ -42,15 +34,16 @@ auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& res
 // uploadModel, ...) creates the GPU objects and does the bookkeeping that belongs on the calling thread.
 //
 // The loader's prepare step (requestTexture, ..., AssetLoader::prepare) looks up the entry on the main thread and gives
-// the cache a job that runs the prepare; the upload it hands back runs at the safe point, finding the entry again by ID
-// (uploadEntry), since the database may change meanwhile (addFile, a rescan). A request runs the job on a worker, a
+// the cache a job that runs the prepare; the upload it hands back runs at the safe point, finding the entry again by ID,
+// since the database may change meanwhile (addFile, a rescan). A texture file's job is stagedJob's; a model and an
+// environment, whose uploads run in stages, build theirs by hand (uploadEntry). A request runs the job on a worker, a
 // load or a reload on the calling thread (AssetCache::load), so both go through these steps.
 class GpuLoaders
 {
 public:
     // What a prepare step returns: the CPU data its upload step takes, or why it failed.
     template<class T>
-    using Prepared = std::expected<T, std::string>;
+    using Prepared = std::expected<T, AssetLibraryError>;
 
     GpuLoaders(AssetLoaderContext context, rhi::Device& device, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
         std::uint64_t uploadBudget, std::chrono::microseconds uploadTime) :
@@ -122,17 +115,20 @@ public:
 private:
     // A texture's update hook: it takes the image of 'fresh', or for a failed reload of a new checker (the fallback
     // texture is shared).
-    auto updateTexture(assets::Texture& loaded, std::shared_ptr<assets::Texture> fresh) -> std::expected<void, std::string>
+    auto updateTexture(assets::Texture& loaded, std::shared_ptr<assets::Texture> fresh) -> std::expected<void, AssetLibraryError>
     {
         if (!fresh)
         {
             auto checker = newChecker();
             if (!checker)
-                return std::unexpected{ std::format("cannot load the fallback: {}", checker.error()) };
+            {
+                checker.error().message = std::format("cannot load the fallback: {}", checker.error().message);
+                return std::unexpected{ std::move(checker.error()) };
+            }
             fresh = std::move(*checker);
         }
         if (auto adopted = loaded.adopt(*fresh); !adopted)
-            return std::unexpected{ assets::describe(adopted.error()) };
+            return makeError(AssetLibraryErrorCode::CreateFailed, adopted.error(), "cannot give the loaded texture the new image");
         return {};
     }
 
@@ -143,46 +139,34 @@ private:
         if (!job)
             return std::unexpected{ std::move(job.error()) };
         if (!job->run)
-            return std::unexpected{ std::string{ "it is no texture file" } };
+            return makeError(AssetLibraryErrorCode::WrongType, "it is no texture file");
         auto upload = job->run();
         if (!upload)
             return std::unexpected{ std::move(upload.error()) };
         return upload->upload();
     }
 
-    auto requestTexture(AssetId id) -> std::expected<AssetJob<assets::Texture>, std::string>
+    auto requestTexture(AssetId id) -> std::expected<AssetJob<assets::Texture>, AssetLibraryError>
     {
         if (const auto* found = m_context.store().find(id); found && !found->key.empty())
             return m_context.requestPart<assets::Texture>(id, "texture");
-        auto entry = m_context.fileEntry(id, "texture", "a texture file");
-        if (!entry)
-            return std::unexpected{ std::move(entry.error()) };
-        return AssetJob<assets::Texture>{
-            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::Texture>, std::string> {
-                auto data = prepareTexture(entry);
-                if (!data)
-                    return std::unexpected{ std::move(data.error()) };
-                return AssetUpload<assets::Texture>{
-                    .upload = [this, id, data = std::make_shared<assets::TextureData>(std::move(*data))]() -> Loaded<assets::Texture> {
-                        const auto found = m_context.uploadEntry(id);
-                        if (!found)
-                            return std::unexpected{ found.error() };
-                        return uploadTexture(*found, *data);
-                    },
-                };
-            },
-        };
+        return stagedJob(m_context.store(), id,
+            StagedLoad<assets::Texture, assets::AssetEntry, assets::TextureData>{
+                .source = [this](AssetId file) { return m_context.fileEntry(file, "texture", "a texture file"); },
+                .prepare = [this](const assets::AssetEntry& entry) { return prepareTexture(entry); },
+                .upload = [this](const assets::AssetEntry& entry, assets::TextureData& data) { return uploadTexture(entry, data); },
+            });
     }
 
-    auto requestEnvironment(AssetId id) -> std::expected<AssetJob<assets::Environment>, std::string>
+    auto requestEnvironment(AssetId id) -> std::expected<AssetJob<assets::Environment>, AssetLibraryError>
     {
         auto entry = m_context.fileEntry(id, "environment", "an environment file");
         if (!entry)
             return std::unexpected{ std::move(entry.error()) };
         if (!m_bakeEnvironment)
-            return std::unexpected{ "the asset library has no environment baker" };
+            return makeError(AssetLibraryErrorCode::Unsupported, std::format("cannot load '{}': the asset library has no environment baker", entry->path));
         return AssetJob<assets::Environment>{
-            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::Environment>, std::string> {
+            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::Environment>, AssetLibraryError> {
                 auto equirect = prepareEnvironment(entry);
                 if (!equirect)
                     return std::unexpected{ std::move(equirect.error()) };
@@ -203,14 +187,14 @@ private:
     // its upload fills. Its external textures are requested with it, from the URIs the store reads without importing
     // the file (AssetJob::early), so they decode beside its import; its request step requests them again by the
     // import's images, which a texture in flight already is, and its upload waits for them.
-    auto requestModel(AssetId id) -> std::expected<AssetJob<assets::Model>, std::string>
+    auto requestModel(AssetId id) -> std::expected<AssetJob<assets::Model>, AssetLibraryError>
     {
         const auto* found = m_context.store().find(id);
         if (!found)
-            return std::unexpected{ "no asset has this ID" };
+            return makeError(AssetLibraryErrorCode::NotFound, "no asset has this ID");
         const auto entry = *found;
         if (!AssetLoaderContext::isModelFile(entry))
-            return std::unexpected{ std::format("'{}' is not a model file", entry.path) };
+            return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", entry.path));
 
         auto sidecar = std::make_shared<AssetLoaderContext::ModelSidecar>(m_context.modelSidecar(entry));
         std::vector<TypedAssetId> parts;
@@ -230,7 +214,7 @@ private:
                 reserve.template operator()<assets::StaticMesh>(part.id);
         }
         return AssetJob<assets::Model>{
-            .run = [this, id, entry, sidecar]() -> std::expected<AssetUpload<assets::Model>, std::string> {
+            .run = [this, id, entry, sidecar]() -> std::expected<AssetUpload<assets::Model>, AssetLibraryError> {
                 auto prepared = prepareModel(entry, sidecar->sidecar);
                 if (!prepared)
                     return std::unexpected{ std::move(prepared.error()) };
@@ -275,7 +259,7 @@ private:
     {
         auto loaded = m_context.store().loadTexture(entry, { .name = entry.path, .srgb = assets::textureSrgb(entry.settings, true) });
         if (!loaded)
-            return std::unexpected{ assets::describe(loaded.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, loaded.error(), std::format("cannot load '{}'", entry.path));
         return std::move(loaded->texture);
     }
 
@@ -283,7 +267,7 @@ private:
     {
         auto texture = assets::Texture::create(m_device, data, entry.path);
         if (!texture)
-            return std::unexpected{ assets::describe(texture.error()) };
+            return makeError(AssetLibraryErrorCode::CreateFailed, texture.error(), std::format("cannot create the texture of '{}'", entry.path));
         return std::move(*texture);
     }
 
@@ -292,7 +276,7 @@ private:
     {
         auto equirect = m_context.store().loadTexture(entry, { .name = entry.path, .environment = true });
         if (!equirect)
-            return std::unexpected{ assets::describe(equirect.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, equirect.error(), std::format("cannot load '{}'", entry.path));
         return std::move(equirect->texture);
     }
 
@@ -300,9 +284,10 @@ private:
     // load (they are not cached).
     struct EnvironmentUpload
     {
-        assets::TextureData equirect;        // Its pixels until the texture is created
-        std::optional<EnvironmentBake> bake; // Once started
-        std::optional<std::string> failure;  // Why it could not start
+        assets::TextureData equirect;             // Its pixels until the texture is created
+        std::optional<EnvironmentBake> bake;      // Once started
+        std::string path;                         // Of its file, as the bake's start found it
+        std::optional<AssetLibraryError> failure; // Why it could not start
     };
 
     // Creates the equirectangular texture of 'upload', the environment 'id', and starts its bake, once: the stage step of
@@ -317,17 +302,19 @@ private:
             upload.failure = found.error();
             return;
         }
+        upload.path = found->path;
         auto texture = assets::Texture::create(m_device, upload.equirect, found->path, { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
         upload.equirect = {}; // Uploaded, or failed
         if (!texture)
         {
-            upload.failure = assets::describe(texture.error());
+            upload.failure = makeError(AssetLibraryErrorCode::CreateFailed, texture.error(), std::format("cannot create the texture of '{}'", found->path)).error();
             return;
         }
+        // The baker gives its failure as text (EnvironmentBaker), which goes into the message
         auto bake = m_bakeEnvironment(std::move(*texture));
         if (!bake)
         {
-            upload.failure = std::move(bake.error());
+            upload.failure = makeError(AssetLibraryErrorCode::CreateFailed, std::format("cannot bake '{}': {}", found->path, bake.error())).error();
             return;
         }
         upload.bake = std::move(*bake);
@@ -340,7 +327,10 @@ private:
         startBake(id, upload);
         if (upload.failure)
             return std::unexpected{ *upload.failure };
-        return upload.bake->take();
+        auto environment = upload.bake->take();
+        if (!environment)
+            return makeError(AssetLibraryErrorCode::CreateFailed, std::format("cannot bake '{}': {}", upload.path, environment.error()));
+        return std::move(*environment);
     }
 
     // A model file's import with the CPU work of its upload done, and what registerModelParts names its parts by.
@@ -354,22 +344,22 @@ private:
     };
 
     // The import of the model file 'entry' from the asset store, with the keys and settings of its embedded images from
-    // its sidecar 'sidecar' and their pixels (assets::Loader::prepare).
+    // its sidecar 'sidecar' and their pixels (assets::prepareModel).
     auto prepareModel(const assets::AssetEntry& entry, const assets::Sidecar& sidecar) const -> Prepared<PreparedModelFile>
     {
         auto imported = m_context.store().loadModel(entry, m_context.jobs());
         if (!imported)
-            return std::unexpected{ assets::describe(imported.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, imported.error(), std::format("cannot load '{}'", entry.path));
         // Embedded images are parts, with their settings in the model's sidecar
         assets::SubAssetKeys keys{ sidecar.settings.strictNames };
         auto imageKeys = assets::embeddedImageKeys(imported->model, keys);
         if (!imageKeys)
-            return std::unexpected{ assets::describe(imageKeys.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, imageKeys.error(), std::format("cannot name the embedded images of '{}'", entry.path));
         assets::applyEmbeddedImageSettings(sidecar, *imageKeys, imported->model);
         auto shape = detail::modelShape(imported->model);
-        auto model = assets::Loader::prepare(std::move(imported->model), m_context.store());
+        auto model = assets::prepareModel(std::move(imported->model), m_context.store());
         if (!model)
-            return std::unexpected{ assets::describe(model.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, model.error(), std::format("cannot prepare '{}'", entry.path));
         return PreparedModelFile{ .model = std::move(*model), .keys = std::move(keys), .imageKeys = std::move(*imageKeys), .shape = std::move(shape) };
     }
 
@@ -409,11 +399,11 @@ private:
     {
         auto model = modelUpload(prepared).finish();
         if (!model)
-            return std::unexpected{ assets::describe(model.error()) };
+            return makeError(AssetLibraryErrorCode::CreateFailed, model.error(), std::format("cannot create the GPU objects of '{}'", entry.path));
 
         auto shared = std::make_shared<assets::Model>(std::move(*model));
         if (auto registered = m_context.registerModelParts(entry, std::move(sidecar), prepared.keys, prepared.imageKeys, prepared.shape, *shared); !registered)
-            return std::unexpected{ assets::describe(registered.error()) };
+            return makeError(AssetLibraryErrorCode::ReadFailed, registered.error(), std::format("cannot register the parts of '{}'", entry.path));
         return shared;
     }
 
@@ -451,7 +441,7 @@ auto loadEngineTemplates(const assets::AssetStore& store, const std::filesystem:
 
         // The surface layouts are files beside the shaders, not assets
         const auto layoutPath = shaders / "surfaces" / std::format("{}.layout.json", file->desc.surface);
-        auto layout = readFile(layoutPath);
+        auto layout = core::readText(layoutPath);
         if (!layout)
             return makeError(AssetLibraryErrorCode::ReadFailed, std::format("'{}': cannot read '{}', the layout of its surface shader", entry->path, layoutPath.string()));
         auto block = serialize::parseSurfaceLayout(*layout);

@@ -455,7 +455,7 @@ auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, c
     -> std::expected<SceneEntity, Error>
 {
     SceneEntity saved{ .id = registry.get<StableId>(entity).value, .name = registry.get<Name>(entity).name };
-    for (world::Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
+    for (const world::Entity child : registry.children(entity))
     {
         if (snapshot || !registry.has<InstanceMember>(child))
             saved.children.push_back(registry.get<StableId>(child).value);
@@ -837,7 +837,7 @@ private:
                 auto child = created.find(childId);
                 if (child == created.end())
                     return makeError(ErrorCode::MissingEntity, std::format("the child {} is not in the scene", formatId(childId)), saved.line);
-                if (m_registry.get<Parent>(child->second).entity)
+                if (m_registry.parent(child->second))
                     return makeError(ErrorCode::DuplicateEntity, std::format("{} is listed as a child twice", formatId(childId)), saved.line);
                 if (!m_registry.addChild(parent, child->second))
                     return makeError(ErrorCode::Cycle, std::format("{} is its own ancestor", formatId(saved.id)), saved.line);
@@ -850,7 +850,7 @@ private:
             for (const SceneEntity& saved : scene.entities)
             {
                 const world::Entity entity = created.at(saved.id);
-                if (!m_registry.get<Parent>(entity).entity)
+                if (!m_registry.parent(entity))
                     std::ignore = m_registry.addChild(holder, entity); // A new root of a new holder: no cycle
             }
         }
@@ -978,7 +978,7 @@ auto holdsScene(world::Registry& registry, std::uint64_t scene, world::Entity ro
         pending.pop_back();
         if (holds(entity))
             return true;
-        for (world::Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
+        for (const world::Entity child : registry.children(entity))
             pending.push_back(child);
     }
     return false;
@@ -1215,7 +1215,7 @@ auto saveScene(world::Registry& registry, const reflect::TypeRegistry& types, wo
         scene.entities.push_back(std::move(*saved));
 
         // An instance's entities are left out, and so are theirs: all of them are instance members
-        for (world::Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
+        for (const world::Entity child : registry.children(entity))
         {
             if (!registry.has<InstanceMember>(child))
                 pending.push_back(child);

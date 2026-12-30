@@ -11,13 +11,8 @@ auto describe(const EngineError& error) -> std::string
 }
 
 auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const assets::Importer* importer) -> int
+    const assets::Importer* importer, bool shipped) -> int
 {
-#ifdef AEGIS_SHIPPING
-    constexpr bool shipped = true;
-#else
-    constexpr bool shipped = false;
-#endif
     return launchGame(game, argc, argv, configuredProject, importer, { .overview = std::format("Runs {}.", game.name), .playerSettings = true, .pak = !shipped, .shipped = shipped });
 }
 

@@ -1,4 +1,4 @@
-module aegis.assets.data;
+module aegis.assets.store;
 import std;
 import aegis.core;
 

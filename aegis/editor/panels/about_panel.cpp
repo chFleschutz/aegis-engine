@@ -6,6 +6,7 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.core;
 import aegis.paths;
 import :panels;
 
@@ -27,12 +28,11 @@ constexpr std::array bundledFonts{
     BundledFont{ "Lucide (icons)", "ISC License", "Lucide-LICENSE.txt" },
 };
 
-auto readText(const std::filesystem::path& file) -> std::string
+// The text of a license file, or a line that says it cannot be read
+auto licenseText(const std::filesystem::path& file) -> std::string
 {
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return std::format("Cannot read '{}'", file.string());
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    auto text = core::readText(file);
+    return text ? std::move(*text) : std::format("Cannot read '{}'", file.string());
 }
 
 // Help > About: the engine's name and version, and the bundled fonts with their licenses, in a floating window of its
@@ -57,7 +57,7 @@ public:
             if (!ImGui::TreeNode(font.file, "%s  —  %s", font.name, font.license))
                 continue;
             if (m_licenses[i].empty())
-                m_licenses[i] = readText(paths::content() / "fonts" / font.file);
+                m_licenses[i] = licenseText(paths::content() / "fonts" / font.file);
             if (ImGui::BeginChild(font.file, ImVec2{ 0.0f, 200.0f * theme::scale() }, ImGuiChildFlags_Borders))
             {
                 theme::MonospaceScope mono;

@@ -1,6 +1,7 @@
 module aegis.assets.importers;
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.core;
 
 namespace aegis::assets

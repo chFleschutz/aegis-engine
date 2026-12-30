@@ -411,8 +411,10 @@ private:
 
 namespace aegis::test
 {
-// harness.cpp: Engine::create with what a game's launcher gives it: the development store (openProjectStore) and the
-// project file of desc.project (the sample project's for an empty one).
+// harness.cpp: Engine::create with what a game's launcher gives it (useDevelopmentProject): the development store, the
+// project file of desc.project (the sample project's for an empty one), its saved folder as desc.saveFolder and the
+// pipeline cache folder of paths::cache() as desc.pipelineCacheFolder, each if empty, in every build type. Every check
+// turns the cache off (AppDesc::pipelineCache), so that folder goes unused.
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
 // harness.cpp: the first entity of this name, or a null Entity
 auto findByName(world::Registry& registry, std::string_view name) -> world::Entity;
@@ -449,6 +451,10 @@ struct SoundCounts
 // checks/gameplay.cpp: plays the scene with the shell 'makeShell' makes for the engine. What fails goes to 'errors'.
 auto playExamplesScene(const ScenePlay& play, const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors)
     -> SoundCounts;
+// loaders.cpp: the default assets (assets::DefaultAssets) from the engine content's material templates, for a check
+// that draws without an engine. The error says which step failed ("Engine content", "Material templates" or "Default
+// assets") and why.
+auto createDefaultAssets(rhi::Device& device) -> std::expected<assets::DefaultAssets, std::string>;
 // loaders.cpp: loads by path, decoded here (the runtime libraries have no decoder). A model file with its embedded and
 // external images (Loader::Desc::externalTexture's default reads an external image from the model's folder, with the
 // usage its materials imply; one that cannot be read is logged and left out); an image file as an RGBA8 texture with

@@ -11,12 +11,12 @@ aegis_add_test(
         gpu_types.test.cpp
         image_data.test.cpp
         import_cache.test.cpp
-        loader.test.cpp
         material.test.cpp
         material_template.test.cpp
         mesh_blob.test.cpp
         mesh_preprocessor.test.cpp
         model_import.test.cpp
+        model_prepare.test.cpp
         pak.test.cpp
         sidecar.test.cpp
         skin_import.test.cpp
@@ -28,10 +28,12 @@ aegis_add_test(
         aegis-serialize # The engine content's template files, read as aegis.assets loads them
         aegis-assets-data
         aegis-assets-import # The importers, and the import cache and stores import with them
+        aegis-assets-store
         aegis-core
         aegis-math
         aegis-rhi
         aegis-rhi-types
+        aegis-test-support
 )
 
 # gpu_types.test.cpp compares constants with the Slang sources they mirror.

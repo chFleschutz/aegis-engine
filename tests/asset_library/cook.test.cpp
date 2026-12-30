@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.assets.importers;
+import aegis.assets.store;
 import aegis.audio;
 import aegis.core;
 import aegis.paths;
@@ -264,7 +265,7 @@ public:
     [[nodiscard]] auto library(const std::filesystem::path& engineContent, core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
         const AssetLibrary::Sources sources{ .project = m_root, .engineContent = engineContent, .indexFile = {}, .importCache = m_root / "cache" };
-        auto library = openProjectStore(sources, &assets::importer()).and_then([&](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+        auto library = openProjectStore(sources, &assets::importer()).and_then([&](auto store) { return AssetLibrary::create(std::move(store), cookTypes(), jobs); });
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }

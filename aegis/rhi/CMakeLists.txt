@@ -68,7 +68,7 @@ add_library(aegis-rhi STATIC)
 
 target_link_libraries(
     aegis-rhi
-    PUBLIC aegis-core aegis-platform aegis-rhi-types
+    PUBLIC aegis-core aegis-rhi-types
     PRIVATE
         vulkan-module
         GPUOpen::VulkanMemoryAllocator

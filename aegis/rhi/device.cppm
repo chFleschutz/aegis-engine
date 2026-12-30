@@ -19,7 +19,6 @@ import :sampler;
 import :swapchain;
 import :upload_manager;
 import aegis.core;
-import aegis.platform;
 import aegis.rhi.types;
 import vulkan;
 

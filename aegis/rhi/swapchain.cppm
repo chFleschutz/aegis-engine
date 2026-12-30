@@ -3,6 +3,7 @@ import std;
 import :common;
 import :fwd;
 import :image_view;
+import :resource_handle;
 import :sync;
 import vulkan;
 import aegis.rhi.types;
@@ -72,7 +73,6 @@ public:
     [[nodiscard]] auto extent() const -> Extent2D { return m_extent; }
     /// @brief The mode in use: the one asked for or, where the surface lacks it, Fifo.
     [[nodiscard]] auto presentMode() const -> PresentMode { return m_presentMode; }
-    [[nodiscard]] auto currentImageIndex() const -> std::uint32_t { return m_currentImage; }
     [[nodiscard]] auto imageViews() const -> const std::vector<ImageViewHandle>& { return m_imageViews; }
 
     [[nodiscard]] auto currentPresentReady() const -> const Semaphore&

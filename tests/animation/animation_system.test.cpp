@@ -3,11 +3,11 @@
 import std;
 import aegis.animation;
 import aegis.assets.data;
-import aegis.core;
 import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -206,21 +206,7 @@ struct Fixture
     auto jointInWorld(world::Entity pose, std::size_t joint) -> math::Float4x4 { return world::globalFromTransforms(registry(), pose).matrix * registry().get<Pose>(pose).matrices.at(joint); }
 };
 
-struct LogCapture
-{
-    std::vector<std::string> warnings;
-
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-    ~LogCapture() { log::setSink({}); }
-};
+using test_support::LogCapture;
 
 // Saves 'from' as a save game file, reads it back and restores it into 'to', which has no entities yet. 'clips' and
 // 'skeletons' stand in for the asset library: a restored reference holds only its ID and gets the ready one with that ID.

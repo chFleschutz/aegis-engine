@@ -69,7 +69,7 @@ paragraph under "Decouple the editor from the renderer" should say so. Its cost 
 | Deep menus as the only path | Two levels at most (Create → category); actions also have shortcuts and buttons | None |
 | Fixed layouts | Docked, saved, resettable | None |
 | Many floating windows | Only Preferences, Keyboard Shortcuts and About float; the ImGui demo is a debug panel | None |
-| Inconsistent widgets | One property grid for components and scripts. The Renderer panel (`drawUI`) and Preferences use plain ImGui widgets; the editor's widgets are file-local in `inspector_panel.cpp` | UX-15, [#256] |
+| Inconsistent widgets | One property grid for components and scripts. The Renderer panel (`drawUI`) and Preferences use plain ImGui widgets; the editor's widgets are file-local in `inspector_panel.cpp`. *Since then:* the widgets are the shared property grid (UX-15, `aegis/editor/property_grid.cpp`) and the Renderer panel draws with it; Preferences still uses plain ImGui widgets | UX-15, [#256] |
 | Color-only information | Console lines carry `[warn]`, counts carry icons, axes carry letters, play carries a label. Instance members and engine content are only dimmed | UX-10 |
 | Low-contrast themes | Body text 14.2:1 and dim text 8.7:1 are fine; two pairs fail | UX-10 |
 | Hidden state | Tool, space, snap, icon visibility, play state and camera speed are shown. Ctrl inverting snap is not | UX-8 |
@@ -231,6 +231,9 @@ sections get long. **Size:** S.
 **Change:** move the value widgets (axis strips, sRGB color, angle, rotation, asset slot) from `inspector_panel.cpp`
 into the `ui/widgets` partition `editor.md` planned, once a second panel needs them (native material files [#141],
 project settings), and use them in Preferences. **Size:** S.
+*Since then:* done for the value widgets. They are the property grid of the `:widgets` partition (`drawPropertyGrid`,
+`drawPropertyValue`, `aegis/editor/widgets.cppm`) in a file of its own, `aegis/editor/property_grid.cpp`, and the
+Material, Skeleton and Renderer panels draw with it. Preferences still uses plain ImGui widgets.
 
 ### UX-16: Idle throttling
 **Change:** the shell tells the engine when it is idle (not playing, no input for about half a second, no drag), and

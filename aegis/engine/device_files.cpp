@@ -25,20 +25,13 @@ auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder)
     if (!std::filesystem::exists(path, error) && !error)
         return;
 
-    std::vector<std::byte> data;
-    std::ifstream file{ path, std::ios::binary };
-    if (!error)
-    {
-        const auto size = std::filesystem::file_size(path, error);
-        if (!error)
-            data.resize(size);
-    }
-    if (error || !file || !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
+    const auto data = error ? std::unexpected{ std::string{} } : core::readFile(path);
+    if (!data)
     {
         log::warn("Could not read the pipeline cache {}; pipelines compile without it", path.string());
         return;
     }
-    device.loadPipelineCache(data);
+    device.loadPipelineCache(*data);
 }
 
 auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void
@@ -50,24 +43,12 @@ auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& f
         return;
     }
 
+    // Parallel tests share the cache: each write goes through a temporary file of its own (core::writeFileAtomically)
     const auto path = pipelineCachePath(device, folder);
-    auto temporary = path;
-    temporary += std::format(".{:08x}.tmp", std::random_device{}());
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    {
-        std::ofstream file{ temporary, std::ios::binary | std::ios::trunc };
-        file.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size()));
-        if (!file)
-            error = std::make_error_code(std::errc::io_error);
-    }
-    if (!error)
-        std::filesystem::rename(temporary, path, error);
-    if (error)
-    {
-        log::warn("Could not write the pipeline cache {}: {}", path.string(), error.message());
-        std::filesystem::remove(temporary, error);
-    }
+    if (const auto written = core::writeFileAtomically(path, std::span<const std::byte>{ *data }); !written)
+        log::warn("Could not write the pipeline cache: {}", written.error());
 }
 
 auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, rhi::Format format, rhi::ResourceState state)

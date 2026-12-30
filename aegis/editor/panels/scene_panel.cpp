@@ -67,7 +67,7 @@ struct Drop
 
 auto hasParent(world::Registry& registry, world::Entity entity) -> bool
 {
-    return registry.has<Parent>(entity) && registry.get<Parent>(entity).entity;
+    return static_cast<bool>(registry.parent(entity));
 }
 
 // What a drag of the row of 'dragged' moves: a selected row takes the other selected roots along, in their order; one
@@ -104,7 +104,7 @@ void applyDrop(const Drop& drop, EditorContext& editor, FrameContext& frame)
     if (makeRoots)
         std::erase_if(entities, [&registry](world::Entity entity) { return !hasParent(registry, entity); });
     const auto parent = makeRoots ? world::Entity{} : target;
-    const auto edits = editWorld(editor, frame);
+    const auto edits = editor.edits();
     auto& history = editor.undoStack();
     std::optional<UndoGroup> group;
     if (entities.size() > 1)

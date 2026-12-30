@@ -4,10 +4,10 @@ import std;
 import aegis.asset_library;
 import aegis.assets.data;
 import aegis.audio;
-import aegis.core;
 import aegis.math;
 import aegis.reflect;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -72,21 +72,7 @@ struct Fixture
     }
 };
 
-struct LogCapture
-{
-    std::vector<std::string> warnings;
-
-    LogCapture()
-    {
-        log::setSink([this](const log::Message& message) {
-            if (message.level == log::Level::Warn)
-                warnings.emplace_back(message.text);
-        });
-    }
-    LogCapture(const LogCapture&) = delete;
-    auto operator=(const LogCapture&) -> LogCapture& = delete;
-    ~LogCapture() { log::setSink({}); }
-};
+using test_support::LogCapture;
 }
 
 TEST_SUITE("audio::AudioSystem")

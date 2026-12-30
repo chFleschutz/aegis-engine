@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 
 using namespace aegis::assets;
 

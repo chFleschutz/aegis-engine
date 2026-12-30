@@ -1,7 +1,3 @@
-module;
-// MSVC needs <compare> wherever a defaulted operator<=> is instantiated, including Vulkan-Hpp's
-// vk::Flags reached through aegis.rhi.
-
 // The framework: declarations, scheduling, the resource pool and the frame graph. The passes that
 // draw with it, IBL and the shader loader are aegis.render_passes.
 export module aegis.render_graph;

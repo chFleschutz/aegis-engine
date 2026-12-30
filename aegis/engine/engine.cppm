@@ -8,18 +8,22 @@ export import aegis.game;
 import aegis.serialize;
 import aegis.platform;
 import aegis.project_file;
-import aegis.render_bridge;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
 import aegis.ui.render;
 
+export import :input_capture;
+
 namespace aegis
 {
 class CanvasFrameBuilder; // The engine's own (:canvas_frames)
 class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
+class InputRouter;        // The engine's own (:input_router)
+class PlayerStore;        // The engine's own (:player_store)
+class WorldHost;          // The engine's own (:world_host)
 }
 
 export namespace aegis
@@ -85,11 +89,12 @@ struct AppDesc
     bool gpuDriven{ true };
     /// @brief Keep the Vulkan pipeline cache in 'pipelineCacheFolder' across runs: read after the device is
     ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
-    ///        so device tests don't depend on what earlier runs compiled.
+    ///        so device tests don't depend on what earlier runs compiled: the folder is then ignored.
     bool pipelineCache{ true };
-    /// @brief Where the pipeline cache is kept: a shipped game's launcher puts it in `paths::userCache(game)/pipelines`.
-    ///        Empty: `paths::cache()/pipelines`, except in a Shipping build, which then keeps none (its cache() is
-    ///        the build tree's, if any).
+    /// @brief Where the pipeline cache is kept; empty keeps none. The launcher names it: `paths::cache()/pipelines` for
+    ///        a development run (useDevelopmentProject) and a --pak run (LaunchFlavor::pak),
+    ///        `paths::userCache(game)/pipelines` for a shipped game. The editor and aegis-test of a Shipping build are
+    ///        development runs: they keep the cache wherever paths::cache() names a folder.
     std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
@@ -98,10 +103,11 @@ struct AppDesc
     ///        (cookMain's --content): the editor's fonts come from paths::content() whatever it says.
     std::filesystem::path engineContent;
     /// @brief Where save games, player data and the player's input bindings go (`<slot>.save`, `<type>.json`,
-    ///        `input.json`): a shipped game's launcher puts them in `paths::userData(game)/saves`. Empty:
-    ///        `paths::saved(project)`, as development runs write, except in a Shipping build, which then saves nowhere
-    ///        (Engine::saveGame and savePlayerData fail, player data starts with its defaults and the input with the
-    ///        project's bindings).
+    ///        `input.json`); empty saves nowhere (Engine::saveGame and savePlayerData fail, player data starts with its
+    ///        defaults and the input with the project's bindings). The launcher names it: `paths::saved(project)` for a
+    ///        development run (useDevelopmentProject), `saved/` beside the pak for a --pak run (LaunchFlavor::pak),
+    ///        `paths::userData(game)/saves` for a shipped game. The editor and aegis-test of a Shipping build are
+    ///        development runs: they save into their project.
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -156,6 +162,16 @@ inline constexpr int exitUsage{ 2 };
 ///         entry yet.
 [[nodiscard]] auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>;
 
+/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
+///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
+///        AppDesc::projectFile. Also where the run keeps its files, each unless the launcher named one already:
+///        AppDesc::saveFolder is the project's `paths::saved` and AppDesc::pipelineCacheFolder
+///        `paths::cache()/pipelines`, in every build type. A folder whose base is unknown stays empty, so the run keeps
+///        nothing there: only a Shipping build knows no paths::project() or paths::cache(), unless AEGIS_PROJECT_DIR
+///        or AEGIS_CACHE_DIR names it.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
+[[nodiscard]] auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+
 /// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
 ///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (cookMain)
 ///        reads scene files with it on a machine without a GPU.
@@ -167,15 +183,6 @@ inline constexpr int exitUsage{ 2 };
 [[nodiscard]] auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>;
 
 class Engine;
-
-/// @brief Which input a shell keeps from the game this frame (its UI has it).
-struct InputCapture
-{
-    bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
-    bool mouse{ false };
-    std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
-    bool text{ false };              ///< The typing: every key and the typed text, without the gamepad
-};
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
 ///        they last took input ('canvases'), the pointer as the mouse. A canvas with the text focus
@@ -563,7 +570,8 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
-///        editor::runGame installs the editor's shell.
+///        editor::runGame installs the editor's shell. A flavor that runs on the project keeps its save games in the
+///        project and its pipeline cache in paths::cache() (useDevelopmentProject), in every build type.
 struct LaunchFlavor
 {
     /// @brief What --help says the executable is.
@@ -578,9 +586,9 @@ struct LaunchFlavor
     /// @brief The player's settings apply (EngineStart::playerSettings): to the runtime, not to the editor.
     bool playerSettings{ false };
     /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
-    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
-    ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
-    ///        it, --pak is a shell option like any other.
+    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak and
+    ///        the pipeline cache where a run on the project keeps it (the runtime flavor of every build but Shipping,
+    ///        so device tests run the pak with validation on). Without it, --pak is a shell option like any other.
     bool pak{ false };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
@@ -638,7 +646,11 @@ struct EngineStart
 };
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
-///        game. A game sees it as its GameContext.
+///        game. A game sees it as its GameContext. Engine itself creates the services in order, starts the game and
+///        runs each frame's steps in order. Three parts of its own, which no game and no shell sees, hold the input,
+///        the player's data and the worlds: InputRouter holds the input the game reads and decides who gets it,
+///        PlayerStore the game state, the player data and the player's input bindings, and WorldHost the worlds and
+///        what replaces their entities (a scene, a save game, a reset). Its functions for those jobs forward to them.
 class Engine final : public GameContext
 {
 public:
@@ -768,8 +780,9 @@ public:
     ///        shipped game), the folder created if needed and the file replaced atomically. Before run(), at the frame's
     ///        safe point (Shell::onFrame) or in a deferred command at the start of the world's update (World::defer),
     ///        where a script's saveGame runs it.
-    /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
-    ///         can't take, or a file that can't be written; the slot's file is then as it was.
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), without a save folder
+    ///         (AppDesc::saveFolder), for a world the snapshot can't take, or a file that can't be written; the slot's
+    ///         file is then as it was.
     [[nodiscard]] auto saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
 
     /// @brief Replaces the entities of 'world', one of the engine's, with the save game in the save slot 'slot': reads
@@ -781,9 +794,10 @@ public:
     ///        had queued, which the reset throws away, are answered as dropped
     ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
     ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
-    /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
-    ///         registered types: the world and the game state are then as they were. A restore that fails after the
-    ///         world was emptied leaves it empty, and the game state as it was.
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name, without a save folder (AppDesc::saveFolder), for a
+    ///         missing file or one that doesn't parse or fit the registered types: the world and the game state are
+    ///         then as they were. A restore that fails after the world was emptied leaves it empty, and the game state
+    ///         as it was.
     [[nodiscard]] auto loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
@@ -842,7 +856,7 @@ public:
     ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it. Its
     ///        time is the engine's, as a platform frame's (fedCanvasFrame): presses on one control fewer than 0.4 s
     ///        apart, 24 headless frames, count on as a double click.
-    void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
+    void feedCanvasInput(const ui::InputFrame& frame);
 
     /// @brief Ends run() after this frame, without asking the shell (Shell::canClose).
     void quit() override { m_quit = true; }
@@ -879,21 +893,19 @@ public:
     ///        canvases take their input from it too (with a cursor once the check places one, windowCursor), and keep
     ///        what they consume from the scripts as with a window. Null with a window, whose input comes from the
     ///        platform.
-    [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
+    [[nodiscard]] auto headlessInput() -> platform::InputState*;
 
 private:
     friend struct FrameContext; // Its asserts and instances read the worlds
 
-    /// @brief The OS's devices: the window and its input (none headless), the input state scripts read when headless,
-    ///        and the audio (without a device headless). The worlds' systems read the input and play through the audio.
+    /// @brief The OS's devices: the window and its input (none headless) and the audio (without a device headless). The
+    ///        worlds' systems read the input (through m_input, which holds the headless one) and play through the audio.
     struct Platform
     {
         [[nodiscard]] static auto create(const AppDesc& desc) -> std::expected<std::unique_ptr<Platform>, EngineError>;
 
         std::unique_ptr<platform::Window> window;
         std::unique_ptr<platform::Input> input; // After the window, whose callbacks it installs
-        platform::InputState headlessInput;     // The input map, and what checks apply
-        std::string headlessClipboard;          // The clipboard of a headless run: what a canvas copied, for a later paste
         std::unique_ptr<audio::AudioEngine> audio;
     };
 
@@ -915,10 +927,6 @@ private:
     /// @brief Replaces the shell (GameShell by default, which a null 'shell' keeps): start()'s, before the game's
     ///        onStartup.
     void setShell(std::unique_ptr<Shell> shell);
-    /// @brief Adds the game's systems to every world, after the engine's (scripts, transforms, cameras): to the worlds
-    ///        there are and to each new one, and again to each one a scene loads into. start() sets it before the
-    ///        first scene loads (GameModule::setupWorld).
-    void setWorldSetup(std::function<void(world::World& world)> setup);
     /// @brief start()'s scene: the first of AppDesc::scene, 'scene' and 'game''s startupScene that isn't empty, found in
     ///        the project and loaded (m_startupScene); nothing when all three are empty.
     [[nodiscard]] auto loadStartupScene(std::string_view scene, const GameModule* game) -> std::expected<void, EngineError>;
@@ -937,7 +945,7 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (setInputMap), and its name to the
+    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (InputRouter::setMap), and its name to the
     ///        window's title.
     void applyProjectFile();
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
@@ -963,83 +971,25 @@ private:
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
-    ///        (runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell
-    ///        build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
+    ///        (PlayerStore::runSaveRequests, applyPlayerSettings, runQuitRequests, WorldHost::runSceneRequests and
+    ///        runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from the defaults),
+    ///        and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
-    [[nodiscard]] auto inputState() const -> const platform::InputState&;
-    /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
-    void setCaptured(const InputCapture& capture);
-    /// @brief Keeps from the game what 'reply''s capture asks for and what the canvases consumed.
-    void captureInput(const ShellReply& reply);
-    /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
-    ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
-    ///        checks applied) and this frame's reply's gameCursor, in the view that shows the game ('views', as
-    ///        updateCameraAspect picks it); either at the UI clock's time. A frame from that input captures what the
-    ///        canvases consume once they routed it, before the world's scripts update; either frame's clipboard text
-    ///        (what a control copied) is written then.
+    /// @brief Gives the canvases of the shown world this frame's input (InputRouter::prepareCanvases), if it updates in
+    ///        Play mode: the frame feedCanvasInput gave, or else one from the input the scripts read and this frame's
+    ///        reply's gameCursor, in the view that shows the game ('views', as updateCameraAspect picks it); either at
+    ///        the UI clock's time. Otherwise no canvas takes input this frame.
     void prepareCanvasInput(const std::vector<RenderView>& views);
-    /// @brief The clipboard's text: the window's (platform::Window::clipboardText), or headless an in-process one.
-    [[nodiscard]] auto clipboardText() const -> std::string;
-    /// @brief Puts 'text' on that clipboard.
-    void setClipboardText(std::string_view text);
     /// @brief The world this frame renders: this frame's reply's, or the main world.
     [[nodiscard]] auto shownWorld() -> world::World& { return m_reply.render ? *m_reply.render : world(); }
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);
     /// @brief Restarts every clock at 'now', so the time until then (a minimized window) is no part of the next delta.
     void resetClocks(core::FrameClock::Clock::time_point now);
-    /// @brief Adds the engine's systems and the game's (setWorldSetup) to a new or reset world.
-    void setUpWorld(world::World& world);
-    /// @brief Empties 'world' and sets it up again, ready for a scene's entities. It has no scene file then, and what
-    ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
-    ///        written, without an answer.
-    void resetWorld(world::World& world);
-    /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
-    ///        goes through here.
-    void resetKeepingMusic(world::World& world);
-    /// @brief The folder save games and player data go to: AppDesc::saveFolder, else the project's saved folder; none in
-    ///        a Shipping build whose launcher found no user data folder.
-    [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;
-    /// @brief The file of the save slot 'slot' (checked) in saveFolder().
-    [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
-    /// @brief Fills the game state's player data from its files, resolving the assets it references. A type without a file
-    ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
-    ///        that file stays until the next save replaces it.
-    void readPlayerData();
-    /// @brief Writes the player data the worlds' scripts asked for (ScriptContext::savePlayerData), each answered with a
-    ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
-    ///        ends or changes its scene gets no answer.
-    void runPlayerDataSaves();
-    /// @brief Changes the input map as the worlds' scripts asked (applyInputRequests) and, with
-    ///        EngineStart::playerSettings, writes `input.json`.
-    void runInputRequests();
-    /// @brief runPlayerDataSaves and runInputRequests: what must reach its file before a run or a play ends.
-    void runSaveRequests();
-    /// @brief Lays the player's `input.json` over the project's input map. An action or axis the project lacks, or one that
-    ///        names an unknown input, is skipped with a warning; a file that doesn't read is ignored with one, and stays
-    ///        until the next change of a binding replaces it.
-    void readInputBindings();
-    /// @brief Writes the actions and axes that differ from the project's to `input.json`, or removes the file when none
-    ///        does. A failure is logged.
-    void saveInputBindings();
-    /// @brief The input map every world's scripts read: the platform's input's, or headless the headless one's.
-    void setInputMap(platform::InputMap map);
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
     auto runQuitRequests(FrameContext& frame) -> std::vector<world::World*>;
-    /// @brief Runs the scene changes the worlds' scripts asked for (ScriptContext::loadScene), at the safe point, each
-    ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
-    ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
-    void runSceneRequests(std::span<world::World* const> quitting);
-    /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
-    ///        with a SaveGameFinished in its world.
-    void runLoadRequests();
-    /// @brief Takes the assets that published since the last call (AssetLibrary::takeReadied): the worlds read their
-    ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
-    ///        their entities.
-    void takePublishedAssets();
     /// @brief The frame that began at 'begin' is done: waits for the rest of its interval under the frame limit.
     /// @return How long it waited, in milliseconds.
     auto limitFrame(std::chrono::steady_clock::time_point begin) -> double;
@@ -1054,7 +1004,6 @@ private:
     std::unique_ptr<FrameLimiter> m_frameLimiter;
     std::uint32_t m_frameLimit{ 0 };                       // AppDesc::frameLimit, then setFrameLimit's
     std::optional<platform::WindowMode> m_askedWindowMode; // setWindowMode's, until switchWindowMode
-    bool m_appliesPlayerSettings{ false };                 // EngineStart::playerSettings
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes
@@ -1063,32 +1012,28 @@ private:
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
     std::unique_ptr<CanvasFrameBuilder> m_canvasFrames; // Each frame's canvases; its draw lists hold assets
-    CanvasInput m_canvasInput;                          // Each frame's, for the shown world's canvas system
-    std::optional<ui::InputFrame> m_canvasFeed;         // feedCanvasInput's, for this frame
+    // The input the game reads and who gets it; initialize() makes it right after the platform, whose window and input
+    // it points at. The worlds' systems point at it.
+    std::unique_ptr<InputRouter> m_input;
     // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
-    std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
-    std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
-    scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
-    scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
-    scripting::PlayerSettingsRequests m_playerSettingsRequests;                 // What scripts apply the player's settings through: every world's registry context
-    scripting::InputBindingRequests m_inputRequests;                            // What scripts change the input map through: every world's registry context
-    std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
+    // The game state, from start() on, with its player data, and what scripts save player data, apply the player's
+    // settings and change the input map through: every world's registry context. createAssets() makes it.
+    std::unique_ptr<PlayerStore> m_player;
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
-    std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
-    // The worlds last of these: their entities hold the assets and their registries point at the spawner and
-    // the game state.
-    Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
-    world::World* m_mainWorld{ nullptr }; // The first of m_worlds
+    // The worlds, and what their scripts spawn, save, load and change scenes through; createAssets() makes it. Last of
+    // these: the worlds' entities hold the assets and their registries point at the input and the game state.
+    std::unique_ptr<WorldHost> m_host;
+    world::World* m_mainWorld{ nullptr }; // The first of the host's worlds
     // The shell's replies: this frame's, which it fills in onFrame, and the last frame's, which the frame reads before
     // onFrame (the first frame's from Shell::onStartup). destroyWorld keeps either from naming a gone world.
     ShellReply m_reply;
     ShellReply m_lastReply;
     const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
-    bool m_waitForPipelines{ false };              // waitForAssets ran: the next frame's prepare waits for its pipelines
+    bool m_waitForPipelines{ false };              // A wait for assets ran: the next prepare waits for its pipelines
     /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
     struct CameraSource
     {
@@ -1117,11 +1062,10 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 /// @brief The layout of helpText: OVERVIEW, USAGE and 'options' in the order given, each description in one column.
 auto formatHelp(std::string_view overview, std::string_view usage, std::span<const OptionHelp> options) -> std::string;
 
-/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
-///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
-///        AppDesc::projectFile.
-/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
-auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+/// @brief Where a development run keeps its pipeline cache, `paths::cache()/pipelines`: a run on the project
+///        (useDevelopmentProject) and a --pak run (LaunchFlavor::pak) share it. Empty, for none, where paths::cache()
+///        is (a Shipping build without AEGIS_CACHE_DIR).
+auto developmentPipelineCacheFolder() -> std::filesystem::path;
 
 /// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
 ///        AppDesc::assetStore, which ignores the folders it is given, and the pak's project file (its named blob

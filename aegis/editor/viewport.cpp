@@ -274,12 +274,12 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
                 updateGizmoMode();
                 icons = drawIcons(editor, rect);
                 drawBrackets(editor, rect, icons);
-                gizmo = drawGizmo(editor, frame, rect);
+                gizmo = drawGizmo(editor, rect);
             }
             drawToolbar(editor, frame, rect);
             drawOverlayCluster(editor, frame, rect);
             if (m_uiMode && outlines)
-                editControls(editor, frame, *tree, rect, viewSize);
+                editControls(editor, *tree, rect, viewSize);
             else if (m_uiMode)
             {
                 // A drag outlasts a frame whose canvas tree is not laid out (rebuilt, not drawn yet)
@@ -318,7 +318,7 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
     }
     // The drag ends when the gizmo is released, or no longer drawn (the selection changed under it)
     if (!gizmo || !ImGuizmo::IsUsing())
-        endGizmoDrag(editor, frame);
+        endGizmoDrag(editor);
     ImGui::End();
 }
 
@@ -394,10 +394,10 @@ void Viewport::placeCamera(world::World& world)
     m_cameraPlaced = true;
     auto& registry = world.registry();
     const auto camera = world.mainCamera();
-    if (!registry.has<Transform, Parent>(camera))
+    if (!registry.has<Transform>(camera))
         return; // Null, or not placed: the default view
     // Before the first update the global transform may not be derived yet; a root camera's local one is its global
-    const auto parent = registry.get<Parent>(camera).entity;
+    const auto parent = registry.parent(camera);
     const bool root = !parent || !registry.has<GlobalTransform>(camera);
     const auto location = root ? registry.get<Transform>(camera).location : registry.get<GlobalTransform>(camera).location();
     const auto forward = root ? registry.get<Transform>(camera).forward() : registry.get<GlobalTransform>(camera).forward();
@@ -489,14 +489,14 @@ void Viewport::updateGizmoMode()
         m_gizmoMode = GizmoMode::Scale;
 }
 
-auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect& rect) -> bool
+auto Viewport::drawGizmo(EditorContext& editor, const Rect& rect) -> bool
 {
     auto* world = editor.world();
     const auto selected = editor.selectedEntity();
     if (m_gizmoMode == GizmoMode::None || !world)
         return false;
     auto& registry = world->registry();
-    if (!registry.valid(selected) || !registry.has<Transform, GlobalTransform, Parent>(selected))
+    if (!registry.valid(selected) || !registry.has<Transform, GlobalTransform>(selected))
         return false;
 
     ImGuizmo::SetOrthographic(false);
@@ -538,31 +538,31 @@ auto Viewport::drawGizmo(EditorContext& editor, FrameContext& frame, const Rect&
         snapping() ? snapValues.data() : nullptr);
     matrix = math::transpose(std::bit_cast<math::Float4x4>(gizmoMatrix));
     if ((changed || ImGuizmo::IsUsing()) && !m_gizmoDrag)
-        beginGizmoDrag(editor, frame, before);
+        beginGizmoDrag(editor, before);
     if (!changed || !m_gizmoDrag)
         return true;
 
     // The change of the active entity's world matrix since the drag began, applied to every root's
     const math::Float4x4 delta = matrix * math::inverse(m_gizmoDrag->start);
     const auto active = registry.get<StableId>(selected);
-    const auto edits = editWorld(editor, frame);
+    const auto edits = editor.edits();
     for (const auto& root : m_gizmoDrag->roots)
     {
         const auto entity = registry.find(root.id);
-        if (!entity || !registry.has<Transform, Parent>(entity))
+        if (!entity || !registry.has<Transform>(entity))
             continue;
         GlobalTransform parentGlobal{};
-        const auto parent = registry.get<Parent>(entity).entity;
+        const auto parent = registry.parent(entity);
         if (parent && registry.has<GlobalTransform>(parent))
             parentGlobal = registry.get<GlobalTransform>(parent);
-        const Transform moved = world::detail::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);
+        const Transform moved = world::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);
         if (auto written = m_gizmoDrag->transforms.update(edits, entity, moved); !written)
             log::warn("Cannot move the entity: {}", describe(written.error()));
     }
     return true;
 }
 
-void Viewport::beginGizmoDrag(EditorContext& editor, FrameContext& frame, const math::Float4x4& start)
+void Viewport::beginGizmoDrag(EditorContext& editor, const math::Float4x4& start)
 {
     auto& registry = editor.world()->registry();
     const auto* verb = m_gizmoMode == GizmoMode::Rotate ? "Rotate" : (m_gizmoMode == GizmoMode::Scale ? "Scale" : "Move");
@@ -576,17 +576,17 @@ void Viewport::beginGizmoDrag(EditorContext& editor, FrameContext& frame, const 
         entities.push_back(root);
         roots.push_back({ .id = registry.get<StableId>(root), .start = registry.get<GlobalTransform>(root).matrix });
     }
-    m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editWorld(editor, frame), entities, verb });
+    m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editor.edits(), entities, verb });
 }
 
-void Viewport::endGizmoDrag(EditorContext& editor, FrameContext& frame)
+void Viewport::endGizmoDrag(EditorContext& editor)
 {
     if (!m_gizmoDrag)
         return;
     auto drag = std::move(*m_gizmoDrag);
     m_gizmoDrag.reset();
     if (editor.world())
-        drag.transforms.end(editWorld(editor, frame), editor.undoStack());
+        drag.transforms.end(editor.edits(), editor.undoStack());
 }
 
 void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect)

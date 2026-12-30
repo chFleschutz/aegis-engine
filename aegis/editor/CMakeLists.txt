@@ -14,7 +14,9 @@ target_link_libraries(
         aegis-render-passes
     PRIVATE
         aegis-animation # What a ViewModel moves (viewport.cpp)
-        aegis-asset-library # The inspector's asset slots
+        # The project's database the panels and the session read (projectDatabase), the asset files the session
+        # writes and the assets an edit resolves (edits.cpp)
+        aegis-asset-library
         aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets
         aegis-core
@@ -48,6 +50,7 @@ target_sources(
                 palette.cppm
                 panel.cppm
                 panels.cppm
+                session.cppm
                 statistics.cppm
                 texture_preview.cppm
                 theme.cppm
@@ -78,6 +81,8 @@ target_sources(
         panels/shortcuts_panel.cpp
         panels/statistics_panel.cpp
         panels/ui_document_panel.cpp
+        property_grid.cpp
+        session.cpp
         statistics.cpp
         texture_preview.cpp
         theme.cpp

@@ -157,19 +157,6 @@ auto CommandBuffer::endRendering() const -> void
     m_commandBuffer.endRendering();
 }
 
-auto CommandBuffer::insertLabel(std::string_view name, std::array<float, 4> color) const -> void
-{
-    if constexpr (Context::enableValidation)
-    {
-        const std::string terminated{ name }; // Vulkan reads a null-terminated string
-        vk::DebugUtilsLabelEXT label{
-            .pLabelName = terminated.c_str(),
-            .color = color,
-        };
-        m_commandBuffer.insertDebugUtilsLabelEXT(label);
-    }
-}
-
 auto CommandBuffer::beginLabel(std::string_view name, std::array<float, 4> color) const -> void
 {
     if constexpr (Context::enableValidation)

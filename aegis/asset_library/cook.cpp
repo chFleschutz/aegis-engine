@@ -2,6 +2,7 @@ module aegis.asset_library;
 
 import std;
 import aegis.assets.data;
+import aegis.assets.store;
 import aegis.core;
 import aegis.reflect;
 import aegis.serialize;
@@ -407,17 +408,6 @@ auto bytesOf(std::string_view text) -> std::vector<std::byte>
     return { bytes.begin(), bytes.end() };
 }
 
-auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<std::byte>, std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::unexpected{ std::format("cannot open '{}'", path.generic_string()) };
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, {} };
-    if (stream.bad())
-        return std::unexpected{ std::format("cannot read '{}'", path.generic_string()) };
-    return bytesOf(text);
-}
-
 // The model file 'entry' as a pak holds it: its import cache entry (model.json and the files it names), an embedded
 // image's file replaced by its texture blob. 'model' is the file's load, which gets the embedded images' settings.
 auto addModel(const Packing& packing, const AssetEntry& entry, assets::ModelData& model, std::string sidecar) -> std::expected<void, std::string>
@@ -436,7 +426,7 @@ auto addModel(const Packing& packing, const AssetEntry& entry, assets::ModelData
     const auto directory = store.importCache().entryDirectory(store.absolutePath(entry), entry.settings);
     if (!directory)
         return std::unexpected{ assets::describe(directory.error()) };
-    auto json = readFile(*directory / "model.json");
+    auto json = core::readFile(*directory / "model.json");
     if (!json)
         return std::unexpected{ std::move(json.error()) };
     const auto names = assets::modelEntryFiles(*json, entry.path);
@@ -445,7 +435,7 @@ auto addModel(const Packing& packing, const AssetEntry& entry, assets::ModelData
     std::map<std::string, std::vector<std::byte>, std::less<>> files;
     for (const auto& name : *names)
     {
-        auto bytes = readFile(*directory / name);
+        auto bytes = core::readFile(*directory / name);
         if (!bytes)
             return std::unexpected{ std::move(bytes.error()) };
         files.emplace(name, std::move(*bytes));

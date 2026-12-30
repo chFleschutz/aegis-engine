@@ -15,11 +15,11 @@ The older conventions, from before that rewrite, kept by the code it hasn't reac
 _Avoid_: old style, old code
 
 **Main thread**:
-The thread that creates the `Device` and runs the frame loop; the only thread that touches the device, asset slots and the profiler. Worker threads produce CPU data only.
+The thread that creates the `Device` and runs the frame loop; the only thread that calls the device, writes asset slots and records into the profiler. Worker threads run jobs.
 _Avoid_: render thread, owner thread
 
 **Job**:
-A piece of CPU work the engine's job system runs, on a worker thread or on the thread that waits for it; it touches no device, asset slot or profiler.
+A piece of work the engine's job system runs, on a worker thread or on the thread that waits for it. It produces CPU data and never calls the device, writes an asset slot or records into the profiler; the one exception is the job the device starts itself to create a pending pipeline.
 _Avoid_: task, work item
 
 **Log subject**:
@@ -181,7 +181,7 @@ _Avoid_: pipeline id, pipeline hash
 
 **Pipeline library**:
 The engine's one store of the passes' pipelines and the BRDF lookup table, which outlives every frame graph: each view's passes and each rebuilt graph take their pipelines from it, so a pipeline is created once.
-_Avoid_: pipeline cache (a pass's lookup by pipeline key), pipeline pool
+_Avoid_: pipeline cache (a pass's lookup by pipeline key, or the device's compiled pipelines that a run keeps in a file), pipeline pool
 
 **Pending pipeline**:
 A graphics pipeline that a job is creating for the pipeline library. Its draw batches are not drawn until a frame's lookup finds it done.
@@ -278,7 +278,7 @@ A game's data that outlives its scenes (the level a menu picked, the time of the
 _Avoid_: globals, blackboard, persistent entity
 
 **Player data**:
-Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save games' folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
+Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
 _Avoid_: profile, preferences, settings file, persistent state
 
 **Player settings**:
@@ -325,6 +325,10 @@ The runtime's shell and the engine's default: the game plays in the main world a
 **EditorShell**:
 The editor flavor's shell: it keeps the world in edit mode, where no scripts run, and builds the editor's UI around it.
 
+**Editor session**:
+What the editor is editing and playing, apart from its UI: the open scene and the other files with unsaved changes, the selection and edit history the panels share, and the play world while playing (`EditorSession`).
+_Avoid_: editor state
+
 **Workspace**:
 The editor's panels and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
 
@@ -347,6 +351,16 @@ The moment in each frame when the shell runs: input has been read, and no world 
 What the shell tells the engine about one frame: which worlds update and which one renders, who receives input, where the game's cursor is, which canvases show, which views render and the revision of the passes the shell declares (its graph revision, which rebuilds the frame graph when it changes). The shell gives one each frame, at the safe point.
 _Avoid_: frame decision, frame plan (the view plan is the frame graph's views)
 
+**InputRouter**:
+The engine's part that holds the one input a game reads, the window's or a headless run's own, and decides each frame who gets it: the shell keeps its part, the canvases of the shown world take theirs, and the worlds' scripts read the rest. One of the engine's internal parts: no game and no shell sees it.
+
+**PlayerStore**:
+The engine's part that holds the game state with its player data, and the player's rebindings, in memory and in their files. One of the engine's internal parts: no game and no shell sees it.
+_Avoid_: player profile
+
+**WorldHost**:
+The engine's part that holds its worlds and replaces a world's entities whole, in one place: with a scene, with a save game, or with nothing (a reset). One of the engine's internal parts: no game and no shell sees it.
+
 **Input action**:
 A named button a game reads instead of a key ("Jump"): down while any of its inputs (keys, mouse buttons, gamepad buttons or axes) is.
 _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
@@ -359,7 +373,7 @@ A project's input actions and axes, `platform::InputMap`, from its project file,
 _Avoid_: action map, input settings
 
 **Rebinding**:
-The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` beside the save games. In the editor one lasts for a play. Neither player data nor a player setting.
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
 _Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
@@ -495,7 +509,7 @@ A game's folder of data, found by the launcher. The sample project is the `games
 _Avoid_: game folder
 
 **Project file**:
-A project's settings, `<project>/project.aegis`, read when the engine starts. So far it holds the input map and the collision layers.
+A project's settings, `<project>/project.aegis`, read when the engine starts: the game's name, version and icon, the input map, the collision layers, what the cook takes besides what the scenes reach, and the scenes it leaves out.
 _Avoid_: project settings, project manifest
 
 **Project content**:
@@ -585,8 +599,12 @@ A file that holds a whole running world: every entity by stable ID with its stat
 _Avoid_: savestate, save file, checkpoint
 
 **Save slot**:
-The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder (a shipped game's user data folder), which holds the player data too, and never a path.
+The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the save folder, and never a path.
 _Avoid_: save file, save name, save path
+
+**Save folder**:
+The folder a run keeps its save games, player data and rebindings in: `.aegis/saved/` in the project for a run on the project, `saves` in the user's data folder for a shipped game. A run without one saves nothing.
+_Avoid_: save games' folder, user data folder (a shipped game's save folder is inside it)
 
 ### UI
 

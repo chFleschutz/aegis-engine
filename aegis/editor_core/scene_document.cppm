@@ -7,8 +7,8 @@ import :scene_file;
 
 export namespace aegis::editor
 {
-/// @brief What the scene document asks the shell to do to the edit world (SceneDocument::takeAction), and what the
-///        shell reports back once it did.
+/// @brief What the scene document asks the editor session to do to the edit world (SceneDocument::takeAction), and
+///        what the session reports back once it did.
 struct SceneAction
 {
     enum class Kind
@@ -35,7 +35,7 @@ struct Recovery
 /// @brief The scene the editor edits, as a document: which scene file it is (the one owner of the current scene), whether
 ///        it has unsaved changes (the edit history's saved marker), whether something else changed the file since, the
 ///        action waiting for the changes to be saved or discarded, the autosave timing and the recovery of an autosave. It decides and reports; the shell draws the
-///        prompts and performs what it asks for (takeAction), writes the scene files and tells it the outcome. It
+///        prompts, and its editor session performs what it asks for (takeAction), writes the scene files and tells it the outcome. It
 ///        writes, finds and deletes the autosaves itself, in its autosave folder.
 class SceneDocument
 {
@@ -116,14 +116,14 @@ public:
     [[nodiscard]] auto reload(const std::filesystem::path& file, const reflect::TypeRegistry& types) -> std::expected<void, Error>;
     /// @brief Save As (File > Save As): waits for a name.
     void requestSaveAs() { m_wait = Wait::SaveAs; }
-    /// @brief The scene was written to its file, which is 'file' now (writeSceneFile): it is saved, its autosave is deleted if the scene had unsaved changes,
-    ///        and the pending action runs.
+    /// @brief The scene was written to its file, which is 'file' now (fileVersion of the text written): it is saved,
+    ///        its autosave is deleted if the scene had unsaved changes, and the pending action runs.
     void saved(FileVersion file);
     /// @brief The scene was written to a new file, the scene 'scene' (its asset ID), which is the current one from now on:
     ///        it is saved, the old scene's autosave is deleted if the scene had unsaved changes, the recovery offer is
     ///        hidden (it is the old scene's), and the pending action runs.
     void savedAs(std::uint64_t scene, FileVersion file);
-    /// @brief The write failed (the shell reports why): nothing is discarded, so the pending action is dropped.
+    /// @brief The write failed (the editor session reports why): nothing is discarded, so the pending action is dropped.
     void saveFailed();
     /// @brief The prompt's Don't Save: deletes the scene's autosave if the scene had unsaved changes, and the pending
     ///        action runs.
