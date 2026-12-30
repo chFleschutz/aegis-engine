@@ -297,8 +297,6 @@ auto Workspace::openAsset(std::uint64_t asset, FrameContext& frame) -> std::expe
         m_fullViewport.leave();
         syncFullViewport();
     }
-    if (inFoldedColumn(assetWindowTitle(asset))) // It has no rail button and no flyout
-        toggleFold();
     return {};
 }
 
@@ -488,6 +486,9 @@ void Workspace::drawDockspace()
     const float statusBar = theme::statusBarHeight();
     const ImGuiID id = ImGui::GetID("EditorDockSpace");
     m_dockspace = id;
+    // Here, not in openAsset: the first frame opens an asset before the dockspace has its ID
+    if (m_focusAsset && inFoldedColumn(assetWindowTitle(*m_focusAsset))) // It has no rail button and no flyout
+        toggleFold();
     // Folded, the rail takes the right edge, and the dockspace is wider than the rest by the column's width: the column
     // lies off screen at its width, its panels docked in it (a docked window that isn't submitted leaves its node), and
     // ImGui gives the width it gained to the central node, the viewport's. Unfolded, the layout is as it was.
@@ -745,7 +746,9 @@ auto Workspace::assetNode(std::uint64_t asset) -> std::uint32_t
 
 void Workspace::dockAssetEditors()
 {
-    if (m_assetDockRequests.empty())
+    // The first frame after the layout file was read has no central node to split until the dockspace is drawn: the
+    // requests stay for the next frame, and drawAssetEditors leaves their windows out until then
+    if (m_assetDockRequests.empty() || !ImGui::DockBuilderGetCentralNode(m_dockspace))
         return;
     for (const auto asset : std::exchange(m_assetDockRequests, {}))
     {
@@ -765,7 +768,7 @@ void Workspace::drawAssetEditors(FrameContext& frame)
     for (const auto& editor : m_assetEditors)
     {
         const std::uint64_t asset = editor->asset();
-        if (m_fullViewport.active() && floats(assetWindowTitle(asset)))
+        if (std::ranges::contains(m_assetDockRequests, asset) || (m_fullViewport.active() && floats(assetWindowTitle(asset))))
             continue;
         if (m_focusAsset == asset)
         {
