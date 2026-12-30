@@ -181,7 +181,7 @@ _Avoid_: pipeline id, pipeline hash
 
 **Pipeline library**:
 The engine's one store of the passes' pipelines and the BRDF lookup table, which outlives every frame graph: each view's passes and each rebuilt graph take their pipelines from it, so a pipeline is created once.
-_Avoid_: pipeline cache (a pass's lookup by pipeline key), pipeline pool
+_Avoid_: pipeline cache (a pass's lookup by pipeline key, or the device's compiled pipelines that a run keeps in a file), pipeline pool
 
 **Pending pipeline**:
 A graphics pipeline that a job is creating for the pipeline library. Its draw batches are not drawn until a frame's lookup finds it done.
@@ -278,7 +278,7 @@ A game's data that outlives its scenes (the level a menu picked, the time of the
 _Avoid_: globals, blackboard, persistent entity
 
 **Player data**:
-Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save games' folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
+Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
 _Avoid_: profile, preferences, settings file, persistent state
 
 **Player settings**:
@@ -373,7 +373,7 @@ A project's input actions and axes, `platform::InputMap`, from its project file,
 _Avoid_: action map, input settings
 
 **Rebinding**:
-The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` beside the save games. In the editor one lasts for a play. Neither player data nor a player setting.
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
 _Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
@@ -599,8 +599,12 @@ A file that holds a whole running world: every entity by stable ID with its stat
 _Avoid_: savestate, save file, checkpoint
 
 **Save slot**:
-The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder (a shipped game's user data folder), which holds the player data too, and never a path.
+The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the save folder, and never a path.
 _Avoid_: save file, save name, save path
+
+**Save folder**:
+The folder a run keeps its save games, player data and rebindings in: `.aegis/saved/` in the project for a run on the project, `saves` in the user's data folder for a shipped game. A run without one saves nothing.
+_Avoid_: save games' folder, user data folder (a shipped game's save folder is inside it)
 
 ### UI
 

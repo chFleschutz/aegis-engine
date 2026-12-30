@@ -74,10 +74,11 @@ Its input is timed for the scene's layout and speeds, so a change to either may 
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
-engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
-`assets::Loader` with the `DefaultAssets` of `createDefaultAssets` (`loaders.cpp`: built from
-`loadEngineTemplates`, `aegis.asset_library.gpu`, given an `assets::ProjectStore` of the content
-folder; as `checks/assets.cpp` does with a samples model). Text is measured in the UI's default
+engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads with `loadModel`
+(`loaders.cpp`: `assets::prepareModel`, then `assets::Loader::upload`) and the `DefaultAssets` of
+`createDefaultAssets` (same file: built from `loadEngineTemplates`, `aegis.asset_library.gpu`, given
+an `assets::ProjectStore` of the content folder; as `checks/assets.cpp` does with a samples model).
+Text is measured in the UI's default
 font, which the engine gives at startup: a test executable without an engine links
 `aegis-test-default-font` (`tests/default_font.cpp`), which gives the content's Inter before `main`. A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
