@@ -26,6 +26,8 @@ auto registerJumpPad(aegis::reflect::TypeRegistry& types) -> std::expected<void,
 auto registerMusicSwitch(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // music_switch.cpp
 auto registerSoundPad(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // sound_pad.cpp
 auto registerGameFlow(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // game_flow.cpp
+auto registerWeapon(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;          // weapon.cpp
+auto registerExpire(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;          // expire.cpp
 }
 
 namespace
@@ -117,7 +119,9 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerJumpPad(types); })
         .and_then([&types] { return examples::registerMusicSwitch(types); })
         .and_then([&types] { return examples::registerSoundPad(types); })
-        .and_then([&types] { return examples::registerGameFlow(types); });
+        .and_then([&types] { return examples::registerGameFlow(types); })
+        .and_then([&types] { return examples::registerWeapon(types); })
+        .and_then([&types] { return examples::registerExpire(types); });
 }
 }
 
