@@ -770,6 +770,7 @@ tokens, not this structure.
   (the one closed asset editors were in, if it is still there). The node goes
   with its last window and the viewport takes the width back. From there a window can be dragged anywhere or out to
   float; the layout file keeps its place under the asset's ID (`###Asset/<16 hex digits>`), also once it is closed.
+  Only a place in the viewport's own node is not kept: the window reopens beside the viewport.
   Reset Layout keeps the open ones open and docks them left of the viewport again, and forgets the places of the closed
   ones. In full viewport the docked ones are still submitted below the viewport's window, as docked panels are, and the
   floating ones, also several docked into one floating window, are not drawn.
