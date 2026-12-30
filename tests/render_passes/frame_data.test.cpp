@@ -886,25 +886,6 @@ TEST_SUITE("render_passes::detail::makeSkyBoxViewProjection")
     }
 }
 
-TEST_SUITE("render_passes::detail::makePointLightConstants")
-{
-    using aegis::render_passes::detail::makePointLightConstants;
-
-    TEST_CASE("places the billboard at the light and sizes it by intensity and scale")
-    {
-        const FrameScene::PointLight light{
-            .position = { 1.0f, 2.0f, 3.0f }, .color = { 0.5f, 0.25f, 1.0f }, .intensity = 100.0f, .scale = 2.0f
-        };
-
-        const auto constants = makePointLightConstants(light, 42, 7);
-        CHECK(equal(constants.worldPosition, math::Float4{ 1.0f, 2.0f, 3.0f, 1.0f }));
-        CHECK(equal(constants.color, math::Float4{ 0.5f, 0.25f, 1.0f, 1.0f }));
-        CHECK(constants.radius == doctest::Approx(0.4f));
-        CHECK(constants.camera == 42);
-        CHECK(constants.lighting == 7);
-    }
-}
-
 TEST_SUITE("render_passes::detail::historyWeight")
 {
     using aegis::render_passes::TemporalAaPass;

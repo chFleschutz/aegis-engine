@@ -29,6 +29,7 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp
         checks/uploads.cpp
@@ -48,9 +49,9 @@ target_link_libraries(
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
-        aegis-particles # --particles's emitters
+        aegis-particles # --particles's emitters, --shots's sparks
         aegis-paths
-        aegis-physics # --gameplay and --movement read the scene's bodies and characters
+        aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
         aegis-platform
         aegis-reflect
         aegis-render-bridge
@@ -69,7 +70,7 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --flow, --gameplay, --movement and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
+# --flow, --gameplay, --movement, --shots and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

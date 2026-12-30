@@ -29,7 +29,7 @@ export namespace aegis::editor
 ///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
 ///        moves. The toolbar's Show menu picks what it draws over the scene: the icons, and as depth-tested lines in
 ///        the world (drawShapes) the grid, the selected meshes' culling spheres, the lights' ranges, the cameras'
-///        frusta and the post-process volumes' boxes. EditorShell owns it.
+///        frusta, the post-process volumes' boxes and the decals' boxes. EditorShell owns it.
 class Viewport
 {
 public:
@@ -51,8 +51,9 @@ public:
     /// @brief Refills 'lines' (clearing them first) with the shapes the Show menu turns on, from the editor camera and
     ///        the world the panels show: the grid on Z = 0 around the point below the camera; the culling sphere of each
     ///        selected entity's mesh in its own axes; the selected lights' ranges (a point light's sphere, a spot light's
-    ///        cones, a directional light's arrow) and the selected cameras' frusta at the viewport's aspect, or every
-    ///        light's and camera's ("for all", the others dimmer). Empty in the game view and in UI mode.
+    ///        cones, a directional light's arrow), the selected cameras' frusta at the viewport's aspect and the selected
+    ///        decals' boxes, each with an arrow along its projection, or every light's, camera's and decal's ("for all", the
+    ///        others dimmer). Empty in the game view and in UI mode.
     void drawShapes(const EditorContext& editor, render_passes::DebugLines& lines) const;
 
     /// @brief The view the world renders through: the editor camera (in the game view, the world's main camera) at the

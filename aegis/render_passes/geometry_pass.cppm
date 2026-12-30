@@ -39,7 +39,7 @@ public:
         rhi::Format::RGBA16_SFLOAT, // Normal
         rhi::Format::RGBA8_UNORM,   // Albedo
         rhi::Format::RGBA8_UNORM,   // ARM: ambient occlusion, roughness, metallic
-        rhi::Format::RGBA8_UNORM,   // Emissive
+        rhi::Format::RGBA16_SFLOAT, // Emissive: may be far above 1 (the materials' emissiveStrength and intensity)
         rhi::Format::RG16_SFLOAT,   // Motion vectors: screen uv moved since the last frame
     };
     /// @brief The G-buffer textures' names, in the order of gBufferFormats.

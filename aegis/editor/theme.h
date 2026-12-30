@@ -104,6 +104,12 @@ inline constexpr ImVec4 iconBackdrop = rgb(0x1E1E1E, 0.78f);
 inline constexpr ImVec4 iconSelected = rgb(0xFFA028);
 // A post-process volume's box in the viewport (a line in the world, not text).
 inline constexpr ImVec4 postProcessVolume = rgb(0x5CD6B8);
+// The icons of particle emitters, decals, billboards and audio sources in the viewport, on the backdrop over black:
+// 8.8, 7.7, 10.8 and 10.4. A decal's box and arrow take its icon's color.
+inline constexpr ImVec4 particlesIcon = rgb(0xFF9E5E);
+inline constexpr ImVec4 decalIcon = rgb(0xE58AE0);
+inline constexpr ImVec4 billboardIcon = rgb(0x9BD97C);
+inline constexpr ImVec4 audioIcon = rgb(0x6FD3E8);
 
 // The color of secondary content on a row: textMuted, or textDim on a selected row, where textMuted falls below 4.5:1.
 // Read-only rows carry the lock icon as well, so the state shows without the color.

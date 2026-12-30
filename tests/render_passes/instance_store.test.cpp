@@ -649,6 +649,29 @@ TEST_SUITE("render_passes::InstanceStore")
         CHECK(store.materials().empty());
     }
 
+    TEST_CASE("holds materials by themselves, each once, in place of the ones held before")
+    {
+        InstanceStore store;
+        const auto templ = std::make_shared<const MaterialTemplate>();
+        const std::shared_ptr<const Material> first = Material::create(templ);
+        const std::shared_ptr<const Material> second = Material::create(templ);
+        store.holdMaterials({ first, second, first });
+        CHECK(store.heldMaterials().size() == 2);
+        CHECK(std::ranges::contains(store.heldMaterials(), first));
+        CHECK(std::ranges::contains(store.heldMaterials(), second));
+        // They are no instances' materials
+        CHECK(store.materials().empty());
+        CHECK(store.instanceCount() == 0);
+        CHECK(store.batchCount() == 0);
+
+        store.holdMaterials({ second });
+        REQUIRE(store.heldMaterials().size() == 1);
+        CHECK(store.heldMaterials()[0] == second);
+
+        store.clear();
+        CHECK(store.heldMaterials().empty());
+    }
+
     TEST_CASE("an instance without a material adds no material")
     {
         InstanceStore store;

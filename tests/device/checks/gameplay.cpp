@@ -1166,22 +1166,6 @@ auto menuPath(const std::string& path) -> std::string
     return (file.parent_path() / std::format("{}-menu{}", file.stem().string(), file.extension().string())).generic_string();
 }
 
-// --compare: the last frame of the last run, as the engine saved it, against the reference.
-auto compareFrame(const Options& options, const std::filesystem::path& file) -> std::expected<void, std::string>
-{
-    int width{ 0 };
-    int height{ 0 };
-    int channels{ 0 };
-    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image{
-        stbi_load(file.string().c_str(), &width, &height, &channels, 4), &stbi_image_free
-    };
-    if (!image)
-        return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
-    if (std::cmp_not_equal(width, gameplayExtent.x) || std::cmp_not_equal(height, gameplayExtent.y))
-        return std::unexpected{ std::format("the frame is {}x{}, the target {}x{}", width, height, gameplayExtent.x, gameplayExtent.y) };
-    return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ gameplayExtent.x } * gameplayExtent.y * 4 }), gameplayExtent);
-}
-
 // --screenshot and --compare for the frame the last run's pause menu shows in: saved and compared beside the last
 // frame's files, under the same tolerance. Fails on a run that read no frame.
 auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
@@ -1218,6 +1202,21 @@ auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
 }
 }
 
+auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
+{
+    int width{ 0 };
+    int height{ 0 };
+    int channels{ 0 };
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image{
+        stbi_load(file.string().c_str(), &width, &height, &channels, 4), &stbi_image_free
+    };
+    if (!image)
+        return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
+    if (std::cmp_not_equal(width, extent.x) || std::cmp_not_equal(height, extent.y))
+        return std::unexpected{ std::format("the frame is {}x{}, the target {}x{}", width, height, extent.x, extent.y) };
+    return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 }), extent);
+}
+
 auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell,
     std::vector<std::string>& errors) -> SoundCounts
 {
@@ -1232,6 +1231,7 @@ auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] 
         .frames = play.frames,
         .screenshot = play.screenshot.string(),
         .waitForStartupAssets = true,
+        .gpuDriven = play.gpuDriven,
         .pipelineCache = false,
         .saveFolder = play.saveFolder,
     });
@@ -1287,7 +1287,7 @@ auto runGameplay(const Options& options) -> int
 
     if (!options.compare.empty())
     {
-        if (auto matched = compareFrame(options, frameFile); !matched)
+        if (auto matched = compareFrame(options, frameFile, gameplayExtent); !matched)
         {
             std::println("Gameplay frame check failed: {}", matched.error());
             exitCode = exitFailure;

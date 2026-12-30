@@ -1,10 +1,8 @@
 export module aegis.render_passes:post_effects;
 import std;
-import :draw_order;
 import aegis.render_passes.scene;
 import :gpu_types;
 import :pipeline_library;
-import :render_system;
 import aegis.render_graph;
 import aegis.rhi;
 
@@ -18,7 +16,7 @@ export namespace aegis::render_passes
 ///        current colour, weighted by luminance. History that reprojects off-screen is dropped, and the history weight
 ///        is zero (detail::historyWeight) while "TemporalColor" is fresh, on the view's camera cut and while disabled.
 ///        Where the whole window is sky, which writes no motion vectors, the motion is the camera's turn since the last
-///        frame ("CameraData", detail::skyMotion); blended surfaces and billboards in front of the sky share it.
+///        frame ("CameraData", detail::skyMotion); blended surfaces and sprites in front of the sky share it.
 class TemporalAaPass : public render_graph::RenderPass
 {
 public:
@@ -131,20 +129,6 @@ private:
     const rhi::Pipeline* m_downsample{ nullptr };
     const rhi::Pipeline* m_upsample{ nullptr };
 };
-
-/// @brief Draws each of the frame's point lights as a glowing, alpha-blended billboard, back to front in the view of
-///        its pass, seen through the view's fog (its pass's lighting block, RenderContext::lighting).
-class PointLightRenderSystem : public RenderSystem
-{
-public:
-    [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-        -> std::expected<void, render_graph::Error> override;
-    auto render(const RenderContext& context) -> void override;
-
-private:
-    const rhi::Pipeline* m_pipeline{ nullptr };
-    std::vector<detail::DepthSortedDraw> m_order; // This frame's billboards, back to front: indices into pointLights
-};
 }
 
 export namespace aegis::render_passes::detail
@@ -188,9 +172,4 @@ struct ExposureAdaptation
 /// @brief The exposure after one frame: 'current' moved towards 'target' in log2 space by 'adaptation'. A step of 1
 ///        is the target, whatever 'current' holds.
 [[nodiscard]] auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -> float;
-
-/// @brief The billboard of one point light: its size grows with intensity and scale. It is seen through the fog of
-///        the view's lighting block at 'lighting' (RenderContext::lighting).
-[[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera,
-    rhi::DeviceAddress lighting) -> PointLightConstants;
 }

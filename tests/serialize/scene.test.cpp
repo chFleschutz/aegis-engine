@@ -403,6 +403,35 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a decal")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto hole = original.createWithId(0xc0ffee0000000008, "Hole");
+        original.add<aegis::Decal>(hole, aegis::Decal{
+                                             .material = aegis::assets::AssetRef<aegis::assets::Material>{ aegis::assets::AssetId{ 0x1a2b3c4d5e6f7082 } },
+                                             .opacity = 0.75f,
+                                             .angleFade = 0.5f,
+                                             .order = -3,
+                                         });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("material": "1a2b3c4d5e6f7082")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedHole = loaded.find(aegis::StableId{ 0xc0ffee0000000008 });
+        REQUIRE(loaded.has<aegis::Decal>(loadedHole));
+        const auto& decal = loaded.get<aegis::Decal>(loadedHole);
+        CHECK(decal.material.id() == aegis::assets::AssetId{ 0x1a2b3c4d5e6f7082 });
+        CHECK(decal.opacity == 0.75f);
+        CHECK(decal.angleFade == 0.5f);
+        CHECK(decal.order == -3);
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("round-trips a view model")
     {
         TypeRegistry types;

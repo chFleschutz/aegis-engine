@@ -58,6 +58,25 @@ struct Billboard
     SpriteBlend blend = SpriteBlend::Alpha;
 };
 
+/// @brief Projects a material onto the opaque surfaces inside its box: a bullet hole, a stain, a painted line. The box
+///        runs from -0.5 to 0.5 on each local axis, placed by the entity's GlobalTransform, so the transform's scale
+///        sizes it in meters. It projects along the entity's forward axis, the image's right along the box's right axis
+///        and its top at the box's up axis.
+/// @note It blends the material's color, normal, ambient occlusion, roughness and metallic over the surface's, by the
+///       material's alpha whatever its alpha mode, and never its emissive; its cull mode counts for nothing either. The
+///       normal map is read in the box's frame, not turned to the surface. It wants a PBR material: an unlit one shows
+///       nothing of its color and blackens the surface.
+/// @note Everything opaque inside the box receives it, a character or a ViewModel too, but no blended surface; on an
+///       unlit surface it shows nothing.
+/// @note It follows a moving object only as its child, with a DynamicTag on it and on every entity between.
+struct Decal
+{
+    assets::AssetRef<assets::Material> material;
+    float opacity{ 1.0f };                  // 0 to 1, times the material's alpha
+    float angleFade = math::radians(60.0f); // Radians between the surface and the projection at which it has faded out
+    std::int32_t order{ 0 };                // Where decals overlap, a higher one covers a lower one
+};
+
 /// @brief The sky of a world: drawn behind the geometry and the source of its image-based lighting.
 ///        The lighting pass uses the first entity that has one.
 struct Sky

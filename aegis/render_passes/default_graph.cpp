@@ -72,6 +72,9 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
         graph.add<GeometryPass>(scene, desc.pipelines, Technique::GBuffer, view.index).addRenderSystem<StaticMeshRenderSystem>();
     }
 
+    // Over the whole G-buffer, before anything reads it
+    graph.add<DecalPass>(scene, desc.pipelines, view.index);
+
     std::optional<LightingPass::ShadowMaps> shadow;
     if (described.shadow)
     {
@@ -83,11 +86,10 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
     graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow, &desc.settings.ambientOcclusion);
     // Onto the lit "SceneColor", in one rendering: the sky behind everything, then the blended surfaces (the CPU-driven
-    // draw on both geometry paths), the point-light billboards and the sprites; none of them while a view mode shows a channel.
+    // draw on both geometry paths) and the sprites; none of them while a view mode shows a channel.
     auto& forward = graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow, &desc.settings.lighting);
     forward.addRenderSystem<SkyBoxRenderSystem>();
     forward.addRenderSystem<StaticMeshRenderSystem>(Technique::Forward);
-    forward.addRenderSystem<PointLightRenderSystem>();
     forward.addRenderSystem<SpriteRenderSystem>(view.index);
     graph.add<TemporalAaPass>(scene, desc.pipelines, desc.settings.temporalAa, view.index);
     graph.add<AutoExposurePass>(scene, desc.pipelines, view.index);

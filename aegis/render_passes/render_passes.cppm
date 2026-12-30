@@ -7,6 +7,7 @@ export import aegis.render_graph;
 export import aegis.render_passes.scene;
 export import :ambient_occlusion;
 export import :debug_lines;
+export import :decal_pass;
 export import :default_graph;
 export import :depth;
 export import :draw_order;

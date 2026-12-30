@@ -128,22 +128,10 @@ auto ModelUpload::uploadMaterial(std::size_t index) -> std::expected<void, Error
     const auto& data = m_prepared.model.materials[index];
     auto material = Material::create(m_desc.defaults.pbrTemplate);
     auto& instance = *material;
-    struct Override
-    {
-        const char* name;
-        MaterialValue value;
-    };
-    std::vector<Override> overrides{
-        { pbr::albedo, math::Float3{ data.baseColor } },
-        { pbr::alpha, data.baseColor.w },
-        { pbr::alphaCutoff, data.alphaCutoff },
-        { pbr::metallic, data.metallic },
-        { pbr::roughness, data.roughness },
-        { pbr::emissive, data.emissive },
-    };
+    auto overrides = modelMaterialNumbers(data);
     const auto addTexture = [&](const char* parameter, const std::optional<std::uint32_t>& image) {
         if (image && m_textures[*image])
-            overrides.push_back(Override{ parameter, m_textures[*image] });
+            overrides.emplace(parameter, m_textures[*image]);
     };
     addTexture(pbr::albedoMap, data.baseColorImage);
     addTexture(pbr::metalRoughnessMap, data.metalRoughnessImage);
@@ -151,11 +139,8 @@ auto ModelUpload::uploadMaterial(std::size_t index) -> std::expected<void, Error
     addTexture(pbr::ambientOcclusionMap, data.occlusionImage);
     addTexture(pbr::emissiveMap, data.emissiveImage);
 
-    for (auto& [name, value] : overrides)
-    {
-        if (auto set = instance.setParameter(name, std::move(value)); !set)
-            return std::unexpected{ set.error() };
-    }
+    if (auto set = instance.setOverrides(std::move(overrides)); !set)
+        return std::unexpected{ set.error() };
 
     const auto modes = modelMaterialModes(data);
     instance.setAlphaMode(modes.alphaMode);
@@ -220,6 +205,19 @@ auto modelMaterialModes(const ModelMaterial& material) noexcept -> ModelMaterial
     return {
         .alphaMode = material.alphaMode,
         .cullMode = material.doubleSided ? rhi::CullMode::None : rhi::CullMode::Back,
+    };
+}
+
+auto modelMaterialNumbers(const ModelMaterial& material) -> std::unordered_map<std::string, MaterialValue>
+{
+    return {
+        { pbr::albedo, math::Float3{ material.baseColor } },
+        { pbr::alpha, material.baseColor.w },
+        { pbr::alphaCutoff, material.alphaCutoff },
+        { pbr::metallic, material.metallic },
+        { pbr::roughness, material.roughness },
+        { pbr::emissive, material.emissive },
+        { pbr::emissiveStrength, material.emissiveStrength },
     };
 }
 
