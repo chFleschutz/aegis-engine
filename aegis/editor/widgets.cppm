@@ -8,8 +8,8 @@ import aegis.ui;
 import aegis.world;
 import :actions;
 
-// The widgets the panels and the bars share: the bars' buttons and tabular digits, hints, search fields, the icons of entities, components and assets, the Create menu,
-// the entity menu and the asset and entity drop targets.
+// The widgets the panels and the bars share: the bars' buttons and tabular digits, hints, search fields, the icons of entities, components and assets, the property grid
+// (property_grid.cpp), the Create menu, the entity menu, the anchor presets and the asset and entity drop targets.
 namespace aegis::editor
 {
 /// @brief Draws 'text' dimmed in the window's free space, centered line by line and wrapped inside a margin, for an empty panel. The

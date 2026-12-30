@@ -101,7 +101,8 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
 │                   delete and duplicate, instantiate)
-├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
+├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu,
+│                   and the property grid (property_grid.cpp)
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
 ├─ view_modes       the view-mode menu's names of the lighting view modes, and the lighting settings it sets
