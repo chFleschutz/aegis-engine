@@ -181,8 +181,10 @@ private:
         ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 
         const auto& file = document.file();
+        // Mask cuts out below the cutoff: without that parameter (the unlit template) it would do nothing
+        const auto unused = m_template->parameter(assets::pbr::alphaCutoff) ? std::nullopt : std::optional{ assets::AlphaMode::Mask };
         if (const auto alphaMode = drawModeRow("Alpha Mode", "How the material uses its alpha: ignored, cut out below the cutoff, or blended",
-                file.alphaMode, alphaModes, readOnly))
+                file.alphaMode, alphaModes, readOnly, unused))
             editModes(editor, frame, document, *alphaMode, file.cullMode);
         if (const auto cullMode = drawModeRow("Cull Mode", "Which faces are not drawn: None draws both sides (foliage, cloth)", file.cullMode,
                 cullModes, readOnly))
@@ -233,11 +235,12 @@ private:
         ImGui::EndTable();
     }
 
-    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first).
+    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first). The
+    // combo leaves out 'unused', unless the file has it.
     // @return The mode picked, if one was.
     template<typename Mode, std::size_t N>
     static auto drawModeRow(const char* label, const char* tooltip, Mode current, const std::array<std::pair<const char*, Mode>, N>& modes,
-        bool readOnly) -> std::optional<Mode>
+        bool readOnly, std::optional<Mode> unused = std::nullopt) -> std::optional<Mode>
     {
         const bool set = current != modes.front().second;
         const auto found = std::ranges::find(modes, current, &std::pair<const char*, Mode>::second);
@@ -260,6 +263,8 @@ private:
         {
             for (const auto& [name, mode] : modes)
             {
+                if (mode == unused && mode != current)
+                    continue;
                 if (ImGui::Selectable(name, mode == current) && mode != current)
                     picked = mode;
                 if (mode == current)

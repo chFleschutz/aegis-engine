@@ -499,7 +499,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
   in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
   label in the accent color and a reset button, which removes it from the file (as a texture slot set to None does).
-  Above them, an Alpha Mode and a Cull Mode row pick the material's variant ([#419]), as a `MaterialModeEdit`.
+  Above them, an Alpha Mode and a Cull Mode row pick the material's variant ([#419]), as a `MaterialModeEdit`;
+  Mask is offered only by a template with an alpha cutoff (PBR).
   `MaterialDocuments` (editor core) keeps every material file opened in the session with its edits; a `MaterialEdit`
   on the one undo history changes the document and the loaded material (`AssetLibrary::applyMaterialFile`), also while
   playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
