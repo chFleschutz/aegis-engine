@@ -12,7 +12,7 @@ import :migration;
 //       "type": "Material",
 //       "id": "5b0e17d2c94af3a1",
 //       "version": 1,
-//       "template": "70bd2ef0aa4b5f3c",
+//       "template": "d569ac68e5f612cb",
 //       "alphaMode": "mask",
 //       "cullMode": "none",
 //       "parameters": {
