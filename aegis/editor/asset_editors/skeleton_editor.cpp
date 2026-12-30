@@ -132,6 +132,14 @@ public:
             drawJoints(*loaded);
     }
 
+    // The name still being typed renames its socket: a middle click on the tab closes the window with the field active
+    void closing(EditorContext& editor, FrameContext& frame) override
+    {
+        const auto* document = editor.skeletons().find(m_part.id);
+        if (m_renaming && document && document->socket(*m_renaming))
+            rename(editor, frame, *document, std::string{ *m_renaming }, m_renameText);
+    }
+
 private:
     // The model file's name without its folder ("Fox.gltf")
     [[nodiscard]] auto fileName() const -> std::string_view

@@ -787,7 +787,10 @@ void Workspace::drawAssetEditors(FrameContext& frame)
             editor->draw(m_editor, frame);
         ImGui::End();
         if (!open)
+        {
+            editor->closing(m_editor, frame);
             closed.push_back(asset);
+        }
     }
     // Again: the windows that appear after it (the floating ones, as full viewport is left) took the focus
     if (focused)
