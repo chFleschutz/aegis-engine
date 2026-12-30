@@ -106,6 +106,7 @@ public:
         {
             document = &editor.skeletons().open(m_part.id, m_part.model, m_part.path, m_part.key, loaded->sockets);
             document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+            document->keepLoaded(m_ref);
         }
         if (loaded)
             markShown();
@@ -392,7 +393,7 @@ private:
     std::vector<std::pair<std::uint64_t, std::string>> m_skeletons; // The model's by ID and key, this one too unless it is gone
     std::size_t m_listedSize{ 0 };                                  // The database's size as they were read
     std::uint64_t m_listedVersion{ 0 };                             // EditorContext::assetsVersion as they were read
-    assets::AssetRef<assets::Skeleton> m_ref;                       // Holds it while the window is open
+    assets::AssetRef<assets::Skeleton> m_ref;                       // Its document holds it too, also without the window
     std::string m_selectedJoint;                                    // The joint picked in the tree, which Add puts a new socket on
     std::string m_jointFilter;
     std::string m_jointPickFilter;         // The joint combo's

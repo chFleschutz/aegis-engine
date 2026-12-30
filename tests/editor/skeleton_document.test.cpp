@@ -260,6 +260,19 @@ TEST_SUITE("editor::SkeletonDocuments")
         CHECK(documents.find(rig)->sockets().size() == 1);
         CHECK(documents.find(0x9999) == nullptr);
     }
+
+    TEST_CASE("a skeleton document holds its loaded skeleton while no window does")
+    {
+        using aegis::assets::Skeleton;
+        SkeletonDocuments documents;
+        std::weak_ptr<Skeleton> loaded;
+        {
+            const auto window = aegis::assets::AssetRef<Skeleton>::ready(aegis::assets::AssetId{ rig }, std::make_shared<Skeleton>());
+            loaded = window.shared();
+            documents.open(rig, fox, "models/fox/Fox.gltf", "Skeleton/#0", { hat() }).keepLoaded(window);
+        }
+        CHECK_FALSE(loaded.expired());
+    }
 }
 
 TEST_SUITE("editor::socket names")

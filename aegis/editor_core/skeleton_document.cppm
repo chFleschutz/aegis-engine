@@ -61,6 +61,11 @@ public:
     /// @brief Whether the sockets may be edited: not removed, with no read-only reason.
     [[nodiscard]] auto editable() const -> bool { return !m_removed && m_readOnlyReason.empty(); }
 
+    /// @brief Holds the loaded skeleton for as long as the document lives, also while no window or scene uses it: the
+    ///        asset library reloads only assets in use, so a sidecar changed on disk reaches the document (reload), and
+    ///        unsaved edits stay on the skeleton.
+    void keepLoaded(assets::AssetRef<assets::Skeleton> skeleton) { m_loaded = std::move(skeleton); }
+
     /// @brief Gives 'sidecar' (its model's, as read before a save) these sockets as its part's: a skeleton without any
     ///        has no entry in Sidecar::partSockets, so the written sidecar leaves it out.
     void writeTo(assets::Sidecar& sidecar) const;
@@ -73,6 +78,7 @@ private:
     std::vector<assets::Socket> m_sockets;
     std::vector<assets::Socket> m_saved;
     std::string m_readOnlyReason;
+    assets::AssetRef<assets::Skeleton> m_loaded;
     bool m_removed{ false };
 };
 
