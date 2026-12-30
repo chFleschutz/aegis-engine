@@ -31,10 +31,10 @@ compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-
   for a visual check. Build everything before committing ("Verify each commit" is unchanged).
   Modules make an interface (`.cppm`) edit recompile everything that imports it, directly or not,
   so keep function bodies in `.cpp` implementation units where the module style allows: a
-  `.cpp`-only edit takes 3–5 s (mostly relinking 7–15 executables), while an edit to a low-level
-  interface (`aegis.core`, `aegis.platform`, `aegis.rhi`, `aegis.math`) rebuilds about 60% of the
-  tree. After touching `aegis/rhi/common.cppm` (debug, 2026-10-22): `aegis-tests-rhi` 7.7 s (53
-  compiles), `aegis-engine` 27 s (134), `aegis-test` 26 s (141), everything 35 s (205).
+  `.cpp`-only edit takes 3–5 s (mostly relinking 7–15 executables), while an interface edit in
+  `aegis.core`, `aegis.math` or `aegis.assets.data` rebuilds most of the tree, and one in
+  `aegis.rhi` or `aegis.platform` a much smaller part. `tools/measure-rebuild.sh <file>` counts
+  what an edit to a file rebuilds.
 - Clone with `--recurse-submodules`. The sample project (the examples' scenes and the assets the
   device tests load) is the opt-in submodule at `games/examples/project`; without it configure skips
   the `Examples` game and the device tests that load samples. Before checking it out or changing it,
@@ -63,8 +63,11 @@ conventions: `shaders/modules/README.md`.
 **Assets and paths:** `aegis.paths` (`aegis/paths/`) is the one reader of the shader, content,
 project and cache folders; code names assets through `AssetLibrary` by path inside it
 (`assets.id("models/basic/cube.obj")`) and never adds another `-D` path. Loaded assets are shared, so
-code that changes one object's material copies it first (`assets.copyMaterial(ref)`). Before
-changing asset loading, read `docs/asset-system.md` ("Working with it today").
+code that changes one object's material copies it first (`assets.copyMaterial(ref)`). The folders a
+run keeps its save games and pipeline cache in are `AppDesc::saveFolder` and `pipelineCacheFolder`,
+which the launch functions fill (`useDevelopmentProject` for a run on the project,
+`aegis/engine/launch.cpp` for one on a pak); the `Engine` reads only those. Before changing asset
+loading, read `docs/asset-system.md` ("Working with it today").
 
 ### `import std`
 The engine uses `import std` instead of standard headers, on both standard libraries.
@@ -88,10 +91,10 @@ the **legacy** rest, which keeps older conventions until it is rewritten: `aegis
 `games/`. There, misuse is an `assert`.
 
 - *Errors:* `std::expected<T, Error>`, never thrown. Each module has one `Error`, `{ErrorCode code;
-  std::string message; std::optional<rhi::Error> rhi}` (rhi's own is `{code, debug location}`),
-  built with `makeError(code, msg)` / `makeError(lowerError, msg)` and printed only through the
-  module's `describe(const Error&)`. A layer adds context and copies the cause; it never
-  re-stringifies.
+  std::string message}` plus an optional copy of the lower module's error that caused it
+  (`std::optional<rhi::Error> rhi`; rhi's own is `{code, debug location}`), built with
+  `makeError(code, msg)` / `makeError(lowerError, msg)` and printed only through the module's
+  `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies.
 - *Modules:* one module per folder, a `.cppm` interface and `.cpp` implementation units, split into
   partitions (`import :partition;`); importers write one import, never a dotted submodule.
 - *Everywhere:* lowercase `snake_case` namespaces (`aegis::rhi`) and module names (`aegis.rhi`),
@@ -120,16 +123,19 @@ which means `a * b` (in Slang `*` is per element). glm is only the oracle of `ae
 `aegis-bench-math`; no other target includes or links it (`tools/check-confined-uses.sh` checks it
 in CI).
 
-**Known deviations (current state):** `platform::Window` asserts instead of returning an error, and
-`world` and `scripting` assert on misuse that could be recoverable; components, `Profiler` and
-`Engine` sit directly in `aegis`; `engine/` holds several modules (`aegis.engine`, `aegis.game`,
-`aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of partitions, and
-`loadProjectFile` (`aegis.project_file`) still returns a `std::string` error; `editor/` holds
-`aegis.editor.launch` (the editor flavor's launcher call) beside `aegis.editor`; `Window::glfwWindow()`
-returns a raw `GLFWwindow*` for the ImGui backend.
+**Known deviations (current state):** `world` and `scripting` assert on misuse that could be
+recoverable; components, `Profiler` and everything in `engine/`, `asset_library/` and
+`render_bridge/` sit directly in `aegis`; `engine/` holds several modules (`aegis.engine`,
+`aegis.game`, `aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of
+partitions, and `editor/` holds `aegis.editor.launch` (the editor flavor's launcher call) beside
+`aegis.editor`; `EngineError` has no `rhi::Error` field, its message holds `rhi::describe` of the
+cause; these return a `std::string` error: `aegis.paths`, `loadProjectFile` (`aegis.project_file`,
+#1235), `scripting::Spawner` and `SaveGames`, `render_graph::sortPasses` and the asset library's
+`EnvironmentBaker`; `Window::glfwWindow()` returns a raw `GLFWwindow*`, for the ImGui backend and
+`rhi::Context::Desc::window`.
 
 **Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match`, the
-profiler and the job system; any module may import it.
+profiler, the job system and whole-file reads and writes; any module may import it.
 - *Logging:* `aegis::log::{info,warn,error,fatal}` take a `std::format_string` and work with no
   setup; `log::setSink` redirects them (tests capture output with it). Library code logs only
   degraded behaviour that carries on; errors are returned and only the top level logs them.
@@ -137,11 +143,17 @@ profiler and the job system; any module may import it.
 - *Flag enums:* opt in with `AEGIS_FLAGS(Enum)` (`#include "aegis/core/flags.h"`) directly after the
   enum, inside its namespace, so ADL finds the operators with no using-directive; an enum without
   it has no `|`. `core::hasFlag` tests bits.
+- *Files:* read a whole file with `core::readFile` or `readText` and replace one with
+  `core::writeFileAtomically` (a temporary file, renamed over it). They return the cause as text,
+  which the module wraps in its own `Error` (`makeError(code, cause)`).
 
 **Threads:** only the main thread calls `rhi::Device`, writes asset slots and records into the
 profiler. Worker threads (`core::JobSystem`'s jobs; the `Engine` owns one and passes it explicitly)
 produce CPU data, which the main thread uploads and publishes at the safe point
 ([`docs/adr/0014-main-thread-owns-the-device.md`](docs/adr/0014-main-thread-owns-the-device.md)).
+The one exception is inside rhi: `Device::startPipeline` creates a graphics pipeline on a job, which
+the main thread starts and takes
+([`docs/adr/0020-pipelines-compile-on-jobs.md`](docs/adr/0020-pipelines-compile-on-jobs.md)).
 
 **Link visibility:** link a library `PUBLIC` when its `.cppm` module interfaces import it (or export
 its names, like EnTT from `aegis-world`), `PRIVATE` when only `.cpp` implementation units use it.
@@ -234,8 +246,8 @@ session works in its own app worktree.
 ## Unit tests
 doctest covers **pure, GPU-independent logic** (no live `rhi::Device`), one executable per module,
 `aegis-tests-<module>`. Before adding tests or extracting logic to test, read `tests/README.md`:
-layout, naming, and the traps of test-visible signatures (no `vk::` types, `export import` from the
-umbrella, partition cycles).
+layout, naming, the shared `test_support` helpers (log capture, temp folder), and the traps of
+test-visible signatures (no `vk::` types, `export import` from the umbrella, partition cycles).
 
     ctest --preset windows-clang-debug -LE device         # skips the device checks (no GPU needed)
     ctest --preset windows-clang-debug -L rhi             # one module, by label
