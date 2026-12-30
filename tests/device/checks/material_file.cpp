@@ -19,6 +19,8 @@ import aegis.serialize;
 // third engine loads that file and applies a copy with a third colour before it renders, which the frame must show.
 // The changed file is also masked and double-sided ("alphaMode", "cullMode"): the third engine checks that its loaded
 // material has that variant, and that the applied copy, which names neither, gives it the default variant again.
+// A fourth engine renders the file as one of the unlit template with an additive alpha mode, a pure glow: over the black
+// sky the cube shows its colour as it is.
 namespace aegis::test
 {
 namespace
@@ -53,6 +55,21 @@ auto materialText(const std::array<int, 3>& emissive, bool masked = false) -> st
 )",
         assets::engine::pbrTemplate, masked ? "\n  \"alphaMode\": \"mask\",\n  \"cullMode\": \"none\"," : "", emissive[0], emissive[1],
         emissive[2]);
+}
+
+// The file as an unlit, additive one whose colour is 'color'.
+auto glowText(const std::array<int, 3>& color) -> std::string
+{
+    return std::format(R"({{
+  "type": "Material",
+  "id": "4d8e1f0a7b3c9265",
+  "version": 1,
+  "template": "{}",
+  "alphaMode": "additive",
+  "parameters": {{ "color": [{}, {}, {}] }}
+}}
+)",
+        assets::engine::unlitTemplate, color[0], color[1], color[2]);
 }
 
 auto sceneText() -> std::string
@@ -152,7 +169,7 @@ struct Counts
     std::size_t magenta{ 0 };
 };
 
-// What a run does to the loaded scene's assets before it renders; nothing for the first two.
+// What a run does to the loaded scene's assets before it renders; nothing for the first two and the last.
 using Prepare = std::function<std::expected<void, std::string>(AssetLibrary& assets)>;
 
 // Renders the scene file of 'project' headless with a fresh engine (and so a fresh asset library) and counts the
@@ -246,12 +263,17 @@ auto runMaterialFile(const Options& options) -> int
     // A pixel count, not a reference image: software rendering differs in the last bits, and the cube covers about
     // 40000 pixels of the 800x600 frame.
     constexpr std::size_t minimum{ 10000 };
-    std::array<Counts, 3> counts{};
+    std::array<Counts, 4> counts{};
     for (std::size_t run = 0; run < counts.size(); ++run)
     {
         if (run == 1)
         {
             if (auto written = writeText(content / materialFile, materialText(yellow, true)); !written)
+                return fail(written.error());
+        }
+        if (run == 3)
+        {
+            if (auto written = writeText(content / materialFile, glowText(cyan)); !written)
                 return fail(written.error());
         }
         auto rendered = render(options, project.path, frameFile, run == 2 ? Prepare{ applyMagenta } : Prepare{});
@@ -273,8 +295,10 @@ auto runMaterialFile(const Options& options) -> int
         return fail(std::format("the changed file's cube shows {} yellow and {} cyan pixels, expected at least {} and none", counts[1].yellow, counts[1].cyan, minimum));
     if (counts[2].magenta < minimum || counts[2].yellow != 0)
         return fail(std::format("the applied copy's cube shows {} magenta and {} yellow pixels, expected at least {} and none", counts[2].magenta, counts[2].yellow, minimum));
-    std::println("Material file verified: the cube showed the file's emissive colour ({} pixels), the changed file's ({} pixels) and the applied copy's ({} pixels)",
-        counts[0].cyan, counts[1].yellow, counts[2].magenta);
+    if (counts[3].cyan < minimum || counts[3].yellow != 0)
+        return fail(std::format("the unlit file's cube shows {} cyan and {} yellow pixels, expected at least {} and none", counts[3].cyan, counts[3].yellow, minimum));
+    std::println("Material file verified: the cube showed the file's emissive colour ({} pixels), the changed file's ({} pixels), the applied copy's ({} pixels) and the unlit file's ({} pixels)",
+        counts[0].cyan, counts[1].yellow, counts[2].magenta, counts[3].cyan);
     return exitSuccess;
 }
 }

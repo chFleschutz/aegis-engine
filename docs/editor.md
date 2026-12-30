@@ -487,7 +487,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset;
   `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
 - **Material editor** ([#141]): the asset editor of a material file (`.material`): a row per parameter of
-  its template in block order, showing the file's value or the template's default. A number drags only inside its
+  its template (PBR or unlit) in block order, showing the file's value or the template's default. A number drags only inside its
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
   in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
   label in the accent color and a reset button, which removes it from the file (as a texture slot set to None does).
