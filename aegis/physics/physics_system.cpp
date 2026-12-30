@@ -1061,6 +1061,7 @@ struct PhysicsSystem::Impl
     std::unordered_map<entt::entity, Character> characters;
     std::unordered_set<entt::entity> pending; // Entities whose Collider, RigidBody or CharacterController came or went since the last step
     std::unordered_set<entt::entity> waiting; // Entities whose collider's collision mesh is pending: each step tries again
+    std::unordered_set<entt::entity> lost;    // Entities whose body went with their Collider since the last step: one the next step makes replaces it
     // What scripts asked of the entities in those two, in call order, for the body or character the next step makes
     std::unordered_map<entt::entity, std::vector<MotionRequest>> requests;
     std::vector<entt::entity> saved;    // Entities whose state fields onSnapshot set: the next step clears them again
@@ -1119,12 +1120,12 @@ struct PhysicsSystem::Impl
         return bounds;
     }
 
-    // Removes the entity's body (not its character) and wakes the bodies around it.
-    void removeBody(entt::entity entity)
+    // Removes the entity's body (not its character) and wakes the bodies around it; false when it has none.
+    auto removeBody(entt::entity entity) -> bool
     {
         const auto found = bodies.find(entity);
         if (found == bodies.end())
-            return;
+            return false;
         const auto bounds = restingBounds(found->second.id);
         auto& bodyInterface = physics.GetBodyInterface();
         bodyInterface.RemoveBody(found->second.id);
@@ -1133,6 +1134,7 @@ struct PhysicsSystem::Impl
         if (bounds)
             wakeBodiesIn(*bounds);
         endContacts(keyOf(entity));
+        return true;
     }
 
     // Removes the entity's character, and with it its inner body.
@@ -1289,6 +1291,7 @@ struct PhysicsSystem::Impl
         characters.clear();
         pending.clear();
         waiting.clear();
+        lost.clear();
         requests.clear();
         saved.clear();
         restored.clear();
@@ -1309,7 +1312,7 @@ struct PhysicsSystem::Impl
                 log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
             return;
         }
-        removeBody(entity.id());
+        const bool replaces = removeBody(entity.id()) || lost.contains(entity.id());
         removeCharacter(entity.id());
         if (registry.has<CharacterController>(entity))
         {
@@ -1392,6 +1395,9 @@ struct PhysicsSystem::Impl
         }
         const auto id = created->GetID();
         bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        // Not in the settings: Jolt asserts there on one above its maximum, and limits it here
+        if (motionType == MotionType::Dynamic && !fromSave && !replaces)
+            bodyInterface.SetLinearVelocity(id, toJolt(rigidBody->initialVelocity));
         if (saved && !saved->state.empty())
             restoring.emplace_back(entity.id(), std::move(saved->state));
         if (rigidBody)
@@ -1774,6 +1780,7 @@ struct PhysicsSystem::Impl
                 removeBody(entity);
         }
         createBodies(registry, valid);
+        lost.clear();
 
         const auto asked = std::exchange(requests, {});
         for (const auto entity : valid)
@@ -2181,7 +2188,8 @@ void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 
 void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 {
-    m_impl->removeBody(entity);
+    if (m_impl->removeBody(entity))
+        m_impl->lost.insert(entity);
     m_impl->waiting.erase(entity);
     if (!m_impl->registry->has<CharacterController>(world::Entity{ entity })) // On a character it did nothing
         m_impl->requests.erase(entity);

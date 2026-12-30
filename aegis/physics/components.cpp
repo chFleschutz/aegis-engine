@@ -115,7 +115,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("restitution", &RigidBody::restitution, { .min = 0.0, .max = 1.0, .step = 0.05, .tooltip = "Bounciness: 1 keeps all the speed along the contact" })
         .field("linearDamping", &RigidBody::linearDamping, { .min = 0.0, .step = 0.01 })
         .field("angularDamping", &RigidBody::angularDamping, { .min = 0.0, .step = 0.01 })
-        .field("gravityFactor", &RigidBody::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" });
+        .field("gravityFactor", &RigidBody::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })
+        .field("initialVelocity", &RigidBody::initialVelocity, { .step = 0.1, .unit = "m/s", .tooltip = "What it starts with, in world space. Only a dynamic body uses it" });
     savedMotionField(*body, "velocity", &SavedBodyMotion::velocity, { .unit = "m/s" });
     savedMotionField(*body, "angularSpeed", &SavedBodyMotion::angularVelocity, { .unit = "rad/s" });
     savedMotionField(*body, "stepLocation", &SavedBodyMotion::location, { .unit = "m" });

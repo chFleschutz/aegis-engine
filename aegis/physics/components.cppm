@@ -55,6 +55,13 @@ struct RigidBody
     float angularDamping{ 0.05f };
     /// @brief 0 floats, 1 falls with the world's gravity
     float gravityFactor{ 1.0f };
+    /// @brief In m/s, in world space: what a dynamic body moves with from its first step. Read when the body is made, for
+    ///        an entity that had none: one restored from a save game goes on with its saved motion, and one that replaces
+    ///        another (its Collider or RigidBody changed between two fixed steps) starts at rest. An entity that was
+    ///        without a body for a fixed step starts with it again.
+    /// @note A velocity a script sets before the body is made (physics::setLinearVelocity) replaces it. Setting it on a
+    ///       playing body does nothing.
+    math::Float3 initialVelocity{ 0.0f };
 
     /// @brief Not for scripts, which set a velocity with physics::setLinearVelocity: the PhysicsSystem writes it when a
     ///        save game captures the world (PhysicsSystem::onSnapshot), and the body a restored world makes starts from it

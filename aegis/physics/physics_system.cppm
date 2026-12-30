@@ -24,7 +24,8 @@ export namespace aegis::physics
 ///   scales the shape), and dynamic and kinematic ones a DynamicTag; each entity with a CharacterController becomes a
 ///   character at its global location, with a DynamicTag; it makes them in the order of their entities' StableIds. A
 ///   body or character with a saved motion (RigidBody::saved, CharacterController::saved: restored from a save game, see
-///   onSnapshot) starts instead at its saved pose with its saved velocity, which uses the saved motion up. One with a
+///   onSnapshot) starts instead at its saved pose with its saved velocity, which uses the saved motion up. Another
+///   dynamic body starts with its RigidBody's initialVelocity, or at rest when it replaces one. One with a
 ///   saved physics state (Collider::physicsState, CharacterController::physicsState) takes its saved Jolt body ID, made
 ///   before the others so none takes it, and gets Jolt's saved state back once all are made: its motion, its sleep and
 ///   the contacts the solver warm-starts from, so the restored world steps exactly as the saved one would have. A
