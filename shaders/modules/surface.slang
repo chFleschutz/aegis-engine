@@ -1,6 +1,7 @@
 module surface;
 
 import modules.common;
+import modules.constants;
 
 // The interface between a technique and a surface shader (the material template's shader code, in shaders/surfaces/).
 // A technique file imports one surface module through SURFACE_MODULE, which the build defines per
@@ -114,7 +115,8 @@ public func worldNormal(SurfaceInput input, SurfaceOutput surface) -> float3
 }
 
 /// The G-buffer texels of a surface point that surface shader S evaluated: its normal in world space (worldNormal),
-/// S's shading model in ARM w, and how far it moved on screen since the last frame ('motion', common::motionVector).
+/// S's shading model in ARM w, its emissive clamped to 0 and the largest half float, the most the target holds (bloom
+/// would spread an infinity), and how far it moved on screen since the last frame ('motion', common::motionVector).
 public func toGBuffer<S : ISurface>(SurfaceInput input, SurfaceOutput surface, float2 motion) -> common::GBuffer
 {
     let N = worldNormal(input, surface);
@@ -123,7 +125,7 @@ public func toGBuffer<S : ISurface>(SurfaceInput input, SurfaceOutput surface, f
     output.normal = float4(N, 0.0);
     output.albedo = float4(surface.albedo, 1.0);
     output.arm = float4(surface.ambientOcclusion, surface.roughness, surface.metallic, float(uint(S.shadingModel())));
-    output.emissive = float4(surface.emissive, 1.0);
+    output.emissive = float4(clamp(surface.emissive, 0.0, constants::MAX_HALF_FLOAT), 1.0);
     output.motion = motion;
     return output;
 }

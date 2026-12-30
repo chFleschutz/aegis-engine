@@ -426,6 +426,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # An opaque cube whose emissive is far brighter than white and blooms (#1093), on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-emissive
+        ARGS --headless --scene --emissive --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-emissive
+        ARGS --headless --gpu-driven --scene --emissive --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -716,6 +727,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-decals-gpu-driven
         REFERENCE scene-decals-gpu-driven.png
         ARGS --headless --gpu-driven --scene --decals --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # An orange cube over the visor, whose glow spreads past its edges.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-emissive
+        REFERENCE scene-emissive.png
+        ARGS --headless --scene --emissive --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-emissive-gpu-driven
+        REFERENCE scene-emissive-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --emissive --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.

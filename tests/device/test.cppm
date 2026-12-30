@@ -68,6 +68,8 @@ struct Options
                                      // through it, which must show whole (see SceneShell::addViewModel)
     bool decals{ false };            // With --scene: a cube left of the helmet with two decals, one over its edge and a turned
                                      // one whose box the camera is in (see SceneShell::addDecals)
+    bool emissive{ false };          // With --scene: a cube in front of the helmet whose emissive is far brighter than white, so
+                                     // that it blooms (see SceneShell::addEmissiveCube)
     bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
                                      // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG

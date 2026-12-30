@@ -10,6 +10,7 @@ import modules.surface;
 public struct UnlitParams
 {
     public float3 color;
+    public float intensity; // Times the color and its map: above 1, brighter than white
     public bindless::TextureDescriptor colorMap;
 }
 
@@ -29,7 +30,7 @@ public struct UnlitSurface : ISurface
         output.ambientOcclusion = 0.0;
         output.roughness = 0.0;
         output.metallic = 0.0;
-        output.emissive = color.rgb * material->color;
+        output.emissive = color.rgb * material->color * material->intensity;
         output.alpha = color.a; // Only a blending alpha mode uses it
         output.alphaCutoff = 0.0; // Never discards, masked or not
         return output;

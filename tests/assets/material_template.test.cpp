@@ -228,6 +228,25 @@ TEST_SUITE("engine material templates")
         CHECK(names == std::vector<std::string>{ std::from_range, pbr::parameterNames });
     }
 
+    TEST_CASE("the strength of a surface's own light follows its color and is 1 by default")
+    {
+        const auto check = [](const char* file, std::string_view color, std::string_view strength) {
+            CAPTURE(file);
+            const auto parsed = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / file));
+            REQUIRE(parsed.has_value());
+            const auto& parameters = parsed->desc.parameters;
+            const auto found = std::ranges::find(parameters, strength, &TemplateParameter::name);
+            REQUIRE(found != parameters.end());
+            REQUIRE(found != parameters.begin());
+            CHECK(std::prev(found)->name == color);
+            const auto* value = std::get_if<float>(&found->defaultValue);
+            REQUIRE(value != nullptr);
+            CHECK(*value == 1.0f);
+        };
+        check("pbr.template", pbr::emissive, pbr::emissiveStrength);
+        check("unlit.template", "color", "intensity");
+    }
+
     TEST_CASE("the PBR template limits its unit-range numbers to 0 and 1")
     {
         auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / "pbr.template"));

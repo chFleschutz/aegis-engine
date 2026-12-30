@@ -256,7 +256,7 @@ const PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
-// --billboards, --particles, --decals: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
+// --billboards, --particles, --decals, --emissive: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
 const PostProcess spriteSettings{
     .exposure = 0.3f,
     .bloomIntensity = 2.0f,
@@ -501,6 +501,11 @@ public:
             if (auto verified = verifyDecals(frame.frameGraph); !verified)
                 m_result.errors.push_back(std::format("Decal check failed: {}", verified.error()));
         }
+        if (m_options.emissive && m_frame == 1)
+        {
+            if (auto added = addEmissiveCube(frame); !added)
+                m_result.errors.push_back(std::format("Adding the emissive cube failed: {}", added.error()));
+        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -695,7 +700,7 @@ private:
             if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
                 registry.add<PostProcess>(camera, spriteSettings);
         }
-        if (m_options.decals)
+        if (m_options.decals || m_options.emissive)
         {
             if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
                 registry.add<PostProcess>(camera, spriteSettings);
@@ -1336,6 +1341,41 @@ private:
             }
         }
         return std::unexpected{ "no pass draws decals" };
+    }
+
+    // --emissive, in the second frame: an opaque cube over the helmet's dark visor whose emissive is 8 times its color, so
+    // it reaches the bloom only through a G-buffer that holds more than 1: at a strength of 1 it stays at spriteSettings'
+    // threshold. Its front face is where --billboards has its orange square (verifyGlow).
+    auto addEmissiveCube(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        const auto material = frame.assets.createMaterial();
+        if (!material)
+            return std::unexpected{ describe(material.error()) };
+        const std::array<std::pair<std::string_view, assets::MaterialValue>, 3> parameters{ {
+            { assets::pbr::albedo, math::Float3{ 0.0f } },
+            { assets::pbr::emissive, math::Float3{ 1.0f, 0.1f, 0.01f } },
+            { assets::pbr::emissiveStrength, 8.0f },
+        } };
+        for (const auto& [name, value] : parameters)
+        {
+            if (auto set = (*material)->setParameter(std::string{ name }, value); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+        }
+
+        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        if (!cube)
+            return std::unexpected{ describe(cube.error()) };
+        auto& registry = frame.world.registry();
+        auto& transform = registry.get<Transform>(*cube);
+        transform.location = { 0.0f, -1.3f, 0.22f };
+        transform.scale = math::Float3{ 0.2f };
+        for (const auto entity : subtree(registry, *cube))
+        {
+            if (registry.has<MeshRenderer>(entity))
+                registry.get<MeshRenderer>(entity).material = *material;
+            registry.markStaticDirty(entity);
+        }
+        return {};
     }
 
     // --view-model, in the last frame: the cube's instance is a dynamic one, drawn nearer to the camera than the wall.
@@ -2538,10 +2578,11 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
     return {};
 }
 
-// --billboards: the bloom around the orange square is a glow, not a flat veil: over the dark visor above the square,
-// red is much brighter right at its edge than a few percent of the frame's height further up. Measured on the dev GPU:
-// about 65 apart, and 9 while bloom kept only its smallest mip.
-auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
+// --billboards, --emissive: the bloom around 'what', the orange square or the front of the emissive cube, is a glow, not a
+// flat veil: over the dark visor above it, red is much brighter right at its edge than a few percent of the frame's height
+// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip; 43 for
+// the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive" target of 8 bits.
+auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>
 {
     // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
     // seen with a vertical field of view of 60 degrees, and half the width of the strip above it.
@@ -2571,8 +2612,8 @@ auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std:
     const float further = meanRed(0.027f, 0.042f);
     constexpr float minimumFalloff{ 30.0f };
     if (atEdge - further < minimumFalloff)
-        return std::unexpected{ std::format("the orange square's glow doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", atEdge, further) };
-    std::println("Glow verified: red falls from {:.0f} at the orange square's edge to {:.0f} further up", atEdge, further);
+        return std::unexpected{ std::format("the glow of the {} doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", what, atEdge, further) };
+    std::println("Glow verified: red falls from {:.0f} at the edge of the {} to {:.0f} further up", atEdge, what, further);
     return {};
 }
 
@@ -2610,12 +2651,12 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
             return backFaces;
     }
 
-    // These show the billboards from elsewhere, hide them, or have other post-processing than spriteSettings.
+    // These show the glow from elsewhere, hide it, or have other post-processing than spriteSettings.
     const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.doubleSided || options.viewModel ||
                             options.viewMode || options.postProcess || options.autoExposure;
-    if (options.billboards && !glowHidden)
+    if ((options.billboards || options.emissive) && !glowHidden)
     {
-        if (auto glow = verifyGlow(pixels, extent); !glow)
+        if (auto glow = verifyGlow(pixels, extent, options.emissive ? "emissive cube" : "orange square"); !glow)
             return glow;
     }
 
