@@ -5,6 +5,7 @@
   "surface": "unlit",
   "parameters": [
     { "name": "color", "type": "vec3", "default": [1, 1, 1] },
+    { "name": "intensity", "type": "float", "default": 1 },
     { "name": "colorMap", "type": "texture", "default": "white" }
   ]
 }
