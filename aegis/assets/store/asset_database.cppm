@@ -120,7 +120,7 @@ public:
     };
 
     /// @brief Extensions of native files, which carry their ID in a `{type, id, version}` header. A `.template`
-    ///        names a material template (for now only the engine content's PBR template, built in code), a `.ui` a UI
+    ///        names a material template (for now only the engine content's PBR and unlit templates), a `.ui` a UI
     ///        document and a `.theme` a UI theme.
     static constexpr std::array nativeExtensions{
         std::string_view{ ".scene" },

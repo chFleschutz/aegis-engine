@@ -23,6 +23,7 @@ using aegis::editor::MaterialDocuments;
 using aegis::editor::MaterialEdit;
 using aegis::editor::MaterialModeEdit;
 using aegis::editor::MaterialParameterInfo;
+using aegis::editor::MaterialReload;
 using aegis::editor::UndoStack;
 using aegis::reflect::FieldKind;
 using aegis::reflect::FieldWidget;
@@ -104,6 +105,23 @@ TEST_SUITE("editor::MaterialDocument")
         CHECK(floatOf(document, "roughness") == 0.25);
     }
 
+    TEST_CASE("reads a file changed on disk again and keeps unsaved edits of the same template")
+    {
+        MaterialDocument document{ brick, "brick.material", brickFile() };
+        auto onDisk = brickFile();
+        onDisk.alphaMode = AlphaMode::Mask;
+        CHECK(document.reload(onDisk) == MaterialReload::Read);
+        CHECK(document.file().alphaMode == AlphaMode::Mask);
+        CHECK_FALSE(document.dirty());
+
+        document.setParameter("roughness", number(0.25));
+        onDisk.alphaMode = AlphaMode::Blend;
+        CHECK(document.reload(onDisk) == MaterialReload::EditsKept);
+        CHECK(floatOf(document, "roughness") == 0.25);
+        CHECK(document.file().alphaMode == AlphaMode::Mask);
+        CHECK(document.dirty());
+    }
+
     TEST_CASE("compares numbers by value")
     {
         MaterialDocument document{ brick, "brick.material", brickFile() };
@@ -170,6 +188,20 @@ TEST_SUITE("editor::MaterialDocument modes")
 
 TEST_SUITE("editor::MaterialDocuments")
 {
+    TEST_CASE("a material document holds its loaded material while no scene does")
+    {
+        using aegis::assets::Material;
+        MaterialDocuments documents;
+        std::weak_ptr<Material> loaded;
+        {
+            const auto scene = aegis::assets::AssetRef<Material>::ready(aegis::assets::AssetId{ brick },
+                Material::create(std::make_shared<const aegis::assets::MaterialTemplate>()));
+            loaded = scene.shared();
+            documents.open(brick, "brick.material", brickFile()).keepLoaded(scene);
+        }
+        CHECK_FALSE(loaded.expired());
+    }
+
     TEST_CASE("keeps a file's edits when it is opened again")
     {
         MaterialDocuments documents;
@@ -310,6 +342,98 @@ TEST_SUITE("editor::editMaterial")
         CHECK_FALSE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
         CHECK(floatOf(*documents.find(brick), "roughness") == 0.5);
         CHECK_FALSE(history.canUndo());
+    }
+
+    TEST_CASE("undo and redo step over an edit while the file names another template")
+    {
+        World world;
+        aegis::reflect::TypeRegistry types;
+        MaterialDocuments documents;
+        auto& document = documents.open(brick, "brick.material", brickFile());
+        int applied = 0;
+        const EditWorld edits{
+            .types = types,
+            .registry = world.registry(),
+            .materials = &documents,
+            .applyMaterial = [&applied](const MaterialDocument&) -> std::expected<void, aegis::editor::Error> { ++applied; return {}; },
+        };
+        UndoStack history;
+        REQUIRE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
+        REQUIRE(editMaterialModes(edits, history, brick, AlphaMode::Mask, CullMode::None).has_value());
+        REQUIRE(applied == 2);
+
+        auto other = brickFile();
+        other.templateId = templateId + 1;
+        other.parameters.items.clear();
+        other.alphaMode = AlphaMode::Additive;
+        document.reload(other);
+        for (int i = 0; i < 2; ++i)
+            CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK_FALSE(document.dirty());
+        for (int i = 0; i < 2; ++i)
+            CHECK(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK_FALSE(document.dirty());
+        CHECK(applied == 2);
+
+        // Back on its template, the edits apply again
+        document.reload(brickFile());
+        for (int i = 0; i < 2; ++i)
+            REQUIRE(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        for (int i = 0; i < 2; ++i)
+            REQUIRE(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(floatOf(document, "roughness") == 0.3);
+        CHECK(document.file().alphaMode == AlphaMode::Mask);
+    }
+
+    TEST_CASE("unsaved edits give way to a file that names another template, which edits, undo and Save then work on")
+    {
+        World world;
+        aegis::reflect::TypeRegistry types;
+        MaterialDocuments documents;
+        auto& document = documents.open(brick, "brick.material", brickFile());
+        // As the asset library: the loaded material has the template of the file on disk and takes no other
+        std::uint64_t loadedTemplate = templateId;
+        const EditWorld edits{
+            .types = types,
+            .registry = world.registry(),
+            .materials = &documents,
+            .applyMaterial = [&loadedTemplate](const MaterialDocument& edited) -> std::expected<void, aegis::editor::Error> {
+                if (edited.file().templateId != loadedTemplate)
+                    return aegis::editor::makeAssetError("its template cannot change", "refused");
+                return {};
+            },
+        };
+        UndoStack history;
+        REQUIRE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
+        REQUIRE(editMaterialModes(edits, history, brick, AlphaMode::Mask, CullMode::None).has_value());
+        REQUIRE(document.dirty());
+
+        auto other = brickFile();
+        other.templateId = templateId + 1;
+        other.parameters.items.clear();
+        other.alphaMode = AlphaMode::Additive;
+        loadedTemplate = other.templateId;
+        CHECK(document.reload(other) == MaterialReload::EditsDropped);
+
+        // Nothing is left for Save to write over the change, nor for Don't Save to revert to
+        CHECK(document.file().templateId == other.templateId);
+        CHECK_FALSE(document.parameter("roughness"));
+        CHECK(document.file().alphaMode == AlphaMode::Additive);
+        CHECK(documents.unsaved().empty());
+        CHECK(documents.revert().empty());
+
+        REQUIRE(editMaterial(edits, history, brick, "intensity", number(8.0)).has_value());
+        CHECK(floatOf(document, "intensity") == 8.0);
+        const auto written = aegis::serialize::parseMaterial(aegis::serialize::writeMaterial(document.file()).value());
+        REQUIRE(written.has_value());
+        CHECK(written->templateId == other.templateId);
+
+        // Undo takes back the new edit, then steps over the two made for the template before
+        for (int i = 0; i < 3; ++i)
+            CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK_FALSE(history.canUndo());
+        CHECK_FALSE(document.dirty());
+        CHECK(document.file().alphaMode == AlphaMode::Additive);
     }
 
     TEST_CASE("refuses a material that is not open")
