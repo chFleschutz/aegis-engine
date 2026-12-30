@@ -254,8 +254,9 @@ auto runMemory(const Options& options) -> int;
 // checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
 // next to it. Creates no device. Returns the exit code.
 auto compareImage(const Options& options) -> int;
-// checks/material_file.cpp: --material-file, a scene that names a material file rendered three times by fresh engines: the
-// file, the file changed, and an edited copy applied to the loaded material. Needs no sample project. Returns the exit code.
+// checks/material_file.cpp: --material-file, a scene that names a material file rendered four times by fresh engines: the
+// file, the file changed, an edited copy applied to the loaded material, and an unlit, additive file. Needs no sample
+// project. Returns the exit code.
 auto runMaterialFile(const Options& options) -> int;
 // checks/hot_reload.cpp: --hot-reload, a texture of a temporary project rewritten, deleted and written back while one engine
 // renders it, each change rescanned and reloaded (AssetLibrary::reload). Needs no sample project. Returns the exit code.

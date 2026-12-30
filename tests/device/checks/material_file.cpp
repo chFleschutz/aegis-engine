@@ -29,7 +29,8 @@ namespace
 constexpr std::string_view materialFile{ "materials/emissive.material" };
 constexpr std::string_view sceneFile{ "scenes/material_file.scene" };
 
-// The emissive colours of the three runs: one channel off in each, so a pixel shows which one was rendered.
+// The colours of the runs, emissive in the first three and unlit in the fourth (cyan again): one channel off in each, so a pixel
+// shows which one was rendered.
 constexpr std::array<int, 3> cyan{ 0, 1, 1 };
 constexpr std::array<int, 3> yellow{ 1, 1, 0 };
 constexpr std::array<int, 3> magenta{ 1, 0, 1 };

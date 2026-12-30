@@ -341,7 +341,7 @@ JSON (see "Formats and libraries") with a common header:
   "type": "Material",
   "id": "5b0e17d2c94af3a1",
   "version": 1,
-  "template": "2e7a90c4d15b8f63",
+  "template": "d569ac68e5f612cb",
   "alphaMode": "mask",
   "cullMode": "none",
   "parameters": { "roughness": 0.4, "albedoMap": "08e3f5b6a1c47d29" }
