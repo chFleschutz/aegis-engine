@@ -12,9 +12,8 @@ namespace aegis::test
 {
 namespace
 {
-// Frames from a press to what it spawned: the press is applied before an update, whose end asks for the spawns, and the
-// next update makes them
-constexpr std::uint32_t spawnFrames{ 2 };
+// Frames from a press to what it spawned: the press is applied before an update, whose scripts spawn at once
+constexpr std::uint32_t spawnFrames{ 1 };
 // The frame rate of the run, a divisor of the world's 60 fixed steps per second: each frame runs two
 constexpr int shotsRate{ 30 };
 // The frames Fire is pressed in. The first ten shots follow each other: the moving target, which starts in the line of fire
@@ -24,7 +23,7 @@ constexpr std::array firstShots{ 3u, 9u, 15u, 21u, 27u, 33u, 39u, 45u, 51u, 57u 
 constexpr std::uint32_t recoveredFrame{ 320 };
 // The others are for the picture: three as the target passes the line of fire on its way out and back, so their marks lie
 // side by side on it, and one at the wall while it is farthest to the left.
-constexpr std::array pictureShots{ 363u, 420u, 423u, 449u };
+constexpr std::array pictureShots{ 363u, 420u, 423u, 450u };
 // The run ends with the last shot's flash, tracer and sparks in the frame
 constexpr std::uint32_t shotsFrames{ pictureShots.back() + spawnFrames };
 // The frame before the first press, whose entities the world must be back to: its scripts and emitters have run once
@@ -36,9 +35,6 @@ constexpr std::uint32_t flashFrames{ 3 };
 
 // How far a mark may drift on what it lies on, and a tracer's end from where it belongs, in meters: rounding
 constexpr float markTolerance{ 1e-3f };
-// How far a new mark on the moving target may lie from the line of fire: how far the target moves in a frame, about 5 cm,
-// and rounding
-constexpr float aimTolerance{ 0.06f };
 // How far a mark on the moving target must have moved with it
 constexpr float carriedDistance{ 0.5f };
 
@@ -120,7 +116,7 @@ public:
         frame.update(frame.world, world::UpdateMode::Play);
         // The first shot's spawn requests what its prefabs name, which would show whenever the jobs are done: in one frame or
         // another from run to run
-        if (m_frame > 0 && isShot(m_frame - 1))
+        if (isShot(m_frame))
             frame.engine.waitForAssets();
         ++m_frame;
     }
@@ -272,7 +268,7 @@ private:
         // On the front of what it hit, where the camera looks, projecting into it
         const auto eye = registry.get<GlobalTransform>(registry.first<MainCamera>()).location();
         const math::Float3 aimed{ eye.x, onTarget ? registry.get<GlobalTransform>(m_target).location().y + m_targetFront : m_wallFront, eye.z };
-        if (!near(location, aimed, onTarget ? aimTolerance : markTolerance) || std::abs(location.y - aimed.y) > markTolerance)
+        if (!near(location, aimed, markTolerance))
             error(std::format("the mark lies at {}, not at {}", text(location), text(aimed)));
         if (!near(placed.forward(), math::world::forward<float>, markTolerance))
             error(std::format("the mark projects along {}, not into the surface", text(placed.forward())));
@@ -296,7 +292,7 @@ private:
         const auto& impact = m_impacts.back();
         if (!near(placed.location() - half, muzzle, markTolerance))
             error(std::format("the tracer starts at {}, not at the drawn muzzle {}", text(placed.location() - half), text(muzzle)));
-        if (!near(placed.location() + half, impact.start, impact.onTarget ? aimTolerance : markTolerance))
+        if (!near(placed.location() + half, impact.start, markTolerance))
             error(std::format("the tracer ends at {}, not at the mark {}", text(placed.location() + half), text(impact.start)));
     }
 

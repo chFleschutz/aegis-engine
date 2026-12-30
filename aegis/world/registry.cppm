@@ -112,8 +112,8 @@ public:
         return createWithId(unusedId(), name, location, rotation, scale);
     }
 
-    /// @brief A random StableId value that no entity of the registry has: for an entity created later with
-    ///        createWithId, whose ID must be known now (a deferred spawn)
+    /// @brief A random StableId value that no entity of the registry has: for an entity created with createWithId,
+    ///        whose ID the caller picks (the holder of a scene instance)
     /// @note It is not reserved; random 64-bit IDs make a clash before its use unlikely, and createWithId refuses one.
     [[nodiscard]] auto unusedId() -> std::uint64_t;
 

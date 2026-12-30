@@ -270,7 +270,7 @@ A plain struct that the systems and scripts of one world send each other through
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
-Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
+Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
 **Scene change**:

@@ -65,8 +65,8 @@ public:
             const auto rotation = aegis::math::Quat::fromEuler(math::radians(tilt + angles));
             const math::Float3 size{ uniform(scale.x, scale.y) };
 
-            // Copied, not referenced: adding to the registry may move the template's renderer
-            const auto renderer = registry.get<aegis::MeshRenderer>(templates[i % templates.size()]);
+            // The reference stays valid while the clone gets its own: adding to the registry moves no component
+            const auto& renderer = registry.get<aegis::MeshRenderer>(templates[i % templates.size()]);
             auto clone = registry.create(std::format("Clone {}", i), center + location, rotation, size);
             registry.add<aegis::MeshRenderer>(clone, renderer.mesh, renderer.material);
             if (spinning)

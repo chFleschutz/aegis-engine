@@ -27,43 +27,30 @@ void requestBindings(world::Registry& registry, InputBindingRequests::Request re
 }
 }
 
-auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> StableId
+auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> world::Entity
 {
     auto* owner = m_registry.context<world::World>();
-    if (!owner || !m_registry.context<Spawner>())
+    auto* spawner = m_registry.context<Spawner>();
+    if (!owner || !spawner)
     {
         log::warn("Cannot spawn scene {}: the world has no spawner", scene);
-        return StableId{};
+        return {};
     }
     if (parent && !m_registry.valid(parent))
     {
         log::warn("Cannot spawn scene {}: its parent is not alive", scene);
-        return StableId{};
+        return {};
     }
 
-    const std::uint64_t holderId = m_registry.unusedId();
-    owner->defer([owner, scene, parent, transform, holderId](world::Registry& registry) {
-        if (parent && !registry.valid(parent))
-        {
-            log::warn("Spawning scene {} skipped: its parent was destroyed", scene);
-            return;
-        }
-        auto* spawner = registry.context<Spawner>();
-        if (!spawner)
-        {
-            log::warn("Spawning scene {} skipped: the world has no spawner", scene);
-            return;
-        }
-        auto holder = spawner->spawn(*owner, scene, parent, holderId);
-        if (!holder)
-        {
-            log::warn("Spawning scene {} failed: {}", scene, holder.error());
-            return;
-        }
-        registry.get<Transform>(*holder) = transform;
-        registry.markStaticDirty(*holder);
-    });
-    return StableId{ holderId };
+    const auto holder = spawner->spawn(*owner, scene, parent);
+    if (!holder)
+    {
+        log::warn("Cannot spawn scene {}: {}", scene, holder.error());
+        return {};
+    }
+    m_registry.get<Transform>(*holder) = transform;
+    m_registry.markStaticDirty(*holder);
+    return *holder;
 }
 
 auto ScriptContext::saveGame(std::string_view slot) const -> void
