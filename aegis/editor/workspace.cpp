@@ -761,6 +761,7 @@ void Workspace::dockAssetEditors()
 void Workspace::drawAssetEditors(FrameContext& frame)
 {
     std::vector<std::uint64_t> closed;
+    std::optional<std::uint64_t> focused;
     for (const auto& editor : m_assetEditors)
     {
         const std::uint64_t asset = editor->asset();
@@ -769,7 +770,7 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         if (m_focusAsset == asset)
         {
             ImGui::SetNextWindowFocus(); // Also selects its tab
-            m_focusAsset.reset();
+            focused = std::exchange(m_focusAsset, std::nullopt);
         }
         ImGui::SetNextWindowSize(ImVec2{ floatWidth * theme::scale(), floatHeight * theme::scale() }, ImGuiCond_FirstUseEver);
         bool open = true;
@@ -785,6 +786,9 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         if (!open)
             closed.push_back(asset);
     }
+    // Again: the windows that appear after it (the floating ones, as full viewport is left) took the focus
+    if (focused)
+        ImGui::SetWindowFocus(windowName(assetWindowTitle(*focused)).c_str());
     for (const auto asset : closed)
     {
         std::erase_if(m_assetEditors, [asset](const auto& editor) { return editor->asset() == asset; });
