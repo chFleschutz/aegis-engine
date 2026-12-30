@@ -31,9 +31,10 @@ compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-
   for a visual check. Build everything before committing ("Verify each commit" is unchanged).
   Modules make an interface (`.cppm`) edit recompile everything that imports it, directly or not,
   so keep function bodies in `.cpp` implementation units where the module style allows: a
-  `.cpp`-only edit takes 3–5 s (mostly relinking 7–15 executables), while an interface edit in
-  `aegis.core`, `aegis.math` or `aegis.assets.data` rebuilds most of the tree, and one in
-  `aegis.rhi` or `aegis.platform` a much smaller part. `tools/measure-rebuild.sh <file>` counts
+  `.cpp`-only edit recompiles that file and relinks the executables that link its library, while an
+  interface edit in `aegis.core`, `aegis.math`, `aegis.reflect`, `aegis.assets.data` or
+  `aegis.rhi.types` (`aegis/rhi/types.cppm`) rebuilds most of the tree, and one in the rest of
+  `aegis.rhi` or in `aegis.platform` a much smaller part. `tools/measure-rebuild.sh <file>` counts
   what an edit to a file rebuilds.
 - Clone with `--recurse-submodules`. The sample project (the examples' scenes and the assets the
   device tests load) is the opt-in submodule at `games/examples/project`; without it configure skips
@@ -96,7 +97,9 @@ the **legacy** rest, which keeps older conventions until it is rewritten: `aegis
   `makeError(code, msg)` / `makeError(lowerError, msg)` and printed only through the module's
   `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies.
 - *Modules:* one module per folder, a `.cppm` interface and `.cpp` implementation units, split into
-  partitions (`import :partition;`); importers write one import, never a dotted submodule.
+  partitions (`import :partition;`), never into dotted submodules; importers write one import per
+  module. A sub-folder's module (`aegis.assets.data`, `aegis.assets.store`) is a module of its own:
+  import the smallest that has what you need.
 - *Everywhere:* lowercase `snake_case` namespaces (`aegis::rhi`) and module names (`aegis.rhi`),
   4-space indent with un-indented namespace bodies, `m_`-prefixed camelCase members, Allman braces,
   `snake_case` filenames.
@@ -123,23 +126,26 @@ which means `a * b` (in Slang `*` is per element). glm is only the oracle of `ae
 `aegis-bench-math`; no other target includes or links it (`tools/check-confined-uses.sh` checks it
 in CI).
 
-**Known deviations (current state):** `world` and `scripting` assert on misuse that could be
-recoverable; components, `Profiler` and everything in `engine/`, `asset_library/` and
-`render_bridge/` sit directly in `aegis`; `engine/` holds several modules (`aegis.engine`,
-`aegis.game`, `aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of
-partitions, and `editor/` holds `aegis.editor.launch` (the editor flavor's launcher call) beside
-`aegis.editor`; `EngineError` has no `rhi::Error` field, its message holds `rhi::describe` of the
-cause; these return a `std::string` error: `aegis.paths`, `loadProjectFile` (`aegis.project_file`,
-#1235), `scripting::Spawner` and `SaveGames`, `render_graph::sortPasses` and the asset library's
-`EnvironmentBaker`; `Window::glfwWindow()` returns a raw `GLFWwindow*`, for the ImGui backend and
-`rhi::Context::Desc::window`.
+**Known deviations (current state):** `world`, `scripting`, the `Engine` and the editor core's
+`EditorContext` assert on misuse that could be recoverable; components, `Profiler` and everything in
+`engine/`, `asset_library/` and `render_bridge/` sit directly in `aegis`; `engine/` holds several
+modules (`aegis.engine`, `aegis.game`, `aegis.defaults`, `aegis.project_file`,
+`aegis.scene_description`) instead of partitions, `editor/` holds `aegis.editor.launch` (the editor
+flavor's launcher call) beside `aegis.editor`, and `rhi/` holds `aegis.rhi.types` (the value types
+that code without a GPU names) beside `aegis.rhi`; `EngineError` carries no cause: its message holds
+the lower module's `describe` text, as `editor::Error::assets` does for the asset library's;
+`world`'s hierarchy calls return a bare enum, `HierarchyError`; these return a `std::string` error:
+`aegis.paths`, `loadProjectFile` (`aegis.project_file`, #1235), `scripting::Spawner` and `SaveGames`,
+`render_graph::sortPasses` and the asset library's `EnvironmentBaker`; `Window::glfwWindow()` returns
+a raw `GLFWwindow*`, for the ImGui backend and `rhi::Context::Desc::window`.
 
 **Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match`, the
 profiler, the job system and whole-file reads and writes; any module may import it.
 - *Logging:* `aegis::log::{info,warn,error,fatal}` take a `std::format_string` and work with no
   setup; `log::setSink` redirects them (tests capture output with it). Library code logs only
   degraded behaviour that carries on; errors are returned and only the top level logs them.
-  `std::print` stays in `aegis-test`, examples and tools (CI checks `aegis/`).
+  `std::print` stays in `aegis-test`, examples, tools and the launcher's `--help` and `--dump-asset`
+  output (CI checks `aegis/`).
 - *Flag enums:* opt in with `AEGIS_FLAGS(Enum)` (`#include "aegis/core/flags.h"`) directly after the
   enum, inside its namespace, so ADL finds the operators with no using-directive; an enum without
   it has no `|`. `core::hasFlag` tests bits.
@@ -168,7 +174,8 @@ modules) must both build; CI proves the Linux build on every PR.
   process's code page, which `cmake/AegisUtf8.manifest`, linked into every Windows executable
   (`cmake/AegisBuildTypes.cmake`), makes UTF-8.
 - **Platform headers stay behind a guard.** Windowing and input go through `aegis.platform` (GLFW);
-  the only Win32 code is `aegis-test`'s synthetic-input check, behind `#ifdef _WIN32`.
+  `<windows.h>` is included only behind `#ifdef _WIN32`, in `aegis/paths/paths.cpp` (the executable's
+  folder), `aegis/engine/frame_limiter.cpp` (its timer) and `aegis-test`'s window and input checks.
 
 ### Formatting
 C++ follows the root `.clang-format` (clang-format **22.x**; `ColumnLimit: 0` keeps your line
