@@ -96,7 +96,10 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ session          EditorSession: the context, the open scene's saves, autosaves and recovery, play, hot reload,
 │                   the recent scenes and the preferences, without ImGui; saveAssetFile and createAssetFile, the
 │                   editor's writes of asset files
-├─ workspace        the panels and where they sit: dockspace, column and rail, drawer and pins, full viewport
+├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
+│                   pins, full viewport
+├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
+├─ asset_editors/   the built-in asset editors: material
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
@@ -116,7 +119,8 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 its window, and `draw` draws only its contents. A drawer panel declares its toggle action and its status-bar button
 (with the console's counts as `StatusBadge`s), so the shell names no panel. Panels never call each
 other: they share state only through `EditorContext` (selection, active world, play state) and act
-through commands and actions. Menus, toolbar buttons and keyboard shortcuts all trigger the same
+through commands and actions. An open asset's window is no panel but an `AssetEditor` ("Asset editors" below): there is one per open
+asset, and no menu lists it. Menus, toolbar buttons and keyboard shortcuts all trigger the same
 `Action`, so each behavior is written once, and the command palette lists them.
 
 ### The runtime-to-editor contract: `Shell`
@@ -461,7 +465,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file (in the Material panel), a UI document (in the UI Document panel) or a model's
+  opens a scene file, a material file (in its asset editor), a UI document (in the UI Document panel) or a model's
   skeleton (in the Skeleton panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
   document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
@@ -472,7 +476,17 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   become scenes in [#140]).
   The editor rescans the asset folders about twice a second and reloads what changed ([#143]); the Rescan button
   does it at once.
-- **Material panel** ([#141]): a floating panel with one material file (`.material`) at a time: a row per parameter of
+- **Asset editors** ([#1176]): an asset opens in a window of its own, one per asset ID, titled by its file's name as
+  written (not in capitals, as file names differ by case) with a `*` while it has unsaved edits. Opening an open asset
+  focuses its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
+  makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
+  `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
+  Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
+  unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
+  another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
+  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset;
+  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
+- **Material editor** ([#141]): the asset editor of a material file (`.material`): a row per parameter of
   its template in block order, showing the file's value or the template's default. A number drags only inside its
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
   in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
@@ -483,7 +497,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
-  material and warns. A model's materials and engine content don't open for editing: "Extract material" is [#245].
+  material and warns. A material file removed from the project keeps its window, with a note that its edits can't be
+  saved. A model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
   its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
@@ -656,7 +671,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - Render debug views beyond the G-buffer channels ([#937]): wireframe, overdraw, depth and motion vectors, and an
   orthographic editor camera.
 - Asset thumbnails (textures directly; meshes and materials through an offscreen preview render).
-- "Extract material" ([#245]): a model's material moved into a material file, which the Material panel ([#141]) edits.
+- "Extract material" ([#245]): a model's material moved into a material file, which the material editor ([#141]) edits.
 - An "edit prefab" mode, overrides of nested instances and of scripts, and "Unpack Completely" (prefab overrides
   and unpacking are done: [#142], asset hot reload: [#143]).
 - A separate Game panel next to the Scene viewport while playing (needs two views in one frame).
@@ -749,6 +764,14 @@ tokens, not this structure.
   `game-<name>-editor-statistics`, `-profiler` and `-renderer` runs each pin one debug panel this way;
   `--editor-inspect <name>` pins the Renderer panel with that frame-graph texture previewed
   (`game-<name>-editor-inspect`, "Main/Normal").
+- **Asset editors** ([#1176]) dock beside the viewport, so it stays in sight and the drawer, which is placed by its
+  image, stays reachable: one that ImGui has no place for yet becomes a tab in the node of the asset editor focused last
+  that is open and docked, or, with none, in a node split off the left of the viewport, 36% of its width. The node goes
+  with its last window and the viewport takes the width back. From there a window can be dragged anywhere or out to
+  float; the layout file keeps its place under the asset's ID (`###Asset/<16 hex digits>`), also once it is closed.
+  Reset Layout keeps the open ones open and docks them left of the viewport again, and forgets the places of the closed
+  ones. In full viewport the docked ones are still submitted below the viewport's window, as docked panels are, and the
+  floating ones, also several docked into one floating window, are not drawn.
 - **Dock chrome:** the viewport is the central node and has no tab bar (it can't be closed); no node shows the
   window menu or the close-all button, each tab has its own close button.
 - **Debug panels** (Renderer, Profiler, Statistics) start closed; the Debug menu shows them in the drawer, or brings a pinned one to the front (they
@@ -1034,5 +1057,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
+[#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
