@@ -9,10 +9,11 @@
 #   [base]    start point; default origin/main. For a stacked PR, origin/<the branch it builds on>
 #
 # With origin/<branch> as <base> (a coordinator taking up its milestone branch), the branch tracks
-# it, so `git pull --ff-only` and `git push` need no arguments. It refuses on any branch but a
-# claude/... one, with uncommitted changes, or when the branch has commits no branch on origin has:
-# it is for the fresh worktree a session starts in, which the app removes when it archives the
-# session. Outside a session, tools/new-worktree.sh makes a worktree.
+# it, so `git pull --ff-only` and `git push` need no arguments. It is for the fresh worktree a session
+# starts in, which the app removes when it archives the session, and for a coordinator's worktree
+# whose milestone is done: it refuses on any branch but a claude/... one or a milestone/... one that
+# origin no longer has (GitHub deletes it on the merge), with uncommitted changes, or when the branch
+# has commits no branch on origin has. Outside a session, tools/new-worktree.sh makes a worktree.
 
 set -euo pipefail
 
@@ -27,7 +28,17 @@ tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 
 current=$(git symbolic-ref --short -q HEAD || true)
-if [[ "$current" != claude/* ]]; then
+if [[ "$current" == milestone/* ]]; then
+    # Exit status 2: origin has no such branch. Any other failure (no network) says nothing about it.
+    lookup=0
+    git ls-remote --exit-code --heads origin "refs/heads/$current" >/dev/null || lookup=$?
+    if [[ $lookup -ne 2 ]]; then
+        echo "error: on $current, which origin still has or couldn't be asked about: it may be a" >&2
+        echo "       running milestone's worktree. Make another one with" >&2
+        echo "       tools/new-worktree.sh $branch $base" >&2
+        exit 1
+    fi
+elif [[ "$current" != claude/* ]]; then
     echo "error: on ${current:-a detached HEAD}, not a claude/... branch the desktop app made;" >&2
     echo "       make a worktree with tools/new-worktree.sh $branch $base instead" >&2
     exit 1

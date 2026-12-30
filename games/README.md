@@ -276,7 +276,8 @@ Without it, configure skips the `Examples` game and the device tests that load s
 runs `aegis-test` with `--no-samples`.
 
 aegis-samples is asset storage, split off only to keep the heavy assets out of the engine
-repository's GitHub storage, so a samples change takes no PR: commit it on top of its `origin/main`
-and push it straight to `main`, then bump the `samples` pointer to that commit in the engine PR. The
-pinned commit is then already on `origin/main`, where a PR branch's commit may never land. A new
+repository's GitHub storage, so a samples change takes no PR: commit it on top of its `origin/main`,
+push it straight to `main` with `tools/push-samples.sh` (it only moves `main` forward), then bump the
+`samples` pointer to that commit in the engine PR. The pinned commit is then already on `origin/main`,
+where a PR branch's commit may never land; CI checks it (`tools/check-samples-commit.sh`). A new
 source file in the samples gets a `.meta` sidecar: commit it there.
