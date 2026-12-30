@@ -234,7 +234,7 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.run(30);
         CHECK(fixture.location(box) == stopped);
 
-        fixture.registry().destroy(box);
+        fixture.registry().destroyKeepingChildren(box);
         CHECK(fixture.system().bodyCount() == 1);
     }
 
@@ -254,7 +254,7 @@ TEST_SUITE("physics::PhysicsSystem")
 
         SUBCASE("when the entity below is destroyed")
         {
-            fixture.registry().destroy(shelf);
+            fixture.registry().destroyKeepingChildren(shelf);
         }
         SUBCASE("when the entity below loses its Collider")
         {
@@ -282,7 +282,7 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.run(300);
         REQUIRE(fixture.location(upper).z > 1.4f);
 
-        fixture.registry().destroy(lower);
+        fixture.registry().destroyKeepingChildren(lower);
         fixture.run(120);
         CHECK(fixture.location(upper).z == doctest::Approx(0.5f).epsilon(0.01f));
     }
@@ -357,7 +357,7 @@ TEST_SUITE("physics::PhysicsSystem")
         for (int i = 0; i < 4; ++i)
             boxes.push_back(original.addBox({ 0.3f * static_cast<float>(i), 0.0f, 0.5f + 1.05f * static_cast<float>(i) }, math::Float3{ 0.5f }, RigidBody{}));
         original.world.begin();
-        original.registry().destroy(gone);
+        original.registry().destroyKeepingChildren(gone);
         original.run(20);
         REQUIRE(physics::setLinearVelocity(original.registry(), boxes.back(), { 3.0f, 1.0f, 0.0f }));
         original.run(10); // Saved mid-topple: the boxes touch each other and the floor

@@ -64,7 +64,7 @@ auto Registry::createWithId(std::uint64_t id, const std::string& name, const mat
     return entity;
 }
 
-void Registry::destroy(Entity entity)
+void Registry::destroyKeepingChildren(Entity entity)
 {
     for (const auto& listener : m_destroyListeners)
         listener.callback(*this, entity);
@@ -85,7 +85,7 @@ void Registry::destroySubtree(Entity root)
             entities.push_back(child);
     }
     for (const auto entity : entities | std::views::reverse)
-        destroy(entity);
+        destroyKeepingChildren(entity);
 }
 
 void Registry::clear()

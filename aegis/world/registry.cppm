@@ -122,19 +122,19 @@ public:
     auto createWithId(std::uint64_t id, const std::string& name = std::string{}, const math::Float3& location = math::Float3{ 0.0f },
         const math::Quat& rotation = math::Quat::identity(), const math::Float3& scale = math::Float3{ 1.0f }) -> Entity;
 
-    /// @brief Destroys the entity (its StableId is gone with it and is not reused)
+    /// @brief Destroys the entity alone (its StableId is gone with it and is not reused)
     /// @note The listeners added with addDestroyListener run first, while the entity still has all its components
     ///       Its children are detached, not destroyed: destroySubtree removes them too.
-    void destroy(Entity entity);
+    void destroyKeepingChildren(Entity entity);
 
-    /// @brief Destroys 'root' and its descendants, the deepest first (each with destroy())
+    /// @brief Destroys 'root' and its descendants, the deepest first (each with destroyKeepingChildren())
     void destroySubtree(Entity root);
 
     /// @brief Destroys every entity, without calling the destroy listeners (end scripts and the like first)
     /// @note The StableIds are released; ids are random, so a new entity is unlikely to get a cleared one
     void clear();
 
-    /// @brief Calls callback(*this, entity) at the start of every destroy(), before the entity loses anything
+    /// @brief Calls callback(*this, entity) at the start of every destroyKeepingChildren(), before the entity loses anything
     /// @param owner Identifies the listener for removeDestroyListener
     void addDestroyListener(const void* owner, std::function<void(Registry&, Entity)> callback);
 

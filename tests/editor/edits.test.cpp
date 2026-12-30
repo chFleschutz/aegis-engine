@@ -88,7 +88,7 @@ TEST_SUITE("editor::editTitle")
         const auto unnamed = registry.get<StableId>(blank);
         const auto entity = registry.create("Gone");
         const auto gone = registry.get<StableId>(entity);
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
 
         CHECK(editTitle(AddComponentEdit{ .entity = unnamed, .type = "Health" }, registry) == "Add Health");
         CHECK(editTitle(AddComponentEdit{ .entity = gone, .type = "Health" }, registry) == "Add Health");

@@ -207,7 +207,7 @@ TEST_SUITE("world::World phases")
         const auto doomed = registry.create("Doomed");
         aegis::world::Entity created{};
         scene.defer([&created](Registry& r) { created = r.create("Created"); });
-        scene.defer([doomed](Registry& r) { r.destroy(doomed); });
+        scene.defer([doomed](Registry& r) { r.destroyKeepingChildren(doomed); });
         scene.update(0.016f);
 
         CHECK(registry.valid(created));

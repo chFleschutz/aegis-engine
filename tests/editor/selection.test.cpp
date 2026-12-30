@@ -103,7 +103,7 @@ TEST_SUITE("editor::Selection")
         selection.add(registry.get<StableId>(kept));
         selection.add(registry.get<StableId>(doomed));
         selection.add(StableId{ 0 }); // Never an entity's
-        registry.destroy(doomed);
+        registry.destroyKeepingChildren(doomed);
 
         selection.prune(registry);
         CHECK(selection.ids().size() == 1);

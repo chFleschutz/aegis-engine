@@ -140,7 +140,7 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         REQUIRE(fixture.begins.size() == 2);
         REQUIRE(fixture.ends.empty());
 
-        fixture.registry().destroy(destroyed);
+        fixture.registry().destroyKeepingChildren(destroyed);
         fixture.registry().remove<Collider>(stripped);
         fixture.run(2);
 

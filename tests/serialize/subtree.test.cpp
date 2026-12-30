@@ -337,7 +337,7 @@ TEST_SUITE("serialize::scene subtrees")
         Registry registry;
         buildWorld(registry, types);
         const Scene scene = capture(registry, types, entity(registry, lampId));
-        registry.destroy(entity(registry, crateId));
+        registry.destroyKeepingChildren(entity(registry, crateId));
 
         auto restored = aegis::serialize::instantiate(registry, types, scene, Entity{}, 0, EntityIds::Keep);
         REQUIRE_FALSE(restored.has_value());
@@ -495,7 +495,7 @@ TEST_SUITE("serialize::renameSubtrees")
         registerTypes(types);
         Registry registry;
         const auto subtrees = buildPair(registry, types);
-        registry.destroy(entity(registry, gateId));
+        registry.destroyKeepingChildren(entity(registry, gateId));
 
         const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::NewIfUsed);
         const auto copies = place(registry, types, renamed);

@@ -376,7 +376,7 @@ TEST_SUITE("audio::AudioSystem")
         const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
         fixture.world.begin();
         REQUIRE(fixture.engine->stats().playing == 1);
-        fixture.registry().destroy(entity);
+        fixture.registry().destroyKeepingChildren(entity);
         CHECK(fixture.engine->stats().playing == 0);
     }
 
@@ -461,7 +461,7 @@ TEST_SUITE("audio::AudioSystem")
         audio::stop(fixture.registry(), entity, 1.0f);
         REQUIRE(audio::play(fixture.registry(), entity));
         REQUIRE(fixture.engine->stats().playing == 2);
-        fixture.registry().destroy(entity);
+        fixture.registry().destroyKeepingChildren(entity);
         fixture.run(0.1f);
         CHECK(fixture.engine->stats().playing == 1);
         CHECK(fixture.engine->stats().peak > 0.0f);
@@ -723,7 +723,7 @@ TEST_SUITE("audio::AudioSystem")
         fixture.run(0.1f);
         REQUIRE(fixture.engine->stats().paused == 3);
 
-        fixture.registry().destroy(entity);
+        fixture.registry().destroyKeepingChildren(entity);
         CHECK(fixture.engine->stats().playing == 2);
         CHECK(fixture.engine->stats().paused == 2);
         fixture.world.reset();
@@ -773,7 +773,7 @@ TEST_SUITE("audio::AudioSystem")
         fixture.world.begin();
         fixture.run(0.1f);
 
-        fixture.registry().destroy(destroyed);
+        fixture.registry().destroyKeepingChildren(destroyed);
         fixture.registry().remove<AudioSource>(removed);
         fixture.registry().add<AudioSource>(removed, AudioSource{ .clip = cache.reserve<assets::AudioClip>(clipId), .playOnBegin = false });
         audio::stop(fixture.registry(), stopped);

@@ -786,7 +786,7 @@ public:
     void rollback()
     {
         for (auto it = m_created.rbegin(); it != m_created.rend(); ++it)
-            m_registry.destroy(*it);
+            m_registry.destroyKeepingChildren(*it);
         m_created.clear();
     }
 
@@ -1363,7 +1363,7 @@ auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, 
     if (auto placed = instantiator.place(*scene, holder); !placed)
     {
         instantiator.rollback();
-        registry.destroy(holder);
+        registry.destroyKeepingChildren(holder);
         return std::unexpected{ std::move(placed.error()) };
     }
     return holder;

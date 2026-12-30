@@ -253,7 +253,7 @@ auto createEntity(const EditWorld& world, UndoStack& history, std::string name, 
     {
         if (auto added = addComponent(*type, registry, entity); !added)
         {
-            registry.destroy(entity);
+            registry.destroyKeepingChildren(entity);
             return makeError(added.error(), std::format("cannot add '{}'", type->name));
         }
     }
@@ -262,7 +262,7 @@ auto createEntity(const EditWorld& world, UndoStack& history, std::string name, 
     auto scene = snapshot(world, entity);
     if (!scene)
     {
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         return std::unexpected{ scene.error() };
     }
     history.record(SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, parent), .index = indexOf(registry, entity) });

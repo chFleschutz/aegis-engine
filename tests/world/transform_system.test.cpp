@@ -386,7 +386,7 @@ TEST_SUITE("world::TransformSystem DynamicTag at run time")
         const auto entity = registry.create("entity");
         registry.add<DynamicTag>(entity);
         scene.begin();
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         const auto before = registry.staticVersion();
         scene.update(0.0f);
         CHECK(registry.staticVersion() == before);

@@ -97,7 +97,7 @@ TEST_SUITE("world::Registry")
         REQUIRE(registry.setParent(first, parent));
         REQUIRE(registry.setParent(second, parent));
 
-        registry.destroy(parent);
+        registry.destroyKeepingChildren(parent);
 
         checkDetached(registry, first);
         checkDetached(registry, second);
@@ -204,7 +204,7 @@ TEST_SUITE("world::Registry")
             REQUIRE(registry.setParent(child, newParent));
             REQUIRE(registry.setParent(newSibling, newParent));
 
-            registry.destroy(oldParent);
+            registry.destroyKeepingChildren(oldParent);
 
             checkDetached(registry, oldSibling);
             checkChildren(registry, newParent, { child, newSibling });
@@ -348,7 +348,7 @@ TEST_SUITE("world::Registry")
         const auto child = registry.create("child");
         const auto stranger = registry.create("stranger");
         const auto destroyed = registry.create("destroyed");
-        registry.destroy(destroyed);
+        registry.destroyKeepingChildren(destroyed);
         REQUIRE(registry.setParent(child, parent));
         using aegis::world::HierarchyError;
 
@@ -372,7 +372,7 @@ TEST_SUITE("world::Registry")
         registry.create();
         CHECK(registry.entityCount() == 3);
 
-        registry.destroy(first);
+        registry.destroyKeepingChildren(first);
         CHECK(registry.entityCount() == 2);
 
         registry.create(); // Recycles the destroyed id
@@ -386,7 +386,7 @@ TEST_SUITE("world::Registry")
         CHECK(registry.valid(entity));
         CHECK(!registry.valid(Entity{}));
 
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         CHECK(!registry.valid(entity));
         registry.create(); // Recycles the id with a new version
         CHECK(!registry.valid(entity));
@@ -410,7 +410,7 @@ TEST_SUITE("world::Registry")
     {
         Registry registry;
         const auto entity = registry.create();
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         const auto before = registry.staticVersion();
 
         registry.markStaticDirty(Entity{});
@@ -445,7 +445,7 @@ TEST_SUITE("world::Registry")
         Registry registry;
         const auto camera = registry.create();
         registry.add<aegis::Camera>(camera);
-        registry.destroy(camera);
+        registry.destroyKeepingChildren(camera);
 
         CHECK(registry.view<aegis::CameraMatrices>().size() == 0);
     }
@@ -546,7 +546,7 @@ TEST_SUITE("world::Registry::hierarchyVersion")
         const auto created = registry.hierarchyVersion();
         CHECK(created != empty);
 
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         CHECK(registry.hierarchyVersion() != created);
     }
 

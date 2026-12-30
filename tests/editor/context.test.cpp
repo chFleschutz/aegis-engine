@@ -54,7 +54,7 @@ TEST_SUITE("editor::EditorContext")
         context.setWorld(world);
         const auto entity = world.registry().create();
         context.select(entity);
-        world.registry().destroy(entity);
+        world.registry().destroyKeepingChildren(entity);
 
         CHECK_FALSE(context.selectedEntity());
         CHECK_FALSE(context.isSelected(entity));
@@ -70,7 +70,7 @@ TEST_SUITE("editor::EditorContext")
         const auto id = registry.get<StableId>(original);
         context.select(original);
 
-        registry.destroy(original);
+        registry.destroyKeepingChildren(original);
         const auto restored = registry.createWithId(id.value, "Restored"); // What undo will do
         CHECK(context.selectedEntity() == restored);
     }
@@ -302,7 +302,7 @@ TEST_SUITE("editor::EditorContext inspected")
         context.controlSelection().select(hud, ControlId{ 3 });
 
         // The selected entity is destroyed (a script in play mode): the controls stay inspected
-        world.registry().destroy(lamp);
+        world.registry().destroyKeepingChildren(lamp);
         context.selection().prune(world.registry());
         CHECK(context.selection().empty());
         CHECK(context.inspected() == Inspected::Controls);
