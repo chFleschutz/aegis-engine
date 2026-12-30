@@ -497,7 +497,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
-  material and warns. A material file removed from the project keeps its window, with a note that its edits can't be
+  material and warns. While the file names another template than an edit's, undo and redo step over the edit with a
+  warning. A material file removed from the project keeps its window, with a note that its edits can't be
   saved. A model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among

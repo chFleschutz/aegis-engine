@@ -1,6 +1,7 @@
 module aegis.editor.core;
 import std;
 import aegis.assets.data;
+import aegis.core;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
@@ -530,6 +531,12 @@ auto applyMaterialEdit(const EditWorld& world, const MaterialEdit& edit, EditSid
     auto* document = world.materials ? world.materials->find(edit.material) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingMaterial, std::format("'{}' is not open in the editor", edit.file));
+    if (document->file().templateId != edit.templateId)
+    {
+        // Not a failure, which would drop the history before it, unrelated edits included
+        log::warn("Skipped the edit of {} in '{}': the file names another template now", edit.parameter, edit.file);
+        return {};
+    }
     const auto* current = document->parameter(edit.parameter);
     const std::optional<reflect::Node> before = current ? std::optional{ *current } : std::nullopt;
     if (!document->setParameter(edit.parameter, side == EditSide::Old ? edit.oldValue : edit.newValue) || !world.applyMaterial)

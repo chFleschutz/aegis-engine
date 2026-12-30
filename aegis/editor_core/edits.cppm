@@ -106,17 +106,19 @@ struct SubtreeEdit
 };
 
 /// @brief A parameter of a material file set, changed or removed (the material editor). It changes the editor's copy of
-///        the file (MaterialDocuments) and the loaded material, not the world; Save writes the file.
+///        the file (MaterialDocuments) and the loaded material, not the world; Save writes the file. While the file names
+///        another template (it changed on disk), undo and redo step over the edit with a warning.
 struct MaterialEdit
 {
     std::uint64_t material{ 0 };           ///< The material file's asset ID
+    std::uint64_t templateId{ 0 };         ///< The asset ID of the template the parameter is of
     std::string file;                      ///< The file's name, for titles ("brick.material")
     std::string parameter;                 ///< The parameter's name
     std::optional<reflect::Node> oldValue; ///< None: not in the file (the template's default)
     std::optional<reflect::Node> newValue;
     bool open{ false }; ///< A continuous edit (a drag) that the next edit of the same parameter extends
 
-    [[nodiscard]] auto sameTarget(const MaterialEdit& other) const -> bool { return material == other.material && parameter == other.parameter; }
+    [[nodiscard]] auto sameTarget(const MaterialEdit& other) const -> bool { return material == other.material && templateId == other.templateId && parameter == other.parameter; }
 };
 
 /// @brief The alpha mode and cull mode of a material file changed: the variant its material draws with.

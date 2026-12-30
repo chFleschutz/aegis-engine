@@ -312,6 +312,40 @@ TEST_SUITE("editor::editMaterial")
         CHECK_FALSE(history.canUndo());
     }
 
+    TEST_CASE("undo and redo step over an edit while the file names another template")
+    {
+        World world;
+        aegis::reflect::TypeRegistry types;
+        MaterialDocuments documents;
+        auto& document = documents.open(brick, "brick.material", brickFile());
+        int applied = 0;
+        const EditWorld edits{
+            .types = types,
+            .registry = world.registry(),
+            .materials = &documents,
+            .applyMaterial = [&applied](const MaterialDocument&) -> std::expected<void, aegis::editor::Error> { ++applied; return {}; },
+        };
+        UndoStack history;
+        REQUIRE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
+        REQUIRE(applied == 1);
+
+        auto other = brickFile();
+        other.templateId = templateId + 1;
+        other.parameters.items.clear();
+        document.reload(other);
+        CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK_FALSE(document.parameter("roughness"));
+        CHECK(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK_FALSE(document.parameter("roughness"));
+        CHECK(applied == 1);
+
+        // Back on its template, the edit applies again
+        document.reload(brickFile());
+        REQUIRE(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        REQUIRE(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(floatOf(document, "roughness") == 0.3);
+    }
+
     TEST_CASE("refuses a material that is not open")
     {
         World world;
