@@ -343,7 +343,7 @@ JSON (see "Formats and libraries") with a common header:
   "type": "Material",
   "id": "5b0e17d2c94af3a1",
   "version": 1,
-  "template": "2e7a90c4d15b8f63",
+  "template": "d569ac68e5f612cb",
   "alphaMode": "mask",
   "cullMode": "none",
   "parameters": { "roughness": 0.4, "albedoMap": "08e3f5b6a1c47d29" }
@@ -354,8 +354,8 @@ A material's optional `alphaMode` (`opaque`, `mask`, `blend`, `additive`, `premu
 (`back`, `none`, `front`) pick its variant; each is written only when it is not the default (`opaque`,
 `back`). Three alpha modes blend: `blend` covers what is behind by its alpha, `additive` adds its color scaled by
 its alpha (a glow), and `premultiplied` expects a color already multiplied by its alpha, which the shader does
-not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's and which only code can
-give a material for now (a material file takes the PBR template). A glTF material's `BLEND` is `blend`.
+not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's. `template` names the PBR
+(`d569ac68e5f612cb`) or the unlit template (`5a02a4a93dfb6c8d`) of the engine content. A glTF material's `BLEND` is `blend`.
 
 A PBR material's `emissive` color stays between 0 and 1; `emissiveStrength` (1 when left out) multiplies it and its map,
 so 8 glows far brighter than white and blooms. The unlit template's `intensity` (1 when left out) does the same for its

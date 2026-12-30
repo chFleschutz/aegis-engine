@@ -6,14 +6,27 @@ import aegis.core;
 import aegis.reflect;
 import aegis.serialize;
 
+namespace aegis
+{
+auto MaterialTemplates::find(assets::AssetId id) const -> std::shared_ptr<const assets::MaterialTemplate>
+{
+    if (id == assets::engine::pbrTemplate)
+        return pbr;
+    if (id == assets::engine::unlitTemplate)
+        return unlit;
+    return nullptr;
+}
+}
+
 namespace aegis::detail
 {
-auto materialFileTemplate(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+auto materialFileTemplate(const serialize::MaterialFile& file, const MaterialTemplates& templates)
     -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, AssetLibraryError>
 {
-    if (assets::AssetId{ file.templateId } != assets::engine::pbrTemplate)
+    auto materialTemplate = templates.find(assets::AssetId{ file.templateId });
+    if (!materialTemplate)
         return makeError(AssetLibraryErrorCode::InvalidValue, std::format("{} is not a material template", assets::AssetId{ file.templateId }));
-    return pbrTemplate;
+    return materialTemplate;
 }
 
 auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value)
@@ -67,10 +80,10 @@ auto PreparedMaterialFile::textures() const -> std::vector<assets::AssetId>
     return ids;
 }
 
-auto prepareMaterialFile(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+auto prepareMaterialFile(const serialize::MaterialFile& file, const MaterialTemplates& templates)
     -> std::expected<PreparedMaterialFile, AssetLibraryError>
 {
-    auto materialTemplate = materialFileTemplate(file, std::move(pbrTemplate));
+    auto materialTemplate = materialFileTemplate(file, templates);
     if (!materialTemplate)
         return std::unexpected{ std::move(materialTemplate.error()) };
 

@@ -12,7 +12,7 @@ import :migration;
 //       "type": "Material",
 //       "id": "5b0e17d2c94af3a1",
 //       "version": 1,
-//       "template": "70bd2ef0aa4b5f3c",
+//       "template": "d569ac68e5f612cb",
 //       "alphaMode": "mask",
 //       "cullMode": "none",
 //       "parameters": {
@@ -22,8 +22,8 @@ import :migration;
 //       }
 //     }
 //
-// - `template` is the asset ID of the material template (the engine content's PBR template until custom
-//   shaders), `parameters` the values that override its defaults, written sorted by name.
+// - `template` is the asset ID of the material template (the engine content's PBR or unlit template until
+//   custom shaders), `parameters` the values that override its defaults, written sorted by name.
 // - A value is a number, an array of 2 to 4 numbers (a vector) or a texture's asset ID. Which one a parameter
 //   takes is the template's to say, so the library checks the values against it when it loads the material.
 // - `alphaMode` ("opaque", "mask", "blend", "additive", "premultiplied") and `cullMode` ("back", "none", "front")

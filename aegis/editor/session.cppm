@@ -141,7 +141,8 @@ private:
     ///        read them.
     void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The material editor's documents of the reloaded 'materials': one without unsaved edits reads its file
-    ///        again; one with them keeps them, puts them back on the reloaded material and warns.
+    ///        again; one with them keeps them, puts them back on the reloaded material and warns, or drops them with a
+    ///        warning if the file names another template now (MaterialDocument::reload).
     void reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials);
     /// @brief Writes the material files with unsaved changes (MaterialDocuments::unsaved); false if one failed (logged).
     [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;

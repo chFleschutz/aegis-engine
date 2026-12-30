@@ -50,8 +50,18 @@ auto unlitTemplate() -> std::shared_ptr<const assets::MaterialTemplate>
     return created;
 }
 
-// The parameter values of a material file of the PBR template with 'parameters' (the members' text).
-auto fileOf(std::string_view parameters, AssetId templateId = assets::engine::pbrTemplate) -> serialize::MaterialFile
+// The library's templates: the one above as the unlit template, and a PBR template without parameters.
+auto templates() -> const MaterialTemplates&
+{
+    static const MaterialTemplates both{
+        .pbr = std::make_shared<assets::MaterialTemplate>("pbr"),
+        .unlit = std::const_pointer_cast<assets::MaterialTemplate>(unlitTemplate()),
+    };
+    return both;
+}
+
+// The parameter values of a material file of the unlit template with 'parameters' (the members' text).
+auto fileOf(std::string_view parameters, AssetId templateId = assets::engine::unlitTemplate) -> serialize::MaterialFile
 {
     auto file = serialize::parseMaterial(std::format(R"({{ "type": "Material", "id": "00000000000000bb", "version": 1, "template": "{:016x}", "parameters": {{ {} }} }})",
         templateId.value, parameters));
@@ -68,17 +78,19 @@ auto noTextures(AssetId) -> std::shared_ptr<assets::Texture>
 
 TEST_SUITE("detail::materialFileTemplate")
 {
-    TEST_CASE("the PBR template's ID names the given template")
+    TEST_CASE("the IDs of the engine content's templates name the given ones")
     {
-        const auto pbr = unlitTemplate();
-        const auto found = detail::materialFileTemplate(fileOf(""), pbr);
-        REQUIRE(found);
-        CHECK(*found == pbr);
+        const auto pbr = detail::materialFileTemplate(fileOf("", assets::engine::pbrTemplate), templates());
+        REQUIRE(pbr);
+        CHECK(*pbr == templates().pbr);
+        const auto unlit = detail::materialFileTemplate(fileOf("", assets::engine::unlitTemplate), templates());
+        REQUIRE(unlit);
+        CHECK(*unlit == templates().unlit);
     }
 
     TEST_CASE("another ID is no template, named in the error")
     {
-        const auto found = detail::materialFileTemplate(fileOf("", AssetId{ 0xcc }), unlitTemplate());
+        const auto found = detail::materialFileTemplate(fileOf("", AssetId{ 0xcc }), templates());
         REQUIRE_FALSE(found);
         CHECK(found.error().code == AssetLibraryErrorCode::InvalidValue);
         CHECK(found.error().message.contains(std::format("{}", AssetId{ 0xcc })));
@@ -158,7 +170,7 @@ TEST_SUITE("detail::prepareMaterialFile")
         auto file = fileOf(R"("color": [0.25, 0.5, 0.75], "colorMap": "00000000000000dd", "cutoff": 0.25)");
         file.alphaMode = assets::AlphaMode::Mask;
         file.cullMode = rhi::CullMode::None;
-        const auto prepared = detail::prepareMaterialFile(file, unlitTemplate());
+        const auto prepared = detail::prepareMaterialFile(file, templates());
         REQUIRE(prepared);
         CHECK(prepared->materialTemplate == unlitTemplate());
         CHECK(prepared->alphaMode == assets::AlphaMode::Mask);
@@ -188,7 +200,7 @@ TEST_SUITE("detail::prepareMaterialFile")
 
     TEST_CASE("an unknown template is the template's error")
     {
-        const auto prepared = detail::prepareMaterialFile(fileOf(R"("cutoff": 0.25)", AssetId{ 0xcc }), unlitTemplate());
+        const auto prepared = detail::prepareMaterialFile(fileOf(R"("cutoff": 0.25)", AssetId{ 0xcc }), templates());
         REQUIRE_FALSE(prepared);
         CHECK(prepared.error().message.contains(std::format("{}", AssetId{ 0xcc })));
     }
@@ -196,7 +208,7 @@ TEST_SUITE("detail::prepareMaterialFile")
     TEST_CASE("a bad parameter fails the file, naming its line and key")
     {
         const auto file = fileOf(R"("cutoff": 0.25, "roughness": 0.5)");
-        const auto prepared = detail::prepareMaterialFile(file, unlitTemplate());
+        const auto prepared = detail::prepareMaterialFile(file, templates());
         REQUIRE_FALSE(prepared);
         CHECK(prepared.error().code == AssetLibraryErrorCode::InvalidValue);
         CHECK(prepared.error().message == std::format("line {}: the template has no parameter 'roughness'", file.parameters.items.at(1).line));
