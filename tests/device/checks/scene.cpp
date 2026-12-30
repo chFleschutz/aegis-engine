@@ -2580,7 +2580,8 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
 
 // --billboards, --emissive: the bloom around 'what', the orange square or the front of the emissive cube, is a glow, not a
 // flat veil: over the dark visor above it, red is much brighter right at its edge than a few percent of the frame's height
-// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip.
+// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip; 43 for
+// the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive" target of 8 bits.
 auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>
 {
     // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
