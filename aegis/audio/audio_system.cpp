@@ -3,6 +3,7 @@ module aegis.audio;
 import std;
 import aegis.core;
 import aegis.world;
+import :audio_system_impl;
 
 namespace aegis::audio
 {
@@ -50,27 +51,42 @@ auto pausesWithTime(Bus bus) -> bool
 }
 }
 
+AudioSystem::AudioSystem(AudioEngine& engine) :
+    m_impl{ std::make_unique<Impl>(engine) }
+{
+}
+
 AudioSystem::~AudioSystem()
 {
-    stopAll();
+    m_impl->stopAll();
 }
 
 void AudioSystem::onAttach(world::Registry& registry)
 {
-    registry.addDestroyListener(this, [this](world::Registry&, world::Entity entity) { stop(entity); });
+    registry.addDestroyListener(this, [this](world::Registry&, world::Entity entity) { m_impl->stop(entity); });
     registry.onDestroy<AudioSource>().connect<&AudioSystem::onSourceDestroyed>(this);
     registry.onConstruct<AudioSource>().connect<&AudioSystem::onSourceAdded>(this);
 }
 
 void AudioSystem::onDetach(world::Registry& registry)
 {
-    stopAll();
+    m_impl->stopAll();
     registry.removeDestroyListener(this);
     registry.onDestroy<AudioSource>().disconnect(this);
     registry.onConstruct<AudioSource>().disconnect(this);
 }
 
 void AudioSystem::onBegin(world::Registry& registry)
+{
+    m_impl->begin(registry);
+}
+
+void AudioSystem::onUpdate(world::Registry& registry, float)
+{
+    m_impl->update(registry);
+}
+
+void AudioSystem::Impl::begin(world::Registry& registry)
 {
     m_beganInPlay = registry.time().mode == world::UpdateMode::Play;
     if (!m_beganInPlay)
@@ -89,7 +105,7 @@ void AudioSystem::onBegin(world::Registry& registry)
     }
 }
 
-void AudioSystem::onUpdate(world::Registry& registry, float)
+void AudioSystem::Impl::update(world::Registry& registry)
 {
     if (registry.time().mode == world::UpdateMode::Edit)
     {
@@ -126,7 +142,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
     applyMusicPause(registry);
 }
 
-auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
+auto AudioSystem::Impl::play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
 {
     if (!registry.valid(entity) || !registry.has<AudioSource>(entity))
         return makeError(ErrorCode::NotLoaded, "The entity has no AudioSource");
@@ -148,7 +164,7 @@ auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::
     return {};
 }
 
-void AudioSystem::stop(world::Entity entity, float fadeSeconds)
+void AudioSystem::Impl::stop(world::Entity entity, float fadeSeconds)
 {
     std::erase(m_added, entity);
     std::erase(m_waiting, entity);
@@ -162,12 +178,12 @@ void AudioSystem::stop(world::Entity entity, float fadeSeconds)
     });
 }
 
-auto AudioSystem::isPlaying(world::Entity entity) const -> bool
+auto AudioSystem::Impl::isPlaying(world::Entity entity) const -> bool
 {
     return std::ranges::any_of(m_sounds, [this, entity](const EntitySound& playing) { return playing.entity == entity && m_engine->isPlaying(playing.sound); });
 }
 
-auto AudioSystem::playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+auto AudioSystem::Impl::playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
     -> std::expected<SoundId, Error>
 {
     if (!clip)
@@ -179,13 +195,13 @@ auto AudioSystem::playSound(const world::Registry& registry, const assets::Asset
     return *sound;
 }
 
-void AudioSystem::set(SoundId sound, const SoundDesc& desc)
+void AudioSystem::Impl::set(SoundId sound, const SoundDesc& desc)
 {
     if (isOneShot(sound))
         m_engine->set(sound, desc);
 }
 
-void AudioSystem::stop(SoundId sound, float fadeSeconds)
+void AudioSystem::Impl::stop(SoundId sound, float fadeSeconds)
 {
     if (!isOneShot(sound))
         return;
@@ -194,17 +210,17 @@ void AudioSystem::stop(SoundId sound, float fadeSeconds)
         std::erase_if(m_oneShots, [sound](const OneShot& playing) { return playing.sound == sound; });
 }
 
-auto AudioSystem::isPlaying(SoundId sound) const -> bool
+auto AudioSystem::Impl::isPlaying(SoundId sound) const -> bool
 {
     return isOneShot(sound) && m_engine->isPlaying(sound);
 }
 
-auto AudioSystem::isOneShot(SoundId sound) const -> bool
+auto AudioSystem::Impl::isOneShot(SoundId sound) const -> bool
 {
     return std::ranges::contains(m_oneShots, sound, &OneShot::sound);
 }
 
-void AudioSystem::stopAll()
+void AudioSystem::Impl::stopAll()
 {
     for (const auto& playing : m_sounds)
         m_engine->stop(playing.sound);
@@ -220,7 +236,7 @@ void AudioSystem::stopAll()
     m_added.clear();
 }
 
-auto AudioSystem::pauses(const world::Registry& registry, Bus bus) const -> bool
+auto AudioSystem::Impl::pauses(const world::Registry& registry, Bus bus) const -> bool
 {
     const auto& time = registry.time();
     if (time.mode == world::UpdateMode::Edit)
@@ -228,7 +244,7 @@ auto AudioSystem::pauses(const world::Registry& registry, Bus bus) const -> bool
     return time.timeScale == 0.0f && pausesWithTime(bus);
 }
 
-void AudioSystem::applyPause(const world::Registry& registry)
+void AudioSystem::Impl::applyPause(const world::Registry& registry)
 {
     const auto apply = [&](SoundId sound, Bus bus) {
         if (pauses(registry, bus))
@@ -242,7 +258,7 @@ void AudioSystem::applyPause(const world::Registry& registry)
         apply(playing.sound, playing.bus);
 }
 
-void AudioSystem::startWaiting(world::Registry& registry)
+void AudioSystem::Impl::startWaiting(world::Registry& registry)
 {
     for (const auto entity : std::exchange(m_waiting, {}))
     {
@@ -255,7 +271,7 @@ void AudioSystem::startWaiting(world::Registry& registry)
     }
 }
 
-void AudioSystem::startAdded(world::Registry& registry)
+void AudioSystem::Impl::startAdded(world::Registry& registry)
 {
     for (const auto entity : std::exchange(m_added, {}))
     {
@@ -268,14 +284,14 @@ void AudioSystem::startAdded(world::Registry& registry)
 
 void AudioSystem::onSourceDestroyed(entt::registry&, entt::entity entity)
 {
-    std::erase(m_added, world::Entity{ entity });
-    std::erase(m_waiting, world::Entity{ entity });
+    std::erase(m_impl->m_added, world::Entity{ entity });
+    std::erase(m_impl->m_waiting, world::Entity{ entity });
 }
 
 void AudioSystem::onSourceAdded(entt::registry&, entt::entity entity)
 {
-    if (m_beganInPlay)
-        m_added.emplace_back(entity);
+    if (m_impl->m_beganInPlay)
+        m_impl->m_added.emplace_back(entity);
 }
 
 auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
@@ -283,19 +299,19 @@ auto play(world::Registry& registry, world::Entity entity) -> std::expected<void
     auto* system = registry.context<AudioSystem>();
     if (!system)
         return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return system->play(registry, entity);
+    return system->m_impl->play(registry, entity);
 }
 
 void stop(world::Registry& registry, world::Entity entity, float fadeSeconds)
 {
     if (auto* system = registry.context<AudioSystem>())
-        system->stop(entity, fadeSeconds);
+        system->m_impl->stop(entity, fadeSeconds);
 }
 
 auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool
 {
     const auto* system = registry.context<AudioSystem>();
-    return system && system->isPlaying(entity);
+    return system && system->m_impl->isPlaying(entity);
 }
 
 auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
@@ -303,25 +319,25 @@ auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioCl
     auto* system = registry.context<AudioSystem>();
     if (!system)
         return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return system->playSound(registry, clip, desc);
+    return system->m_impl->playSound(registry, clip, desc);
 }
 
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc)
 {
     if (auto* system = registry.context<AudioSystem>())
-        system->set(sound, desc);
+        system->m_impl->set(sound, desc);
 }
 
 void stop(world::Registry& registry, SoundId sound, float fadeSeconds)
 {
     if (auto* system = registry.context<AudioSystem>())
-        system->stop(sound, fadeSeconds);
+        system->m_impl->stop(sound, fadeSeconds);
 }
 
 auto isPlaying(const world::Registry& registry, SoundId sound) -> bool
 {
     const auto* system = registry.context<AudioSystem>();
-    return system && system->isPlaying(sound);
+    return system && system->m_impl->isPlaying(sound);
 }
 
 auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)

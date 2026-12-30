@@ -10,6 +10,7 @@ target_sources(
                 audio_engine.cppm
                 audio_source.cppm
                 audio_system.cppm
+                audio_system_impl.cppm
                 decoder.cppm
                 error.cppm
     PRIVATE audio_engine.cpp audio_source.cpp audio_system.cpp decoder.cpp music.cpp

@@ -10,6 +10,9 @@
 //   :audio_source  The AudioSource component and registerComponents.
 //   :audio_system  AudioSystem, and for scripts play (an entity's sound), playSound, playOneShot, set and stop, and the
 //                  world's music: playMusic, stopMusic, and takeMusic and giveMusic around a reset.
+//
+// Implementation partitions, aegis.audio's own and not exported:
+//   :audio_system_impl  AudioSystem::Impl: an AudioSystem's state and how it plays its world's sounds and music.
 export module aegis.audio;
 
 export import :audio_engine;
