@@ -127,7 +127,8 @@ public:
     /// @note It happens at once; a script's ScriptContext::destroy waits for the start of the next update.
     /// @note The listeners added with addDestroyListener run for each entity while it still has all its components.
     ///       What a listener destroys meanwhile is skipped, and what it puts below a dying entity stays alive as a root.
-    ///       Destroying an entity whose listeners are running does nothing: it is going already.
+    ///       An entity whose listeners are running is going already: destroying it again does nothing, and destroying
+    ///       one above it leaves it, with what is below it, to the first call.
     void destroy(Entity entity);
 
     /// @brief Destroys the entity alone, as destroy() does, and makes its children root entities

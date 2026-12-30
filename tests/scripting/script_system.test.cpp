@@ -68,6 +68,17 @@ struct Suicide : Script
     void onDestroy(ScriptContext&) override { g_log.push_back("suicide.destroy"); }
 };
 
+// Destroys its entity's parent, and so its own entity, when it ends
+struct ParentDestroyer : Script
+{
+    void onDestroy(ScriptContext& context) override
+    {
+        g_log.push_back("parentDestroyer.destroy");
+        if (const auto parent = context.registry().parent(context.entity()))
+            context.registry().destroy(parent);
+    }
+};
+
 // Spawns an entity with a Recorder in the first update
 struct EntitySpawner : Script
 {
@@ -156,6 +167,7 @@ struct Fixture
         REQUIRE(registerScript<Mover>(types, "Mover")->field("speed", &Mover::speed).status());
         REQUIRE(registerScript<Stepper>(types, "Stepper"));
         REQUIRE(registerScript<Suicide>(types, "Suicide"));
+        REQUIRE(registerScript<ParentDestroyer>(types, "ParentDestroyer"));
         REQUIRE(registerScript<EntitySpawner>(types, "EntitySpawner"));
         REQUIRE(registerScript<NoDefault>(types, "NoDefault"));
         REQUIRE(registerScript<MultiBase>(types, "MultiBase"));
@@ -575,6 +587,31 @@ TEST_SUITE("scripting::ScriptSystem")
         CHECK(std::ranges::count(g_log, "a.destroy") == 1); // With the entity intact
         CHECK(std::ranges::count(g_log, "b.destroy") == 1);
         CHECK(f.scene.registry().entityCount() == 0);
+    }
+
+    TEST_CASE("a script can destroy its entity's parent when it ends")
+    {
+        Fixture f;
+        auto& registry = f.scene.registry();
+        const auto parent = f.spawnRecorder("parent");
+        const auto child = f.spawn("ParentDestroyer");
+        REQUIRE(registry.setParent(child, parent));
+        f.scene.begin();
+        f.scene.update(0.016f);
+        g_log.clear();
+
+        SUBCASE("on reset")
+        {
+            f.scene.reset();
+        }
+        SUBCASE("with its entity")
+        {
+            registry.destroy(child);
+        }
+        CHECK(std::ranges::count(g_log, "parentDestroyer.destroy") == 1);
+        CHECK(std::ranges::count(g_log, "parent.destroy") == 1);
+        CHECK(g_log.size() == 2);
+        CHECK(registry.entityCount() == 0);
     }
 
     TEST_CASE("does not end a script twice")
