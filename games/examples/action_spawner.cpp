@@ -20,8 +20,7 @@ public:
         if (!context.input().action(action).pressed())
             return;
         const auto location = context.get<aegis::GlobalTransform>().location() + offset;
-        if (context.spawn(prefab, {}, aegis::Transform{ .location = location }) == aegis::StableId{})
-            aegis::log::warn("ActionSpawner on '{}' can't spawn in this world", context.get<aegis::Name>().name);
+        context.spawn(prefab, {}, aegis::Transform{ .location = location }); // Logs why if it can't
     }
 };
 }

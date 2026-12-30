@@ -101,8 +101,10 @@ public:
     }
 
     /// @brief Queues a change of the entities for the start of the next update
-    /// @note For scripts and systems, which run while the world updates: creating, destroying or removing
-    ///       there would change what the other systems iterate. The commands run in order, before any system.
+    /// @note For scripts and systems, which run while the world updates: destroying an entity or removing a component
+    ///       there would take it from under what still uses it. Creating entities and adding components moves no
+    ///       component, so a script does that at once (ScriptContext::spawn). The commands run in order, before any
+    ///       system.
     void defer(std::function<void(Registry&)> command) { m_deferred.push_back(std::move(command)); }
 
     /// @brief Starts the systems that run in 'mode', which Time::mode then reads. Time::beganIn reads Play from the first

@@ -35,10 +35,10 @@ public:
     {
     }
 
-    auto spawn(world::World& world, assets::AssetId scene, world::Entity parent, std::uint64_t holderId)
+    auto spawn(world::World& world, assets::AssetId scene, world::Entity parent)
         -> std::expected<world::Entity, std::string> override
     {
-        auto holder = m_assets.instantiateScene(world, scene, parent, holderId);
+        auto holder = m_assets.instantiateScene(world, scene, parent);
         if (!holder)
             return std::unexpected{ describe(holder.error()) };
         return *holder;

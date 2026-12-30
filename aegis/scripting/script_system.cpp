@@ -46,7 +46,8 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
     for (const auto entity : m_entities)
     {
         // Index-based: a hook can destroy the entity or attach scripts to it (they run in this loop),
-        // which moves or removes the entries. Scripts attached to other entities start next frame.
+        // which moves or removes the entries. Scripts attached to other entities start the
+        // next time the scripts run (a fixed step or an update).
         for (std::size_t i = 0; registry.valid(entity) && registry.has<Scripts>(entity) && i < registry.get<Scripts>(entity).entries.size(); i++)
         {
             auto& entry = registry.get<Scripts>(entity).entries[i];
