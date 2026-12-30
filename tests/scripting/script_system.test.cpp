@@ -774,6 +774,55 @@ struct Pinger : Script
     }
 };
 
+struct Numbered
+{
+    int value{ 0 };
+};
+
+// Emits a Numbered in each of its first `emits` updates, 0 first, and records those its hooks read
+struct NumberedReader : Script
+{
+    int emits{ 0 };
+    int emitted{ 0 };
+    std::vector<int> created;
+    std::vector<int> fixed;
+    std::vector<int> updated;
+
+    void onCreate(ScriptContext& context) override { read(context, created); }
+    void onFixedUpdate(ScriptContext& context, float) override { read(context, fixed); }
+    void onUpdate(ScriptContext& context, float) override
+    {
+        read(context, updated);
+        if (emitted < emits)
+            context.emit(Numbered{ emitted++ });
+    }
+
+private:
+    static void read(const ScriptContext& context, std::vector<int>& values)
+    {
+        for (const auto& event : context.events<Numbered>())
+            values.push_back(event.value);
+    }
+};
+
+// Emits the Numbered after each one a fixed step reads, up to `last`, while it reads them
+struct NumberedCounter : Script
+{
+    int last{ 0 };
+    std::vector<int> fixed;
+
+    void onFixedUpdate(ScriptContext& context, float) override
+    {
+        for (const auto& event : context.events<Numbered>())
+        {
+            for (int value = event.value + 1; value <= last; ++value)
+                context.emit(Numbered{ value });
+            fixed.push_back(event.value);
+        }
+        last = 0;
+    }
+};
+
 // Destroys the entity with the StableId `target` (and its children) in its first update
 struct Destroyer : Script
 {
@@ -915,6 +964,8 @@ struct ContextFixture : Fixture
         REQUIRE(registerScript<Destroyer>(types, "Destroyer"));
         REQUIRE(registerScript<LonelySpawner>(types, "LonelySpawner"));
         REQUIRE(registerScript<Pauser>(types, "Pauser"));
+        REQUIRE(registerScript<NumberedReader>(types, "NumberedReader"));
+        REQUIRE(registerScript<NumberedCounter>(types, "NumberedCounter"));
     }
 };
 
@@ -1005,6 +1056,87 @@ TEST_SUITE("scripting::ScriptContext")
         auto expected = std::vector<std::uint64_t>{ idA, idB };
         std::ranges::sort(expected);
         CHECK(senders == expected);
+    }
+
+    TEST_CASE("fixed steps and updates each read every event once, whatever the frame rate")
+    {
+        for (const float framesPerSecond : { 30.0f, 60.0f, 144.0f })
+        {
+            CAPTURE(framesPerSecond);
+            ContextFixture f;
+            const auto entity = f.spawn("NumberedReader");
+            auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
+            script->emits = 100;
+            for (int frame = 0; frame < 110; ++frame) // The last ones only read
+                f.scene.update(1.0f / framesPerSecond);
+
+            const auto expected = std::views::iota(0, 100) | std::ranges::to<std::vector>();
+            CHECK(script->fixed == expected);
+            CHECK(script->updated == expected);
+        }
+    }
+
+    TEST_CASE("an event emitted just before a pause reaches one fixed step after it, and those emitted during it none")
+    {
+        // Paused by a time scale of 0, or by an editor, which updates the world in UpdateMode::Edit
+        for (const auto mode : { world::UpdateMode::Play, world::UpdateMode::Edit })
+        {
+            CAPTURE(static_cast<int>(mode));
+            ContextFixture f;
+            f.scene.fixedStep().setStep(0.25f);
+            const auto entity = f.spawn("NumberedReader");
+            auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
+            script->emits = 1;
+            f.scene.update(0.25f); // Emits 0
+
+            if (mode == world::UpdateMode::Play)
+                f.scene.setTimeScale(0.0f);
+            for (int frame = 1; frame <= 100; ++frame)
+            {
+                f.scene.update(0.25f, mode);
+                f.scene.registry().events().emit(Numbered{ frame });
+            }
+            CHECK(script->fixed.empty());
+
+            f.scene.setTimeScale(1.0f);
+            f.scene.update(0.5f); // Two steps
+            f.scene.update(0.25f);
+            CHECK(script->fixed == std::vector<int>{ 0 });
+            CHECK(script->updated.back() == 100); // onUpdate reads what the pause's last frame emitted
+        }
+    }
+
+    TEST_CASE("a script emits the event type it reads in a fixed step, and reads those in the next update's steps")
+    {
+        ContextFixture f;
+        f.scene.fixedStep().setStep(0.25f);
+        const auto entity = f.spawn("NumberedCounter");
+        auto* script = scriptOf<NumberedCounter>(f.scene.registry(), entity);
+        script->last = 50; // Enough for the queue to grow while it is read
+        f.scene.registry().events().emit(Numbered{ 0 });
+        f.scene.registry().events().emit(Numbered{ 50 });
+
+        f.scene.update(0.5f); // Two steps: the second reads neither of the two again, nor what the first emitted
+        CHECK(script->fixed == std::vector<int>{ 0, 50 });
+        f.scene.update(0.25f);
+        std::vector<int> expected{ 0, 50 };
+        std::ranges::copy(std::views::iota(1, 51), std::back_inserter(expected));
+        CHECK(script->fixed == expected);
+    }
+
+    TEST_CASE("an onCreate just before a script's first fixed step reads the frame's events, as onUpdate does")
+    {
+        ContextFixture f;
+        f.scene.fixedStep().setStep(0.25f);
+        f.scene.registry().events().emit(Numbered{ 0 });
+        f.scene.update(0.125f); // Runs no step, so 0 waits for one
+        f.scene.registry().events().emit(Numbered{ 1 });
+        const auto entity = f.spawn("NumberedReader");
+        f.scene.update(0.125f);
+        const auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
+        CHECK(script->created == std::vector<int>{ 1 });
+        CHECK(script->fixed == std::vector<int>{ 0, 1 });
+        CHECK(script->updated == std::vector<int>{ 1 });
     }
 
     TEST_CASE("finds an entity by its StableId, and a null one for an unknown ID")

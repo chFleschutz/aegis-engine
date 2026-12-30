@@ -11,7 +11,7 @@ module;
 //
 // Partitions:
 //   :entity            Entity and the EnTT names the world exports.
-//   :events            Events, a world's double-buffered event queues.
+//   :events            Events, a world's event queues.
 //   :components        The core components: Name, StableId, Transform, the hierarchy, Camera, the lights and fog.
 //   :render_components MeshRenderer, Billboard, Decal, Sky and PostProcess, which name assets, ViewModel and PostProcessVolume.
 //   :registry          Registry: the entities' storage, the hierarchy and the StableId lookup.
@@ -121,7 +121,8 @@ public:
     ///        'mode' phase by phase
     /// @note In UpdateMode::Play, Phase::FixedUpdate runs every system's onFixedUpdate once per fixed step the
     ///       frame completes (FixedStep::advance); Edit runs no steps, and neither does a time scale of 0. The
-    ///       systems get 'deltaSeconds' times the time scale.
+    ///       systems get 'deltaSeconds' times the time scale. Each step ends the events' fixed-step read
+    ///       (Events::readStep), so the next one gets only new events.
     void update(float deltaSeconds, UpdateMode mode = UpdateMode::Play);
 
     /// @brief Has every system write the live state it keeps outside components into their state fields
@@ -148,6 +149,9 @@ private:
         return mode == UpdateMode::Play || system.runsInEdit();
     }
 
+    /// @brief Whether an update in 'mode' can run fixed steps
+    [[nodiscard]] auto canStep(UpdateMode mode) const -> bool { return mode == UpdateMode::Play && m_timeScale > 0.0f; }
+
     void applyDeferred();
 
     struct Attached
@@ -162,6 +166,7 @@ private:
     core::FrameClock m_clock{ core::FrameClock::clamped() };
     FixedStep m_fixedStep;
     float m_timeScale{ 1.0f };
+    bool m_eventsReachSteps{ true }; // Whether the last begin or update could run fixed steps: what is emitted from then on waits for one
     bool m_begun{ false };
     bool m_begunInPlay{ false };
     bool m_played{ false }; // It began in Play at least once; reset() keeps it, as a play stays one across a scene change
