@@ -4,6 +4,7 @@ aegis_add_test(
         auto_exposure.test.cpp
         color_grading.test.cpp
         debug_lines.test.cpp
+        decals.test.cpp
         default_graph.test.cpp
         depth.test.cpp
         draw_order.test.cpp

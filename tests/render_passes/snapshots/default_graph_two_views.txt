@@ -103,24 +103,34 @@
     barrier Edit/Emissive: ColorAttachment -> ColorAttachment
     barrier Edit/MotionVectors: ColorAttachment -> ColorAttachment
     barrier Edit/Depth: Sampled(Compute) -> DepthAttachment
-12. Edit/Ambient Occlusion
+12. Edit/Decals
+    use    Edit/Depth Sampled(Fragment)
+    use    Edit/CameraData ShaderRead
+    use    Edit/Normal ColorAttachment
+    use    Edit/Albedo ColorAttachment
+    use    Edit/ARM ColorAttachment
+    barrier Edit/Depth: DepthAttachment -> Sampled(Fragment)
+    barrier Edit/Normal: ColorAttachment -> ColorAttachment
+    barrier Edit/Albedo: ColorAttachment -> ColorAttachment
+    barrier Edit/ARM: ColorAttachment -> ColorAttachment
+13. Edit/Ambient Occlusion
     use    Edit/CameraData ShaderRead
     use    Edit/Depth Sampled(Compute)
     use    Edit/Normal StorageRead(Compute)
     create Edit/NoisyAmbientOcclusion StorageWrite(Compute), left as Sampled(Compute)
     create Edit/AmbientOcclusion StorageWrite(Compute)
-    barrier Edit/Depth: DepthAttachment -> Sampled(Compute)
+    barrier Edit/Depth: Sampled(Fragment) -> Sampled(Compute)
     barrier Edit/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Edit/NoisyAmbientOcclusion: undefined -> StorageWrite(Compute)
     barrier Edit/AmbientOcclusion: undefined -> StorageWrite(Compute)
-13. Edit/Light Culling
+14. Edit/Light Culling
     use    Edit/CameraData ShaderRead
     use    Lights ShaderRead
     create Edit/LightClusters StorageWrite(Compute)
     create Edit/LightIndices StorageWrite(Compute)
     barrier Edit/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Edit/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-14. Edit/Lighting
+15. Edit/Lighting
     use    Edit/CameraData ShaderRead
     use    Edit/Depth Sampled(Compute)
     use    Edit/Normal StorageRead(Compute)
@@ -140,7 +150,7 @@
     barrier Edit/LightIndices: StorageWrite(Compute) -> ShaderRead
     barrier Edit/AmbientOcclusion: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Edit/SceneColor: undefined -> StorageWrite(Compute)
-15. Edit/Forward
+16. Edit/Forward
     use    Edit/Depth DepthRead
     use    Edit/CameraData ShaderRead
     use    Edit/LightingUniforms ShaderRead
@@ -151,7 +161,7 @@
     create Edit/Sprites HostWrite
     barrier Edit/Depth: Sampled(Compute) -> DepthRead
     barrier Edit/SceneColor: StorageWrite(Compute) -> ColorAttachment
-16. Edit/Temporal AA
+17. Edit/Temporal AA
     use    Edit/CameraData ShaderRead
     use    Edit/SceneColor StorageRead(Compute)
     use    Edit/Depth Sampled(Compute)
@@ -162,18 +172,18 @@
     barrier Edit/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Edit/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Edit/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-17. Edit/Auto Exposure
+18. Edit/Auto Exposure
     use    Edit/TemporalColor StorageRead(Compute)
     create Edit/ExposureHistogram StorageWrite(Compute)
     create Edit/Exposure StorageWrite(Compute)
     barrier Edit/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Edit/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Edit/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-18. Edit/Bloom
+19. Edit/Bloom
     use    Edit/TemporalColor StorageRead(Compute)
     create Edit/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Edit/Bloom: undefined -> StorageWrite(Compute)
-19. Edit/Post Processing
+20. Edit/Post Processing
     use    Edit/TemporalColor StorageRead(Compute)
     use    Edit/Bloom StorageRead(Compute)
     use    Edit/Exposure StorageRead(Compute)
@@ -181,9 +191,9 @@
     barrier Edit/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Edit/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Edit/Final: undefined -> StorageWrite(Compute)
-20. Play/Scene Update
+21. Play/Scene Update
     create Play/CameraData HostWrite
-21. Play/Culling Phase 1
+22. Play/Culling Phase 1
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -196,7 +206,7 @@
     barrier Play/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
     barrier Play/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/VisibleLastFrame: last frame's StorageWrite(Compute) -> TransferDst
-22. Play/Draw Compaction Phase 1
+23. Play/Draw Compaction Phase 1
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite(Compute)
     use    Play/IndirectDrawCommands StorageWrite(Compute)
@@ -204,7 +214,7 @@
     barrier Play/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-23. Play/GPU Driven Geometry Phase 1
+24. Play/GPU Driven Geometry Phase 1
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -226,12 +236,12 @@
     barrier Play/Emissive: undefined -> ColorAttachment
     barrier Play/MotionVectors: undefined -> ColorAttachment
     barrier Play/Depth: undefined -> DepthAttachment
-24. Play/Depth Pyramid
+25. Play/Depth Pyramid
     use    Play/Depth Sampled(Compute)
     create Play/DepthPyramid StorageWrite(Compute)
     barrier Play/Depth: DepthAttachment -> Sampled(Compute)
     barrier Play/DepthPyramid: undefined -> StorageWrite(Compute)
-25. Play/Culling Phase 2
+26. Play/Culling Phase 2
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -247,7 +257,7 @@
     barrier Play/IndirectDrawCommands: IndirectRead -> StorageWrite(Compute)
     barrier Play/CullCounts: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/VisibleLastFrame: TransferDst -> StorageWrite(Compute)
-26. Play/Draw Compaction Phase 2
+27. Play/Draw Compaction Phase 2
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite(Compute)
     use    Play/IndirectDrawCommands StorageWrite(Compute)
@@ -255,7 +265,7 @@
     barrier Play/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/IndirectDrawCounts: IndirectRead -> StorageWrite(Compute)
-27. Play/GPU Driven Geometry Phase 2
+28. Play/GPU Driven Geometry Phase 2
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -279,24 +289,34 @@
     barrier Play/Emissive: ColorAttachment -> ColorAttachment
     barrier Play/MotionVectors: ColorAttachment -> ColorAttachment
     barrier Play/Depth: Sampled(Compute) -> DepthAttachment
-28. Play/Ambient Occlusion
+29. Play/Decals
+    use    Play/Depth Sampled(Fragment)
+    use    Play/CameraData ShaderRead
+    use    Play/Normal ColorAttachment
+    use    Play/Albedo ColorAttachment
+    use    Play/ARM ColorAttachment
+    barrier Play/Depth: DepthAttachment -> Sampled(Fragment)
+    barrier Play/Normal: ColorAttachment -> ColorAttachment
+    barrier Play/Albedo: ColorAttachment -> ColorAttachment
+    barrier Play/ARM: ColorAttachment -> ColorAttachment
+30. Play/Ambient Occlusion
     use    Play/CameraData ShaderRead
     use    Play/Depth Sampled(Compute)
     use    Play/Normal StorageRead(Compute)
     create Play/NoisyAmbientOcclusion StorageWrite(Compute), left as Sampled(Compute)
     create Play/AmbientOcclusion StorageWrite(Compute)
-    barrier Play/Depth: DepthAttachment -> Sampled(Compute)
+    barrier Play/Depth: Sampled(Fragment) -> Sampled(Compute)
     barrier Play/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Play/NoisyAmbientOcclusion: undefined -> StorageWrite(Compute)
     barrier Play/AmbientOcclusion: undefined -> StorageWrite(Compute)
-29. Play/Light Culling
+31. Play/Light Culling
     use    Play/CameraData ShaderRead
     use    Lights ShaderRead
     create Play/LightClusters StorageWrite(Compute)
     create Play/LightIndices StorageWrite(Compute)
     barrier Play/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Play/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-30. Play/Lighting
+32. Play/Lighting
     use    Play/CameraData ShaderRead
     use    Play/Depth Sampled(Compute)
     use    Play/Normal StorageRead(Compute)
@@ -316,7 +336,7 @@
     barrier Play/LightIndices: StorageWrite(Compute) -> ShaderRead
     barrier Play/AmbientOcclusion: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Play/SceneColor: undefined -> StorageWrite(Compute)
-31. Play/Forward
+33. Play/Forward
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/LightingUniforms ShaderRead
@@ -327,7 +347,7 @@
     create Play/Sprites HostWrite
     barrier Play/Depth: Sampled(Compute) -> DepthRead
     barrier Play/SceneColor: StorageWrite(Compute) -> ColorAttachment
-32. Play/Temporal AA
+34. Play/Temporal AA
     use    Play/CameraData ShaderRead
     use    Play/SceneColor StorageRead(Compute)
     use    Play/Depth Sampled(Compute)
@@ -338,18 +358,18 @@
     barrier Play/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Play/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Play/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-33. Play/Auto Exposure
+35. Play/Auto Exposure
     use    Play/TemporalColor StorageRead(Compute)
     create Play/ExposureHistogram StorageWrite(Compute)
     create Play/Exposure StorageWrite(Compute)
     barrier Play/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Play/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Play/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-34. Play/Bloom
+36. Play/Bloom
     use    Play/TemporalColor StorageRead(Compute)
     create Play/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Play/Bloom: undefined -> StorageWrite(Compute)
-35. Play/Post Processing
+37. Play/Post Processing
     use    Play/TemporalColor StorageRead(Compute)
     use    Play/Bloom StorageRead(Compute)
     use    Play/Exposure StorageRead(Compute)
@@ -357,7 +377,7 @@
     barrier Play/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Play/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Play/Final: undefined -> StorageWrite(Compute)
-36. UI
+38. UI
     use    Edit/Final Sampled(Fragment)
     use    Play/Final Sampled(Fragment)
     import Target ColorAttachment

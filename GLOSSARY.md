@@ -81,7 +81,7 @@ _Avoid_: pass options, debug UI
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the sky's environment and the height fog.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the decals, the sky's environment and the height fog.
 
 **Height fog**:
 Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane and the sprites at their own depth, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
@@ -94,6 +94,10 @@ _Avoid_: quad (its shape), impostor, decal (it lies on a surface)
 **Billboard**:
 The component that draws one sprite at its entity (`Billboard`): facing the camera, or running along the entity's forward axis and turning about it, a beam.
 _Avoid_: sprite (what it draws), sprite component
+
+**Decal**:
+A box that projects a material onto the opaque surfaces inside it (`Decal`, `FrameScene::Decal`): a bullet hole, a stain, a painted line. The decal pass draws a main view's decals over its G-buffer, before anything reads it, so they are lit and shadowed as part of the surface: each blends the material's albedo, normal and ARM by its alpha, fading out where the surface turns away from the projection, and overlapping ones by their order. Blended surfaces receive none.
+_Avoid_: projector, sticker, sprite (it faces the camera)
 
 **View model**:
 What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
@@ -172,7 +176,7 @@ The instances of one material variant, drawn together with one pipeline.
 _Avoid_: material batch, bucket
 
 **Technique**:
-How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color (straight alpha, additive or premultiplied, by the alpha mode), as the forward pass draws blended materials, which the G-buffer can't hold.
+How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color (straight alpha, additive or premultiplied, by the alpha mode), as the forward pass draws blended materials, which the G-buffer can't hold. The fourth is a decal's: projected onto the surfaces in the G-buffer and blended over them, whatever the material's alpha mode.
 _Avoid_: render mode, shader pass
 
 **Pipeline key**:

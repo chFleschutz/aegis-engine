@@ -378,6 +378,18 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(AmbientOcclusionDenoiseConstants) == 24);
     }
 
+    TEST_CASE("DecalConstants matches decal.slang")
+    {
+        CHECK(offsetof(DecalConstants, model) == 0);
+        CHECK(offsetof(DecalConstants, inverseModel) == 48);
+        CHECK(offsetof(DecalConstants, camera) == 96);
+        CHECK(offsetof(DecalConstants, material) == 104);
+        CHECK(offsetof(DecalConstants, depth) == 112);
+        CHECK(offsetof(DecalConstants, opacity) == 116);
+        CHECK(offsetof(DecalConstants, fadeCosine) == 120);
+        CHECK(sizeof(DecalConstants) == 128); // 124 in Slang, padded to the addresses' alignment
+    }
+
     TEST_CASE("DebugLineConstants matches debug_lines.slang")
     {
         CHECK(offsetof(DebugLineConstants, segments) == 0);
@@ -556,6 +568,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(ExposureHistogramConstants) <= limit);
         CHECK(sizeof(ExposureAverageConstants) <= limit);
         CHECK(sizeof(SpriteConstants) <= limit);
+        CHECK(sizeof(DecalConstants) <= limit);
         CHECK(sizeof(BloomThresholdConstants) <= limit);
         CHECK(sizeof(BloomDownsampleConstants) <= limit);
         CHECK(sizeof(BloomUpsampleConstants) <= limit);

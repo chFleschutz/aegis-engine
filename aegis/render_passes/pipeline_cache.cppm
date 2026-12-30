@@ -9,13 +9,15 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief How a pass draws a material: into the G-buffer, its depth only (a shadow view), or lit and blended
-///        into the scene color (the forward technique, which draws the blended materials the G-buffer can't hold).
+/// @brief How a pass draws a material: into the G-buffer, its depth only (a shadow view), lit and blended into the scene
+///        color (the forward technique, which draws the blended materials the G-buffer can't hold), or projected onto the
+///        surfaces in the G-buffer (a decal's).
 enum class Technique
 {
     GBuffer,
     Depth,
     Forward,
+    Decal,
 };
 
 /// @brief Which shaders a geometry pass draws with: vertex shaders, one draw per instance (CPU-driven), or task and
@@ -68,13 +70,14 @@ struct PipelineKey
 }
 
 /// @brief The fixed-function state of a pipeline that its key decides: rhi::Pipeline::GraphicsDesc's cull mode, front
-///        face and depth writes, and the blend of every color attachment.
+///        face and depth writes, and the blend and alpha writes of every color attachment.
 struct PipelineState
 {
     rhi::CullMode cullMode{ rhi::CullMode::Back };
     rhi::FrontFace frontFace{ rhi::FrontFace::CounterClockwise };
-    rhi::BlendMode blend{ rhi::BlendMode::None }; // Forward: Alpha, Additive or Premultiplied, by the alpha mode
+    rhi::BlendMode blend{ rhi::BlendMode::None }; // Forward: Alpha, Additive or Premultiplied, by the alpha mode. Decal: Alpha
     bool depthWrite{ true };
+    bool writeAlpha{ true };
 
     auto operator==(const PipelineState&) const -> bool = default;
 };
@@ -82,7 +85,9 @@ struct PipelineState
 /// @brief The state a pipeline of 'key' is created with. The G-buffer holds surfaces, never a blend of them, and the
 ///        depth technique has no color to blend, so neither blends whatever the variant's alpha mode. The forward
 ///        technique blends as the variant's alpha mode says (straight alpha, additive or premultiplied) and tests
-///        depth without writing it, so what it draws hides nothing drawn after it.
+///        depth without writing it, so what it draws hides nothing drawn after it. The decal technique draws the back
+///        faces of a decal's box, so the camera may be inside it, and blends straight alpha over the G-buffer's color
+///        without touching its alpha (the shading model in "ARM"), whatever the variant's alpha and cull mode.
 [[nodiscard]] constexpr auto pipelineState(const PipelineKey& key) noexcept -> PipelineState
 {
     PipelineState state{ .cullMode = key.variant.cullMode, .frontFace = key.frontFace };
@@ -99,12 +104,18 @@ struct PipelineState
             state.blend = rhi::BlendMode::Premultiplied;
         state.depthWrite = false;
         break;
+    case Technique::Decal:
+        state.cullMode = rhi::CullMode::Front;
+        state.blend = rhi::BlendMode::Alpha;
+        state.depthWrite = false;
+        state.writeAlpha = false;
+        break;
     }
     return state;
 }
 
 /// @brief The fragment entry point a pipeline of 'technique' for 'variant' draws with, in its technique file: the
-///        G-buffer's and the forward technique's "fragmentMain"; for depth, "depthFragmentMain" in the masked build,
+///        G-buffer's, the forward and the decal technique's "fragmentMain"; for depth, "depthFragmentMain" in the masked build,
 ///        which alpha-tests, and none (a pipeline without a fragment stage) otherwise.
 [[nodiscard]] constexpr auto fragmentEntry(Technique technique, const assets::MaterialVariant& variant) noexcept
     -> std::optional<std::string_view>
@@ -113,6 +124,7 @@ struct PipelineState
     {
     case Technique::GBuffer:
     case Technique::Forward:
+    case Technique::Decal:
         return "fragmentMain";
     case Technique::Depth:
         if (variant.alphaMode == assets::AlphaMode::Mask)
@@ -151,11 +163,21 @@ struct PipelineState
 }
 
 /// @brief Whether a pass of 'technique' draws 'batch': drawsForward for the forward technique, drawsInGBuffer (with
-///        'type') for the others.
+///        'type') for the G-buffer and depth, and never for the decal technique: a decal is no instance.
 [[nodiscard]] inline auto drawsBatch(Technique technique, const DrawBatch& batch,
     assets::MaterialType type = assets::MaterialType::Opaque) -> bool
 {
-    return technique == Technique::Forward ? drawsForward(batch) : drawsInGBuffer(batch, type);
+    switch (technique)
+    {
+    case Technique::GBuffer:
+    case Technique::Depth:
+        return drawsInGBuffer(batch, type);
+    case Technique::Forward:
+        return drawsForward(batch);
+    case Technique::Decal:
+        return false;
+    }
+    return false;
 }
 
 /// @brief A pipeline lookup's result (PipelineLibrary::startGraphics: null while in creation) as a PipelineCache's

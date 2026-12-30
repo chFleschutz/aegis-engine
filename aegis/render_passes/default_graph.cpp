@@ -72,6 +72,9 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
         graph.add<GeometryPass>(scene, desc.pipelines, Technique::GBuffer, view.index).addRenderSystem<StaticMeshRenderSystem>();
     }
 
+    // Over the whole G-buffer, before anything reads it
+    graph.add<DecalPass>(scene, desc.pipelines, view.index);
+
     std::optional<LightingPass::ShadowMaps> shadow;
     if (described.shadow)
     {

@@ -136,6 +136,33 @@ TEST_SUITE("render_passes::pipelineState")
         }
     }
 
+    TEST_CASE("the decal technique draws a box's back faces and blends its color alone, whatever the variant's modes")
+    {
+        auto key = makeKey();
+        key.technique = Technique::Decal;
+        const PipelineState expected{ .cullMode = CullMode::Front, .blend = BlendMode::Alpha, .depthWrite = false, .writeAlpha = false };
+        CHECK(pipelineState(key) == expected);
+        for (const auto mode : { AlphaMode::Opaque, AlphaMode::Mask, AlphaMode::Blend, AlphaMode::Additive, AlphaMode::Premultiplied })
+        {
+            key.variant.alphaMode = mode;
+            key.variant.cullMode = CullMode::None;
+            CHECK(pipelineState(key) == expected);
+        }
+        key.frontFace = FrontFace::Clockwise; // A mirrored box
+        CHECK(pipelineState(key).frontFace == FrontFace::Clockwise);
+        CHECK(pipelineState(key).cullMode == CullMode::Front);
+    }
+
+    TEST_CASE("the other techniques write a color attachment's alpha")
+    {
+        auto key = makeKey();
+        for (const auto technique : { Technique::GBuffer, Technique::Depth, Technique::Forward })
+        {
+            key.technique = technique;
+            CHECK(pipelineState(key).writeAlpha);
+        }
+    }
+
     TEST_CASE("the G-buffer and depth techniques write depth")
     {
         auto key = makeKey();
@@ -170,6 +197,7 @@ TEST_SUITE("render_passes::fragmentEntry")
         auto variant = makeKey().variant;
         variant.alphaMode = AlphaMode::Blend;
         CHECK(fragmentEntry(Technique::Forward, variant) == "fragmentMain");
+        CHECK(fragmentEntry(Technique::Decal, variant) == "fragmentMain");
     }
 }
 
@@ -197,6 +225,12 @@ TEST_SUITE("render_passes::drawsBatch")
             CHECK_FALSE(drawsBatch(Technique::GBuffer, makeBatch(mode)));
             CHECK_FALSE(drawsBatch(Technique::Depth, makeBatch(mode))); // Casts no shadow
         }
+    }
+
+    TEST_CASE("the decal technique draws no batch")
+    {
+        CHECK_FALSE(drawsBatch(Technique::Decal, makeBatch(AlphaMode::Opaque)));
+        CHECK_FALSE(drawsBatch(Technique::Decal, makeBatch(AlphaMode::Blend)));
     }
 
     TEST_CASE("the forward technique draws a blended batch whatever its material type, but none without instances")
