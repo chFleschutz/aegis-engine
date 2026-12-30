@@ -20,11 +20,20 @@ auto interBytes() -> std::vector<std::byte>
     return bytes;
 }
 
-auto inter(const FontSettings& settings = {}) -> std::shared_ptr<Font>
+// Inter in an atlas of its own, for a test that checks or fills the atlas; making one is slow in Debug (0.4 s)
+auto newInter(const FontSettings& settings = {}) -> std::shared_ptr<Font>
 {
     auto font = Font::create(interBytes(), settings);
     REQUIRE(font);
     return *std::move(font);
+}
+
+// The Inter that the tests share (default_font.cpp); its atlas may hold glyphs that other tests asked for
+auto inter() -> std::shared_ptr<Font>
+{
+    auto font = ControlTree::defaultFont();
+    REQUIRE(font);
+    return font;
 }
 
 // Inter's font units to ems: its head table's unitsPerEm
@@ -153,7 +162,7 @@ TEST_SUITE("ui::Font")
 
     TEST_CASE("reads the face's metrics and holds Latin-1 once made")
     {
-        auto font = inter();
+        auto font = newInter();
         CHECK(font->ascent() > 0.0f);
         CHECK(font->descent() < 0.0f);
         CHECK(font->lineHeight() >= font->ascent() - font->descent());
@@ -177,7 +186,7 @@ TEST_SUITE("ui::Font")
 
     TEST_CASE("adds a glyph outside Latin-1 to the atlas the first time text asks for it")
     {
-        auto font = inter();
+        auto font = newInter();
         static_cast<void>(font->atlas().takeChangedRegion());
 
         const TextLayout layout = TextLayout::create(*font, { .text = "\xC4\x80", .fontSize = 20.0f }); // U+0100
@@ -192,7 +201,7 @@ TEST_SUITE("ui::Font")
 
     TEST_CASE("grows a full atlas and keeps the glyphs it holds")
     {
-        auto font = inter({ .atlasWidth = 256, .atlasHeight = 256 });
+        auto font = newInter({ .atlasWidth = 256, .atlasHeight = 256 });
         const AtlasRect a = font->glyph(U'A').atlasRect;
         const std::vector<std::uint8_t> before = pixelsOf(font->atlas(), a);
         // The glyph has its distance field in the atlas already, through the growths Latin-1 needed
@@ -508,7 +517,7 @@ TEST_SUITE("ui::TextLayoutCache")
     TEST_CASE("lays the text out again when the text, the font or a field changes")
     {
         auto font = inter();
-        auto otherFont = inter({ .baseSize = 32.0f });
+        auto otherFont = newInter({ .baseSize = 32.0f });
         TextLayoutCache cache;
         // The desc's text is a view: the cache keeps its own copy, so changing the string in place is a change
         std::string text = "Hello world";

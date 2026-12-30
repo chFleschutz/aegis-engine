@@ -47,7 +47,8 @@ above is the one limit on that.
 ### Ways to construct one, in roughly this order
 
 1. **A doctest case** in the module's `aegis-tests-<module>` (`tests/README.md`), when the bug is in
-   pure logic or can be lifted out from behind a GPU-owning type: `ctest --preset <preset> -L <module>`.
+   pure logic or can be lifted out from behind a GPU-owning type:
+   `build/<preset>/tests/<module>/aegis-tests-<module> -tc="*<case words>*"`.
 2. **`aegis-test --headless --frames <n>`.** The signal is its exit code plus validation errors on
    stderr, in a debug build. Add `--scene` (CPU-driven), `--gpu-driven` or `--mutate-scene` to reach
    the path, and lower `--frames` to just past the failure. Headless skips surface, swapchain, present
@@ -61,7 +62,9 @@ above is the one limit on that.
 5. **`git bisect run`** for a bug between two known states, in its own worktree. Exit 125 skips a
    commit that doesn't build, and `--no-tests=error` stops a test name that matches nothing from
    passing:
-   `git bisect run sh -c 'cmake --build --preset <preset> || exit 125; ctest --preset <preset> -R <test> --no-tests=error'`
+   `git bisect run sh -c 'cmake --build --preset <preset> || exit 125; ctest --preset <preset> -R <test> --no-tests=error'`.
+   A doctest case is no CTest test: run its executable with `-tc=` in place of `ctest` (older commits pass
+   a filter that matches nothing).
 6. **The `Examples` scenes**, last, since they have no pass/fail signal: nothing fails them, and
    validation errors only reach stderr. A scene that shows the bug is a reason to make the loop tighter
    (a doctest case, or that scene's content in `aegis-test`), not a loop to stay on.
@@ -83,7 +86,8 @@ debugging superpower.
 ### Non-deterministic bugs
 
 The goal is not a clean repro but a **higher reproduction rate**. Loop the trigger
-(`ctest --preset <preset> -R <test> --repeat until-fail:50`), add stress, narrow timing windows,
+(`ctest --preset <preset> -R <test> --repeat until-fail:50`, or a shell loop over
+`aegis-tests-<module> -tc="*<case words>*"` for a doctest case), add stress, narrow timing windows,
 inject sleeps. A 50%-flake bug is debuggable; 1% is not, so keep raising the rate until it's
 debuggable. Loop device runs while no other worktree runs device tests, whose load shifts the timing
 you are chasing; doctest cases can run in parallel.

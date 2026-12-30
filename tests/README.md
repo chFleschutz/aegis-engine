@@ -2,14 +2,13 @@
 
 Unit tests for **pure, GPU-independent logic** in any module (`rhi`, `assets`, `render_graph`, `render_passes`, `math`, `platform`,
 `world`). Scope is intentionally narrow: logic that survives the migration. Device-level integration
-stays in the harness (`device/`), which CTest also runs headless as three
-`device`-labelled tests (triangle, CPU- and GPU-driven scene).
+stays in the harness (`device/`), which CTest also runs headless as `device`-labelled tests.
 
 ## Quick start
 
 ```
 cmake --build --preset windows-clang-debug   # builds all aegis-tests-* targets
-ctest --preset windows-clang-debug           # runs every discovered case, plus the device checks
+ctest --preset windows-clang-debug           # runs every unit test executable, plus the device checks
 ctest --preset windows-clang-debug -LE device # everything that needs no GPU
 ```
 
@@ -20,13 +19,24 @@ cmake --build --preset windows-clang-debug --target aegis-tests-rhi
 ctest --preset windows-clang-debug -L rhi
 ```
 
-`-L` filters by the per-module label. `-R "rhi::"` does **not** work: CTest registers each case under
-its `TEST_CASE` name, so a `TEST_SUITE` filter silently reports "No tests were found".
+CTest has one test per executable, `aegis-tests-<module>`, labelled `<module>`; it does not know the cases, so
+`ctest -R` finds none by its name. To run single cases, run the executable with doctest's filters:
 
-The test presets run 8 cases in parallel (`execution.jobs` in `CMakePresets.json`; `-j <n>` overrides
-it). Most cases are short, so more jobs gain little: the unit tests take about 2.5 s at 4, 8 or 16 jobs
-and about 6 s serially. The device tests share a `gpu` resource lock, so they never overlap each other
-within one run.
+```
+build/windows-clang-debug/tests/rhi/aegis-tests-rhi -tc="*hands out sequential*"  # by TEST_CASE text
+build/windows-clang-debug/tests/rhi/aegis-tests-rhi -ts="rhi::FreeList"           # by TEST_SUITE
+build/windows-clang-debug/tests/rhi/aegis-tests-rhi -d                            # each case's time
+```
+
+A filter takes `*` wildcards and splits on commas (write `\,` for one in a name). One that matches no case fails
+the run (`test_main.cpp`). The cases of an executable share a process: one that changes global state (the log's
+sink, the default font) restores it. A case that crashes or hangs ends its executable's run, so the
+cases after it don't run; a crash's report names its case, and `-d` prints each case as it ends, which
+shows where a hang is.
+
+The test presets run 8 tests in parallel (`execution.jobs` in `CMakePresets.json`; `-j <n>` overrides
+it). All unit tests take about 12 s on the dev machine, as long as the slowest executable (`asset_library`). The
+device tests share a `gpu` resource lock, so they never overlap each other within one run.
 
 ### Device-level check
 
@@ -156,8 +166,9 @@ scene-less game's twin already covers, and such a game's pak pair, `game-<name>-
 `Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
 `Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
 `windows-clang-shipping`), so CI builds no Release. `Linux (release)` then installs it and runs `Template`
-from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"), except on PRs
-into a milestone branch.
+from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"). PRs into a milestone
+branch run only the two debug builds; the milestone PR into main runs the rest. After a change that only
+a release build shows (`assert`, `#ifdef`s, the cook, shipping rules), build `windows-clang-shipping` locally.
 
 `Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
 subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
@@ -217,7 +228,7 @@ folder under `aegis/` never moves them.
 ```
 tests/
   CMakeLists.txt       # aegis_add_test helper + shared doctest main
-  test_main.cpp        # DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN only, no tests
+  test_main.cpp        # the shared main(), no tests
   <module>/            # rhi, math, assets, render_graph, render_passes, world, platform
     CMakeLists.txt
     *.test.cpp
@@ -231,12 +242,8 @@ tests/
 | File         | `<unit_under_test>.test.cpp`, named after the class   | `free_list.test.cpp`             |
 | Subfolder    | mirrors the owning module                             | `tests/rhi/`                     |
 | `TEST_SUITE` | `<module>::<Type or function>`, no `aegis::`; several per file allowed | `TEST_SUITE("rhi::FreeList")`    |
-| `TEST_CASE`  | behavior as a present-tense sentence, **no `;`** (see below) | `"hands out sequential indices"` |
+| `TEST_CASE`  | behavior as a present-tense sentence                  | `"hands out sequential indices"` |
 | `SUBCASE`    | a variation sharing the case's setup                  | `"reuses a freed index"`         |
-
-Never put a `;` in a `TEST_CASE` name: CTest discovery splits the list on it, so both halves run zero
-cases while showing green. Split the case instead. Keep `[` and `]` out too: an unbalanced bracket
-("outside [0, 1)") makes `ctest` fail on `set_tests_properties unknown error` before it runs anything.
 
 Tests are ordinary `.cpp` TUs — the framework never touches module interfaces:
 
@@ -270,7 +277,7 @@ aegis_add_test(<module> SOURCES <unit>.test.cpp LIBS aegis-<module>)
 ```
 
 `aegis_add_test` creates `aegis-tests-<module>`, links `aegis-test-main` plus `LIBS`, and registers
-each case with CTest via `doctest_discover_tests`. Nothing central needs editing.
+the executable with CTest as one test. Nothing central needs editing.
 
 > **Re-export rule (gotcha):** a test TU only sees what the *primary* module interface re-exports.
 > A type must be `export import`-ed from the umbrella (e.g. `rhi.cppm`) — partition-level `export`
@@ -364,15 +371,18 @@ instead. Check the existing import direction before choosing a home for an extra
 ## Design notes
 
 **Why doctest.** Minimal compile-time overhead (single header, ~4× faster to include than Catch2
-v3) matters in a modules-heavy, warnings-as-errors build. Header-only, trivial single assertions,
-and it ships CTest integration (`doctest_discover_tests`). Vendored as a submodule like every other
-dependency, under `external/`'s `SYSTEM` subdirectory so its headers are immune to
-warnings-as-errors.
+v3) matters in a modules-heavy, warnings-as-errors build. Header-only, trivial single assertions.
+Vendored as a submodule like every other dependency, under `external/`'s `SYSTEM` subdirectory so its
+headers are immune to warnings-as-errors.
 
 **Why one executable per module.** Relink cost stays proportional to what changed, and each binary
 links only its own library — editing an RHI test does not relink the whole engine's tests. `ctest`
-still aggregates cases across every executable, so "run all" remains one command. Split finer only
+still runs every executable, so "run all" remains one command. Split finer only
 if a single module's test link becomes slow.
+
+**Why one CTest test per executable.** `doctest_discover_tests` registers every case, each run in a process of its
+own: with about 3,750 cases the suite took 80 s, most of it starting processes, against 12 s now. It also
+split a case name at a `;` into two tests that ran nothing and passed.
 
 **Why a shared `aegis-test-main`.** The doctest implementation compiles once into a static lib that
 every test executable links, instead of being recompiled into each one.
@@ -381,4 +391,4 @@ every test executable links, instead of being recompiled into each one.
 enables module scanning, so `CMakeLists.txt` in this directory turns it on explicitly.
 
 Tests are gated behind `AEGIS_BUILD_TESTS` (defaults to on for a top-level build) in the root
-`CMakeLists.txt`; doctest's CTest integration is included by `CMakeLists.txt` in this directory.
+`CMakeLists.txt`.
