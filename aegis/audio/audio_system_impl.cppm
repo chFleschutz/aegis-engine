@@ -86,7 +86,7 @@ struct AudioSystem::Impl
     std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
     std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
     CarriedMusic::Tracks m_music;
-    bool m_beganInPlay{ false }; // The world began in UpdateMode::Play; begun() is true after a begin in Edit too
+    bool m_beganInPlay{ false }; // The world began in UpdateMode::Play; the system's begun() is true after a begin in Edit too
 };
 
 struct SystemAccess

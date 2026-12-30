@@ -5,7 +5,7 @@ import aegis.core;
 import aegis.world;
 import :audio_system_impl;
 
-// The world's music: AudioSystem's part of it, CarriedMusic and the free functions
+// The world's music: AudioSystem::Impl's part of it, CarriedMusic and the free functions
 namespace aegis::audio
 {
 CarriedMusic::CarriedMusic(AudioEngine& engine, Tracks tracks) :
