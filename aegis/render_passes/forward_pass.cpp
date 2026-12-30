@@ -65,7 +65,7 @@ auto ForwardPass::preparedSprites() const -> std::span<const SpriteData>
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // A view mode's channel shows the G-buffer alone: no sky, blended surfaces, billboards or sprites over it
+    // A view mode's channel shows the G-buffer alone: no sky, blended surfaces or sprites over it
     if (m_lightingSettings && m_lightingSettings->viewMode != LightingViewMode::SceneColor)
         return;
 

@@ -112,6 +112,28 @@ auto addParticles(std::vector<render_passes::FrameScene::Sprite>& sprites, const
     }
 }
 
+// Adds the world's decals in the order they draw in
+auto addDecals(std::vector<render_passes::FrameScene::Decal>& decals, world::Registry& registry) -> void
+{
+    std::vector<std::pair<entt::entity, render_passes::FrameScene::Decal>> found;
+    for (auto&& [entity, transform, decal] : registry.view<GlobalTransform, Decal>().each())
+    {
+        // A box without a volume holds nothing and its matrix has no inverse
+        if (!decal.material || !std::isnormal(math::determinant(transform.matrix)))
+            continue;
+        found.emplace_back(entity, render_passes::FrameScene::Decal{
+                                       .model = transform.matrix,
+                                       .inverseModel = math::affineInverse(transform.matrix),
+                                       .material = decal.material.shared(),
+                                       .opacity = decal.opacity,
+                                       .angleFade = decal.angleFade,
+                                       .order = decal.order,
+                                   });
+    }
+    std::ranges::sort(found, {}, [](const auto& entry) { return std::pair{ entry.second.order, entt::to_integral(entry.first) }; });
+    decals.append_range(found | std::views::values | std::views::as_rvalue);
+}
+
 auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameScene::PostProcess
 {
     const auto [colorLut, colorLutSize] = colorLutOf(settings.colorLut);
@@ -270,6 +292,14 @@ auto InstanceBridge::sync() -> void
 
     if (auto synced = m_store.syncVariants(); !synced)
         warnOnce(synced.error());
+
+    std::vector<std::shared_ptr<const assets::Material>> decalMaterials;
+    for (auto&& [entity, decal] : m_registry->view<Decal>().each())
+    {
+        if (decal.material)
+            decalMaterials.push_back(decal.material.shared());
+    }
+    m_store.holdMaterials(std::move(decalMaterials));
 }
 
 auto InstanceBridge::updateViewModelStatics() -> void
@@ -518,7 +548,6 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .color = light.color,
             .intensity = light.intensity,
             .range = light.range,
-            .scale = math::length(math::Float3{ transform.matrix.column(0) }),
             .castsShadows = light.castsShadows,
             .shadowBias = light.shadowBias,
         });
@@ -563,6 +592,7 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
         if (!emitter.texture.id().valid() || emitter.texture)
             addParticles(scene.sprites, emitter, particles::poseOf(transform), state.simulation.particles());
     }
+    addDecals(scene.decals, registry);
     if (const auto sky = registry.first<Sky>())
     {
         if (const auto* environment = skyEnvironment(registry.get<Sky>(sky), fallbackSky))

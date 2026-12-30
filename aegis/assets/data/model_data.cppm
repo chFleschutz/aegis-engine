@@ -94,6 +94,7 @@ struct ModelMaterial
     float metallic{ 1.0f };
     float roughness{ 1.0f };
     math::Float3 emissive{ 0.0f };
+    float emissiveStrength{ 1.0f }; // Times emissive and its image (KHR_materials_emissive_strength)
     std::optional<std::uint32_t> baseColorImage;
     std::optional<std::uint32_t> metalRoughnessImage;
     std::optional<std::uint32_t> normalImage;

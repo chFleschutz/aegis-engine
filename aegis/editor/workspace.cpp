@@ -769,7 +769,10 @@ void Workspace::drawAssetEditors(FrameContext& frame)
     {
         const std::uint64_t asset = editor->asset();
         if (std::ranges::contains(m_assetDockRequests, asset) || (m_fullViewport.active() && floats(assetWindowTitle(asset))))
+        {
+            editor->finishEdits(m_editor, frame);
             continue;
+        }
         if (m_focusAsset == asset)
         {
             ImGui::SetNextWindowFocus(); // Also selects its tab
@@ -786,6 +789,8 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         if (visible)
             editor->draw(m_editor, frame);
         ImGui::End();
+        if (!visible || !open)
+            editor->finishEdits(m_editor, frame);
         if (!open)
             closed.push_back(asset);
     }

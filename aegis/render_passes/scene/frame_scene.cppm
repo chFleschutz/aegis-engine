@@ -3,6 +3,7 @@ module;
 
 export module aegis.render_passes.scene:frame_scene;
 import std;
+import aegis.assets;
 import aegis.math;
 import aegis.rhi;
 import :instance_store;
@@ -40,8 +41,8 @@ enum class ViewKind
 };
 
 /// @brief What the passes draw of the world in one frame: the instances, the views (each a camera with its
-///        post-processing settings), the lights, the sprites, the sky's environment and the fog. Cameras, lights, sprites, environment and fog
-///        are copied out of the world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
+///        post-processing settings), the lights, the sprites, the decals, the sky's environment and the fog. Cameras, lights, sprites, decals,
+///        environment and fog are copied out of the world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
 ///        as it changes (aegis::InstanceBridge). Passes read it instead of the ECS, and tests build one by hand.
 struct FrameScene
 {
@@ -79,7 +80,6 @@ struct FrameScene
         math::Float3 color{ 1.0f };
         float intensity{ 1.0f };
         float range{ 20.0f };       // Meters; the light fades to zero there
-        float scale{ 1.0f };        // The length of the transform's x axis, which sizes the light's billboard
         bool castsShadows{ false }; // Whether it competes for a point light's shadow views (selectShadowedPointLights)
         float shadowBias{ 1.0f };   // Shadow-map texels a shaded point moves along its normal
         /// @brief The index in 'views' of the first of the six point shadow views it casts its shadow through, one per
@@ -118,6 +118,19 @@ struct FrameScene
         SpriteBlend blend{ SpriteBlend::Alpha };
     };
 
+    /// @brief A material projected onto the opaque surfaces inside a box, by DecalPass. The box runs from -0.5 to 0.5 on
+    ///        each axis of its own space and projects along that space's +Y.
+    struct Decal
+    {
+        math::Float4x4 model = math::Float4x4::identity();        // Places the box in the world
+        math::Float4x4 inverseModel = math::Float4x4::identity(); // The world in the box
+        /// @brief Has a template, and is one of the store's heldMaterials(), which keep its parameter block.
+        std::shared_ptr<const assets::Material> material;
+        float opacity{ 1.0f };                   // 0 to 1, times the material's alpha
+        float angleFade{ math::radians(60.0f) }; // Radians between a surface and the projection at which it has faded out
+        std::int32_t order{ 0 };                 // The passes draw 'decals' as they are sorted, not by this
+    };
+
     /// @brief The sky's image-based lighting; a texture the environment lacks is empty.
     struct Environment
     {
@@ -127,7 +140,7 @@ struct FrameScene
     };
 
     /// @brief The world's height fog (aegis::HeightFog), which the lighting applies to everything a main view draws
-    ///        lit, the sky, the sprites and the point-light billboards (fog::apply in shaders/modules/fog.slang).
+    ///        lit, the sky and the sprites (fog::apply in shaders/modules/fog.slang).
     struct Fog
     {
         math::Float3 color{ 0.5f, 0.6f, 0.7f }; // Linear
@@ -205,6 +218,8 @@ struct FrameScene
     std::vector<SpotLight> spotLights;
     /// @brief In no particular order: each main view sorts them by its own camera.
     std::vector<Sprite> sprites;
+    /// @brief In the order they are drawn, a later one over an earlier one.
+    std::vector<Decal> decals;
     Environment environment;
     /// @brief None: no fog.
     std::optional<Fog> fog;

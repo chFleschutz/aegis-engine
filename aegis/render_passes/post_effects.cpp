@@ -270,46 +270,6 @@ auto BloomPass::settings() -> std::optional<render_graph::PassSettings>
 {
     return passSettingsOf(m_settings);
 }
-
-// Point lights ---------------------------------------------------------------------------------------
-
-auto PointLightRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-    -> std::expected<void, render_graph::Error>
-{
-    std::vector<rhi::Pipeline::ColorAttachment> blended(targets.colorAttachments.begin(), targets.colorAttachments.end());
-    for (auto& attachment : blended)
-        attachment.blend = rhi::BlendMode::Alpha;
-
-    auto pipeline = pipelines.graphics(device, "point_light.slang.spv",
-        rhi::Pipeline::GraphicsDesc{
-            .name = "PointLights",
-            .colorAttachments = blended,
-            .depthAttachment = targets.depthAttachment,
-            .depth = { .test = true, .write = false, .compareOp = nearerDepth },
-            .cullMode = rhi::CullMode::None,
-        });
-    if (!pipeline)
-        return std::unexpected{ pipeline.error() };
-    m_pipeline = *pipeline;
-    return {};
-}
-
-auto PointLightRenderSystem::render(const RenderContext& context) -> void
-{
-    // The billboards blend, so the farthest draws first.
-    const auto& lights = context.frameScene.pointLights;
-    m_order.clear();
-    for (std::uint32_t i = 0; i < lights.size(); ++i)
-        m_order.push_back({ .depth = detail::viewDepth(context.view, lights[i].position), .index = i });
-    detail::sortBackToFront(m_order);
-
-    context.cmd.bindPipeline(*m_pipeline);
-    for (const auto& draw : m_order)
-    {
-        context.cmd.pushConstants(detail::makePointLightConstants(lights[draw.index], context.camera, context.lighting));
-        context.cmd.draw(6);
-    }
-}
 }
 
 namespace aegis::render_passes::detail
@@ -376,18 +336,5 @@ auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -
     if (step >= 1.0f)
         return target;
     return std::exp2(std::lerp(std::log2(current), std::log2(target), step));
-}
-
-auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera, rhi::DeviceAddress lighting)
-    -> PointLightConstants
-{
-    constexpr float pointLightScale{ 0.002f };
-    return {
-        .worldPosition = math::Float4{ light.position, 1.0f },
-        .color = math::Float4{ light.color, 1.0f },
-        .radius = light.intensity * light.scale * pointLightScale,
-        .camera = camera,
-        .lighting = lighting,
-    };
 }
 }

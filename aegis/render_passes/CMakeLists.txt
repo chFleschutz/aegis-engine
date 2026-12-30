@@ -26,6 +26,7 @@ target_sources(
                 render_passes.cppm
                 ambient_occlusion.cppm
                 debug_lines.cppm
+                decal_pass.cppm
                 default_graph.cppm
                 depth.cppm
                 draw_order.cppm
@@ -53,6 +54,7 @@ target_sources(
     PRIVATE
         ambient_occlusion.cpp
         debug_lines.cpp
+        decal_pass.cpp
         default_graph.cpp
         draw_order.cpp
         forward_pass.cpp

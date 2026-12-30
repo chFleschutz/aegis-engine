@@ -70,6 +70,12 @@ checkpoint in order and ends at the same place on the finish platform, and a fal
 locations only, so it has no reference image; `--screenshot <png>` saves the last frame of its last run over the course.
 Its input is timed for the scene's layout and speeds, so a change to either may need new times.
 
+`--shots` (`device/checks/shots.cpp`) plays `scenes/firing_range.scene` once, at 30 frames per second, and fires its weapon
+through the Fire action; with `--gpu-driven`, on that path. It checks what `docs/effects.md` describes: each press leaves one
+impact and one tracer from the drawn muzzle, an impact on the moving target moves with it and one on the wall stays, its
+sparks live and die, the muzzle flash shows and goes out, and after ten shots and a wait the world has as many entities as
+before. Its presses are timed for the moving target's `Oscillator`.
+
 **Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
@@ -91,10 +97,11 @@ passes. The world is z-up, so a camera looking along z needs an up of its own
 `aegis-test --headless --compare <png> [--tolerance <0-255>]` compares the last frame with a reference
 and exits non-zero on a mismatch, writing `<name>.diff.png` (differing pixels in red) next to
 `--screenshot`, or into the working directory. The references in `tests/device/golden/` (triangle, `--scene`,
-`--gpu-driven`, both scene paths with `--mirror`, `--blend`, `--blend-swap`, `--blend-additive`, `--billboards`, `--particles` and `--view-model`, `--post-process` (and `--post-process-volume`, against the same image), Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`), the animation scene (`scenes/animation.scene`) and the look scene (`scenes/look.scene`: post-process volumes, height fog, grading and the warm lookup table on Sponza) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, the gameplay scene's last frame with its HUD and the frame its pause menu shows in (`gameplay-menu.png`) with `--gameplay`, and the controls scene's last frame with its Quality dropdown open (`controls.png`) with `--controls`) come from `windows-clang-debug` on the dev GPU and run locally as `golden`-labelled device tests
+`--gpu-driven`, both scene paths with `--mirror`, `--blend`, `--blend-swap`, `--blend-additive`, `--billboards`, `--particles`, `--view-model`, `--decals` and `--emissive`, `--post-process` (and `--post-process-volume`, against the same image), Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`), the animation scene (`scenes/animation.scene`) and the look scene (`scenes/look.scene`: post-process volumes, height fog, grading and the warm lookup table on Sponza) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, the gameplay scene's last frame with its HUD and the frame its pause menu shows in (`gameplay-menu.png`) with `--gameplay`, the controls scene's last frame with its Quality dropdown open (`controls.png`) with `--controls`, and the firing range's last frame, a shot with its muzzle flash, tracer and sparks beside three marks, on both paths with `--shots`) come from `windows-clang-debug` on the dev GPU and run locally as `golden`-labelled device tests
 (`ctest --preset windows-clang-debug -L golden`), registered through `aegis_add_golden_test` (`tests/CMakeLists.txt`)
 at tolerance 0, unless a test gives its own `TOLERANCE` (the neutral color lookup table's run, which matches
-`scene-post-process.png` within 1 per channel: the table changes nothing but rounding). Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
+`scene-post-process.png` within 1 per channel: the table changes nothing but rounding; `--shots`, whose frames now and then differ by 1 in a
+few pixels from run to run, #1033). Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
 so a red golden test is the change's and not the build type's. CI's lavapipe jobs run the other device tests but
 excludes these (`-LE golden`): software rendering differs from the dev GPU's. Other
 GPUs or drivers may differ slightly, so raise `--tolerance` there rather than committing new images. A driver update
@@ -102,7 +109,7 @@ on the dev GPU can move a few pixels by 1/255 (#762: six `--scene-file` referenc
 check that an untouched `main` fails the same way, then regenerate the references it fails and look at each.
 The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
 `scenes/tests/aegis_test.scene` of the sample project through the app (`aegis::Engine`), or with `--scene-file`
-`scenes/sponza.scene` (or another of its scenes), `--gameplay` renders `scenes/gameplay.scene` with its HUD and pause menu (`ui/hud.ui`, `ui/pause.ui`), and `--controls` `scenes/controls.scene` with `ui/controls.ui`, so editing those files
+`scenes/sponza.scene` (or another of its scenes), `--gameplay` renders `scenes/gameplay.scene` with its HUD and pause menu (`ui/hud.ui`, `ui/pause.ui`), `--controls` `scenes/controls.scene` with `ui/controls.ui`, and `--shots` `scenes/firing_range.scene` with the prefabs, materials and textures its weapon uses, so editing those files
 changes their references too. When
 a render change is intended, regenerate the affected reference with a `windows-clang-debug` build's `aegis-test`,
 with the same arguments the test uses plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
@@ -167,7 +174,7 @@ share the `gpu` lock and run one at a time, so they are split over four jobs tha
 - `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
   cooks its pak in the fixture `game-template-pak` needs, which renders from it),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
-  scene of 1024 lights on both paths, the gameplay scene, the movement scene) and the game flow check
+  scene of 1024 lights on both paths, the gameplay scene, the movement scene, the firing range on both paths) and the game flow check
   (`--flow`) (`-L long -LE "golden|game"`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
   draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),

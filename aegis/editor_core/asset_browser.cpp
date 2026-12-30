@@ -40,6 +40,8 @@ auto assetEditorKind(std::string_view type, std::string_view key) -> std::option
 {
     if (type == "Material" && key.empty())
         return AssetEditorKind::Material;
+    if (type == "Skeleton" && !key.empty())
+        return AssetEditorKind::Skeleton;
     return std::nullopt;
 }
 

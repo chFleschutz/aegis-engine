@@ -355,6 +355,10 @@ its alpha (a glow), and `premultiplied` expects a color already multiplied by it
 not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's. `template` names the PBR
 (`d569ac68e5f612cb`) or the unlit template (`5a02a4a93dfb6c8d`) of the engine content. A glTF material's `BLEND` is `blend`.
 
+A PBR material's `emissive` color stays between 0 and 1; `emissiveStrength` (1 when left out) multiplies it and its map,
+so 8 glows far brighter than white and blooms. The unlit template's `intensity` (1 when left out) does the same for its
+`color`. A glTF material's `KHR_materials_emissive_strength` becomes its `emissiveStrength`.
+
 - **The header decides, the extension is for people:** the loader dispatches on `type` through the
   type registry; extensions are plain words (`.scene`, `.material`) for the browser and git.
 - **`version` is per file type,** and every registered component type has its own version too. A

@@ -165,7 +165,7 @@ auto graphicsPipelineKey(const rhi::Pipeline::GraphicsDesc& desc, std::span<cons
     for (const auto& [stage, shaderPath, entryPoint] : stages)
         std::format_to(out, "|stage {}:{}:{}", std::to_underlying(stage), shaderPath, entryPoint);
     for (const auto& attachment : desc.colorAttachments)
-        std::format_to(out, "|color {}:{}", std::to_underlying(attachment.format), std::to_underlying(attachment.blend));
+        std::format_to(out, "|color {}:{}:{}", std::to_underlying(attachment.format), std::to_underlying(attachment.blend), attachment.writeAlpha);
     std::format_to(out, "|depth {}:{}|test {}:{}:{}|raster {}:{}", std::to_underlying(desc.depthAttachment),
         std::to_underlying(desc.stencilAttachment), desc.depth.test, desc.depth.write,
         std::to_underlying(desc.depth.compareOp), std::to_underlying(desc.cullMode), std::to_underlying(desc.frontFace));

@@ -30,7 +30,7 @@
 //                   pass list's scope groups, and the editor's megabytes.
 //   :material_document MaterialDocuments: the material files the material editor edits, their parameters' values and
 //                   saved state, and new material files' names.
-//   :skeleton_document SkeletonDocuments: the skeletons whose sockets the Skeleton panel edits, their saved state, and
+//   :skeleton_document SkeletonDocuments: the skeletons whose sockets the skeleton editor edits, their saved state, and
 //                   the rules of a socket's name.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
 //                   ControlSelection and the rules of a control's name.

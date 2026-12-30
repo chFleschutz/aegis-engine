@@ -88,9 +88,9 @@ off). The cluster math has C++ twins in `render_passes::detail` (`clusterSlice`,
 `modules/fog.slang` applies the view's height fog, which the same block holds (`lighting::Fog`): `fog::apply` blends a
 color seen at a world position towards the fog's. Whatever a main view draws lit goes through it once, in HDR: the
 lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the sky (`sky_box.slang`, at the block's
-`fog.skyDistance`), the point-light billboards (`point_light.slang`) and the sprites (`sprite.slang`), the last three
-given the block in their push constants. A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only
-dims what covers nothing (an additive sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
+`fog.skyDistance`) and the sprites (`sprite.slang`), the last two given the block in their push constants.
+A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only dims what covers nothing (an additive
+sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
 
 `modules/color_space.slang` holds a color's Rec. 709 luminance (`colorSpace::luminance`) and the sRGB transfer functions
 (`colorSpace::encodeSrgb`, `colorSpace::decodeSrgb`): a shader calls them and never writes its own. Two other curves
@@ -111,8 +111,8 @@ it into a `SurfaceOutput` (albedo, tangent-space normal, AO/roughness/metallic, 
 `shadingModel` says whether the lighting pass lights it. Each surface module ends with `public typealias Surface =
 <its type>;`.
 
-A technique (`cpu_driven/geometry.slang`, `gpu_driven/geometry.slang`: the G-buffer, today) does `import
-SURFACE_MODULE;` and names only `Surface`. It gets a material as a `MaterialAddress`, which only
+A technique (`cpu_driven/geometry.slang` and `gpu_driven/geometry.slang`, the G-buffer; `cpu_driven/forward.slang`, the
+blended surfaces; `decal.slang`, a decal's box) does `import SURFACE_MODULE;` and names only `Surface`. It gets a material as a `MaterialAddress`, which only
 `evaluateSurface<Surface>` reads, as `Surface.Params*`: no technique casts the address itself. `shaders/CMakeLists.txt` lists the techniques; `aegis_add_shaders`
 builds each one once per surface shader, with `-DSURFACE_MODULE=surfaces.<name>`, into
 `<technique>.<name>.spv`, and again with `-DALPHA_MASK` into `<technique>.<name>.masked.spv`, and reflects each surface

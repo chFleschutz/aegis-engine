@@ -49,6 +49,13 @@ public static class AegisCapture
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int width, int height);
+    [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr hdc, IntPtr gdiObject);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr gdiObject);
 }
 '@
 }
@@ -97,13 +104,19 @@ $rect = New-Object AegisCapture+Rect
 $width = $rect.Right - $rect.Left
 $height = $rect.Bottom - $rect.Top
 if ($width -le 0 -or $height -le 0) { throw 'The window has no client area (minimized?)' }
-$bitmap = New-Object System.Drawing.Bitmap $width, $height
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$hdc = $graphics.GetHdc()
+# A plain GDI bitmap, not Graphics.GetHdc: that one marks untouched pixels with the color (13, 11, 12) and turns every
+# pixel the window draws in it black (transparent, with an alpha channel)
+$screen = [AegisCapture]::GetDC([IntPtr]::Zero)
+$hdc = [AegisCapture]::CreateCompatibleDC($screen)
+$pixels = [AegisCapture]::CreateCompatibleBitmap($screen, $width, $height)
+[void][AegisCapture]::ReleaseDC([IntPtr]::Zero, $screen)
+$previous = [AegisCapture]::SelectObject($hdc, $pixels)
 $printed = [AegisCapture]::PrintWindow($hwnd, $hdc, 3) # PW_CLIENTONLY | PW_RENDERFULLCONTENT
-$graphics.ReleaseHdc($hdc)
-$graphics.Dispose()
-if (-not $printed) { throw 'PrintWindow failed' }
+[void][AegisCapture]::SelectObject($hdc, $previous)
+[void][AegisCapture]::DeleteDC($hdc)
+if (-not $printed) { [void][AegisCapture]::DeleteObject($pixels); throw 'PrintWindow failed' }
+$bitmap = [System.Drawing.Image]::FromHbitmap($pixels)
+[void][AegisCapture]::DeleteObject($pixels)
 $bitmap.Save($output, [System.Drawing.Imaging.ImageFormat]::Png)
 $bitmap.Dispose()
 Write-Output "Saved $output ($width x $height)"

@@ -10,6 +10,7 @@ public struct PbrParams
 {
     public float3 albedo;
     public float3 emissive;
+    public float emissiveStrength; // Times the emissive color and its map: above 1, brighter than white
     public float metallic;
     public float roughness;
     public float ambientOcclusion;
@@ -39,7 +40,7 @@ public struct PbrSurface : ISurface
         output.ambientOcclusion = material->ambientOcclusionMap.sample(input.uv).r * material->ambientOcclusion;
         output.roughness = metallicRoughness.g * material->roughness;
         output.metallic = metallicRoughness.r * material->metallic;
-        output.emissive = material->emissiveMap.sample(input.uv).rgb * material->emissive;
+        output.emissive = material->emissiveMap.sample(input.uv).rgb * material->emissive * material->emissiveStrength;
         output.alpha = albedo.a * material->alpha;
         output.alphaCutoff = material->alphaCutoff;
         return output;

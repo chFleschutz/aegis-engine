@@ -577,6 +577,33 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(model() == bridged.own(rig));
     }
 
+    TEST_CASE("sync hands the store the materials of the decals, each once, and no instance")
+    {
+        BridgedWorld bridged;
+        auto& registry = bridged.world.registry();
+        const auto first = bridged.renderer().material;
+        const auto second = bridged.renderer().material;
+        const auto hole = registry.create("Hole");
+        registry.add<aegis::Decal>(hole, aegis::Decal{ .material = first });
+        registry.add<aegis::Decal>(registry.create("Same"), aegis::Decal{ .material = first });
+        const auto stain = registry.create("Stain");
+        registry.add<aegis::Decal>(stain, aegis::Decal{ .material = second });
+        registry.add<aegis::Decal>(registry.create("None"));
+
+        bridged.update();
+        CHECK(bridged.store.heldMaterials().size() == 2);
+        CHECK(bridged.store.materials().empty());
+        CHECK(bridged.store.instanceCount() == 0);
+
+        registry.remove<aegis::Decal>(stain);
+        bridged.update();
+        REQUIRE(bridged.store.heldMaterials().size() == 1);
+        CHECK(bridged.store.heldMaterials()[0].get() == first.get());
+
+        bridged.bridge.disconnect();
+        CHECK(bridged.store.heldMaterials().empty());
+    }
+
     TEST_CASE("a disconnected bridge no longer reports changes")
     {
         aegis::world::Registry scene;

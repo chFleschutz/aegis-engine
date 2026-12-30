@@ -260,6 +260,32 @@ TEST_SUITE("editor::SkeletonDocuments")
         CHECK(documents.find(rig)->sockets().size() == 1);
         CHECK(documents.find(0x9999) == nullptr);
     }
+
+    TEST_CASE("a skeleton document holds its loaded skeleton while no window does")
+    {
+        using aegis::assets::Skeleton;
+        SkeletonDocuments documents;
+        std::weak_ptr<Skeleton> loaded;
+        {
+            const auto window = aegis::assets::AssetRef<Skeleton>::ready(aegis::assets::AssetId{ rig }, std::make_shared<Skeleton>());
+            loaded = window.shared();
+            documents.open(rig, fox, "models/fox/Fox.gltf", "Skeleton/#0", { hat() }).keepLoaded(window);
+        }
+        CHECK_FALSE(loaded.expired());
+    }
+}
+
+TEST_SUITE("editor::socketOffsetType")
+{
+    TEST_CASE("a socket's default offset has the scale 1")
+    {
+        const auto type = aegis::editor::socketOffsetType();
+        const auto instance = type.create();
+        REQUIRE(instance);
+        const auto scale = std::ranges::find(type.fields, std::string{ "scale" }, &aegis::reflect::FieldInfo::name);
+        REQUIRE(scale != type.fields.end());
+        CHECK(std::get<Float3>(scale->getter(instance->get())) == Float3{ 1.0f });
+    }
 }
 
 TEST_SUITE("editor::socket names")

@@ -214,7 +214,7 @@ auto componentIcon(const reflect::TypeInfo& type) -> const char*
     if (type.category == reflect::TypeCategory::Script)
         return theme::icons::script;
     // The engine's components by their registered names; a game's get the generic icon
-    static constexpr std::array<std::pair<std::string_view, const char*>, 11> icons{ {
+    static constexpr std::array<std::pair<std::string_view, const char*>, 16> icons{ {
         { "Transform", theme::icons::transform },
         { "DynamicTag", theme::icons::dynamic },
         { "MainCamera", theme::icons::mainCamera },
@@ -226,6 +226,11 @@ auto componentIcon(const reflect::TypeInfo& type) -> const char*
         { "MeshRenderer", theme::icons::mesh },
         { "Sky", theme::icons::environment },
         { "SceneInstance", theme::icons::instance },
+        { "ViewModel", theme::icons::viewModel },
+        { "Billboard", theme::icons::billboard },
+        { "Decal", theme::icons::decal },
+        { "ParticleEmitter", theme::icons::particles },
+        { "AudioSource", theme::icons::audio },
     } };
     const auto it = std::ranges::find(icons, std::string_view{ type.name }, [](const auto& entry) { return entry.first; });
     return it != icons.end() ? it->second : theme::icons::genericComponent;

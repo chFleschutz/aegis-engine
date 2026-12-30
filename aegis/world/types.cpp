@@ -182,6 +182,18 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<Decal>(types, "Decal");
+        if (builder)
+        {
+            builder->category("Rendering")
+                .field("material", &Decal::material, { .tooltip = "A PBR material: its color, normal, ambient occlusion, roughness and metallic cover the surface by its alpha. An unlit one shows nothing of its color, only blackens the surface. Leave the border of its images transparent" })
+                .field("opacity", &Decal::opacity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "Times the material's alpha" })
+                .field("angleFade", &Decal::angleFade, { .widget = FieldWidget::Angle, .min = math::radians(1.0), .max = math::radians(90.0), .tooltip = "How far a surface may turn away from the projection, which runs along the entity's forward axis: the decal is full on a surface facing it and gone at this angle" })
+                .field("order", &Decal::order, { .tooltip = "Where decals overlap, a higher order covers a lower one" });
+        }
+        check(builder);
+    }
+    {
         auto builder = registerSingleton<Sky>(types, "Sky");
         if (builder)
             builder->category("Rendering").field("environment", &Sky::environment);

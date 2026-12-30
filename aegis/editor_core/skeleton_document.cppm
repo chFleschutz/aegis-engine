@@ -6,7 +6,7 @@ import :error;
 
 export namespace aegis::editor
 {
-/// @brief The sockets of a skeleton the editor edits (the Skeleton panel): a Skeleton part of a model file, whose sockets
+/// @brief The sockets of a skeleton the editor edits (the skeleton editor): a Skeleton part of a model file, whose sockets
 ///        its model's sidecar keeps (assets::Sidecar::partSockets), as they are now and as they were last read or saved.
 class SkeletonDocument
 {
@@ -53,13 +53,18 @@ public:
     auto markRemoved() -> bool;
     [[nodiscard]] auto removed() const -> bool { return m_removed; }
 
-    /// @brief Why the sockets can't be edited here, for the panel's note: the engine content's, or a sidecar on disk
+    /// @brief Why the sockets can't be edited here, for the editor's note: the engine content's, or a sidecar on disk
     ///        that is not in the written form (a write would drop what assets::writeSidecar leaves out). Empty if
     ///        they can.
     [[nodiscard]] auto readOnlyReason() const -> const std::string& { return m_readOnlyReason; }
     void setReadOnlyReason(std::string reason) { m_readOnlyReason = std::move(reason); }
     /// @brief Whether the sockets may be edited: not removed, with no read-only reason.
     [[nodiscard]] auto editable() const -> bool { return !m_removed && m_readOnlyReason.empty(); }
+
+    /// @brief Holds the loaded skeleton for as long as the document lives, also while no window or scene uses it: the
+    ///        asset library reloads only assets in use, so a sidecar changed on disk reaches the document (reload), and
+    ///        unsaved edits stay on the skeleton.
+    void keepLoaded(assets::AssetRef<assets::Skeleton> skeleton) { m_loaded = std::move(skeleton); }
 
     /// @brief Gives 'sidecar' (its model's, as read before a save) these sockets as its part's: a skeleton without any
     ///        has no entry in Sidecar::partSockets, so the written sidecar leaves it out.
@@ -73,6 +78,7 @@ private:
     std::vector<assets::Socket> m_sockets;
     std::vector<assets::Socket> m_saved;
     std::string m_readOnlyReason;
+    assets::AssetRef<assets::Skeleton> m_loaded;
     bool m_removed{ false };
 };
 
@@ -111,7 +117,7 @@ private:
 /// @brief The name Add gives a new socket: "Socket", or "Socket 1" and up while 'sockets' has it.
 [[nodiscard]] auto newSocketName(std::span<const assets::Socket> sockets) -> std::string;
 
-/// @brief The registered type the Skeleton panel draws a socket's offset with (the inspector's property widgets): its
+/// @brief The registered type the skeleton editor draws a socket's offset with (the inspector's property widgets): its
 ///        translation, rotation (as Euler angles in degrees) and scale, read from an assets::Socket. It has no setter:
 ///        edits go through setSocketOffset.
 [[nodiscard]] auto socketOffsetType() -> reflect::TypeInfo;

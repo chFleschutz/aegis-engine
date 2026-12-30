@@ -463,6 +463,20 @@ TEST_SUITE("assets::importGltf")
         CHECK(!material.baseColorImage.has_value());
     }
 
+    TEST_CASE("reads a material's emissive strength, 1 without the extension")
+    {
+        const auto strengthOf = [](std::string_view materials) {
+            const auto model = assets::importGltf(singleMesh(std::format(R"json({}, "material": 0)json", listPrimitive), materials));
+            REQUIRE(model.has_value());
+            REQUIRE(model->materials.size() == 1);
+            CHECK(model->materials[0].emissive.x == 1.0f); // The factor stays as it is
+            return model->materials[0].emissiveStrength;
+        };
+        CHECK(strengthOf(R"json("extensionsUsed": [ "KHR_materials_emissive_strength" ],
+  "materials": [ { "emissiveFactor": [1, 1, 1], "extensions": { "KHR_materials_emissive_strength": { "emissiveStrength": 5 } } } ])json") == 5.0f);
+        CHECK(strengthOf(R"json("materials": [ { "emissiveFactor": [1, 1, 1] } ])json") == 1.0f);
+    }
+
     TEST_CASE("a material without alpha settings is opaque, single-sided, with glTF's defaults")
     {
         const auto bytes = singleMesh(std::format(R"json({}, "material": 0)json", listPrimitive), R"json("materials": [ { } ])json");
@@ -1090,6 +1104,16 @@ TEST_SUITE("assets::modelImages")
         const auto model = assets::importModel(path);
         REQUIRE(model);
         CHECK(model->images.empty());
+    }
+
+    TEST_CASE("lists the images of a file that requires the emissive strength extension")
+    {
+        const ScratchFolder folder;
+        const auto images = assets::modelImages(folder.write("lamp.gltf", R"json({ "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_materials_emissive_strength" ], "extensionsRequired": [ "KHR_materials_emissive_strength" ],
+  "images": [ { "uri": "lamp.png" } ] })json"));
+        REQUIRE(images.has_value());
+        CHECK(*images == std::vector<std::string>{ "lamp.png" });
     }
 
     TEST_CASE("reports a missing file, an unknown extension and a file it cannot parse")

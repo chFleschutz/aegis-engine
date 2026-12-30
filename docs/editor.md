@@ -99,7 +99,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material
+├─ asset_editors/   the built-in asset editors: material, skeleton
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
@@ -291,8 +291,8 @@ unless the shell renders another.
   ("–" when it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an
   ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Show menu** ([#940]): the tool buttons' eye opens it, lit while any entry is on; its checkboxes are kept in the
-  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on), Camera frusta (on) and
-  Post-process volumes (on, [#987]), the last three each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
+  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on), Camera frusta (on),
+  Post-process volumes (on, [#987]) and Decal boxes (on, [#1098]), the last four each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
   (`render_passes::DebugLinePass`, [#935], one per view, which `EditorShell::buildGraph` adds): dimmed where the scene hides
   it and drawn under the game's canvases. `Viewport::drawShapes` refills the lines every frame, after the panels
   drew; there are none in the game view (play) or in UI mode.
@@ -310,13 +310,18 @@ unless the shell renders another.
   - *Post-process volumes:* a bounded volume's box (the unit box its transform places, which `resolvePostProcess`
     weighs by) and, dimmer, that box grown by its blend distance in meters on every side: how far the blend reaches
     along each face (its corners reach further than the weight, which falls off rounded). An unbounded volume draws nothing.
+  - *Decal boxes:* the box a decal covers the surfaces in (the unit box its transform places) and an arrow along its
+    projection, in the decal icon's color. The arrow is as long as the box's longest side and ends half of it
+    before the center, so it points at the box from the side the image is seen from, clear of the icon. A decal the
+    renderer leaves out (no material, or a box without volume) shows its box all the same, and its arrow unless the box
+    has no depth.
 - **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
   color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
   `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
   `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
   main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
-  records nothing (no sky, blended surfaces, billboards or sprites; black where nothing opaque drew) and `PostProcessingPass`
+  records nothing (no sky, blended surfaces or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
   color returns. While a channel shows, the image's bottom-left corner names it (above the release hint), so a
@@ -331,9 +336,11 @@ unless the shell renders another.
   preferences (Ctrl inverts snapping, and the snap button lights while snapping is in effect). W/E/R/Q work only while the viewport is focused. One drag is one
   undo command: the transform is captured when the drag starts and committed when it ends.
 - **Picking:** at first a CPU ray against each `MeshRenderer`'s world-space bounding sphere
-  (`StaticMesh::bounds()`), nearest hit, with Alt-click cycling through overlapping hits. Lights and
-  cameras get screen-space icons drawn with the viewport draw list, and those are clickable too, each within
-  its drawn radius. A light's icon takes the light's color; icons farther than 10 units shrink and fade, down
+  (`StaticMesh::bounds()`), nearest hit, with Alt-click cycling through overlapping hits. Lights,
+  cameras, particle emitters, decals, billboards and audio sources ([#1098]) get screen-space icons drawn with the
+  viewport draw list, and those are clickable too, each within its drawn radius; a billboard is picked by its icon, not
+  its quad, and an entity with several of these components has an icon for each. A light's icon takes the light's
+  color, the others their token's; icons farther than 10 units shrink and fade, down
   to 40% of the size and 35% of the opacity at 40 units, and the selected one draws on top. The Show menu's
   Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
@@ -465,8 +472,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file (in its asset editor), a UI document (in the UI Document panel) or a model's
-  skeleton (in the Skeleton panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
+  opens a scene file, a material file or a model's skeleton (each in its asset editor) or a UI document (in the UI
+  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
   document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
@@ -477,8 +484,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The editor rescans the asset folders about twice a second and reloads what changed ([#143]); the Rescan button
   does it at once.
 - **Asset editors** ([#1176]): an asset opens in a window of its own, one per asset ID, titled by its file's name as
-  written (not in capitals, as file names differ by case) with a `*` while it has unsaved edits. Opening an open asset
-  focuses its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
+  written (not in capitals, as file names differ by case), a part's
+  followed by its key ("Fox.gltf · Skeleton/#0"), with a `*` while it has unsaved edits. Opening an open asset focuses
+  its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
@@ -500,9 +508,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   material and warns. While the file names another template than an edit's, undo and redo step over the edit with a
   warning. A material file removed from the project keeps its window, with a note that its edits can't be
   saved. A model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
-- **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
-  by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
-  its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
+- **Skeleton editor** ([#975], [#1177]): the asset editor of one skeleton (a `Skeleton` part of a model file, opened
+  by a double click on it among the model's parts in Content or by its Open), so a model's skeletons open side by side;
+  with several skins, a combo opens the model's others. The window opens at once and says that the skeleton loads until
+  its model has. Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
   and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
   filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
@@ -513,10 +522,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
   new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
-  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning. Engine content's skeletons, and
-  those whose sidecar is not in the written form (comments, unknown keys, hand edits: the library keeps such a
-  sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset. `--editor-edit-skeleton <id>`
-  opens a skeleton in it on the first frame, a headless check that it shows the skeleton (`game-examples-editor-skeleton`).
+  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning, and its window stays. Engine
+  content's skeletons, and those whose sidecar is not in the written form (comments, unknown keys, hand edits: the
+  library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
+  `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
+  joints (`game-examples-editor-skeleton`).
 - **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
   opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
   icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
@@ -1059,7 +1069,9 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
+[#1098]: https://github.com/chFleschutz/aegis-engine/issues/1098
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
+[#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

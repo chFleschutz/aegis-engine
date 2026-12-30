@@ -35,6 +35,19 @@ that a fall leads back to (`checkpoint.cpp`, `jump_pad.cpp`). Its controls are t
 
 `aegis-test --headless --movement` plays the course from recorded input.
 
+`scenes/firing_range.scene` shows what a shot leaves in the world ([`docs/effects.md`](../docs/effects.md)): a weapon held
+in front of a fixed camera (`weapon.cpp`), which stays whole although it reaches into the wall beside it, a glowing target,
+one that moves and one behind an additive shield:
+
+```
+build\windows-clang-debug\games\examples\Examples.exe --scene scenes/firing_range.scene
+```
+
+The left mouse button or `F` fires at the middle of the screen: a muzzle flash, a tracer, and where the shot hits sparks,
+smoke and a bullet hole, which moves along with the moving target and has faded out after 8 s (`expire.cpp`). With the
+`Weapon`'s `autoFire` above 0 it fires by itself, once in that many seconds. `aegis-test --headless --shots` fires it from
+scripted input.
+
 `scenes/flow_menu.scene` and `scenes/flow_level.scene` are a small game with a flow of its own (`game_flow.cpp`): a main
 menu and a level where a character walks to a goal against the clock. Start it in the menu:
 
@@ -263,7 +276,8 @@ Without it, configure skips the `Examples` game and the device tests that load s
 runs `aegis-test` with `--no-samples`.
 
 aegis-samples is asset storage, split off only to keep the heavy assets out of the engine
-repository's GitHub storage, so a samples change takes no PR: commit it on top of its `origin/main`
-and push it straight to `main`, then bump the `samples` pointer to that commit in the engine PR. The
-pinned commit is then already on `origin/main`, where a PR branch's commit may never land. A new
+repository's GitHub storage, so a samples change takes no PR: commit it on top of its `origin/main`,
+push it straight to `main` with `tools/push-samples.sh` (it only moves `main` forward), then bump the
+`samples` pointer to that commit in the engine PR. The pinned commit is then already on `origin/main`,
+where a PR branch's commit may never land; CI checks it (`tools/check-samples-commit.sh`). A new
 source file in the samples gets a `.meta` sidecar: commit it there.

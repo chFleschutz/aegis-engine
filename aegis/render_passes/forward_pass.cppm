@@ -14,14 +14,14 @@ export namespace aegis::render_passes
 {
 /// @brief Draws into "SceneColor" after lighting, depth tested against "Depth" without writing it, whatever its render
 ///        systems draw, in the order they were added: in the default graph the sky (SkyBoxRenderSystem), the blended
-///        surfaces (StaticMeshRenderSystem with the forward technique, on both geometry paths), the point-light
-///        billboards (PointLightRenderSystem) and the sprites (SpriteRenderSystem). The pass writes the sprites that
-///        system prepared into its "Sprites", a per-frame buffer of SpriteData, and passes its address on
-///        (RenderContext::sprites). The blended surfaces shade with the view's lighting block, which its
-///        LightingPass wrote this frame ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light
-///        clusters and shadow maps that block names. Each system decides by itself what it draws without a camera for
-///        the pass's view (RenderContext::viewCamera). While its lighting settings show a channel (a LightingViewMode
-///        other than SceneColor), it records nothing, so the image shows the G-buffer alone.
+///        surfaces (StaticMeshRenderSystem with the forward technique, on both geometry paths) and the sprites
+///        (SpriteRenderSystem). The pass writes the sprites that system prepared into its "Sprites", a per-frame
+///        buffer of SpriteData, and passes its address on (RenderContext::sprites). The blended surfaces shade
+///        with the view's lighting block, which its LightingPass wrote this frame ("LightingUniforms",
+///        RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps that block names. Each
+///        system decides by itself what it draws without a camera for the pass's view (RenderContext::viewCamera). While
+///        its lighting settings show a channel (a LightingViewMode other than SceneColor), it records nothing, so the
+///        image shows the G-buffer alone.
 class ForwardPass : public render_graph::RenderPass
 {
 public:

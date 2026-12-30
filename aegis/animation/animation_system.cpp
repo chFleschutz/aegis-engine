@@ -414,7 +414,7 @@ struct AnimationSystem::Impl
         const auto found = findAttachedPose(registry, entity, attachment);
         const auto parent = registry.parent(entity);
         const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
-        // A socket no Pose below has may be added to a loaded skeleton in place (the editor's Skeleton panel), which
+        // A socket no Pose below has may be added to a loaded skeleton in place (the editor's skeleton editor), which
         // changes no version: search again next update
         const bool retry = waiting || (!found.pose && found.posesBelow && !attachment.socket.empty());
         // The registry's hierarchy version is never 0 once an entity exists

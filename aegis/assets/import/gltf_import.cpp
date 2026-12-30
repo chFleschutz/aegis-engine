@@ -13,6 +13,9 @@ namespace aegis::assets
 {
 namespace
 {
+// The extensions the parsers read. A file that requires another one fails to parse.
+constexpr auto gltfExtensions = fastgltf::Extensions::KHR_materials_emissive_strength;
+
 auto toTopology(fastgltf::PrimitiveType type) -> std::optional<MeshPreprocessor::Topology>
 {
     switch (type)
@@ -1083,6 +1086,7 @@ private:
             .metallic = static_cast<float>(pbr.metallicFactor),
             .roughness = static_cast<float>(pbr.roughnessFactor),
             .emissive = math::Float3{ material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2] },
+            .emissiveStrength = static_cast<float>(material.emissiveStrength),
             .alphaMode = toAlphaMode(material.alphaMode),
             .alphaCutoff = static_cast<float>(material.alphaCutoff),
             .doubleSided = material.doubleSided,
@@ -1190,7 +1194,7 @@ auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& d
             std::format("Failed to read glTF '{}': {}", name, fastgltf::getErrorMessage(data.error())));
     }
 
-    fastgltf::Parser parser;
+    fastgltf::Parser parser{ gltfExtensions };
     constexpr auto options = fastgltf::Options::DecomposeNodeMatrices;
     auto asset = parser.loadGltf(data.get(), base, options);
     if (asset.error() != fastgltf::Error::None)
@@ -1236,7 +1240,7 @@ auto gltfImages(const std::filesystem::path& path) -> std::expected<std::vector<
     // data URI is not decoded. This holds as long as fastgltf fills mapped memory only through the getter's read and
     // the decode callback (fastgltf.cpp, loadGltfBinary and decodeDataUri): check both when updating it, since the
     // memory handed out is one byte
-    fastgltf::Parser parser;
+    fastgltf::Parser parser{ gltfExtensions };
     parser.setBufferAllocationCallback([](std::uint64_t, void*) {
         static std::byte unused{};
         return fastgltf::BufferInfo{ .mappedMemory = &unused, .customId = 0 };
