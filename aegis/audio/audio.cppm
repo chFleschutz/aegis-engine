@@ -12,7 +12,8 @@
 //                  world's music: playMusic, stopMusic, and takeMusic and giveMusic around a reset.
 //
 // Implementation partitions, aegis.audio's own and not exported:
-//   :audio_system_impl  AudioSystem::Impl: an AudioSystem's state and how it plays its world's sounds and music.
+//   :audio_system_impl  AudioSystem::Impl: an AudioSystem's state and how it plays its world's sounds and music; and
+//                       SystemAccess, through which the free functions reach it.
 export module aegis.audio;
 
 export import :audio_engine;

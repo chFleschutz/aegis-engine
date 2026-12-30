@@ -7,6 +7,12 @@ import aegis.world;
 import :audio_engine;
 import :error;
 
+namespace aegis::audio
+{
+// How the free functions (an entity's sound, the sounds of playSound and the music) reach an AudioSystem's state
+struct SystemAccess;
+}
+
 export namespace aegis::audio
 {
 /// @brief Starts the entity's AudioSource in the world of 'registry' from the beginning, ending the sound it played
@@ -192,20 +198,7 @@ public:
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
 
 private:
-    friend auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
-    friend void stop(world::Registry& registry, world::Entity entity, float fadeSeconds);
-    friend auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
-    friend auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
-        -> std::expected<SoundId, Error>;
-    friend void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
-    friend void stop(world::Registry& registry, SoundId sound, float fadeSeconds);
-    friend auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
-    friend auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
-        -> std::expected<void, Error>;
-    friend void stopMusic(world::Registry& registry, float fadeSeconds);
-    friend auto music(const world::Registry& registry) -> std::optional<assets::AssetId>;
-    friend auto takeMusic(world::Registry& registry) -> CarriedMusic;
-    friend void giveMusic(world::Registry& registry, CarriedMusic&& carried);
+    friend struct SystemAccess;
 
     struct Impl; // Its state and private methods (:audio_system_impl)
 

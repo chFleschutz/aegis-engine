@@ -1,4 +1,5 @@
-// aegis.audio:audio_system_impl: an AudioSystem's state and how it plays its world's sounds and music.
+// aegis.audio:audio_system_impl: an AudioSystem's state and how it plays its world's sounds and music, and how the free
+// functions reach it.
 // An implementation partition: aegis.audio's own, kept out of what games and the engine import, so a change to it
 // rebuilds only aegis.audio. audio_system.cpp and music.cpp import it.
 module aegis.audio:audio_system_impl;
@@ -86,5 +87,15 @@ struct AudioSystem::Impl
     std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
     CarriedMusic::Tracks m_music;
     bool m_beganInPlay{ false }; // The world began in UpdateMode::Play; begun() is true after a begin in Edit too
+};
+
+struct SystemAccess
+{
+    // The state of the registry's AudioSystem, or null without one
+    static auto impl(const world::Registry& registry) -> AudioSystem::Impl*
+    {
+        const auto* system = registry.context<AudioSystem>();
+        return system ? system->m_impl.get() : nullptr;
+    }
 };
 }
