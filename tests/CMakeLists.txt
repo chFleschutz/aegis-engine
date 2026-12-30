@@ -415,6 +415,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A cube with two decals, one over its edge and one whose box the camera is in, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-decals
+        ARGS --headless --scene --decals --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-decals
+        ARGS --headless --gpu-driven --scene --decals --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -692,6 +703,19 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-view-model-gpu-driven
         REFERENCE scene-view-model-gpu-driven.png
         ARGS --headless --gpu-driven --scene --view-model --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # A painting that ends at the edge of a cube, none of it on the face beside, over a turned metal plate whose studs catch
+    # the light.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-decals
+        REFERENCE scene-decals.png
+        ARGS --headless --scene --decals --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-decals-gpu-driven
+        REFERENCE scene-decals-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --decals --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.
