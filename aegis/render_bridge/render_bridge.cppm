@@ -46,6 +46,9 @@ struct SkinnedRenderInstance
 ///        A renderer under an aegis::ViewModel is drawn where viewModelTransform puts it. In a world that began in Play it
 ///        is a dynamic instance whatever its DynamicTag, as its matrix depends on the main camera's: every sync() reads it.
 ///        Its GlobalTransform follows a moving parent only with the tag, as any entity's.
+///
+///        Every sync() also hands the store the materials of the world's aegis::Decals (InstanceStore::holdMaterials),
+///        which are no instances: extractFrameScene copies the decals themselves.
 class InstanceBridge
 {
 public:
@@ -66,7 +69,7 @@ public:
 
     /// @brief Brings the store up to date with the world, after its update: every dynamic instance (the ones under a
     ///        ViewModel included), the static ones that changed (all of them if the static version moved), and the
-    ///        batches of materials whose variant changed (static instances included). Removes every RenderDirtyTag. A renderer is drawn while it has a
+    ///        batches of materials whose variant changed (static instances included), and the materials of the decals. Removes every RenderDirtyTag. A renderer is drawn while it has a
     ///        mesh and a material.
     auto sync() -> void;
 
@@ -113,7 +116,8 @@ private:
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, with its settings
 ///        resolved (resolvePostProcess), the ambient and directional light, every point light, a sprite for each aegis::Billboard with a
-///        GlobalTransform (under an aegis::ViewModel, placed by viewModelTransform and sized with it) and for each live particle of a particles::ParticleEmitter whose texture is not still loading, the environment of the first
+///        GlobalTransform (under an aegis::ViewModel, placed by viewModelTransform and sized with it) and for each live particle of a particles::ParticleEmitter whose texture is not still loading, a decal for each aegis::Decal with a GlobalTransform whose material has loaded and
+///        whose box has a volume (sorted by Decal::order, then by entity), the environment of the first
 ///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending), the
 ///        first aegis::HeightFog with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
 ///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
