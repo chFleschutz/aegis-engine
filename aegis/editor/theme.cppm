@@ -59,7 +59,8 @@ inline constexpr const char* create = lucide::plus;
 inline constexpr const char* search = lucide::search;
 
 // The inspector's components without an entity kind's icon (the camera, lights, mesh, sky and instance have those) or one
-// in the viewport (the emitter, decal, billboard and audio source above), the scripts, and a component the editor has no icon for (a game's).
+// in the viewport (the emitter, decal, billboard and audio source above), the scripts, and a component the editor has no
+// icon for (a game's).
 inline constexpr const char* transform = lucide::move3D;
 inline constexpr const char* dynamic = lucide::zap;
 inline constexpr const char* mainCamera = lucide::video;

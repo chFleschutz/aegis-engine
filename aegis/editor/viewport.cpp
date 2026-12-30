@@ -62,8 +62,8 @@ constexpr float bracketSelectedAlpha{ 0.7f };
 constexpr float bracketHoverAlpha{ 0.45f };
 constexpr float bracketOutlineAlpha{ 0.6f };
 // The shapes drawShapes draws in the world. The grid reaches gridHalfLines spacings from the point below the camera,
-// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, an arrow's head a
-// cone arrowHeadShare of its length and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
+// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, an arrow's
+// head a cone arrowHeadShare of its length and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
 // or its far plane where that is nearer. A shape whose entity is not selected (shown "for all") keeps
 // unselectedShapeAlpha of its color's alpha, a spot light's inner cone innerConeAlpha, and a selected entity's culling
 // sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide. A
@@ -867,11 +867,13 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
             const auto color = lineColor(theme::decalIcon, *alpha);
             lines.box(math::Float3{ -0.5f }, math::Float3{ 0.5f }, transform.matrix, color);
             // As long as the longest side and half of it before the center: on the side the image is seen from, clear of
-            // the icon and the surface however shallow the box is
+            // the icon and the surface however shallow the box is. A box without depth has no projection to show.
             const auto side = [&](std::size_t axis) { return math::length(math::Float3{ transform.matrix.column(axis) }); };
-            const float length = std::max({ side(0), side(1), side(2) });
-            if (length > 0.0f)
+            if (side(1) > 0.0f)
+            {
+                const float length = std::max({ side(0), side(1), side(2) });
                 arrow(transform.location() - transform.forward() * (length * 0.5f), transform.forward(), length, color);
+            }
         }
     }
 }

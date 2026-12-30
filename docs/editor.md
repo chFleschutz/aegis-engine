@@ -308,8 +308,9 @@ unless the shell renders another.
     along each face (its corners reach further than the weight, which falls off rounded). An unbounded volume draws nothing.
   - *Decal boxes:* the box a decal covers the surfaces in (the unit box its transform places) and an arrow along its
     projection, in the decal icon's color. The arrow is as long as the box's longest side and ends half of it
-    before the center, so it points at the box from the side the image is seen from, clear of the icon. A decal the renderer leaves out
-    (no material, or a box without volume) shows both all the same.
+    before the center, so it points at the box from the side the image is seen from, clear of the icon. A decal the
+    renderer leaves out (no material, or a box without volume) shows its box all the same, and its arrow unless the box
+    has no depth.
 - **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
   color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
