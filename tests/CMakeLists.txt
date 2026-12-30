@@ -624,6 +624,15 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # Two worlds in one frame (#1178): the test scene in the main view and the animation scene in a view with a world of its
+    # own, each as it renders alone, whatever changes in the other; on both geometry paths.
+    aegis_add_device_test(aegis-test-view-worlds ARGS --headless --view-worlds)
+    aegis_add_device_test(
+        aegis-test-gpu-driven-view-worlds
+        ARGS --headless --view-worlds --gpu-driven
+        LABELS mesh-shaders
+    )
+
     # The texture-inspection pass (#943): a G-buffer channel, the view's depth, a cascade of its directional shadow map, the
     # shadow atlas and a mip of bloom, each shown through "Main/Inspect" and read back, which must not be one colour.
     aegis_add_device_test(aegis-test-inspect-normal ARGS --headless --inspect Main/Normal)
