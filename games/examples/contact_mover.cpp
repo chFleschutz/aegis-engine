@@ -7,7 +7,6 @@ namespace
 {
 /// @brief Moves the entity 'target' names by 'offset' once, the first time its entity's body starts touching a dynamic
 ///        body (physics::ContactBegin): a sensor that opens a gate
-/// @note The target may be static: a one-off move marks it dirty, so it needs no DynamicTag.
 class ContactMover : public aegis::scripting::Script
 {
 public:
@@ -44,8 +43,6 @@ private:
             return;
         }
         registry.get<aegis::Transform>(entity).location += offset;
-        if (!registry.has<aegis::DynamicTag>(entity))
-            registry.markStaticDirty(entity);
     }
 };
 }

@@ -83,30 +83,133 @@ TEST_SUITE("world::TransformSystem")
         CHECK(near(registry.get<GlobalTransform>(leaf).location(), { 10.0f, 2.0f, 0.0f }));
     }
 
-    TEST_CASE("updates only entities with DynamicTag after begin")
+    TEST_CASE("an untagged entity moved after begin moves in the same update, with its child and grandchild")
+    {
+        aegis::world::World scene;
+        scene.addSystem<TransformSystem>();
+        auto& registry = scene.registry();
+        const auto root = registry.create("root");
+        const auto child = registry.create("child", { 1.0f, 0.0f, 0.0f });
+        const auto grandchild = registry.create("grandchild", { 0.0f, 0.0f, 2.0f });
+        REQUIRE(registry.setParent(child, root));
+        REQUIRE(registry.setParent(grandchild, child));
+        scene.begin();
+
+        registry.get<Transform>(root).location = { 0.0f, 5.0f, 0.0f };
+        registry.get<Transform>(root).rotation = quarterTurnZ();
+        scene.update(0.0f);
+
+        CHECK(near(registry.get<GlobalTransform>(root).location(), { 0.0f, 5.0f, 0.0f }));
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 0.0f, 6.0f, 0.0f }));
+        CHECK(near(registry.get<GlobalTransform>(grandchild).location(), { 0.0f, 6.0f, 2.0f }));
+    }
+
+    TEST_CASE("an untagged child follows its tagged parent, and its own Transform")
     {
         Registry registry;
         const auto parent = registry.create("parent", { 0.0f, 0.0f, 0.0f }, quarterTurnZ());
-        const auto dynamicChild = registry.create("dynamic", { 1.0f, 0.0f, 0.0f });
-        const auto staticChild = registry.create("static", { 1.0f, 0.0f, 0.0f });
-        REQUIRE(registry.setParent(dynamicChild, parent));
-        REQUIRE(registry.setParent(staticChild, parent));
+        const auto child = registry.create("child", { 1.0f, 0.0f, 0.0f });
+        REQUIRE(registry.setParent(child, parent));
         registry.add<DynamicTag>(parent);
-        registry.add<DynamicTag>(dynamicChild);
-
         TransformSystem system;
         system.onBegin(registry);
-        CHECK(near(registry.get<GlobalTransform>(dynamicChild).location(), { 0.0f, 1.0f, 0.0f }));
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 0.0f, 1.0f, 0.0f }));
 
         registry.get<Transform>(parent).location = { 5.0f, 0.0f, 0.0f };
-        registry.get<Transform>(dynamicChild).location = { 2.0f, 0.0f, 0.0f };
-        registry.get<Transform>(staticChild).location = { 2.0f, 0.0f, 0.0f };
         system.onUpdate(registry, 0.016f);
-        system.onUpdate(registry, 0.016f);
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 5.0f, 1.0f, 0.0f }));
 
-        CHECK(near(registry.get<GlobalTransform>(parent).location(), { 5.0f, 0.0f, 0.0f }));
-        CHECK(near(registry.get<GlobalTransform>(dynamicChild).location(), { 5.0f, 2.0f, 0.0f }));
-        CHECK(near(registry.get<GlobalTransform>(staticChild).location(), { 0.0f, 1.0f, 0.0f }));
+        registry.get<Transform>(parent).location = { 6.0f, 0.0f, 0.0f };
+        registry.get<Transform>(child).location = { 2.0f, 0.0f, 0.0f };
+        system.onUpdate(registry, 0.016f);
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 6.0f, 2.0f, 0.0f }));
+    }
+
+    TEST_CASE("recomputes only what moved and what is below it")
+    {
+        Registry registry;
+        const auto parent = registry.create("parent");
+        const auto moved = registry.create("moved");
+        const auto below = registry.create("below");
+        const auto sibling = registry.create("sibling");
+        REQUIRE(registry.setParent(moved, parent));
+        REQUIRE(registry.setParent(below, moved));
+        REQUIRE(registry.setParent(sibling, parent));
+        registry.add<DynamicTag>(sibling); // Tagged, but still
+        TransformSystem system;
+        system.onBegin(registry);
+
+        // Global transforms that nothing computes: one that is recomputed loses its mark
+        const math::Float4x4 mark = math::transformMatrix(math::Float3{ 100.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+        const auto markAll = [&] {
+            for (const auto entity : { parent, moved, below, sibling })
+                registry.get<GlobalTransform>(entity).matrix = mark;
+        };
+        const auto recomputed = [&](aegis::world::Entity entity) { return registry.get<GlobalTransform>(entity).matrix != mark; };
+
+        markAll();
+        system.onUpdate(registry, 0.0f);
+        for (const auto entity : { parent, moved, below, sibling })
+            CHECK(!recomputed(entity));
+
+        registry.get<Transform>(moved).scale = math::Float3{ 2.0f };
+        system.onUpdate(registry, 0.0f);
+        CHECK(!recomputed(parent));
+        CHECK(recomputed(moved));
+        CHECK(recomputed(below));
+        CHECK(!recomputed(sibling));
+
+        markAll(); // The move is done: nothing is left over for the next update
+        system.onUpdate(registry, 0.0f);
+        CHECK(!recomputed(moved));
+        CHECK(!recomputed(below));
+    }
+
+    TEST_CASE("a Transform with a NaN is recomputed once, not in every update")
+    {
+        Registry registry;
+        const auto entity = registry.create("entity");
+        TransformSystem system;
+        system.onBegin(registry);
+
+        registry.get<Transform>(entity).location.x = std::numeric_limits<float>::quiet_NaN();
+        system.onUpdate(registry, 0.0f);
+        REQUIRE(registry.has<aegis::RenderDirtyTag>(entity));
+        registry.remove<aegis::RenderDirtyTag>(entity);
+        system.onUpdate(registry, 0.0f);
+        CHECK(!registry.has<aegis::RenderDirtyTag>(entity));
+    }
+
+    TEST_CASE("a reparented entity moves to where its new parent puts it, with what is below it")
+    {
+        Registry registry;
+        const auto left = registry.create("left", { -10.0f, 0.0f, 0.0f });
+        const auto right = registry.create("right", { 10.0f, 0.0f, 0.0f });
+        const auto entity = registry.create("entity", { 0.0f, 1.0f, 0.0f });
+        const auto child = registry.create("child", { 0.0f, 0.0f, 1.0f });
+        REQUIRE(registry.setParent(child, entity));
+        TransformSystem system;
+        system.onBegin(registry);
+        const auto check = [&](float x) {
+            system.onUpdate(registry, 0.0f);
+            CHECK(near(registry.get<GlobalTransform>(entity).location(), { x, 1.0f, 0.0f }));
+            CHECK(near(registry.get<GlobalTransform>(child).location(), { x, 1.0f, 1.0f }));
+        };
+
+        REQUIRE(registry.setParent(entity, left));
+        check(-10.0f);
+        REQUIRE(registry.insertChild(right, entity, 0));
+        check(10.0f);
+        REQUIRE(registry.removeParent(entity));
+        check(0.0f);
+        REQUIRE(registry.setParent(entity, right));
+        check(10.0f);
+        REQUIRE(registry.removeChildren(right));
+        check(0.0f);
+        REQUIRE(registry.setParent(entity, left));
+        check(-10.0f);
+        registry.destroyKeepingChildren(left);
+        check(0.0f);
     }
 }
 
@@ -123,15 +226,13 @@ TEST_SUITE("world::TransformSystem static dirty")
         system.onBegin(registry);
         CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 0.0f, 0.0f }));
 
-        registry.get<Transform>(parent).location = { 0.0f, 5.0f, 0.0f };
-        system.onUpdate(registry, 0.0f);
-        CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 0.0f, 0.0f })); // Static: frozen
-
+        registry.get<GlobalTransform>(parent).matrix = math::Float4x4::zero(); // Unlike any that is computed
+        registry.get<GlobalTransform>(child).matrix = math::Float4x4::zero();
         registry.markStaticDirty(parent);
         system.onUpdate(registry, 0.0f);
 
-        CHECK(near(registry.get<GlobalTransform>(parent).location(), { 0.0f, 5.0f, 0.0f }));
-        CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 5.0f, 0.0f }));
+        CHECK(registry.get<GlobalTransform>(parent).matrix == math::Float4x4::identity());
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 0.0f, 0.0f }));
         CHECK(!registry.has<aegis::StaticDirtyTag>(parent));
     }
 
@@ -160,6 +261,22 @@ TEST_SUITE("world::TransformSystem static dirty")
         CHECK(!registry.has<aegis::RenderDirtyTag>(root));
         CHECK(!registry.has<aegis::RenderDirtyTag>(sibling));
         CHECK(registry.staticVersion() == before);
+    }
+
+    TEST_CASE("leaves a recomputed dynamic entity without a render-dirty tag, not what is static below it")
+    {
+        Registry registry;
+        const auto moving = registry.create("moving");
+        const auto child = registry.create("child");
+        REQUIRE(registry.setParent(child, moving));
+        registry.add<DynamicTag>(moving);
+        TransformSystem system;
+        system.onBegin(registry);
+
+        registry.get<Transform>(moving).location.x = 1.0f;
+        system.onUpdate(registry, 0.0f);
+        CHECK(!registry.has<aegis::RenderDirtyTag>(moving));
+        CHECK(registry.has<aegis::RenderDirtyTag>(child));
     }
 
     TEST_CASE("an entity created after begin gets its global transform in the next update")
@@ -335,24 +452,7 @@ TEST_SUITE("world::TransformSystem hierarchy order")
 
 TEST_SUITE("world::TransformSystem DynamicTag at run time")
 {
-    TEST_CASE("an entity tagged after begin follows its Transform from the next update")
-    {
-        aegis::world::World scene;
-        scene.addSystem<TransformSystem>();
-        auto& registry = scene.registry();
-        const auto entity = registry.create("entity");
-        scene.begin();
-
-        registry.get<Transform>(entity).location = { 4.0f, 0.0f, 0.0f };
-        scene.update(0.0f);
-        CHECK(near(registry.get<GlobalTransform>(entity).location(), { 0.0f, 0.0f, 0.0f })); // Static: frozen
-
-        registry.add<DynamicTag>(entity);
-        scene.update(0.0f);
-        CHECK(near(registry.get<GlobalTransform>(entity).location(), { 4.0f, 0.0f, 0.0f }));
-    }
-
-    TEST_CASE("an entity that loses its tag stays where its Transform puts it, then freezes")
+    TEST_CASE("an entity that gains and loses its tag follows its Transform all the while")
     {
         aegis::world::World scene;
         scene.addSystem<TransformSystem>();
@@ -360,22 +460,21 @@ TEST_SUITE("world::TransformSystem DynamicTag at run time")
         const auto entity = registry.create("entity");
         const auto child = registry.create("child", { 1.0f, 0.0f, 0.0f });
         REQUIRE(registry.setParent(child, entity));
-        registry.add<DynamicTag>(entity);
         scene.begin();
-        scene.update(0.0f);
+        const auto moveTo = [&](float x) {
+            registry.get<Transform>(entity).location.x = x;
+            scene.update(0.0f);
+            CHECK(near(registry.get<GlobalTransform>(entity).location(), { x, 0.0f, 0.0f }));
+            CHECK(near(registry.get<GlobalTransform>(child).location(), { x + 1.0f, 0.0f, 0.0f }));
+        };
 
-        // Moved and made static in the same frame: the move still counts, for the static child too
-        registry.get<Transform>(entity).location = { 4.0f, 0.0f, 0.0f };
-        registry.remove<DynamicTag>(entity);
-        scene.update(0.0f);
-        CHECK(near(registry.get<GlobalTransform>(entity).location(), { 4.0f, 0.0f, 0.0f }));
-        CHECK(near(registry.get<GlobalTransform>(child).location(), { 5.0f, 0.0f, 0.0f }));
-        CHECK(registry.has<aegis::RenderDirtyTag>(entity)); // Read again where it froze
-        CHECK(registry.has<aegis::RenderDirtyTag>(child));
-
-        registry.get<Transform>(entity).location = { 8.0f, 0.0f, 0.0f };
-        scene.update(0.0f);
-        CHECK(near(registry.get<GlobalTransform>(entity).location(), { 4.0f, 0.0f, 0.0f }));
+        moveTo(2.0f);
+        registry.add<DynamicTag>(entity);
+        moveTo(4.0f);
+        registry.remove<DynamicTag>(entity); // Moved and made static in the same frame
+        moveTo(6.0f);
+        CHECK(registry.has<aegis::RenderDirtyTag>(entity));
+        moveTo(8.0f);
     }
 
     TEST_CASE("a destroyed dynamic entity leaves nothing to recompute")

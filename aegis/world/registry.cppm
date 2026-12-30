@@ -284,8 +284,10 @@ public:
     ///        material was reloaded): consumers read the whole static set again.
     auto invalidateStatic() noexcept -> void { ++m_staticVersion; }
 
-    /// @brief A static entity's Transform (or its ancestors') was edited. Its global transform and its
-    ///        descendants' are recomputed by the TransformSystem, which tags each of them with RenderDirtyTag.
+    /// @brief Makes the TransformSystem's next update recompute the global transforms of the entity and its descendants
+    ///        and tag the static ones with RenderDirtyTag, though no Transform changed (a new MeshRenderer)
+    /// @note Writing a Transform needs no call, as the TransformSystem sees it, nor does changing the parent with the
+    ///       methods above, which mark the entity.
     auto markStaticDirty(Entity entity) -> void;
 
     /// @brief Changes whenever what a hierarchy view shows may have changed: an entity created or destroyed, a parent

@@ -214,7 +214,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridge.staticReadCount() == 1);
     }
 
-    TEST_CASE("sync after one static edit reads only the edited subtree")
+    TEST_CASE("sync after a static entity moved reads only its subtree")
     {
         aegis::world::World world;
         world.addSystem<aegis::world::TransformSystem>();
@@ -243,7 +243,6 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridge.staticReadCount() == 0);
 
         scene.get<aegis::Transform>(parent).location.x = 2.0f;
-        scene.markStaticDirty(parent);
         world.update(0.0f);
         CHECK(scene.has<aegis::RenderDirtyTag>(parent));
         CHECK(scene.has<aegis::RenderDirtyTag>(child));

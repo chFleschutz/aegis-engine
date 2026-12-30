@@ -7,7 +7,6 @@ namespace
 {
 /// @brief Moves its entity back and forth along 'offset' from where it starts, once every 'period' seconds, in the
 ///        world's fixed steps: a kinematic body (a moving platform) follows it the same at any frame rate
-/// @note Give the entity and its children a DynamicTag: they move.
 class Oscillator : public aegis::scripting::Script
 {
 public:

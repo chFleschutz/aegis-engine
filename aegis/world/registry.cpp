@@ -57,6 +57,7 @@ auto Registry::createWithId(std::uint64_t id, const std::string& name, const mat
     add<Name>(entity, name.empty() ? "Entity" : name);
     add<Transform>(entity, location, rotation, scale);
     add<GlobalTransform>(entity);
+    add<ComputedTransform>(entity);
     add<Parent>(entity);
     add<Siblings>(entity);
     add<Children>(entity);
@@ -217,6 +218,7 @@ auto Registry::insertChild(Entity entity, Entity child, std::size_t index) -> st
     else
         children.last = child;
     children.count++;
+    markStaticDirty(child);
     invalidateHierarchy(); // Written in place: entt sends no signal
     return {};
 }
@@ -254,6 +256,7 @@ auto Registry::removeChildren(Entity entity) -> std::expected<void, HierarchyErr
     {
         get<Parent>(child) = Parent{};
         get<Siblings>(child) = Siblings{};
+        markStaticDirty(child);
     }
     if (!childrenToRemove.empty())
         invalidateHierarchy();
@@ -309,6 +312,7 @@ void Registry::detach(Entity child)
 
     get<Parent>(child) = Parent{};
     get<Siblings>(child) = Siblings{};
+    markStaticDirty(child);
     invalidateHierarchy();
 }
 

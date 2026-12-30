@@ -92,6 +92,22 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(fixture.registry().has<DynamicTag>(box));
     }
 
+    TEST_CASE("takes a falling body's untagged child along")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto crate = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{});
+        const auto mesh = registry.create("Mesh", { 0.0f, 0.0f, 0.25f });
+        REQUIRE(registry.setParent(mesh, crate));
+        fixture.world.begin();
+        fixture.run(60);
+
+        const auto fallen = registry.get<GlobalTransform>(crate).location();
+        CHECK(fallen.z < 8.0f);
+        CHECK_FALSE(registry.has<DynamicTag>(mesh));
+        CHECK(near(registry.get<GlobalTransform>(mesh).location(), fallen + math::Float3{ 0.0f, 0.0f, 0.25f }, 1.0e-4f));
+    }
+
     TEST_CASE("falls with the world's gravity along the engine's down axis")
     {
         Fixture fixture;

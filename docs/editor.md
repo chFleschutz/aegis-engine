@@ -393,11 +393,12 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   angles it started from and derives the quaternion from them. It re-reads the quaternion only when
   nothing is active.
 - **Change hooks (R1):** after a write, `ComponentStorage::changed(registry, entity)` runs. For
-  `Transform` it calls `markStaticDirty` on non-dynamic entities (the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md), now in one place instead
-  of in each editor widget). For `MeshRenderer` it calls `invalidateStatic`. The editor stays generic.
+  `Transform` it calls `markStaticDirty` on non-dynamic entities, in one place instead of in each editor widget; the
+  `TransformSystem` would find the write by itself too
+  ([`0023-global-transforms-follow-by-comparison.md`](adr/0023-global-transforms-follow-by-comparison.md)). For `MeshRenderer` it calls `invalidateStatic`. The editor stays generic.
 - **Entity properties and required components:** the inspector shows name and ID (read-only, with a
   copy button) as the entity's header. Only registered components get sections, so GlobalTransform,
-  the hierarchy links and StaticDirtyTag never appear. Type metadata (R2) marks `Transform` as
+  ComputedTransform, the hierarchy links and StaticDirtyTag never appear. Type metadata (R2) marks `Transform` as
   `required` (no remove button, since `Registry::create` always adds it). That replaces
   `ComponentTraits`. Tag types (DynamicTag, MainCamera) are components with no fields: they show a
   header without a body.
@@ -907,7 +908,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 
 | # | Runtime feature | Why the editor needs it | Lands in | Needed by |
 |---|---|---|---|---|
-| R1 | **Component storage, complete:** `remove(registry, entity)` and a change hook `changed(registry, entity)` on `world::ComponentStorage`. Transform → `markStaticDirty` unless dynamic, MeshRenderer → `invalidateStatic` | Remove Component by name; generic edits keep the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md) | [#191] (with R2) | E3 |
+| R1 | **Component storage, complete:** `remove(registry, entity)` and a change hook `changed(registry, entity)` on `world::ComponentStorage`. Transform → `markStaticDirty` unless dynamic, MeshRenderer → `invalidateStatic` | Remove Component by name; generic edits keep the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md) (since superseded) | [#191] (with R2) | E3 |
 | R2 | **Type and field metadata** in `reflect`: display name, category, `required`; per field a widget hint (`Color`, `Angle`, `Slider`, `MultilineText`), min/max/step, a unit (`"m"`; angles and rotations show degrees), `readOnly`, tooltip; the asset type of `AssetRef` fields. The serializer ignores it | Generated widgets; replaces `ComponentTraits` | [#191] (with R1) | E3 |
 | R3 | **UI at the safe point:** `Presentation` owns the ImGui context and both backends, builds the UI before the world update and calls `ImGui::Render` before rendering; `UiPass` only records. Headless UI with no platform backend | Edits outside the frame; headless editor screenshots | [#83] | E1 |
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |

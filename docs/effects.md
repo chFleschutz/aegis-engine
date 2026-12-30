@@ -92,15 +92,10 @@ hit's normal.
   newer one lies on top.
 - **`angleFade`** fades it out on surfaces that turn away from it, such as the target's edge.
 
-**On something that moves** a decal is a child of it, and every entity from the moving one down to the
-decal needs a `DynamicTag`: one without it stays where it was placed. A prefab brings the tags of its
-own entities, but not one for the holder that `ScriptContext::spawn` makes for it, so `Weapon` tags the
-holder it gets back:
-
-```cpp
-if (const auto holder = context.spawn(impact, hit.entity, placed)) // Null if it couldn't, which the log says
-    context.registry().add<aegis::DynamicTag>(holder);
-```
+**On something that moves** a decal is a child of it and moves with it: `Weapon` gives
+`ScriptContext::spawn` the entity it hit as the parent. It does so for an entity with a `DynamicTag`,
+which the physics system gives every body that moves. Any other mark stays in the world, also when a
+script moves the entity of a static body: give such an entity a kinematic `RigidBody`.
 
 A child's `Transform` is in its parent's space, so the hit's pose is turned into the target's first
 (`world::toLocal`). Use the target's `world::globalFromTransforms` for that: in a script's update its
@@ -117,7 +112,7 @@ A `ViewModel` on the weapon's top entity marks it and everything below it as hel
 them with a field of view of their own (`fov`) and at `depthScale` times their distance, so the weapon
 stays whole when the player stands against a wall that it reaches into.
 
-- **The weapon is a child of the camera,** with a `DynamicTag` on every part, as on anything that moves.
+- **The weapon is a child of the camera** and moves with it.
 - **Only the picture changes.** Transforms, physics and scripts see the weapon where it is. What starts at
   the muzzle, as the tracer does, asks for the place it is drawn at:
   `viewModelTransform(registry, muzzle)`.

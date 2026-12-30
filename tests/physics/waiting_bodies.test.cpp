@@ -112,6 +112,23 @@ auto takers(world::Registry& registry, world::Entity entity) -> int
 
 TEST_SUITE("physics waiting bodies")
 {
+    TEST_CASE("a ball teleported in a later frame than its spawn is drawn there before its body is made")
+    {
+        const math::Float3 elsewhere{ 5.0f, 0.0f, 40.0f };
+        Fixture fixture;
+        const auto ball = fixture.addBall();
+        const auto drawn = [&] { return fixture.registry().get<GlobalTransform>(ball).location(); };
+        fixture.world.update(1.0f / 240.0f);
+        REQUIRE(fixture.world.time().steps == 0);
+        CHECK(near(drawn(), START));
+
+        REQUIRE(physics::teleport(fixture.registry(), ball, elsewhere));
+        fixture.world.update(1.0f / 240.0f);
+        REQUIRE(fixture.world.time().steps == 0);
+        CHECK_FALSE(fixture.system().hasBody(ball));
+        CHECK(near(drawn(), elsewhere));
+    }
+
     TEST_CASE("a ball thrown before its body is made flies from its first step, whatever changed last, at any frame rate")
     {
         const math::Float3 elsewhere{ 5.0f, 0.0f, 40.0f };

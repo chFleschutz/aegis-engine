@@ -90,7 +90,8 @@ enum class ShapeType : std::uint8_t
 };
 
 /// @brief The shape an entity collides with, at an offset from its location. The entity's global scale scales it.
-///        An entity with a Collider and no RigidBody is a static body.
+///        An entity with a Collider and no RigidBody is a static body: moving the entity moves what is drawn, but the
+///        body stays where it was made. What a script moves takes a kinematic RigidBody.
 struct Collider
 {
     ColliderShape shape; // A BoxShape, the first alternative

@@ -71,6 +71,7 @@ private:
     {
         auto& registry = context.registry();
         aegis::Transform placed{ .location = hit.point, .rotation = facing(-hit.normal) };
+        // The PhysicsSystem tags the entity of every body that moves. A static body stays where the ray hit it.
         const bool moves = registry.has<aegis::DynamicTag>(hit.entity);
         // A child is placed in its parent's space. Composed from the Transforms: the GlobalTransform is last frame's, and
         // the body the ray hit is where this frame's fixed steps put it.
@@ -80,10 +81,7 @@ private:
         if (!holder)
             return; // The log says why
 
-        // What the prefab can't bring along: the holder of an instance has no DynamicTag, without which it would stay
-        // where it was placed, and where two marks overlap, the newer one is to cover the older.
-        if (moves)
-            registry.add<aegis::DynamicTag>(holder);
+        // Where two marks overlap, the newer one is to cover the older
         for (const auto entity : registry.subtree(holder))
         {
             if (registry.has<aegis::Decal>(entity))

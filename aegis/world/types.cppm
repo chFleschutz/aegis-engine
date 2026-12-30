@@ -75,9 +75,9 @@ struct ComponentStorage
     ///        (reflect::TypeMeta::required, read when it is called).
     std::function<bool(Registry&, Entity)> remove;
     /// @brief Call it after writing the entity's component through find's pointer, which entt cannot observe. It
-    ///        keeps the type's rule for such writes in one place (docs/adr/0002-static-dynamic-hybrid.md): a static
-    ///        entity's Transform marks it static-dirty, a MeshRenderer tags its entity with RenderDirtyTag. Does nothing
-    ///        for the other types.
+    ///        keeps the type's rule for such writes in one place: a static entity's Transform marks it static-dirty
+    ///        (the TransformSystem would see the write by itself too), a MeshRenderer tags its entity with RenderDirtyTag.
+    ///        Does nothing for the other types.
     Hook changed;
     /// @brief The first entity that has one (a null Entity if none does)
     std::function<Entity(Registry&)> first;
@@ -92,7 +92,6 @@ auto changedHook() -> ComponentStorage::Hook
 {
     if constexpr (std::same_as<T, Transform>)
     {
-        // A dynamic entity's global transform is recomputed every frame anyway
         return [](Registry& registry, Entity entity) {
             if (!registry.has<DynamicTag>(entity))
                 registry.markStaticDirty(entity);
@@ -191,7 +190,7 @@ template<typename T>
 /// @brief Registers the built-in components a scene file holds, under their C++ names, with their editor metadata
 /// @note Not registered, because the file holds them another way or they are rebuilt at run time: Name and
 ///       StableId (an entity's "name" and "id"), Parent, Siblings and Children (its "children"),
-///       GlobalTransform, StaticDirtyTag and RenderDirtyTag (computed by the TransformSystem), CameraMatrices (computed by the
-///       CameraSystem), and Scripts (scripts are registered types of their own).
+///       GlobalTransform, ComputedTransform, StaticDirtyTag and RenderDirtyTag (the TransformSystem's), CameraMatrices
+///       (computed by the CameraSystem), and Scripts (scripts are registered types of their own).
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }
