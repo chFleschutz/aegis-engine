@@ -188,6 +188,20 @@ TEST_SUITE("editor::MaterialDocument modes")
 
 TEST_SUITE("editor::MaterialDocuments")
 {
+    TEST_CASE("a material document holds its loaded material while no scene does")
+    {
+        using aegis::assets::Material;
+        MaterialDocuments documents;
+        std::weak_ptr<Material> loaded;
+        {
+            const auto scene = aegis::assets::AssetRef<Material>::ready(aegis::assets::AssetId{ brick },
+                Material::create(std::make_shared<const aegis::assets::MaterialTemplate>()));
+            loaded = scene.shared();
+            documents.open(brick, "brick.material", brickFile()).keepLoaded(scene);
+        }
+        CHECK_FALSE(loaded.expired());
+    }
+
     TEST_CASE("keeps a file's edits when it is opened again")
     {
         MaterialDocuments documents;

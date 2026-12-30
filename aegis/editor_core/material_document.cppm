@@ -64,11 +64,17 @@ public:
     /// @return Whether the file changed.
     auto revert() -> bool;
 
+    /// @brief Holds the loaded material for as long as the document lives, also while no scene uses it: the asset library
+    ///        reloads only assets in use, so a file changed on disk reaches the document (reload), and unsaved edits stay
+    ///        on the material.
+    void keepLoaded(assets::AssetRef<assets::Material> material) { m_loaded = std::move(material); }
+
 private:
     std::uint64_t m_asset;
     std::string m_path;
     serialize::MaterialFile m_file;
     serialize::MaterialFile m_saved;
+    assets::AssetRef<assets::Material> m_loaded;
 };
 
 /// @brief The material files the editor has opened in this session, each with its edits, by asset ID. They outlive the

@@ -313,7 +313,7 @@ auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, 
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return makeError(file.error(), std::format("Cannot open '{}'", entry.path));
-        editor.materials().open(asset, entry.path, std::move(*file));
+        editor.materials().open(asset, entry.path, std::move(*file)).keepLoaded(frame.assets.request<assets::Material>(entry.id));
     }
     return std::make_unique<MaterialEditor>(asset);
 }
