@@ -35,7 +35,7 @@ TEST_SUITE("world::registerComponents")
     {
         TypeRegistry types;
         REQUIRE(aegis::world::registerComponents(types).has_value());
-        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "ViewModel", "Billboard", "Sky", "HeightFog" })
+        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "ViewModel", "Billboard", "Decal", "Sky", "HeightFog" })
         {
             CAPTURE(name);
             const auto* info = types.find(name);
@@ -117,6 +117,14 @@ TEST_SUITE("world::registerComponents")
         CHECK(billboard->findField("color")->meta.widget == FieldWidget::Color);
         CHECK(billboard->findField("facing")->enumEntries.size() == 2);
         CHECK(billboard->findField("blend")->enumEntries.size() == 3);
+        const auto* decal = types.find<aegis::Decal>();
+        CHECK(decal->meta.category == "Rendering");
+        CHECK(decal->findField("material")->assetType == "Material");
+        CHECK(decal->findField("opacity")->meta.widget == FieldWidget::Slider);
+        CHECK(decal->findField("angleFade")->meta.widget == FieldWidget::Angle);
+        REQUIRE(decal->findField("angleFade")->meta.max.has_value());
+        CHECK(*decal->findField("angleFade")->meta.max < 2.0); // Radians, like the field
+        CHECK(decal->findField("order")->kind == FieldKind::Int);
     }
 
     TEST_CASE("leaves a game's component optional unless its builder marks it required")

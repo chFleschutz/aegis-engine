@@ -185,7 +185,12 @@ auto Pipeline::GraphicsCreation::build(
     };
 
     c.colorBlendAttachments = desc.colorAttachments |
-                              std::views::transform([](const auto& a) { return toVulkan(a.blend); }) |
+                              std::views::transform([](const auto& a) {
+                                  auto state = toVulkan(a.blend);
+                                  if (!a.writeAlpha)
+                                      state.colorWriteMask &= ~vk::ColorComponentFlags{ vk::ColorComponentFlagBits::eA };
+                                  return state;
+                              }) |
                               std::ranges::to<std::vector>();
 
     c.colorBlendState = vk::PipelineColorBlendStateCreateInfo{

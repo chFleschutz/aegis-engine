@@ -432,6 +432,18 @@ struct AmbientOcclusionDenoiseConstants
     rhi::StorageImageDescriptor normal; // The G-buffer's "Normal", world space
 };
 
+/// @brief decal.slang (DecalPass)
+struct DecalConstants
+{
+    math::Float3x4 model;              // The box in the world (detail::toModelRows)
+    math::Float3x4 inverseModel;       // The world in the box
+    rhi::DeviceAddress camera;         // The view's CameraData
+    rhi::DeviceAddress material;       // The material's parameter block (InstanceStore::parameterAddress)
+    rhi::SampledImageDescriptor depth; // The view's "Depth"
+    float opacity;                     // 0 to 1
+    float fadeCosine;                  // detail::decalFadeCosine
+};
+
 /// @brief debug_lines.slang (DebugLinePass)
 struct DebugLineConstants
 {

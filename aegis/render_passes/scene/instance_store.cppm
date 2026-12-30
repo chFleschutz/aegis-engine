@@ -180,8 +180,9 @@ inline constexpr std::size_t skinPaletteOffset{ 80 };
 ///        instance's GPU transform and world-space bounding sphere, computed when its model or mesh changes, so the
 ///        passes that draw it into every view compute neither.
 ///        A plain value, filled by the app from the world (aegis::InstanceBridge) and read by the passes
-///        through FrameScene::instances. It also keeps the parameter buffers of the materials it draws (updateMaterials),
-///        one per material with a block per frame in flight, freed once the material is gone, and the skinning buffers
+///        through FrameScene::instances. It also keeps the parameter buffers of the materials it draws and of those it
+///        holds for what isn't an instance (holdMaterials), both written by updateMaterials: one per material with a
+///        block per frame in flight, freed once the material is gone. And the skinning buffers
 ///        of its skinned instances (updateSkinning), freed once an instance stops being skinned or is removed.
 class InstanceStore
 {
@@ -219,7 +220,7 @@ public:
     [[nodiscard]] auto syncVariants() -> std::expected<void, render_graph::Error>;
     /// @brief Moves the instance between the static and dynamic sets. Does nothing if it is in 'dynamic' already.
     auto setDynamic(InstanceId id, bool dynamic) -> void;
-    /// @brief Removes every instance and batch.
+    /// @brief Removes every instance and batch, and the materials held by themselves (holdMaterials).
     auto clear() -> void;
 
     [[nodiscard]] auto contains(InstanceId id) const noexcept -> bool;
@@ -266,8 +267,14 @@ public:
 
     /// @brief The distinct materials of the instances, each once.
     [[nodiscard]] auto materials() const noexcept -> std::span<const std::shared_ptr<assets::Material>> { return m_materials; }
-    /// @brief Writes the parameter block of frame slot 'frameIndex' of each of materials() whose parameters changed since
-    ///        that slot was last written (Material::changeCount), so edits to a material reach the GPU through a block
+    /// @brief Holds 'materials' by themselves, in place of the ones held before, for what draws a material without an
+    ///        instance (a decal): updateMaterials keeps a parameter block for each too. None is null. One named twice, or
+    ///        used by an instance as well, has one block. They join no batch.
+    auto holdMaterials(std::vector<std::shared_ptr<const assets::Material>> materials) -> void;
+    /// @brief The materials held by themselves (holdMaterials), each once.
+    [[nodiscard]] auto heldMaterials() const noexcept -> std::span<const std::shared_ptr<const assets::Material>> { return m_heldMaterials; }
+    /// @brief Writes the parameter block of frame slot 'frameIndex' of each of materials() and heldMaterials() whose
+    ///        parameters changed since that slot was last written (Material::changeCount), so edits to a material reach the GPU through a block
     ///        no frame in flight reads any more. A material drawn for the first time gets its buffer here, with a block
     ///        per frame in flight; the buffers of materials that died since are freed (the device defers that until
     ///        the frames in flight are done with them). Call once per frame, before recording a graph that draws the
@@ -276,7 +283,7 @@ public:
     [[nodiscard]] auto updateMaterials(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
         -> std::expected<void, render_graph::Error>;
     /// @brief The address of the parameter block of frame slot 'frameIndex' of 'material', which shaders read. The
-    ///        material must be one of materials() at the last updateMaterials.
+    ///        material must be one of materials() or heldMaterials() at the last updateMaterials.
     [[nodiscard]] auto parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress;
 
     /// @brief Keeps the skinning buffers of each instance GPU skinning deforms (detail::skinsOnGpu) and writes frame
@@ -345,6 +352,9 @@ private:
     /// @brief Moves every instance of 'material' to 'batch'.
     auto moveMaterial(const assets::Material* material, std::uint32_t batch) -> void;
     auto removeMaterial(const assets::Material* material) -> void;
+    /// @brief updateMaterials for one material, on m_device. 'bytes' is scratch memory.
+    [[nodiscard]] auto updateMaterial(const std::shared_ptr<const assets::Material>& material, std::uint32_t frameIndex,
+        std::uint32_t framesInFlight, std::vector<std::byte>& bytes) -> std::expected<void, render_graph::Error>;
     /// @brief Appends 'entry' to a set, at the id's location.
     auto insert(InstanceId id, Entry entry, bool dynamic) -> void;
     /// @brief Takes the instance out of its set, moving the set's last one into its position.
@@ -362,6 +372,7 @@ private:
     std::unordered_map<assets::MaterialVariant, std::uint32_t, assets::MaterialVariant::Hash> m_batchIds;
     std::vector<std::shared_ptr<assets::Material>> m_materials;
     std::unordered_map<const assets::Material*, MaterialUse> m_materialUses;
+    std::vector<std::shared_ptr<const assets::Material>> m_heldMaterials; // holdMaterials
     detail::MaterialBlockTable m_materialBlocks;
 
     // The skinning buffers of one skinned instance (updateSkinning).

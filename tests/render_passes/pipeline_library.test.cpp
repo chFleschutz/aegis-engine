@@ -53,8 +53,9 @@ TEST_SUITE("render_passes::PipelineLibrary")
 
         const std::array otherFormat{ Pipeline::ColorAttachment{ .format = Format::RGBA8_UNORM } };
         const std::array blended{ Pipeline::ColorAttachment{ .format = Format::RGBA16_SFLOAT, .blend = BlendMode::Alpha } };
+        const std::array withoutAlpha{ Pipeline::ColorAttachment{ .format = Format::RGBA16_SFLOAT, .writeAlpha = false } };
         const std::array twoColors{ colors[0], colors[0] };
-        std::vector<Pipeline::GraphicsDesc> changed(9, skyBox());
+        std::vector<Pipeline::GraphicsDesc> changed(10, skyBox());
         changed[0].colorAttachments = otherFormat;
         changed[1].colorAttachments = blended;
         changed[2].colorAttachments = twoColors;
@@ -64,6 +65,7 @@ TEST_SUITE("render_passes::PipelineLibrary")
         changed[6].cullMode = CullMode::Back;
         changed[7].frontFace = FrontFace::Clockwise;
         changed[8].stencilAttachment = Format::D32_SFLOAT;
+        changed[9].colorAttachments = withoutAlpha;
         for (std::size_t i = 0; i < changed.size(); ++i)
         {
             CAPTURE(i);
@@ -76,6 +78,15 @@ TEST_SUITE("render_passes::PipelineLibrary")
         CHECK(graphicsPipelineKey(skyBox(), otherEntry) != base);
         CHECK(graphicsPipelineKey(skyBox(), otherFile) != base);
         CHECK(graphicsPipelineKey(skyBox(), vertexOnly) != base);
+    }
+
+    TEST_CASE("a color attachment writes its alpha unless told not to")
+    {
+        CHECK(Pipeline::ColorAttachment{ .format = Format::RGBA8_UNORM }.writeAlpha);
+        const std::array spelledOut{ Pipeline::ColorAttachment{ .format = Format::RGBA16_SFLOAT, .writeAlpha = true } };
+        auto same = skyBox();
+        same.colorAttachments = spelledOut;
+        CHECK(graphicsPipelineKey(same, stages) == graphicsPipelineKey(skyBox(), stages));
     }
 
     TEST_CASE("keys compute and graphics pipelines apart")
