@@ -86,13 +86,14 @@ The engine builds on **Windows** and **Linux**. Install:
     cmake --build --preset windows-clang-dev
     ```
 
-    The presets are `windows-clang-*` and `linux-clang-*`, each in three build types:
+    The presets are `windows-clang-*` and `linux-clang-*`, each in four build types:
 
-    | Suffix     | Build type    | Use it for                                                         |
-    |------------|---------------|--------------------------------------------------------------------|
-    | `-debug`   | `Debug`       | stepping through code in a debugger                                |
-    | `-dev`     | `Development` | day-to-day runs: optimised, with asserts and Vulkan validation on  |
-    | `-release` | `Release`     | performance                                                        |
+    | Suffix      | Build type    | Use it for                                                         |
+    |-------------|---------------|--------------------------------------------------------------------|
+    | `-debug`    | `Debug`       | stepping through code in a debugger                                |
+    | `-dev`      | `Development` | day-to-day runs: optimised, with asserts and Vulkan validation on  |
+    | `-release`  | `Release`     | performance                                                        |
+    | `-shipping` | `Shipping`    | the game as it ships, running on its pak (`games/README.md`)       |
 
 3. Run an example. The examples are the scene files of the `Examples` game
    (`games/examples/project/content/scenes/`); pick one with `--scene`, or run `Examples-Editor` to
