@@ -28,8 +28,9 @@ export namespace aegis::physics
 ///   CharacterController::physicsState) takes its saved Jolt body ID, made before the others so none takes it, and gets
 ///   Jolt's saved state back once all are made: its motion, its sleep and the contacts the solver warm-starts from, so the
 ///   restored world steps exactly as the saved one would have. A Collider, RigidBody or CharacterController added or
-///   removed later changes the bodies at the next fixed step; a removed Collider, CharacterController or entity loses
-///   its body or character at once.
+///   removed later changes the bodies at the next fixed step, which first gives the new ones what scripts asked of them
+///   since (setLinearVelocity, addImpulse, ...); a removed Collider, CharacterController or entity loses its body or
+///   character at once.
 /// - Each fixed step moves the kinematic bodies to their entity's pose and the characters by their desired velocity
 ///   (CharacterController), steps Jolt by the step and keeps each dynamic body's pose and each character's location
 ///   before and after it.

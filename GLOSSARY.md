@@ -461,7 +461,7 @@ A question to a playing world's physics through its registry: `physics::raycast`
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
-How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
+How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then.
 _Avoid_: push, kick
 
 ### Animation
