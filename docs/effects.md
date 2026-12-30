@@ -119,7 +119,7 @@ A `ViewModel` on the weapon's top entity marks it and everything below it as hel
 them with a field of view of their own (`fov`) and at `depthScale` times their distance, so the weapon
 stays whole when the player stands against a wall that it reaches into.
 
-- **The weapon is a child of the camera,** with a `DynamicTag` on every part, as on anything that moves.
+- **The weapon is a child of the camera** and moves with it.
 - **Only the picture changes.** Transforms, physics and scripts see the weapon where it is. What starts at
   the muzzle, as the tracer does, asks for the place it is drawn at:
   `viewModelTransform(registry, muzzle)`.

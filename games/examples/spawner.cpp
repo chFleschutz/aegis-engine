@@ -71,7 +71,7 @@ public:
             registry.add<aegis::MeshRenderer>(clone, renderer.mesh, renderer.material);
             if (spinning)
             {
-                registry.add<aegis::DynamicTag>(clone); // Moves every frame
+                registry.add<aegis::DynamicTag>(clone); // Moves in every frame, so its instance belongs in the dynamic set
                 m_spinning.push_back({ clone, math::radians(uniform(spin.x, spin.y)) });
             }
         }
