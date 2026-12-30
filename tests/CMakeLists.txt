@@ -571,6 +571,30 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # About 3200 frames, at a quarter of the gameplay test's pixels
     set_tests_properties(aegis-test-movement PROPERTIES TIMEOUT 600)
 
+    # The firing range (#1099): the Weapon script fires 14 shots by the Fire action, and each leaves one impact and one
+    # tracer. An impact on the moving target moves with it and one on the wall stays, its sparks live and die, and after ten
+    # shots and a wait the world has as many entities as before. The last frame, against its reference: the muzzle flash, a
+    # tracer, sparks and three marks. On both geometry paths; `long`, as 451 frames at 640x360 with bloom and shadows.
+    aegis_add_device_test(aegis-test-shots ARGS --headless --shots LABELS long)
+    aegis_add_device_test(
+        aegis-test-shots-gpu-driven
+        ARGS --headless --shots --gpu-driven
+        LABELS long mesh-shaders
+    )
+    set_tests_properties(aegis-test-shots aegis-test-shots-gpu-driven PROPERTIES TIMEOUT 600)
+    aegis_add_golden_test(
+        aegis-test-golden-shots
+        REFERENCE shots.png
+        ARGS --headless --shots
+        LABELS long
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-shots-gpu-driven
+        REFERENCE shots-gpu-driven.png
+        ARGS --headless --shots --gpu-driven
+        LABELS long mesh-shaders
+    )
+
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
     # ui/test_alt.ui shows that document instead.

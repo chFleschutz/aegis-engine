@@ -1,6 +1,7 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
 // it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp and
-// checks/movement.cpp run --gameplay and --movement through it with the Examples game, and main.cpp parses the arguments.
+// checks/movement.cpp and checks/shots.cpp run --gameplay, --movement and --shots through it with the Examples game, and
+// main.cpp parses the arguments.
 export module aegis.test;
 
 import std;
@@ -33,6 +34,8 @@ inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
 // A course for a first-person character (a gap, a wall to run along, a beam to slide under, a jump pad, checkpoints and a
 // kill zone), in the sample project, played by the Examples game's scripts: what --movement runs.
 inline constexpr std::string_view movementSceneFile{ "scenes/movement.scene" };
+// The scene file --shots plays: the firing range (docs/effects.md).
+inline constexpr std::string_view shotsSceneFile{ "scenes/firing_range.scene" };
 // DamagedHelmet under the sky with a canvas showing ui/test.ui and a PressCounter script, in the sample project: what
 // --ui plays.
 inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
@@ -151,6 +154,9 @@ struct Options
     bool movement{ false };     // Headless: play the movement scene's course (movementSceneFile) from recorded input at three frame
                                 // rates, and check that each run passes its checkpoints and ends at the same place, and that a
                                 // fall respawns at the checkpoint (see runMovement); --screenshot saves the last run's last frame
+    bool shots{ false };        // Headless: fire the weapon of the firing range (shotsSceneFile) and follow the impact and the
+                                // tracer each shot leaves (see runShots); with --gpu-driven, on that path. --screenshot and
+                                // --compare take its last frame: a tracer, sparks and three marks
     // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
     // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
     std::string inspect;
@@ -186,6 +192,8 @@ inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 // --movement: the target's size, small since it renders about 3200 frames and reads none of them.
 inline constexpr rhi::Extent2D movementExtent{ 320, 180 };
+// --shots: the target's size, small since it renders about 450 frames, and large enough that the marks show their shape.
+inline constexpr rhi::Extent2D shotsExtent{ 640, 360 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 // --controls: the size of the view it plays and reads back, 3/4 of the canvas's reference resolution, so the default
@@ -217,6 +225,11 @@ auto runGameplay(const Options& options) -> int;
 // checks/movement.cpp: --movement, the movement scene's course at three frame rates and a fall off its start platform (see
 // the Options). Returns the exit code.
 auto runMovement(const Options& options) -> int;
+// checks/shots.cpp: --shots, the firing range played with the Examples game's Weapon script through the headless engine's
+// input. Each press leaves one impact and one tracer; an impact on the moving target moves with it and one on the wall
+// stays; its sparks live, then die; and after ten shots and a wait the world has as many entities as before. Returns the
+// exit code.
+auto runShots(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
 // (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
@@ -445,6 +458,7 @@ struct ScenePlay
     std::filesystem::path screenshot; // Where the last frame goes; none when empty
     std::filesystem::path saveFolder; // Of the save games and player data; the sample project's when empty
     bool playerSettings{ false };     // As the runtime: the player's settings apply and their bindings are kept (EngineStart)
+    bool gpuDriven{ true };           // The geometry path (AppDesc::gpuDriven)
 };
 // The sounds the engine started over a run, and the ones that still play after it
 struct SoundCounts
@@ -473,6 +487,9 @@ auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::fi
     -> std::expected<std::shared_ptr<assets::Environment>, std::string>;
 // checks/offscreen.cpp: --compare, for the triangle and the scene. 'pixels' is the last frame, RGBA8.
 auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
+// checks/gameplay.cpp: the saved frame 'file', which must have the size 'extent', against --compare's reference
+// (compareToReference).
+auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>;
 // checks/offscreen.cpp: writes 'pixels' (RGBA8) as a PNG, for --screenshot.
 auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
 }
