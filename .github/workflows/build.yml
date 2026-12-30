@@ -101,6 +101,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: tools/check-confined-uses.sh
 
+      # A samples commit that only a branch there holds is lost once that branch is deleted.
+      - name: Check that the samples commit is on their main
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/check-samples-commit.sh
+
   # The `linux` job's four more debug builds that run the device tests on Mesa's lavapipe, a software
   # Vulkan driver, under validation; none on PRs into a milestone branch. Not `dev`: lavapipe and the
   # validation layer take nearly all the test time, so its optimisation saved none and its builds took
