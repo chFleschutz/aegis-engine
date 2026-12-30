@@ -20,7 +20,8 @@ import aegis.serialize;
 // The changed file is also masked and double-sided ("alphaMode", "cullMode"): the third engine checks that its loaded
 // material has that variant, and that the applied copy, which names neither, gives it the default variant again.
 // A fourth engine renders the file as one of the unlit template with an additive alpha mode, a pure glow: over the black
-// sky the cube shows its colour as it is.
+// sky the cube shows its colour as it is. It checks the loaded material's template and alpha mode, which look the same
+// as an opaque one over black.
 namespace aegis::test
 {
 namespace
@@ -169,7 +170,7 @@ struct Counts
     std::size_t magenta{ 0 };
 };
 
-// What a run does to the loaded scene's assets before it renders; nothing for the first two and the last.
+// What a run does to the loaded scene's assets before it renders; nothing for the first two.
 using Prepare = std::function<std::expected<void, std::string>(AssetLibrary& assets)>;
 
 // Renders the scene file of 'project' headless with a fresh engine (and so a fresh asset library) and counts the
@@ -241,6 +242,20 @@ auto applyMagenta(AssetLibrary& assets) -> std::expected<void, std::string>
         return std::unexpected{ "the applied copy did not give the material the default alpha and cull mode again" };
     return {};
 }
+
+// The fourth run: the loaded material is an additive one of the unlit template.
+auto checkGlow(AssetLibrary& assets) -> std::expected<void, std::string>
+{
+    const auto material = assets.find(materialFile);
+    if (!material)
+        return std::unexpected{ std::format("'{}' is not in the temporary project", materialFile) };
+    const auto loaded = assets.load<assets::Material>(*material);
+    if (!loaded)
+        return std::unexpected{ std::format("'{}' did not load", materialFile) };
+    if (loaded->materialTemplate() != assets.templates().unlit || loaded->alphaMode() != assets::AlphaMode::Additive)
+        return std::unexpected{ std::format("'{}' loaded without its file's unlit template and alpha mode Additive", materialFile) };
+    return {};
+}
 }
 
 auto runMaterialFile(const Options& options) -> int
@@ -264,6 +279,7 @@ auto runMaterialFile(const Options& options) -> int
     // 40000 pixels of the 800x600 frame.
     constexpr std::size_t minimum{ 10000 };
     std::array<Counts, 4> counts{};
+    const std::array<Prepare, 4> prepares{ Prepare{}, Prepare{}, Prepare{ applyMagenta }, Prepare{ checkGlow } };
     for (std::size_t run = 0; run < counts.size(); ++run)
     {
         if (run == 1)
@@ -276,7 +292,7 @@ auto runMaterialFile(const Options& options) -> int
             if (auto written = writeText(content / materialFile, glowText(cyan)); !written)
                 return fail(written.error());
         }
-        auto rendered = render(options, project.path, frameFile, run == 2 ? Prepare{ applyMagenta } : Prepare{});
+        auto rendered = render(options, project.path, frameFile, prepares[run]);
         if (!rendered)
         {
             if (rendered.error() == skipMeshShaders)
