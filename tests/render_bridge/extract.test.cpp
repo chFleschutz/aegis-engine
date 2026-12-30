@@ -215,7 +215,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(scene.directionalLight->direction.z == doctest::Approx(expected.z));
     }
 
-    TEST_CASE("copies every point light with its position, range and x scale")
+    TEST_CASE("copies every point light with its position and range")
     {
         aegis::world::World world;
         const InstanceStore instances;
@@ -234,7 +234,6 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(equal(scene.pointLights[0].color, math::Float3{ 1.0f, 0.0f, 0.0f }));
         CHECK(scene.pointLights[0].intensity == 3.0f);
         CHECK(scene.pointLights[0].range == 12.0f);
-        CHECK(scene.pointLights[0].scale == 2.0f);
         CHECK(scene.pointLights[0].castsShadows);
         CHECK(scene.pointLights[0].shadowBias == 1.5f);
     }
