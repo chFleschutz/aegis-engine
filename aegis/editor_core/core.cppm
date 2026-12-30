@@ -28,7 +28,7 @@
 //                   panel and the status bar.
 //   :graph_resources GraphResourceRow: the Renderer panel's rows of the frame graph's resources, their sort and total, the
 //                   pass list's scope groups, and the editor's megabytes.
-//   :material_document MaterialDocuments: the material files the Material panel edits, their parameters' values and
+//   :material_document MaterialDocuments: the material files the material editor edits, their parameters' values and
 //                   saved state, and new material files' names.
 //   :skeleton_document SkeletonDocuments: the skeletons whose sockets the Skeleton panel edits, their saved state, and
 //                   the rules of a socket's name.

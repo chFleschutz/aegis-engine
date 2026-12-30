@@ -32,6 +32,16 @@ enum class AssetKind
 ///        scene file's by the extension.
 [[nodiscard]] auto assetKind(std::string_view type, std::string_view path) -> AssetKind;
 
+/// @brief The kinds of assets that open in an asset editor, a window of their own (aegis.editor's AssetEditor).
+enum class AssetEditorKind
+{
+    Material, ///< A material file
+};
+
+/// @brief The asset editor that opens the asset of type 'type' (AssetItem::type) with the sub-asset key 'key'; none for an
+///        asset nothing opens, such as a model's own material, which has no file to save to.
+[[nodiscard]] auto assetEditorKind(std::string_view type, std::string_view key) -> std::optional<AssetEditorKind>;
+
 /// @brief The short name of the asset of type 'type' in the file at 'path' with the sub-asset key 'key', as an asset
 ///        slot shows it: a file's main asset is the file's name without its folder and extension, a part its key
 ///        without the type prefix, and an unnamed part (a key that starts with '#') its file's name and that key.

@@ -36,6 +36,13 @@ auto assetKind(std::string_view type, std::string_view path) -> AssetKind
     return AssetKind::Other;
 }
 
+auto assetEditorKind(std::string_view type, std::string_view key) -> std::optional<AssetEditorKind>
+{
+    if (type == "Material" && key.empty())
+        return AssetEditorKind::Material;
+    return std::nullopt;
+}
+
 auto assetDisplayName(std::string_view path, std::string_view key, std::string_view type) -> std::string
 {
     std::string_view stem = fileName(path);

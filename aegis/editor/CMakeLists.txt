@@ -41,6 +41,7 @@ target_sources(
         FILE_SET CXX_MODULES
             FILES
                 actions.cppm
+                asset_editor.cppm
                 edits.cppm
                 editor.cppm
                 editor_shell.cppm

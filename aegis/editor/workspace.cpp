@@ -90,6 +90,14 @@ auto columnNode(ImGuiID dockspace) -> ImGuiDockNode*
     return holdsCentral(root->ChildNodes[0]) && !holdsCentral(root->ChildNodes[1]) ? root->ChildNodes[1] : nullptr;
 }
 
+// Whether a window can be docked into the node 'id' beside the viewport: a leaf of the tree of the dockspace 'dockspace'
+// that is not the viewport's. One that lost its windows stays, hidden, until reused.
+auto usableNode(ImGuiID dockspace, ImGuiID id) -> bool
+{
+    ImGuiDockNode* node = id != 0 ? ImGui::DockBuilderGetNode(id) : nullptr;
+    return node && node->IsLeafNode() && !node->IsCentralNode() && ImGui::DockNodeGetRootNode(node)->ID == dockspace;
+}
+
 // The window of the flyout that shows the column panel 'title'.
 auto flyoutWindow(std::string_view title) -> std::string
 {
@@ -102,12 +110,16 @@ auto contains(const std::optional<Viewport::Rect>& rect, ImVec2 point) -> bool
     return rect && point.x >= rect->x && point.y >= rect->y && point.x < rect->x + rect->width && point.y < rect->y + rect->height;
 }
 
-// Whether the window 'title' floats now: it exists and is docked nowhere.
+// Whether the window 'title' floats now: it exists and is docked nowhere, or only with other floating windows. By the node
+// its DockId names, which it keeps while it is not drawn.
 auto floats(std::string_view title) -> bool
 {
     const std::string name = windowName(title);
     const ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
-    return window && window->DockId == 0;
+    if (!window)
+        return false;
+    ImGuiDockNode* node = window->DockId != 0 ? ImGui::DockBuilderGetNode(window->DockId) : nullptr;
+    return window->DockId == 0 || (node && ImGui::DockNodeGetRootNode(node)->IsFloatingNode());
 }
 
 // The dock node the window 'title' is docked in, or was docked in last (its settings, before it is first drawn); 0 for none.
@@ -118,6 +130,39 @@ auto dockIdOf(std::string_view title) -> ImGuiID
         return window->DockId;
     const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(name.c_str()));
     return settings ? settings->DockId : 0;
+}
+
+// The share of the viewport's node the node of the asset editors takes when it is split off.
+constexpr float assetShare = 0.36f;
+
+// The names (windowName) of the asset editors' windows that ImGui has a place for, open and closed ones: windows of this
+// session, and those the layout file keeps.
+auto assetWindows() -> std::vector<std::string>
+{
+    std::set<std::string> names;
+    const auto add = [&names](std::string_view name) {
+        if (const auto at = name.find("###Asset/"); at != std::string_view::npos)
+            names.emplace(name.substr(at));
+    };
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    for (const ImGuiWindow* window : context.Windows)
+        add(window->Name);
+    for (ImGuiWindowSettings* settings = context.SettingsWindows.begin(); settings; settings = context.SettingsWindows.next_chunk(settings))
+        add(settings->GetName());
+    return { names.begin(), names.end() };
+}
+
+// Whether ImGui knows where the window 'title' goes: it floats, or its dock node is still there. Not after its settings
+// were cleared (Reset Layout), which ImGui marks by the window's NoSavedSettings until it is begun again.
+auto hasPlace(std::string_view title) -> bool
+{
+    const std::string name = windowName(title);
+    const ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
+    if (window ? (window->Flags & ImGuiWindowFlags_NoSavedSettings) != 0 : !ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
+        return false;
+    const ImGuiID id = dockIdOf(title);
+    const ImGuiDockNode* node = id != 0 ? ImGui::DockBuilderGetNode(id) : nullptr;
+    return id == 0 || (node && node->IsLeafNode());
 }
 
 // A docked, floating or dialog panel's window with its contents; its close button closes the panel. A dialog is centered
@@ -220,6 +265,40 @@ void Workspace::pinPanels(std::span<const std::string> names)
     }
     if (!names.empty())
         m_focusPinned = names.front(); // pin gave it the last one
+}
+
+void Workspace::addAssetEditor(AssetEditorKind kind, AssetEditorFactory factory)
+{
+    m_assetFactories.insert_or_assign(kind, std::move(factory));
+}
+
+auto Workspace::openAsset(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>
+{
+    if (!std::ranges::contains(m_assetEditors, asset, [](const auto& editor) { return editor->asset(); }))
+    {
+        const auto* entry = projectDatabase(frame.assets).find(assets::AssetId{ asset });
+        if (!entry)
+            return makeError(ErrorCode::AssetFailed, std::format("The project has no asset {}", assets::AssetId{ asset }));
+        const auto kind = assetEditorKind(entry->type, entry->key);
+        const auto factory = kind ? m_assetFactories.find(*kind) : m_assetFactories.end();
+        if (factory == m_assetFactories.end())
+            return makeError(ErrorCode::AssetFailed, std::format("No editor opens '{}' ({})", entry->path, entry->type));
+        auto editor = factory->second(*entry, m_editor, frame);
+        if (!editor)
+            return std::unexpected{ std::move(editor.error()) };
+        m_assetEditors.push_back(std::move(*editor));
+        m_assetFocus.push_back(asset);
+        m_assetDockRequests.push_back(asset);
+    }
+    m_focusAsset = asset;
+    if (m_fullViewport.active())
+    {
+        m_fullViewport.leave();
+        syncFullViewport();
+    }
+    if (inFoldedColumn(assetWindowTitle(asset))) // It has no rail button and no flyout
+        toggleFold();
+    return {};
 }
 
 void Workspace::addSettingsHandler()
@@ -375,6 +454,7 @@ void Workspace::drawLayout(FrameContext& frame)
         else if (m_drawers.isPinned(panel->name()))
             drawPinned(*panel, frame);
     }
+    drawAssetEditors(frame);
 }
 
 void Workspace::drawOverlays(FrameContext& frame)
@@ -419,7 +499,17 @@ void Workspace::drawDockspace()
     }
     const ImVec2 size{ std::max(width, 1.0f), std::max(viewport->Size.y - menuBar - statusBar, 1.0f) };
     ImGui::SetCursorPos(ImVec2{ 0.0f, menuBar });
-    if (std::exchange(m_resetLayout, false) || !ImGui::DockBuilderGetNode(id))
+    const bool reset = std::exchange(m_resetLayout, false);
+    if (reset)
+    {
+        // The asset editors lose their places, the closed ones too: a new node could get the ID of the one they were in
+        for (const auto& name : assetWindows())
+            ImGui::ClearWindowSettings(name.c_str());
+        m_assetDockRequests.clear();
+        for (const auto& editor : m_assetEditors)
+            m_assetDockRequests.push_back(editor->asset());
+    }
+    if (reset || !ImGui::DockBuilderGetNode(id))
     {
         // The column panels top to bottom, in the order they were added; the others are tabs beside the first
         std::vector<const Panel*> column;
@@ -432,6 +522,7 @@ void Workspace::drawDockspace()
         buildDefaultLayout(id, size, column[0], column[1], std::span{ column }.subspan(2));
     }
     dockPinned(); // Before the dockspace lays out its nodes, so a pinned panel shows docked at once
+    dockAssetEditors();
     // The panels' tabs have their own close buttons, and the View menu lists them: no window menu or close-all per node
     ImGui::DockSpace(id, size, ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoCloseButton);
 }
@@ -570,19 +661,14 @@ void Workspace::unpin(std::string_view name)
 
 auto Workspace::pinNode(std::string_view name) -> std::uint32_t
 {
-    // A leaf of the layout's tree that is not the viewport's; one that lost its windows stays, hidden, until reused
-    const auto usable = [this](ImGuiID id) {
-        ImGuiDockNode* node = id != 0 ? ImGui::DockBuilderGetNode(id) : nullptr;
-        return node && node->IsLeafNode() && !node->IsCentralNode() && ImGui::DockNodeGetRootNode(node)->ID == m_dockspace;
-    };
-    if (const ImGuiID own = dockIdOf(name); usable(own))
+    if (const ImGuiID own = dockIdOf(name); usableNode(m_dockspace, own))
         return own;
     for (const auto& other : m_drawers.pinned())
     {
-        if (const ImGuiID id = dockIdOf(other); other != name && usable(id))
+        if (const ImGuiID id = dockIdOf(other); other != name && usableNode(m_dockspace, id))
             return id;
     }
-    if (usable(m_pinNode))
+    if (usableNode(m_dockspace, m_pinNode))
         return m_pinNode;
     ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(m_dockspace);
     if (!central)
@@ -627,6 +713,81 @@ void Workspace::drawPinned(Panel& panel, FrameContext& frame)
     if (visible && drawWithPinButton(panel, m_editor, frame, true))
         unpin(name);
     ImGui::End();
+}
+
+auto Workspace::assetNode(std::uint64_t asset) -> std::uint32_t
+{
+    for (const auto other : m_assetFocus | std::views::reverse)
+    {
+        const std::string title = assetWindowTitle(other);
+        if (const ImGuiID id = dockIdOf(title); other != asset && usableNode(m_dockspace, id) && !inFoldedColumn(title))
+            return id;
+    }
+    // The node split off before, which the closed asset editors still name, so no second one appears once they reopen
+    for (const auto& name : assetWindows())
+    {
+        const ImGuiID id = dockIdOf(std::string_view{ name }.substr(std::string_view{ "###" }.size()));
+        if (!usableNode(m_dockspace, id))
+            continue;
+        const ImGuiDockNode* node = ImGui::DockBuilderGetNode(id);
+        const ImGuiDockNode* parent = node->ParentNode;
+        if (node->Windows.empty() && parent && parent->SplitAxis == ImGuiAxis_X && parent->ChildNodes[0] == node && holdsCentral(parent->ChildNodes[1]))
+            return id;
+    }
+    ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(m_dockspace);
+    if (!central)
+        return 0;
+    ImGuiID rest = 0;
+    return ImGui::DockBuilderSplitNode(central->ID, ImGuiDir_Left, assetShare, nullptr, &rest); // The viewport stays central
+}
+
+void Workspace::dockAssetEditors()
+{
+    if (m_assetDockRequests.empty())
+        return;
+    for (const auto asset : std::exchange(m_assetDockRequests, {}))
+    {
+        const std::string title = assetWindowTitle(asset);
+        if (hasPlace(title))
+            continue;
+        if (const ImGuiID node = assetNode(asset); node != 0)
+            ImGui::DockBuilderDockWindow(windowName(title).c_str(), node);
+    }
+    ImGui::DockBuilderFinish(m_dockspace);
+}
+
+void Workspace::drawAssetEditors(FrameContext& frame)
+{
+    std::vector<std::uint64_t> closed;
+    for (const auto& editor : m_assetEditors)
+    {
+        const std::uint64_t asset = editor->asset();
+        if (m_fullViewport.active() && floats(assetWindowTitle(asset)))
+            continue;
+        if (m_focusAsset == asset)
+        {
+            ImGui::SetNextWindowFocus(); // Also selects its tab
+            m_focusAsset.reset();
+        }
+        ImGui::SetNextWindowSize(ImVec2{ floatWidth * theme::scale(), floatHeight * theme::scale() }, ImGuiCond_FirstUseEver);
+        bool open = true;
+        const bool visible = ImGui::Begin(assetEditorLabel(editor->icon(), editor->title(m_editor), editor->dirty(m_editor), asset).c_str(), &open);
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && m_assetFocus.back() != asset)
+        {
+            std::erase(m_assetFocus, asset);
+            m_assetFocus.push_back(asset);
+        }
+        if (visible)
+            editor->draw(m_editor, frame);
+        ImGui::End();
+        if (!open)
+            closed.push_back(asset);
+    }
+    for (const auto asset : closed)
+    {
+        std::erase_if(m_assetEditors, [asset](const auto& editor) { return editor->asset() == asset; });
+        std::erase(m_assetFocus, asset);
+    }
 }
 
 void Workspace::drawColumnPanel(Panel& panel, FrameContext& frame)

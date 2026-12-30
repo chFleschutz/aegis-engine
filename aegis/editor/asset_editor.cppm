@@ -1,0 +1,67 @@
+export module aegis.editor:asset_editor;
+import std;
+import aegis.editor.core;
+import aegis.engine;
+
+export namespace aegis::editor
+{
+/// @brief One open asset in a window of its own (the glossary's asset editor): its settings and its preview. The
+///        workspace owns the open ones, one per asset (Workspace::openAsset), and begins and ends their windows; an asset
+///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments), so closing the
+///        window keeps them.
+class AssetEditor
+{
+public:
+    /// @brief The editor of the asset 'asset' (an asset ID).
+    explicit AssetEditor(std::uint64_t asset) :
+        m_asset{ asset }
+    {
+    }
+    AssetEditor(const AssetEditor&) = delete;
+    AssetEditor(AssetEditor&&) = delete;
+    virtual ~AssetEditor() = default;
+
+    auto operator=(const AssetEditor&) -> AssetEditor& = delete;
+    auto operator=(AssetEditor&&) -> AssetEditor& = delete;
+
+    /// @brief The asset ID of the asset it shows.
+    [[nodiscard]] auto asset() const -> std::uint64_t { return m_asset; }
+    /// @brief The icon its tab shows before the title (one of theme::icons).
+    [[nodiscard]] virtual auto icon() const -> const char* = 0;
+    /// @brief Its window's title: the file's name with its extension, as written.
+    [[nodiscard]] virtual auto title(const EditorContext& editor) const -> std::string = 0;
+    /// @brief Whether the asset has unsaved edits, which the window's label marks with a `*`.
+    [[nodiscard]] virtual auto dirty(const EditorContext& editor) const -> bool = 0;
+    /// @brief Draws the window's contents at the frame's safe point, inside the window the workspace began for it.
+    virtual void draw(EditorContext& editor, FrameContext& frame) = 0;
+
+    /// @brief Whether a draw showed the asset, not a note that it can't; for --editor-edit-asset's check.
+    [[nodiscard]] auto wasShown() const -> bool { return m_shown; }
+
+protected:
+    /// @brief The draw going on shows the asset.
+    void markShown() { m_shown = true; }
+
+private:
+    std::uint64_t m_asset;
+    bool m_shown{ false };
+};
+
+/// @brief Opens an asset of the project's database: reads what its editor shows and makes the editor, or says why the
+///        asset can't be opened.
+using AssetEditorFactory = std::function<std::expected<std::unique_ptr<AssetEditor>, Error>(const assets::AssetEntry&, EditorContext&, FrameContext&)>;
+
+/// @brief What names the window of the asset 'asset' (windowName takes it as a title): "Asset/" and the asset's ID as 16
+///        hex digits.
+inline auto assetWindowTitle(std::uint64_t asset) -> std::string
+{
+    return std::format("Asset/{:016x}", asset);
+}
+
+/// @brief The label of the window of the asset 'asset': the icon, the title and a `*` while 'dirty'. ImGui identifies the
+///        window by the asset (assetWindowTitle), so a rename or the `*` keeps its place.
+inline auto assetEditorLabel(const char* icon, std::string_view title, bool dirty, std::uint64_t asset) -> std::string
+{
+    return std::format("{} {}{}###{}", icon, title, dirty ? "*" : "", assetWindowTitle(asset));
+}
+}

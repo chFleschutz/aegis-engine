@@ -24,7 +24,7 @@ namespace aegis::editor
 {
 namespace
 {
-// The parameters of 'materialTemplate' as the panel shows them, in the order of its parameter block.
+// The parameters of 'materialTemplate' as the editor shows them, in the order of its parameter block.
 auto templateParameters(const assets::MaterialTemplate& materialTemplate) -> std::vector<MaterialParameterInfo>
 {
     std::vector<std::pair<std::size_t, MaterialParameterInfo>> ordered;
@@ -98,35 +98,35 @@ constexpr auto cullModes = std::to_array<std::pair<const char*, rhi::CullMode>>(
 constexpr float labelMinShare{ 0.3f };
 constexpr float labelMaxShare{ 0.4f };
 
-// One material file (`.material`) at a time, opened by a double click in the content browser or New Material: a row
-// per parameter of its template, with the file's value or the template's default. A parameter the file sets has its
-// label in the accent colour and a reset button, which removes it from the file (as does a texture of None). Edits
-// change the loaded material at once, are undone with the scene's edits and are written by Save. Above them, the alpha
-// mode and cull mode pick the material's variant, in the accent colour when not the default.
-class MaterialPanel final : public Panel
+// The editor of one material file (`.material`): a row per parameter of its template, with the file's value or the
+// template's default. A parameter the file sets has its label in the accent colour and a reset button, which removes it
+// from the file (as does a texture of None). Edits change the loaded material at once, are undone with the scene's edits
+// and are written by Save. Above them, the alpha mode and cull mode pick the material's variant, in the accent colour
+// when not the default.
+class MaterialEditor final : public AssetEditor
 {
 public:
-    [[nodiscard]] auto name() const -> std::string_view override { return panels::material; }
+    using AssetEditor::AssetEditor;
+
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::material; }
-    [[nodiscard]] auto placement() const -> Placement override { return Placement::Float; }
+
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.materials().find(asset());
+        return document ? std::string{ document->fileName() } : std::string{};
+    }
+
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.materials().find(asset());
+        return document && document->dirty();
+    }
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
-        if (const auto request = editor.takeMaterialRequest())
-            open(editor, frame, *request);
-        if (!m_error.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
-            ImGui::TextWrapped("%s", m_error.c_str());
-            ImGui::PopStyleColor();
-        }
-        auto* document = m_material ? editor.materials().find(*m_material) : nullptr;
+        auto* document = editor.materials().find(asset());
         if (!document)
-        {
-            if (m_error.empty())
-                drawCenteredHint("Double-click a material file in Content to edit it here");
             return;
-        }
 
         const auto& database = projectDatabase(frame.assets);
         const auto* entry = database.find(assets::AssetId{ document->asset() });
@@ -152,38 +152,6 @@ public:
 private:
     using AssetId = assets::AssetId;
 
-    // Shows the material file 'id', reading it unless it is open already (then it keeps its edits).
-    void open(EditorContext& editor, FrameContext& frame, std::uint64_t id)
-    {
-        m_error.clear();
-        if (editor.materials().find(id))
-        {
-            m_material = id;
-            return;
-        }
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(AssetId{ id });
-        if (!entry || entry->type != assets::Material::assetType || !entry->key.empty())
-        {
-            m_error = std::format("{} is not a material file", AssetId{ id });
-            return;
-        }
-        const auto text = core::readText(database.absolutePath(*entry));
-        if (!text)
-        {
-            m_error = std::format("Cannot read '{}'", entry->path);
-            return;
-        }
-        auto file = serialize::parseMaterial(*text);
-        if (!file)
-        {
-            m_error = std::format("Cannot open '{}': {}", entry->path, serialize::describe(file.error()));
-            return;
-        }
-        editor.materials().open(id, entry->path, std::move(*file));
-        m_material = id;
-    }
-
     // The parameters as a property grid with a reset button per row the file sets.
     void drawParameters(EditorContext& editor, FrameContext& frame, MaterialDocument& document, bool readOnly)
     {
@@ -201,6 +169,7 @@ private:
         const float labelWidth = std::clamp(widest + 2.0f * ImGui::GetStyle().CellPadding.x, labelMinShare * width, labelMaxShare * width);
         if (!ImGui::BeginTable("##parameters", 3, ImGuiTableFlags_SizingStretchProp))
             return;
+        markShown();
         ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
@@ -315,16 +284,25 @@ private:
             log::warn("Cannot set {} of '{}': {}", parameter, document.fileName(), describe(edited.error()));
     }
 
-    std::optional<std::uint64_t> m_material; // The material file shown
-    std::string m_error;                     // Why the last one asked for could not be opened
     std::vector<MaterialParameterInfo> m_parameters;
     std::optional<reflect::TypeInfo> m_type; // Of m_parameters, which m_rows point into
     std::vector<PropertyRow> m_rows;
 };
 }
 
-auto makeMaterialPanel() -> std::unique_ptr<Panel>
+auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error>
 {
-    return std::make_unique<MaterialPanel>();
+    const auto asset = entry.id.value;
+    if (!editor.materials().find(asset))
+    {
+        const auto text = core::readText(projectDatabase(frame.assets).absolutePath(entry));
+        if (!text)
+            return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}'", entry.path));
+        auto file = serialize::parseMaterial(*text);
+        if (!file)
+            return makeError(file.error(), std::format("Cannot open '{}'", entry.path));
+        editor.materials().open(asset, entry.path, std::move(*file));
+    }
+    return std::make_unique<MaterialEditor>(asset);
 }
 }
