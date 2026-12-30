@@ -96,8 +96,8 @@ public:
     ///         no Spawner in the registry's context), 'parent' is not alive or the scene doesn't load. A reference to
     ///         it that must survive a save game is `EntityRef{ registry.get<StableId>(holder) }`.
     /// @note References to components stay valid across the call. The GlobalTransforms of the instance are the identity
-    ///       until the TransformSystem's next update, and what the systems before the scripts make (a Pose's joints, a
-    ///       canvas's controls) comes with the world's next update.
+    ///       until the TransformSystem's next update, and what the systems before the scripts make (a Pose's joints, the
+    ///       Transforms an Animator or a JointAttachment moves, a canvas's controls) comes with the world's next update.
     /// @note It works in onDestroy too: a holder spawned below the dying entity ends up a root entity, and one spawned
     ///       while the world is reset goes with the rest.
     auto spawn(assets::AssetId scene, world::Entity parent = {}, const Transform& transform = {}) const -> world::Entity;

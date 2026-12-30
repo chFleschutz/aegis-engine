@@ -285,6 +285,32 @@ TEST_SUITE("scripting::ScriptContext spawning")
         CHECK(log.warnings.size() == 2);
     }
 
+    TEST_CASE("spawning a scene that is still loading gives its holder at once, and its entities once it has loaded")
+    {
+        Fixture f;
+        auto& registry = f.world.registry();
+        constexpr AssetId pendingId{ 0xdd };
+        const auto slot = std::make_shared<aegis::assets::AssetSlot<Scene>>();
+        f.spawner.add(AssetRef<Scene>{ pendingId, slot });
+        const aegis::platform::InputState input;
+        const ScriptContext context{ registry, f.finderEntity, input };
+
+        const auto holder = context.spawn(pendingId, {}, Transform{ .location = { 1.0f, 2.0f, 3.0f } });
+        REQUIRE(holder);
+        CHECK(registry.has<aegis::serialize::PendingInstance>(holder));
+        CHECK(registry.get<Transform>(holder).location == aegis::math::Float3{ 1.0f, 2.0f, 3.0f });
+        CHECK_FALSE(memberOf(registry, holder, lampId));
+
+        auto parsed = aegis::serialize::parseScene(prefabText(), f.types);
+        REQUIRE(parsed.has_value());
+        slot->value = std::make_shared<Scene>(std::move(*parsed));
+        slot->state = aegis::assets::AssetState::Ready;
+        CHECK(aegis::serialize::placePendingInstances(registry, f.types) == 1);
+        const auto lamp = memberOf(registry, holder, lampId);
+        REQUIRE(lamp);
+        CHECK(registry.parent(lamp) == holder);
+    }
+
     TEST_CASE("serialize::instantiate refuses a holder ID already in use")
     {
         Fixture f;
