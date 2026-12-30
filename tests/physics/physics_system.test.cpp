@@ -561,14 +561,6 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
         CHECK(fixture.location(bare) == start);
 
-        // A body added while playing is made at the next fixed step
-        fixture.registry().add<Collider>(bare, Collider{});
-        fixture.registry().add<RigidBody>(bare, RigidBody{});
-        CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
-        CHECK(fixture.location(bare) == start);
-        fixture.run(1);
-        CHECK(physics::teleport(fixture.registry(), bare, destination));
-
         world::World empty;
         const auto alone = empty.registry().create("Alone", start);
         empty.registry().add<Collider>(alone, Collider{});
