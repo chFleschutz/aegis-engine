@@ -219,6 +219,14 @@ TEST_SUITE("physics waiting bodies")
             CHECK(fixture.location(character).z >= elsewhere.z + rise.z * STEP * steps - 1.0e-3f);
             CHECK(fixture.location(character).x == doctest::Approx(elsewhere.x));
             CHECK(math::eulerAngles(fixture.registry().get<Transform>(character).rotation).z == doctest::Approx(1.0f));
+
+            // A Transform written last places it too
+            const auto late = fixture.addCharacter();
+            REQUIRE(physics::setLinearVelocity(fixture.registry(), late, rise));
+            fixture.registry().get<Transform>(late).location = -elsewhere;
+            fixture.runToStep(frameRate);
+            CHECK(near(fixture.velocity(late), rise));
+            CHECK(near(fixture.location(late), -elsewhere, 0.2f));
         }
     }
 
@@ -239,6 +247,37 @@ TEST_SUITE("physics waiting bodies")
         fixture.runToStep();
         REQUIRE(fixture.system().hasCharacter(ball));
         CHECK(near(fixture.velocity(ball), rise));
+    }
+
+    TEST_CASE("teleports a waiting body or character that has a saved motion, which it keeps")
+    {
+        const math::Float3 elsewhere{ 5.0f, 0.0f, 40.0f };
+        const auto velocity = math::world::up<float> * 3.0f;
+        Fixture saved;
+        const auto ball = saved.addBall();
+        const auto character = saved.addCharacter();
+        saved.registry().get<Transform>(character).location.x += 10.0f;
+        REQUIRE(physics::setLinearVelocity(saved.registry(), ball, velocity));
+        REQUIRE(physics::setLinearVelocity(saved.registry(), character, velocity));
+        saved.runToStep();
+        saved.system().onSnapshot(saved.registry());
+
+        // As a restored body whose collision mesh loaded only after the world began
+        Fixture restored;
+        const auto ballCopy = restored.registry().create("Ball", START);
+        restored.registry().add<Collider>(ballCopy, saved.registry().get<Collider>(ball));
+        restored.registry().add<RigidBody>(ballCopy, saved.registry().get<RigidBody>(ball));
+        const auto characterCopy = restored.registry().create("Character", START);
+        restored.registry().add<CharacterController>(characterCopy, saved.registry().get<CharacterController>(character));
+        const auto beside = elsewhere + math::Float3{ 10.0f, 0.0f, 0.0f };
+        REQUIRE(physics::teleport(restored.registry(), ballCopy, elsewhere));
+        REQUIRE(physics::teleport(restored.registry(), characterCopy, beside));
+
+        restored.runToStep();
+        CHECK(near(restored.velocity(ballCopy), velocity));
+        CHECK(near(restored.velocity(characterCopy), velocity));
+        CHECK(physics::overlapSphere(restored.registry(), elsewhere + velocity * STEP, 0.01f) == std::vector{ ballCopy });
+        CHECK(near(restored.location(characterCopy), beside, 0.1f));
     }
 
     TEST_CASE("keeps what was asked through a pause")

@@ -1576,6 +1576,25 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Moves the saved pose of an entity that waits for its body or character, which a restored one (its collision mesh
+    // loaded late) is made from instead of its Transform. It keeps its saved velocity; Jolt's saved state, which holds the
+    // old pose, goes.
+    void moveSavedPose(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation)
+    {
+        if (registry.has<CharacterController>(entity))
+        {
+            auto& controller = registry.get<CharacterController>(entity);
+            controller.stepLocation = location;
+            controller.physicsState.clear();
+            return;
+        }
+        registry.get<Collider>(entity).physicsState.clear();
+        auto& rigidBody = registry.get<RigidBody>(entity);
+        rigidBody.stepLocation = location;
+        if (rotation)
+            rigidBody.stepRotation = *rotation;
+    }
+
     auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
     {
         if (const auto found = characters.find(entity.id()); found != characters.end())
@@ -1611,6 +1630,7 @@ struct PhysicsSystem::Impl
             if (next != Awaited::KinematicBody && next != Awaited::DynamicBody && next != Awaited::Character)
                 return false;
             writePose(registry, entity, location, rotation);
+            moveSavedPose(registry, entity, location, rotation);
             return true;
         }
         auto& body = found->second;
