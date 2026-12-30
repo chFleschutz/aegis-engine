@@ -34,6 +34,9 @@ auto folderPrefix(std::string_view path) -> std::string
     return folder + '/';
 }
 
+// The folder of the engine content for the editor alone, which is no starting point of a cook.
+constexpr std::string_view engineEditorFolder{ "editor/" };
+
 // The failures of a cook, each its own line of one error.
 class Failures
 {
@@ -528,7 +531,8 @@ auto cookRoots(const AssetLibrary& library, std::span<const std::string> include
     for (const auto& entry : store.entries())
     {
         const auto scene = entry.root == AssetStore::projectRoot && entry.key.empty() && entry.path.ends_with(".scene");
-        if ((scene && !cookExcludes(exclude, entry.path)) || entry.root == AssetStore::engineRoot)
+        const auto engine = entry.root == AssetStore::engineRoot && !entry.path.starts_with(engineEditorFolder);
+        if ((scene && !cookExcludes(exclude, entry.path)) || engine)
             roots.insert(entry.id);
     }
     Failures failures;

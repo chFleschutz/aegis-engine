@@ -396,11 +396,11 @@ private:
 using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError>(const AssetLibrary::Sources&)>;
 
 /// @brief Where the cook (`<Name>-Cook`, docs/asset-system.md "Import cache and cooking") starts: every scene file
-///        (`.scene`) of the project, the whole engine content (code loads it by constant, assets::engine), and the
-///        project's assets that 'include' names by their paths in its content/ folder (the project file's cook.include:
-///        assets only code loads by path), a folder meaning every asset under it. What 'exclude' names (cook.exclude,
-///        cookExcludes) is left out, be it a scene or from a folder of 'include'; a file 'include' names itself stays.
-///        Sorted by ID, each once.
+///        (`.scene`) of the project, the engine content (code loads it by constant, assets::engine) without its editor/
+///        folder (assets for the editor alone, cooked only if another asset names them), and the project's assets that
+///        'include' names by their paths in its content/ folder (the project file's cook.include: assets only code loads
+///        by path), a folder meaning every asset under it. What 'exclude' names (cook.exclude, cookExcludes) is left out,
+///        be it a scene or from a folder of 'include'; a file 'include' names itself stays. Sorted by ID, each once.
 /// @return NotFound, naming every path of 'include' and 'exclude' that is neither an asset of the project nor a folder of
 ///         assets.
 [[nodiscard]] auto cookRoots(const AssetLibrary& library, std::span<const std::string> include, std::span<const std::string> exclude)

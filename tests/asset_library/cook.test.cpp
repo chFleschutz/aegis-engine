@@ -73,7 +73,7 @@ auto sceneText(AssetId id, std::string_view entities) -> std::string
 {
     return std::format(R"({{
   "type": "Scene", "id": "{:016x}", "version": 1,
-  "types": {{ "AudioSource": 1, "Holder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Transform": 1 }},
+  "types": {{ "AudioSource": 1, "Holder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Sky": 1, "Transform": 1 }},
   "entities": [ {} ]
 }})",
         id.value, entities);
@@ -614,6 +614,25 @@ TEST_CASE("cookRoots takes every scene file, the engine content and the paths co
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
     CHECK(has(*cooked, paintedId));
     CHECK_FALSE(has(*cooked, woodId));
+}
+
+TEST_CASE("cookRoots takes the engine's shapes but not its editor folder, whose sky comes only with a scene that names it")
+{
+    CookProject project;
+    project.writeProject();
+    const auto without = cookProject(project, {}, {});
+    CHECK(has(without.roots, assets::engine::sphere));
+    CHECK(has(without.roots, assets::engine::plane));
+    CHECK_FALSE(has(without.roots, assets::engine::previewSky));
+    CHECK(has(without.assets, assets::engine::sphere));
+    CHECK(has(without.assets, assets::engine::plane));
+    CHECK_FALSE(has(without.assets, assets::engine::previewSky));
+
+    project.write("scenes/sky.scene", sceneText(AssetId{ 0xe1 }, entityText(1, std::format(R"("Sky": {{ "environment": "{:016x}" }})", assets::engine::previewSky.value))));
+    const auto with = cookProject(project, {}, {});
+    CHECK_FALSE(has(with.roots, assets::engine::previewSky));
+    CHECK(has(with.assets, assets::engine::previewSky));
+    CHECK(with.warnings.empty());
 }
 
 TEST_CASE("cookRoots fails on a cook.include path that names no asset")
