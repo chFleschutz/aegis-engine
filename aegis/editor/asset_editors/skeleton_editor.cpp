@@ -270,6 +270,7 @@ private:
         const auto& database = projectDatabase(frame.assets);
         for (const auto& row : m_offsetRows)
         {
+            ImGui::PushID(row.field->name.c_str()); // The rows' widgets have the same labels
             label(row.label.c_str());
             ImGui::SetNextItemWidth(-FLT_MIN);
             const auto edited = drawPropertyValue(*m_offsetType, row, row.field->getter(&socket), database, editable);
@@ -279,6 +280,7 @@ private:
                 editOffset(editor, frame, document, socket, row.field->name, *edited, active);
             if (deactivated)
                 editor.undoStack().seal(); // The drag is one undo entry
+            ImGui::PopID();
         }
         ImGui::EndDisabled();
         ImGui::EndTable();
