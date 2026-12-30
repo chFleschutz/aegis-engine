@@ -405,7 +405,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(math::length(fixture.velocity(character) - math::world::up<float>) < 0.05f);
     }
 
-    TEST_CASE("takes only a linear velocity, and only once its character is made")
+    TEST_CASE("takes only a linear velocity, and only once the world began")
     {
         Fixture fixture;
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.0f });
@@ -425,13 +425,11 @@ TEST_SUITE("physics::CharacterController")
         CHECK_FALSE(physics::addImpulse(fixture.registry(), character, v));
         CHECK_FALSE(physics::addImpulseAt(fixture.registry(), character, v, v));
 
-        // One that comes while the world plays is made at the next fixed step
+        // One that comes while the world plays is made at the next fixed step, and has a velocity from then on
         const auto late = fixture.addCharacter({ 5.0f, 0.0f, 10.0f });
         CHECK_FALSE(physics::linearVelocity(fixture.registry(), late).has_value());
-        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), late, v));
         fixture.run(1);
         CHECK(physics::linearVelocity(fixture.registry(), late).has_value());
-        CHECK(physics::setLinearVelocity(fixture.registry(), late, v));
     }
 
     TEST_CASE("pushes a dynamic box it walks into")
@@ -1032,7 +1030,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.velocity(character).z == doctest::Approx(-9.81f * STEP).epsilon(0.01));
     }
 
-    TEST_CASE("teleports a child entity's character to a place in the world, once the character is made")
+    TEST_CASE("teleports a child entity's character to a place in the world, also before the character is made")
     {
         Fixture fixture;
         const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, std::numbers::pi_v<float> / 2.0f));
@@ -1051,10 +1049,15 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(2);
         CHECK(math::length(fixture.registry().get<GlobalTransform>(character).location() - destination) < 1.0e-4f);
 
-        // One that comes while the world plays is made at the next fixed step
+        // One that comes while the world plays is made there at the next fixed step
+        fixture.registry().destroy(character);
         const auto late = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
-        CHECK_FALSE(physics::teleport(fixture.registry(), late, destination));
-        CHECK(fixture.location(late) == math::Float3{ 0.0f, 0.0f, 3.0f });
+        fixture.controller(late).gravityFactor = 0.0f;
+        REQUIRE(fixture.registry().setParent(late, parent).has_value());
+        REQUIRE(physics::teleport(fixture.registry(), late, destination));
+        CHECK(math::length(fixture.location(late) - math::Float3{ 2.0f, 3.0f, 5.0f }) < 1.0e-4f);
+        fixture.run(2);
+        CHECK(math::length(fixture.registry().get<GlobalTransform>(late).location() - destination) < 1.0e-4f);
     }
 
     TEST_CASE("crouches under a beam, can't stand up there, also after a save game, and can once it walked out")

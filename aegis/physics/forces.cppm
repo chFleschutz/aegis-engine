@@ -7,13 +7,19 @@ import aegis.world;
 // Scripts move dynamic bodies through these: velocities and impulses change the body at once, forces and torques
 // accumulate and act in the next fixed step. Each takes a playing world's registry, whose context holds the
 // PhysicsSystem, and the entity of a dynamic body. Before the world begins, without a PhysicsSystem, or for an entity
-// without a dynamic body (none, or a static or kinematic one, or one whose Collider came this frame and gets its body at
-// the next fixed step) the setters do nothing and return false, and the getters return none. A change wakes a sleeping
-// body. All vectors are in world space.
+// without a dynamic body (none, or a static or kinematic one) the setters do nothing and return false, and the getters
+// return none. A change wakes a sleeping body. All vectors are in world space.
+//
+// An entity whose Collider or RigidBody comes while the world plays gets its body at the next fixed step, as its
+// components and Transform are by then. The setters take it at once: when that step is to make a dynamic body, they
+// return true, and what they ask is kept and done in call order once the body is made, before it moves. So a script can
+// spawn a ball and throw it in the same update. What was asked goes with the entity or its Collider, and when the step
+// makes no dynamic body after all (it warns when it makes none). While the Collider's collision mesh is still loading
+// they return false. The getters return none until the body is made.
 //
 // Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
-// its entity too, once its character is made (at begin, or at the next fixed step for one that came this frame). For
-// the others it is an entity without a dynamic body.
+// its entity too, setLinearVelocity also one whose character the next fixed step makes. For the others it is an entity
+// without a dynamic body.
 //
 // teleport puts an entity somewhere else, where writing its Transform doesn't: it takes characters and kinematic bodies
 // too. resizeCharacter takes only characters.
@@ -46,15 +52,17 @@ auto addTorque(world::Registry& registry, world::Entity entity, const math::Floa
 /// @brief Adds an impulse in newton seconds at the body's center of mass: its velocity changes at once by impulse / mass
 auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool;
 /// @brief Adds an impulse in newton seconds at a point in world space: off the center of mass it spins the body too
+/// @note For a body the next fixed step makes, the point counts from where that step makes it
 auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
 
 /// @brief Puts the entity's dynamic or kinematic body, or its character, at a world-space location at once, meeting
 ///        nothing on the way and with no blended frame, and writes its Transform
 /// @param location Where its origin goes, a character's feet. It should be free: what overlaps there is pushed apart.
 /// @param rotation Kept when none is given. A character's turns only its Transform: its capsule stays upright.
-/// @return False, changing nothing, for a static body, an entity without a body or character (one whose Collider or
-///         CharacterController came this frame is still placed by its Transform), before the world begins or without a
-///         PhysicsSystem
+/// @return False, changing nothing, for a static body, an entity without a body or character, one whose Collider's
+///         collision mesh is still loading, before the world begins or without a PhysicsSystem
+/// @note For an entity whose body or character the next fixed step makes, it only writes the Transform: that step makes
+///       it there.
 /// @note It keeps its velocity (a character's without the climb of a slope it walked up): a respawn that should stand
 ///       still sets it to zero (setLinearVelocity). A character's ground is the one at its new place at once
 ///       (characterGround), and its contacts are empty until its next step. It wakes a sleeping body, and those resting
@@ -68,8 +76,8 @@ auto teleport(world::Registry& registry, world::Entity entity, const math::Float
 /// @return False, changing nothing, when the capsule doesn't fit among the bodies the character collides with (a low
 ///         ceiling, a box on its head, the slope a wider one stands on; like every character it keeps a gap of about 2 cm
 ///         to them, and needs a ceiling about 4 cm above its height), for sizes that make no capsule, for an entity
-///         without a character (one whose CharacterController came this frame is still made at its fields' size), before
-///         the world begins or without a PhysicsSystem
+///         without a character (one whose CharacterController came since the last fixed step is made at its fields' size
+///         in the next: write those), before the world begins or without a PhysicsSystem
 /// @note A script that is refused tries again in a later step. Ray casts and overlaps meet the new size at once,
 ///       characterGround is the ground under it, and characterContacts stay the last step's. It wakes the bodies resting
 ///       on the character. The size it has already always fits and wakes nothing, so a script can ask for its stance's

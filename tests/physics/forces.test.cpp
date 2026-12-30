@@ -218,13 +218,6 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
         CHECK_FALSE(anyTakes(fixture.registry(), bare));
 
-        // A Collider added while playing gives the body at the next fixed step
-        fixture.registry().add<Collider>(bare, Collider{});
-        fixture.registry().add<RigidBody>(bare, FREE_BODY);
-        CHECK_FALSE(anyTakes(fixture.registry(), bare));
-        fixture.run(1);
-        CHECK(physics::addImpulse(fixture.registry(), bare, { 1.0f, 0.0f, 0.0f }));
-
         world::World empty;
         const auto alone = empty.registry().create("Alone", math::Float3{ 0.0f });
         empty.registry().add<Collider>(alone, Collider{});
