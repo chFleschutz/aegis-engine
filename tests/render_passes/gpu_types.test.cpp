@@ -378,6 +378,18 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(AmbientOcclusionDenoiseConstants) == 24);
     }
 
+    TEST_CASE("DecalConstants matches decal.slang")
+    {
+        CHECK(offsetof(DecalConstants, model) == 0);
+        CHECK(offsetof(DecalConstants, inverseModel) == 48);
+        CHECK(offsetof(DecalConstants, camera) == 96);
+        CHECK(offsetof(DecalConstants, material) == 104);
+        CHECK(offsetof(DecalConstants, depth) == 112);
+        CHECK(offsetof(DecalConstants, opacity) == 116);
+        CHECK(offsetof(DecalConstants, fadeCosine) == 120);
+        CHECK(sizeof(DecalConstants) == 128); // 124 in Slang, padded to the addresses' alignment
+    }
+
     TEST_CASE("DebugLineConstants matches debug_lines.slang")
     {
         CHECK(offsetof(DebugLineConstants, segments) == 0);
@@ -476,16 +488,6 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(TemporalAaConstants) == 40); // The shader's block ends at 36; C++ pads to the pointer's alignment
     }
 
-    TEST_CASE("PointLightConstants matches point_light.slang")
-    {
-        CHECK(offsetof(PointLightConstants, worldPosition) == 0);
-        CHECK(offsetof(PointLightConstants, color) == 16);
-        CHECK(offsetof(PointLightConstants, radius) == 32);
-        CHECK(offsetof(PointLightConstants, camera) == 40); // 36 rounded up to the pointer's alignment
-        CHECK(offsetof(PointLightConstants, lighting) == 48);
-        CHECK(sizeof(PointLightConstants) == 56);
-    }
-
     TEST_CASE("SpriteData and SpriteConstants match sprite.slang")
     {
         CHECK(offsetof(SpriteData, position) == 0);
@@ -565,8 +567,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(ExposureClearConstants) <= limit);
         CHECK(sizeof(ExposureHistogramConstants) <= limit);
         CHECK(sizeof(ExposureAverageConstants) <= limit);
-        CHECK(sizeof(PointLightConstants) <= limit);
         CHECK(sizeof(SpriteConstants) <= limit);
+        CHECK(sizeof(DecalConstants) <= limit);
         CHECK(sizeof(BloomThresholdConstants) <= limit);
         CHECK(sizeof(BloomDownsampleConstants) <= limit);
         CHECK(sizeof(BloomUpsampleConstants) <= limit);

@@ -28,6 +28,13 @@ auto equal(const math::Float4x4& a, const math::Float4x4& b) -> bool
 {
     return a == b;
 }
+
+// A loaded material of its own
+auto decalMaterial(std::uint64_t id) -> aegis::assets::AssetRef<aegis::assets::Material>
+{
+    using namespace aegis::assets;
+    return AssetRef<Material>::ready(AssetId{ id }, Material::create(std::make_shared<const MaterialTemplate>()));
+}
 }
 
 TEST_SUITE("render_bridge::extractFrameScene")
@@ -46,6 +53,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.directionalLight.has_value());
         CHECK(scene.pointLights.empty());
         CHECK(scene.sprites.empty());
+        CHECK(scene.decals.empty());
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
@@ -215,7 +223,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(scene.directionalLight->direction.z == doctest::Approx(expected.z));
     }
 
-    TEST_CASE("copies every point light with its position, range and x scale")
+    TEST_CASE("copies every point light with its position and range")
     {
         aegis::world::World world;
         const InstanceStore instances;
@@ -234,7 +242,6 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(equal(scene.pointLights[0].color, math::Float3{ 1.0f, 0.0f, 0.0f }));
         CHECK(scene.pointLights[0].intensity == 3.0f);
         CHECK(scene.pointLights[0].range == 12.0f);
-        CHECK(scene.pointLights[0].scale == 2.0f);
         CHECK(scene.pointLights[0].castsShadows);
         CHECK(scene.pointLights[0].shadowBias == 1.5f);
     }
@@ -458,6 +465,75 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(math::length(sprite.axis - math::Float3{ -1.0f, 0.0f, 0.0f }) < 1e-5f);
         CHECK(sprite.size.x == doctest::Approx(0.5f));
         CHECK(sprite.size.y == doctest::Approx(1.5f)); // Its size and 0.25 s at 4 m/s
+    }
+
+    TEST_CASE("copies a decal with its box, material and settings")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto decal = registry.create("Decal");
+        const auto placed = math::transformMatrix({ 1.0f, 2.0f, 3.0f }, math::Quat::fromAxisAngle({ 0.0f, 0.0f, 1.0f }, 0.5f), { 2.0f, -0.5f, 1.0f });
+        registry.get<aegis::GlobalTransform>(decal).matrix = placed;
+        const auto material = decalMaterial(1);
+        registry.add<aegis::Decal>(decal, aegis::Decal{ .material = material, .opacity = 0.5f, .angleFade = 0.25f, .order = 7 });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.decals.size() == 1);
+        CHECK(scene.decals[0].model == placed);
+        const auto unit = scene.decals[0].inverseModel * placed;
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int column = 0; column < 4; ++column)
+                CHECK(unit[row, column] == doctest::Approx(row == column ? 1.0f : 0.0f).epsilon(1e-5));
+        }
+        CHECK(scene.decals[0].material.get() == material.get());
+        CHECK(scene.decals[0].opacity == 0.5f);
+        CHECK(scene.decals[0].angleFade == 0.25f);
+        CHECK(scene.decals[0].order == 7);
+    }
+
+    TEST_CASE("sorts decals by their order, equal orders by entity")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const std::array orders{ 2, 0, -1, 0, 2 };
+        std::vector<aegis::assets::AssetRef<aegis::assets::Material>> materials;
+        std::vector<aegis::world::Entity> entities;
+        for (std::size_t i = 0; i < orders.size(); ++i)
+        {
+            materials.push_back(decalMaterial(i + 1));
+            entities.push_back(registry.create("Decal"));
+        }
+        // Added against the entities' order, which the component's storage keeps
+        for (std::size_t i = orders.size(); i-- > 0;)
+            registry.add<aegis::Decal>(entities[i], aegis::Decal{ .material = materials[i], .order = orders[i] });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        const std::array expected{ 2, 1, 3, 0, 4 };
+        REQUIRE(scene.decals.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(scene.decals[i].material.get() == materials[static_cast<std::size_t>(expected[i])].get());
+        }
+    }
+
+    TEST_CASE("leaves out a decal without a loaded material or without a volume")
+    {
+        using aegis::assets::AssetId;
+        using MaterialRef = aegis::assets::AssetRef<aegis::assets::Material>;
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        registry.add<aegis::Decal>(registry.create("None"));
+        registry.add<aegis::Decal>(registry.create("Unresolved"), aegis::Decal{ .material = MaterialRef{ AssetId{ 0x5361 } } });
+        registry.add<aegis::Decal>(registry.create("Pending"), aegis::Decal{ .material = MaterialRef{ AssetId{ 0x5362 }, std::make_shared<aegis::assets::AssetSlot<aegis::assets::Material>>() } });
+        const auto flat = registry.create("Flat");
+        registry.get<aegis::GlobalTransform>(flat).matrix = math::transformMatrix(math::Float3{ 0.0f }, math::Quat::identity(), { 1.0f, 0.0f, 1.0f });
+        registry.add<aegis::Decal>(flat, aegis::Decal{ .material = decalMaterial(1) });
+        CHECK(aegis::extractFrameScene(world, instances, 0.0f).decals.empty());
     }
 
     TEST_CASE("takes the first height fog with its height from its entity's Z")

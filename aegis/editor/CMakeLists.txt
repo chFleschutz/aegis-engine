@@ -19,8 +19,10 @@ target_link_libraries(
         aegis-asset-library
         aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets
+        aegis-audio # AudioSource, which gets an icon (viewport.cpp)
         aegis-core
         aegis-math
+        aegis-particles # ParticleEmitter, which gets an icon (viewport.cpp)
         aegis-paths # The engine content's fonts
         aegis-reflect
         aegis-renderer

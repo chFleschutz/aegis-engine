@@ -7,6 +7,7 @@ set(SHADERS_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(SLANG_TECHNIQUES
     ${SHADERS_DIR}/cpu_driven/forward.slang
     ${SHADERS_DIR}/cpu_driven/geometry.slang
+    ${SHADERS_DIR}/decal.slang
     ${SHADERS_DIR}/gpu_driven/geometry.slang
 )
 file(GLOB SLANG_SURFACES CONFIGURE_DEPENDS "${SHADERS_DIR}/surfaces/*.slang")

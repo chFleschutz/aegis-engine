@@ -256,7 +256,7 @@ const PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
-// --billboards, --particles: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
+// --billboards, --particles, --decals, --emissive: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
 const PostProcess spriteSettings{
     .exposure = 0.3f,
     .bloomIntensity = 2.0f,
@@ -491,6 +491,21 @@ public:
             if (auto verified = verifyViewModel(frame); !verified)
                 m_result.errors.push_back(std::format("View model check failed: {}", verified.error()));
         }
+        if (m_options.decals && m_frame == 1)
+        {
+            if (auto added = addDecals(frame); !added)
+                m_result.errors.push_back(std::format("Adding the decals failed: {}", added.error()));
+        }
+        if (m_options.decals && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyDecals(frame.frameGraph); !verified)
+                m_result.errors.push_back(std::format("Decal check failed: {}", verified.error()));
+        }
+        if (m_options.emissive && m_frame == 1)
+        {
+            if (auto added = addEmissiveCube(frame); !added)
+                m_result.errors.push_back(std::format("Adding the emissive cube failed: {}", added.error()));
+        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -682,6 +697,11 @@ private:
         {
             if (auto added = addBillboards(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
+            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
+                registry.add<PostProcess>(camera, spriteSettings);
+        }
+        if (m_options.decals || m_options.emissive)
+        {
             if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
                 registry.add<PostProcess>(camera, spriteSettings);
         }
@@ -1209,6 +1229,152 @@ private:
             return std::unexpected{ held.error() };
         registry.add<ViewModel>(*held);
         m_viewModel = *held;
+        return {};
+    }
+
+    // --decals, in the second frame (the camera has its global transform): a grey cube left of the helmet, turned so that
+    // its front and its left face show, with two decals. A painting is centered on the edge between the two faces and
+    // projected straight onto the front one: it must end at the edge, the left face showing none of it although the box
+    // reaches along it. The other, a metal plate with a normal map of studs, is turned about its projection, from behind
+    // the camera through it onto the front face, so the camera is in its box. The painting covers it where they overlap.
+    auto addDecals(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        auto& registry = frame.world.registry();
+        const auto camera = frame.world.mainCamera();
+        if (!camera)
+            return std::unexpected{ "the scene has no main camera" };
+
+        struct Parameter
+        {
+            std::string_view name;
+            assets::MaterialValue value;
+        };
+        const auto materialOf = [&](std::span<const Parameter> parameters) -> std::expected<assets::AssetRef<assets::Material>, std::string> {
+            const auto material = frame.assets.createMaterial();
+            if (!material)
+                return std::unexpected{ describe(material.error()) };
+            for (const auto& [name, value] : parameters)
+            {
+                if (auto set = (*material)->setParameter(std::string{ name }, value); !set)
+                    return std::unexpected{ assets::describe(set.error()) };
+            }
+            return *material;
+        };
+        const auto textureAt = [&](std::string_view path) -> std::expected<std::shared_ptr<assets::Texture>, std::string> {
+            const auto id = frame.assets.store().find(assets::AssetStore::projectRoot, path);
+            if (!id)
+                return std::unexpected{ std::format("no asset at {} in the project's content", path) };
+            auto texture = frame.assets.load<assets::Texture>(*id).shared();
+            if (!texture)
+                return std::unexpected{ std::format("{} did not load", path) };
+            return texture;
+        };
+        const auto painting = textureAt("materials/textures/painting.png");
+        if (!painting)
+            return std::unexpected{ painting.error() };
+        const auto studs = textureAt("models/normal_tangent_mirror_test/NormalTangentMirrorTest_Normal.png");
+        if (!studs)
+            return std::unexpected{ studs.error() };
+
+        const auto grey = materialOf(std::array{ Parameter{ "albedo", math::Float3{ 0.25f } }, Parameter{ "roughness", 0.8f } });
+        const auto paint = materialOf(std::array{ Parameter{ "albedoMap", *painting }, Parameter{ "roughness", 0.8f } });
+        const auto plate = materialOf(std::array{
+            Parameter{ "albedo", math::Float3{ 0.9f, 0.6f, 0.25f } },
+            Parameter{ "metallic", 1.0f },
+            Parameter{ "roughness", 0.35f },
+            Parameter{ "normalMap", *studs },
+        });
+        for (const auto* material : { &grey, &paint, &plate })
+        {
+            if (!*material)
+                return std::unexpected{ material->error() };
+        }
+
+        constexpr float size{ 0.6f };
+        const math::Float3 location{ -0.68f, -1.3f, 0.0f };
+        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(50.0f)); // The front in the point light
+        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        if (!cube)
+            return std::unexpected{ describe(cube.error()) };
+        auto& transform = registry.get<Transform>(*cube);
+        transform.location = location;
+        transform.rotation = turned;
+        transform.scale = math::Float3{ size };
+        for (const auto entity : subtree(registry, *cube))
+        {
+            if (registry.has<MeshRenderer>(entity))
+                registry.get<MeshRenderer>(entity).material = *grey;
+            registry.markStaticDirty(entity);
+        }
+
+        const auto add = [&](std::string_view name, const Transform& placed, Decal decal) {
+            const auto entity = registry.create(std::string{ name }, placed.location, placed.rotation, placed.scale);
+            registry.add<Decal>(entity, std::move(decal));
+            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
+        };
+        // A point of the front face, from its middle in the cube's size
+        const auto onFront = [&](float right, float up) { return location + turned * (math::Float3{ right, -0.5f, up } * size); };
+        add("Painting", { .location = onFront(-0.5f, 0.15f), .rotation = turned, .scale = { 0.36f, 0.4f, 0.36f } },
+            { .material = *paint, .order = 1 });
+
+        const auto eye = registry.get<GlobalTransform>(camera).location();
+        const auto target = onFront(0.1f, -0.1f);
+        const auto along = math::normalize(target - eye);
+        const auto aimed = math::Quat::fromAxisAngle(math::world::up<float>, std::atan2(-along.x, along.y)) *
+                           math::Quat::fromAxisAngle(math::world::right<float>, std::asin(along.z)) *
+                           math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(25.0f));
+        add("Plate", { .location = eye + along * 1.0f, .rotation = aimed, .scale = { 0.4f, 3.0f, 0.4f } }, { .material = *plate });
+        return {};
+    }
+
+    // --decals, in the last frame: the decal pass drew both.
+    static auto verifyDecals(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        for (const auto* pass : frameGraph.passes())
+        {
+            if (const auto* decals = dynamic_cast<const render_passes::DecalPass*>(pass))
+            {
+                if (decals->drawnCount() != 2)
+                    return std::unexpected{ std::format("{} decals are drawn, not 2", decals->drawnCount()) };
+                std::println("Decals verified: 2 drawn by the decal pass");
+                return {};
+            }
+        }
+        return std::unexpected{ "no pass draws decals" };
+    }
+
+    // --emissive, in the second frame: an opaque cube over the helmet's dark visor whose emissive is 8 times its color, so
+    // it reaches the bloom only through a G-buffer that holds more than 1: at a strength of 1 it stays at spriteSettings'
+    // threshold. Its front face is where --billboards has its orange square (verifyGlow).
+    auto addEmissiveCube(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        const auto material = frame.assets.createMaterial();
+        if (!material)
+            return std::unexpected{ describe(material.error()) };
+        const std::array<std::pair<std::string_view, assets::MaterialValue>, 3> parameters{ {
+            { assets::pbr::albedo, math::Float3{ 0.0f } },
+            { assets::pbr::emissive, math::Float3{ 1.0f, 0.1f, 0.01f } },
+            { assets::pbr::emissiveStrength, 8.0f },
+        } };
+        for (const auto& [name, value] : parameters)
+        {
+            if (auto set = (*material)->setParameter(std::string{ name }, value); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+        }
+
+        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        if (!cube)
+            return std::unexpected{ describe(cube.error()) };
+        auto& registry = frame.world.registry();
+        auto& transform = registry.get<Transform>(*cube);
+        transform.location = { 0.0f, -1.3f, 0.22f };
+        transform.scale = math::Float3{ 0.2f };
+        for (const auto entity : subtree(registry, *cube))
+        {
+            if (registry.has<MeshRenderer>(entity))
+                registry.get<MeshRenderer>(entity).material = *material;
+            registry.markStaticDirty(entity);
+        }
         return {};
     }
 
@@ -2412,10 +2578,11 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
     return {};
 }
 
-// --billboards: the bloom around the orange square is a glow, not a flat veil: over the dark visor above the square,
-// red is much brighter right at its edge than a few percent of the frame's height further up. Measured on the dev GPU:
-// about 65 apart, and 9 while bloom kept only its smallest mip.
-auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
+// --billboards, --emissive: the bloom around 'what', the orange square or the front of the emissive cube, is a glow, not a
+// flat veil: over the dark visor above it, red is much brighter right at its edge than a few percent of the frame's height
+// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip; 43 for
+// the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive" target of 8 bits.
+auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>
 {
     // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
     // seen with a vertical field of view of 60 degrees, and half the width of the strip above it.
@@ -2445,8 +2612,8 @@ auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std:
     const float further = meanRed(0.027f, 0.042f);
     constexpr float minimumFalloff{ 30.0f };
     if (atEdge - further < minimumFalloff)
-        return std::unexpected{ std::format("the orange square's glow doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", atEdge, further) };
-    std::println("Glow verified: red falls from {:.0f} at the orange square's edge to {:.0f} further up", atEdge, further);
+        return std::unexpected{ std::format("the glow of the {} doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", what, atEdge, further) };
+    std::println("Glow verified: red falls from {:.0f} at the edge of the {} to {:.0f} further up", atEdge, what, further);
     return {};
 }
 
@@ -2484,12 +2651,12 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
             return backFaces;
     }
 
-    // These show the billboards from elsewhere, hide them, or have other post-processing than spriteSettings.
+    // These show the glow from elsewhere, hide it, or have other post-processing than spriteSettings.
     const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.doubleSided || options.viewModel ||
                             options.viewMode || options.postProcess || options.autoExposure;
-    if (options.billboards && !glowHidden)
+    if ((options.billboards || options.emissive) && !glowHidden)
     {
-        if (auto glow = verifyGlow(pixels, extent); !glow)
+        if (auto glow = verifyGlow(pixels, extent, options.emissive ? "emissive cube" : "orange square"); !glow)
             return glow;
     }
 

@@ -85,6 +85,7 @@ struct MaterialEntry
     float metallic{ 1.0f };
     float roughness{ 1.0f };
     std::array<float, 3> emissive{};
+    float emissiveStrength{ 1.0f };
     std::optional<std::uint32_t> baseColorImage;
     std::optional<std::uint32_t> metalRoughnessImage;
     std::optional<std::uint32_t> normalImage;
@@ -188,7 +189,7 @@ struct glz::meta<aegis::assets::MaterialEntry>
 {
     using T = aegis::assets::MaterialEntry;
     static constexpr auto value = object("name", &T::name, "baseColor", &T::baseColor, "metallic", &T::metallic, "roughness", &T::roughness,
-        "emissive", &T::emissive, "baseColorImage", &T::baseColorImage, "metalRoughnessImage", &T::metalRoughnessImage, "normalImage",
+        "emissive", &T::emissive, "emissiveStrength", &T::emissiveStrength, "baseColorImage", &T::baseColorImage, "metalRoughnessImage", &T::metalRoughnessImage, "normalImage",
         &T::normalImage, "occlusionImage", &T::occlusionImage, "emissiveImage", &T::emissiveImage, "alphaMode", &T::alphaMode, "alphaCutoff",
         &T::alphaCutoff, "doubleSided", &T::doubleSided);
 };
@@ -553,6 +554,7 @@ auto readModel(const ModelEntry& entry, const ModelEntryFileReader& readFile, st
             .metallic = m.metallic,
             .roughness = m.roughness,
             .emissive = { m.emissive[0], m.emissive[1], m.emissive[2] },
+            .emissiveStrength = m.emissiveStrength,
             .baseColorImage = m.baseColorImage,
             .metalRoughnessImage = m.metalRoughnessImage,
             .normalImage = m.normalImage,
@@ -699,6 +701,7 @@ auto writeModel(const ModelData& model, const std::filesystem::path& directory, 
             .metallic = m.metallic,
             .roughness = m.roughness,
             .emissive = { m.emissive.x, m.emissive.y, m.emissive.z },
+            .emissiveStrength = m.emissiveStrength,
             .baseColorImage = m.baseColorImage,
             .metalRoughnessImage = m.metalRoughnessImage,
             .normalImage = m.normalImage,

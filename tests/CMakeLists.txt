@@ -415,6 +415,28 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A cube with two decals, one over its edge and one whose box the camera is in, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-decals
+        ARGS --headless --scene --decals --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-decals
+        ARGS --headless --gpu-driven --scene --decals --frames 60
+        LABELS mesh-shaders
+    )
+
+    # An opaque cube whose emissive is far brighter than white and blooms (#1093), on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-emissive
+        ARGS --headless --scene --emissive --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-emissive
+        ARGS --headless --gpu-driven --scene --emissive --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -548,6 +570,34 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(aegis-test-movement ARGS --headless --movement LABELS long)
     # About 3200 frames, at a quarter of the gameplay test's pixels
     set_tests_properties(aegis-test-movement PROPERTIES TIMEOUT 600)
+
+    # The firing range (#1099): the Weapon script fires 14 shots by the Fire action, and each leaves one impact and one
+    # tracer. An impact on the moving target moves with it and one on the wall stays, its sparks live and die, and after ten
+    # shots and a wait the world has as many entities as before. The last frame, against its reference: the muzzle flash, a
+    # tracer, sparks and three marks, within 1 per channel: now and then a frame differs by that in a few pixels from run to
+    # run (#1033), and temporal AA carries it on to the last one. On both geometry paths; `long`, as 451 frames at 640x360
+    # with bloom and shadows.
+    aegis_add_device_test(aegis-test-shots ARGS --headless --shots LABELS long)
+    aegis_add_device_test(
+        aegis-test-shots-gpu-driven
+        ARGS --headless --shots --gpu-driven
+        LABELS long mesh-shaders
+    )
+    set_tests_properties(aegis-test-shots aegis-test-shots-gpu-driven PROPERTIES TIMEOUT 600)
+    aegis_add_golden_test(
+        aegis-test-golden-shots
+        REFERENCE shots.png
+        TOLERANCE 1
+        ARGS --headless --shots
+        LABELS long
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-shots-gpu-driven
+        REFERENCE shots-gpu-driven.png
+        TOLERANCE 1
+        ARGS --headless --shots --gpu-driven
+        LABELS long mesh-shaders
+    )
 
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
@@ -692,6 +742,31 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-view-model-gpu-driven
         REFERENCE scene-view-model-gpu-driven.png
         ARGS --headless --gpu-driven --scene --view-model --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # A painting that ends at the edge of a cube, none of it on the face beside, over a turned metal plate whose studs catch
+    # the light.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-decals
+        REFERENCE scene-decals.png
+        ARGS --headless --scene --decals --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-decals-gpu-driven
+        REFERENCE scene-decals-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --decals --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # An orange cube over the visor, whose glow spreads past its edges.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-emissive
+        REFERENCE scene-emissive.png
+        ARGS --headless --scene --emissive --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-emissive-gpu-driven
+        REFERENCE scene-emissive-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --emissive --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.

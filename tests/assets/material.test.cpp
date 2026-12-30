@@ -17,6 +17,7 @@ using aegis::assets::MaterialValue;
 using aegis::assets::ModelMaterial;
 using aegis::assets::ModelMaterialModes;
 using aegis::assets::modelMaterialModes;
+using aegis::assets::modelMaterialNumbers;
 using aegis::assets::ModelSampler;
 using aegis::assets::modelSamplerDesc;
 using aegis::assets::TextureFilter;
@@ -256,6 +257,31 @@ TEST_SUITE("assets::modelMaterialModes")
     {
         const ModelMaterial material{ .alphaMode = AlphaMode::Blend };
         CHECK(modelMaterialModes(material) == ModelMaterialModes{ .alphaMode = AlphaMode::Blend, .cullMode = CullMode::Back });
+    }
+}
+
+TEST_SUITE("assets::modelMaterialNumbers")
+{
+    TEST_CASE("a model material's numbers are values of the PBR parameters they belong to")
+    {
+        namespace pbr = aegis::assets::pbr;
+        const ModelMaterial material{
+            .baseColor = { 0.1f, 0.2f, 0.3f, 0.4f },
+            .metallic = 0.6f,
+            .roughness = 0.7f,
+            .emissive = { 1.0f, 0.5f, 0.25f },
+            .emissiveStrength = 5.0f,
+            .alphaCutoff = 0.8f,
+        };
+        const auto numbers = modelMaterialNumbers(material);
+        CHECK(numbers.size() == 7);
+        CHECK(std::get<math::Float3>(numbers.at(pbr::albedo)) == math::Float3{ 0.1f, 0.2f, 0.3f });
+        CHECK(std::get<float>(numbers.at(pbr::alpha)) == 0.4f);
+        CHECK(std::get<float>(numbers.at(pbr::alphaCutoff)) == 0.8f);
+        CHECK(std::get<float>(numbers.at(pbr::metallic)) == 0.6f);
+        CHECK(std::get<float>(numbers.at(pbr::roughness)) == 0.7f);
+        CHECK(std::get<math::Float3>(numbers.at(pbr::emissive)) == math::Float3{ 1.0f, 0.5f, 0.25f });
+        CHECK(std::get<float>(numbers.at(pbr::emissiveStrength)) == 5.0f);
     }
 }
 

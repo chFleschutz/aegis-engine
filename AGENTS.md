@@ -39,7 +39,8 @@ compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-
 - Clone with `--recurse-submodules`. The sample project (the examples' scenes and the assets the
   device tests load) is the opt-in submodule at `games/examples/project`; without it configure skips
   the `Examples` game and the device tests that load samples. Before checking it out or changing it,
-  read `games/README.md`: a samples change goes to aegis-samples' `main` without a PR.
+  read `games/README.md`: a samples change goes to aegis-samples' `main` without a PR, through
+  `tools/push-samples.sh`.
 - Vendored files (`external/ktx`, the editor's Lucide icon font and its generated
   `aegis/editor/lucide.cppm`) change only through their `tools/update-*` script, committed on
   its own.

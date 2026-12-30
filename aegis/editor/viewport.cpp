@@ -11,8 +11,10 @@ module;
 module aegis.editor;
 import std;
 import aegis.animation;
+import aegis.audio;
 import aegis.core;
 import aegis.math;
+import aegis.particles;
 import aegis.reflect;
 import aegis.render_passes;
 import aegis.rhi;
@@ -27,7 +29,7 @@ namespace aegis::editor
 {
 namespace
 {
-// Light and camera icons: their radius in pixels at 100%, which scaled is also how near a click has to be. Icons
+// The entities' icons: their radius in pixels at 100%, which scaled is also how near a click has to be. Icons
 // farther from the camera than iconFadeStart shrink and fade linearly until iconFadeEnd, from where on they keep
 // these shares of their radius and opacity.
 constexpr float iconRadius{ 9.0f };
@@ -60,9 +62,9 @@ constexpr float bracketSelectedAlpha{ 0.7f };
 constexpr float bracketHoverAlpha{ 0.45f };
 constexpr float bracketOutlineAlpha{ 0.6f };
 // The shapes drawShapes draws in the world. The grid reaches gridHalfLines spacings from the point below the camera,
-// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, its head a
-// cone arrowHeadShare of that long and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
-// or its far plane where that is nearer. A light's or camera's shape that is not selected (shown "for all") keeps
+// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, an arrow's
+// head a cone arrowHeadShare of its length and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
+// or its far plane where that is nearer. A shape whose entity is not selected (shown "for all") keeps
 // unselectedShapeAlpha of its color's alpha, a spot light's inner cone innerConeAlpha, and a selected entity's culling
 // sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide. A
 // post-process volume's blend shell keeps blendShellAlpha of its box's alpha.
@@ -654,10 +656,10 @@ void Viewport::drawShowMenu(EditorContext& editor)
 {
     auto& preferences = editor.preferences();
     const bool any = preferences.showIcons || preferences.showGrid || preferences.showBounds || preferences.showLightRanges || preferences.showCameraFrusta ||
-                     preferences.showPostProcessVolumes;
+                     preferences.showPostProcessVolumes || preferences.showDecalBoxes;
     if (theme::iconButton(theme::icons::shown, "show", any))
         ImGui::OpenPopup("##show");
-    ImGui::SetItemTooltip("Show: the icons, the grid, and the culling bounds, light ranges, camera frusta and post-process volumes in the scene");
+    ImGui::SetItemTooltip("Show: the icons, the grid, and the culling bounds, light ranges, camera frusta, post-process volumes and decal boxes in the scene");
     if (!ImGui::BeginPopup("##show"))
         return;
     // A click toggles an entry and leaves the menu open, to toggle another
@@ -680,7 +682,7 @@ void Viewport::drawShowMenu(EditorContext& editor)
         ImGui::EndDisabled();
         ImGui::PopID();
     };
-    entry("Icons", preferences.showIcons, "The light and camera icons; hidden ones can't be clicked");
+    entry("Icons", preferences.showIcons, "The icons of lights, cameras, emitters, decals, billboards and audio sources; hidden ones can't be clicked");
     entry("Grid", preferences.showGrid, "Lines on the ground (Z = 0), every tenth one brighter, and the X and Y axes; the spacing follows the camera's height");
     entry("Culling bounds", preferences.showBounds, "The bounding sphere of each selected mesh, which culling tests");
     entry("Light ranges", preferences.showLightRanges, "A point light's range, a spot light's cones out to its range, a directional light's direction");
@@ -689,6 +691,8 @@ void Viewport::drawShowMenu(EditorContext& editor)
     scope("cameras", preferences.showCameraFrustaForAll, preferences.showCameraFrusta);
     entry("Post-process volumes", preferences.showPostProcessVolumes, "A bounded post-process volume's box, and dimmer the box its blend distance reaches out to");
     scope("volumes", preferences.showPostProcessVolumesForAll, preferences.showPostProcessVolumes);
+    entry("Decal boxes", preferences.showDecalBoxes, "The box a decal covers the surfaces in, and an arrow along its projection");
+    scope("decals", preferences.showDecalBoxesForAll, preferences.showDecalBoxes);
     ImGui::PopItemFlag();
     ImGui::EndPopup();
 }
@@ -767,6 +771,10 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
             return 1.0f;
         return forAll ? std::optional{ unselectedShapeAlpha } : std::nullopt;
     };
+    const auto arrow = [&](math::Float3 tip, math::Float3 direction, float length, math::Float4 color) {
+        lines.line(tip - direction * length, tip, color);
+        lines.cone(tip, -direction, length * arrowHeadShare, arrowHeadAngle, color);
+    };
     if (preferences.showLightRanges)
     {
         // At the light's world position and rotation, its range unscaled, as render_bridge extracts lights
@@ -802,9 +810,7 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
                 continue;
             const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
             const auto color = lineColor(iconTint(registry.get<DirectionalLight>(world::Entity{ handle }).color), *alpha);
-            const auto tip = transform.location() + transform.forward() * directionalArrowLength;
-            lines.line(transform.location(), tip, color);
-            lines.cone(tip, -transform.forward(), directionalArrowLength * arrowHeadShare, arrowHeadAngle, color);
+            arrow(transform.location() + transform.forward() * directionalArrowLength, transform.forward(), directionalArrowLength, color);
         }
     }
 
@@ -846,6 +852,28 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
             const auto half = math::abs(parts.scale) * 0.5f + math::Float3{ volume.blendDistance };
             lines.box(-half, half, math::transformMatrix(parts.location, parts.rotation, math::Float3{ 1.0f }),
                 math::Float4{ color.x, color.y, color.z, color.w * blendShellAlpha });
+        }
+    }
+
+    if (preferences.showDecalBoxes)
+    {
+        for (const auto handle : registry.view<Decal>())
+        {
+            const auto alpha = shapeAlpha(handle, preferences.showDecalBoxesForAll);
+            if (!alpha)
+                continue;
+            // The box render_bridge extracts: a ViewModel above doesn't move it
+            const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
+            const auto color = lineColor(theme::decalIcon, *alpha);
+            lines.box(math::Float3{ -0.5f }, math::Float3{ 0.5f }, transform.matrix, color);
+            // As long as the longest side and half of it before the center: on the side the image is seen from, clear of
+            // the icon and the surface however shallow the box is. A box without depth has no projection to show.
+            const auto side = [&](std::size_t axis) { return math::length(math::Float3{ transform.matrix.column(axis) }); };
+            if (side(1) > 0.0f)
+            {
+                const float length = std::max({ side(0), side(1), side(2) });
+                arrow(transform.location() - transform.forward() * (length * 0.5f), transform.forward(), length, color);
+            }
         }
     }
 }
@@ -1089,6 +1117,14 @@ auto Viewport::drawIcons(const EditorContext& editor, const Rect& rect) -> std::
         addIcon(entity, theme::icons::sun, "D", lightTint(registry.get<DirectionalLight>(world::Entity{ entity }).color));
     for (const auto entity : registry.view<Camera>())
         addIcon(entity, theme::icons::camera, "C", theme::cameraIcon);
+    for (const auto entity : registry.view<particles::ParticleEmitter>())
+        addIcon(entity, theme::icons::particles, "E", theme::particlesIcon);
+    for (const auto entity : registry.view<Decal>())
+        addIcon(entity, theme::icons::decal, "K", theme::decalIcon);
+    for (const auto entity : registry.view<Billboard>())
+        addIcon(entity, theme::icons::billboard, "B", theme::billboardIcon);
+    for (const auto entity : registry.view<audio::AudioSource>())
+        addIcon(entity, theme::icons::audio, "A", theme::audioIcon);
     // The selected icon draws last, on top
     std::ranges::stable_partition(shown, [](const Icon& icon) { return !icon.selected; });
 

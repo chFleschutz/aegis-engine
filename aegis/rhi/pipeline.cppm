@@ -26,6 +26,9 @@ public:
     {
         Format format;
         BlendMode blend{ BlendMode::None };
+        /// @brief Whether the pipeline writes the attachment's alpha. Without it the texture keeps its own, whatever
+        ///        'blend' does with the alpha the fragment shader outputs.
+        bool writeAlpha{ true };
     };
 
     struct DepthState
