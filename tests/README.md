@@ -166,8 +166,9 @@ scene-less game's twin already covers, and such a game's pak pair, `game-<name>-
 `Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
 `Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
 `windows-clang-shipping`), so CI builds no Release. `Linux (release)` then installs it and runs `Template`
-from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"), except on PRs
-into a milestone branch.
+from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"). PRs into a milestone
+branch run only the two debug builds; the milestone PR into main runs the rest. After a change that only
+a release build shows (`assert`, `#ifdef`s, the cook, shipping rules), build `windows-clang-shipping` locally.
 
 `Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
 subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
