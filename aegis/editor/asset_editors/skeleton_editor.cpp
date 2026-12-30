@@ -132,9 +132,12 @@ public:
             drawJoints(*loaded);
     }
 
-    // The name still being typed renames its socket: a middle click on the tab closes the window with the field active
-    void closing(EditorContext& editor, FrameContext& frame) override
+    // The name still being typed renames its socket, and the offset's edit is one undo entry: a middle click on the tab
+    // closes the window, and Ctrl+Tab hides it, with the field active
+    void finishEdits(EditorContext& editor, FrameContext& frame) override
     {
+        if (std::exchange(m_editingOffset, false))
+            editor.undoStack().seal();
         const auto* document = editor.skeletons().find(m_part.id);
         if (m_renaming && document && document->socket(*m_renaming))
             rename(editor, frame, *document, std::string{ *m_renaming }, m_renameText);
@@ -311,9 +314,15 @@ private:
             const bool active = ImGui::IsItemActive();
             const bool deactivated = ImGui::IsItemDeactivated();
             if (edited)
+            {
                 editOffset(editor, frame, document, socket, row.field->name, *edited, active);
+                m_editingOffset = active;
+            }
             if (deactivated)
+            {
                 editor.undoStack().seal(); // The drag is one undo entry
+                m_editingOffset = false;
+            }
             ImGui::PopID();
         }
         ImGui::EndDisabled();
@@ -407,6 +416,7 @@ private:
     std::string m_jointPickFilter;         // The joint combo's
     std::optional<std::string> m_renaming; // The socket whose name field has the keyboard
     std::string m_renameText;              // What it holds
+    bool m_editingOffset{ false };         // An offset's drag or typing goes on, its undo entry open
     std::optional<reflect::TypeInfo> m_offsetType;
     std::vector<PropertyRow> m_offsetRows; // Of m_offsetType, which they point into
     assets::Skeleton m_noJoints;           // What the sockets of a removed skeleton are drawn against

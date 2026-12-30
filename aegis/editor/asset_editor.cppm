@@ -35,8 +35,9 @@ public:
     /// @brief Draws the window's contents at the frame's safe point, inside the window the workspace began for it.
     virtual void draw(EditorContext& editor, FrameContext& frame) = 0;
 
-    /// @brief The user closed the window, whose last draw is done: applies an edit still being typed.
-    virtual void closing(EditorContext&, FrameContext&) {}
+    /// @brief Finishes an edit still going on (a name being typed, say): the window closes, or is hidden this frame, so no
+    ///        draw sees its widget left. Called every frame while hidden.
+    virtual void finishEdits(EditorContext&, FrameContext&) {}
 
     /// @brief Whether a draw showed the asset, not a note that it can't; for the checks of --editor-edit-asset and
     ///        --editor-edit-skeleton.

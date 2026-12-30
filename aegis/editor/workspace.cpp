@@ -769,7 +769,10 @@ void Workspace::drawAssetEditors(FrameContext& frame)
     {
         const std::uint64_t asset = editor->asset();
         if (std::ranges::contains(m_assetDockRequests, asset) || (m_fullViewport.active() && floats(assetWindowTitle(asset))))
+        {
+            editor->finishEdits(m_editor, frame);
             continue;
+        }
         if (m_focusAsset == asset)
         {
             ImGui::SetNextWindowFocus(); // Also selects its tab
@@ -786,11 +789,10 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         if (visible)
             editor->draw(m_editor, frame);
         ImGui::End();
+        if (!visible || !open)
+            editor->finishEdits(m_editor, frame);
         if (!open)
-        {
-            editor->closing(m_editor, frame);
             closed.push_back(asset);
-        }
     }
     // Again: the windows that appear after it (the floating ones, as full viewport is left) took the focus
     if (focused)
