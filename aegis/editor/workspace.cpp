@@ -708,8 +708,9 @@ void Workspace::drawPinned(Panel& panel, FrameContext& frame)
     if (!open)
         panel.setOpen(false);
     // Appearing undocked (pinned in the layout file without a node, or dragged out to float before): docked below the
-    // viewport before the next frame's dockspace. Only as it appears: a drag to another node undocks it meanwhile.
-    if (ImGui::IsWindowAppearing() && !ImGui::IsWindowDocked() && std::ranges::find(m_dockRequests, name) == m_dockRequests.end())
+    // viewport before the next frame's dockspace. Only as it appears: a drag to another node undocks it meanwhile. By the
+    // node's ID: in a floating group that is shown again (full viewport hid it), the first window has no active node yet.
+    if (ImGui::IsWindowAppearing() && ImGui::GetWindowDockID() == 0 && std::ranges::find(m_dockRequests, name) == m_dockRequests.end())
         m_dockRequests.push_back(name);
     if (visible && drawWithPinButton(panel, m_editor, frame, true))
         unpin(name);
