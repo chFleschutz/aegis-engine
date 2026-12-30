@@ -275,6 +275,19 @@ TEST_SUITE("editor::SkeletonDocuments")
     }
 }
 
+TEST_SUITE("editor::socketOffsetType")
+{
+    TEST_CASE("a socket's default offset has the scale 1")
+    {
+        const auto type = aegis::editor::socketOffsetType();
+        const auto instance = type.create();
+        REQUIRE(instance);
+        const auto scale = std::ranges::find(type.fields, std::string{ "scale" }, &aegis::reflect::FieldInfo::name);
+        REQUIRE(scale != type.fields.end());
+        CHECK(std::get<Float3>(scale->getter(instance->get())) == Float3{ 1.0f });
+    }
+}
+
 TEST_SUITE("editor::socket names")
 {
     TEST_CASE("a name must not be empty or another socket's")
