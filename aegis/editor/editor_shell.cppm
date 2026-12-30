@@ -205,6 +205,7 @@ private:
     bool m_editSkeletonFailed{ false };                 // Its failure was logged
     std::string m_editAsset;                            // --editor-edit-asset's path; empty for none
     std::optional<std::uint64_t> m_editAssetId;         // Its asset ID, once the first frame opened it
+    bool m_editAssetShown{ false };                     // Its editor showed it, also if closed since
     std::string m_editAssetError;                       // Why it could not be opened
     bool m_inspectCheck{ false };                       // --editor-inspect: the preview must have shown its texture
     std::optional<std::uint32_t> m_graphBuilds;         // --editor-check-graph: the frame graphs built, as of the last frame

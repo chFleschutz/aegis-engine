@@ -385,6 +385,8 @@ void EditorShell::onFrame(FrameContext& frame)
     if (!m_editAsset.empty() && !m_editAssetId && m_editAssetError.empty())
         openEditAsset(frame);
     drawUi(frame);
+    if (m_editAssetId && !m_editAssetShown)
+        m_editAssetShown = std::ranges::any_of(m_workspace.assetEditors(), [this](const auto& editor) { return editor->asset() == *m_editAssetId && editor->wasShown(); });
     if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
     {
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
@@ -701,11 +703,9 @@ void EditorShell::openEditAsset(FrameContext& frame)
 
 void EditorShell::logEditAssetCheck() const
 {
-    const auto editors = m_workspace.assetEditors();
-    const auto editor = std::ranges::find_if(editors, [this](const auto& candidate) { return candidate->asset() == m_editAssetId; });
     if (!m_editAssetError.empty())
         log::error("Editor asset check failed: '{}' was not opened: {}", m_editAsset, m_editAssetError);
-    else if (editor == editors.end() || !(*editor)->wasShown())
+    else if (!m_editAssetShown)
         log::error("Editor asset check failed: the editor of '{}' never showed it", m_editAsset);
     else
         log::info("Editor asset check passed: '{}' was shown in its editor", m_editAsset);
