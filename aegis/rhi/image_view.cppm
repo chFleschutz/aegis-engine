@@ -2,7 +2,6 @@ export module aegis.rhi:image_view;
 import std;
 import :common;
 import :fwd;
-import :resource_pool;
 import :bindless_heap;
 import vulkan;
 import aegis.rhi.types;

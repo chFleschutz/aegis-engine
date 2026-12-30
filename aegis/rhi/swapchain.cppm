@@ -3,6 +3,7 @@ import std;
 import :common;
 import :fwd;
 import :image_view;
+import :resource_handle;
 import :sync;
 import vulkan;
 import aegis.rhi.types;
