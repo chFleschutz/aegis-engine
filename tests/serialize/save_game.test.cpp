@@ -267,7 +267,7 @@ auto buildWorld(World& world, const TypeRegistry& types, const Scenes& scenes) -
     const Entity ball = entity(registry, deriveEntityId(movedHolder, 1));
     registry.get<aegis::Transform>(ball).location = math::Float3{ 1.0f, 2.0f, 3.0f };
     registry.get<Ball>(ball).velocity = math::Float3{ 0.0f, -3.0f, 0.0f };
-    registry.destroy(entity(registry, deriveEntityId(trimmedHolder, 2)));
+    registry.destroyKeepingChildren(entity(registry, deriveEntityId(trimmedHolder, 2)));
     registry.add<Sensor>(root, Sensor{ aegis::EntityRef{ deriveEntityId(movedHolder, 1) } });
     auto script = aegis::scripting::attachScript(registry, types, root, "Launcher");
     REQUIRE(script.has_value());

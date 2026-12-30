@@ -81,7 +81,8 @@ void ScriptSystem::destroyScripts(world::Registry& registry, world::Entity entit
     if (!registry.valid(entity) || !registry.has<Scripts>(entity))
         return;
 
-    for (std::size_t i = 0; i < registry.get<Scripts>(entity).entries.size(); i++)
+    // An onDestroy can destroy the entity: outside Registry::destroy (destroyAll), with its parent for one
+    for (std::size_t i = 0; registry.valid(entity) && i < registry.get<Scripts>(entity).entries.size(); i++)
     {
         auto& entry = registry.get<Scripts>(entity).entries[i];
         const bool running = entry.state == ScriptEntry::State::Created;

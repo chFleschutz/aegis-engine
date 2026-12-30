@@ -605,7 +605,7 @@ TEST_SUITE("serialize::scene")
         CHECK(loaded.find(static_cast<Opener*>(entries[0].script.get())->gate) == loadedGate);
 
         // The reference outlives its entity: find gives a null Entity and the field keeps the ID
-        loaded.destroy(loadedGate);
+        loaded.destroyKeepingChildren(loadedGate);
         CHECK(loaded.find(loadedSensor.target) == Entity{});
         CHECK(loadedSensor.target == aegis::EntityRef{ gateId });
     }

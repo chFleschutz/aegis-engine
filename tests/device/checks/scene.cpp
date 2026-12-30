@@ -2056,7 +2056,7 @@ private:
             m_saveDestroyed = registry.get<StableId>(roots[0]);
             m_saveMoved = registry.get<StableId>(roots[1]);
             m_saveLocation = registry.get<Transform>(roots[1]).location;
-            registry.destroySubtree(roots[0]);
+            registry.destroy(roots[0]);
             registry.get<Transform>(roots[1]).location.x += 5.0f;
             registry.markStaticDirty(roots[1]);
             g_saveGameAsk = SaveGameAsk::Load;
@@ -2158,7 +2158,7 @@ private:
         }
         else if (m_frame == destroyFrame)
         {
-            registry.destroySubtree(m_helmet);
+            registry.destroy(m_helmet);
         }
         else if (m_frame == destroyFrame + 1)
         {
@@ -2462,7 +2462,7 @@ private:
             }
             // The scene's entities keep their IDs in every world it is instantiated into.
             auto& registry = second.registry();
-            registry.destroySubtree(registry.find(frame.world.registry().get<StableId>(m_helmet)));
+            registry.destroy(registry.find(frame.world.registry().get<StableId>(m_helmet)));
             frame.update(second, world::UpdateMode::Play);
             m_second = &second;
         }

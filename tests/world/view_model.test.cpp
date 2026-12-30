@@ -184,7 +184,7 @@ TEST_SUITE("world::viewModelTransform")
 
         registry.remove<aegis::Camera>(camera);
         CHECK(aegis::viewModelTransform(registry, entity).matrix == global);
-        registry.destroy(camera);
+        registry.destroyKeepingChildren(camera);
         CHECK(aegis::viewModelTransform(registry, entity).matrix == global);
     }
 

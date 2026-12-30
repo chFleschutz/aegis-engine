@@ -122,19 +122,24 @@ public:
     auto createWithId(std::uint64_t id, const std::string& name = std::string{}, const math::Float3& location = math::Float3{ 0.0f },
         const math::Quat& rotation = math::Quat::identity(), const math::Float3& scale = math::Float3{ 1.0f }) -> Entity;
 
-    /// @brief Destroys the entity (its StableId is gone with it and is not reused)
-    /// @note The listeners added with addDestroyListener run first, while the entity still has all its components
-    ///       Its children are detached, not destroyed: destroySubtree removes them too.
+    /// @brief Destroys the entity and its descendants, the deepest first (their StableIds are gone with them and are
+    ///        not reused)
+    /// @note It happens at once; a script's ScriptContext::destroy waits for the start of the next update.
+    /// @note The listeners added with addDestroyListener run for each entity while it still has all its components.
+    ///       What a listener destroys meanwhile is skipped, and what it puts below a dying entity stays alive as a root.
+    ///       An entity whose listeners are running is going already: destroying it again does nothing, and destroying
+    ///       one above it leaves it, with what is below it, to the first call.
     void destroy(Entity entity);
 
-    /// @brief Destroys 'root' and its descendants, the deepest first (each with destroy())
-    void destroySubtree(Entity root);
+    /// @brief Destroys the entity alone, as destroy() does, and makes its children root entities
+    void destroyKeepingChildren(Entity entity);
 
     /// @brief Destroys every entity, without calling the destroy listeners (end scripts and the like first)
     /// @note The StableIds are released; ids are random, so a new entity is unlikely to get a cleared one
     void clear();
 
-    /// @brief Calls callback(*this, entity) at the start of every destroy(), before the entity loses anything
+    /// @brief Calls callback(*this, entity) once for each entity that destroy() or destroyKeepingChildren() destroys,
+    ///        before the entity loses anything
     /// @param owner Identifies the listener for removeDestroyListener
     void addDestroyListener(const void* owner, std::function<void(Registry&, Entity)> callback);
 
@@ -343,6 +348,9 @@ public:
 private:
     friend class World; // Writes the time, swaps and clears the events
 
+    /// @brief Checks if the entity's destroy listeners are running
+    [[nodiscard]] auto isDying(Entity entity) const -> bool;
+
     /// @brief Unlinks the (valid) child from its parent's children, if it has a parent
     void detach(Entity child);
 
@@ -361,6 +369,7 @@ private:
     std::unordered_map<std::uint64_t, entt::entity> m_ids;
     std::mt19937_64 m_idGenerator{ makeIdGenerator() };
     std::vector<DestroyListener> m_destroyListeners;
+    std::vector<Entity> m_dying; // Whose destroy listeners are running: several when a listener destroys another entity
     std::uint64_t m_staticVersion{ 0 };
     std::uint64_t m_hierarchyVersion{ 0 };
     Time m_time;

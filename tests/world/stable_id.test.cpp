@@ -48,7 +48,7 @@ TEST_SUITE("world::StableId")
         CHECK(ref);
         CHECK(registry.find(ref) == gate);
 
-        registry.destroy(gate);
+        registry.destroyKeepingChildren(gate);
         CHECK(registry.find(ref) == Entity{});
         CHECK(ref.id.value != 0); // Nothing clears the reference
     }
@@ -81,7 +81,7 @@ TEST_SUITE("world::StableId")
         for (const auto entity : doomed)
         {
             oldIds.insert(registry.get<StableId>(entity).value);
-            registry.destroy(entity);
+            registry.destroyKeepingChildren(entity);
         }
 
         // The new entities take the freed indices (with a new version)
@@ -128,7 +128,7 @@ TEST_SUITE("world::StableId")
     {
         Registry registry;
         const auto entity = registry.createWithId(42);
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         CHECK(registry.find(StableId{ 42 }) == Entity{});
         CHECK(registry.createWithId(42));
     }
@@ -172,7 +172,7 @@ TEST_SUITE("world::Registry queries")
         Registry registry;
         const auto lit = registry.create("Lit");
         registry.add<aegis::AmbientLight>(lit);
-        registry.destroy(lit);
+        registry.destroyKeepingChildren(lit);
         CHECK(registry.first<aegis::AmbientLight>() == Entity{});
     }
 
@@ -188,12 +188,12 @@ TEST_SUITE("world::Registry queries")
             seenWithName = destroyed == entity && registry.has<aegis::Name>(destroyed) && registry.valid(destroyed);
         });
 
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         CHECK(calls == 1);
         CHECK(seenWithName);
 
         registry.removeDestroyListener(&owner);
-        registry.destroy(registry.create());
+        registry.destroyKeepingChildren(registry.create());
         CHECK(calls == 1);
     }
 }

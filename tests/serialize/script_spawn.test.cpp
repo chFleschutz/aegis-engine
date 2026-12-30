@@ -229,7 +229,7 @@ TEST_SUITE("scripting::ScriptContext spawning")
         auto& registry = f.world.registry();
         const auto before = registry.entityCount();
         f.world.update(0.016f);
-        registry.destroy(f.spawnerEntity);
+        registry.destroyKeepingChildren(f.spawnerEntity);
         f.world.update(0.016f);
         CHECK(f.spawner.spawned == 0);
         CHECK(registry.entityCount() == before - 1);
