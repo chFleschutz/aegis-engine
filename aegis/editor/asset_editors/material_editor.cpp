@@ -297,7 +297,7 @@ auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, 
     {
         const auto text = core::readText(projectDatabase(frame.assets).absolutePath(entry));
         if (!text)
-            return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}'", entry.path));
+            return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}': {}", entry.path, text.error()));
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return makeError(file.error(), std::format("Cannot open '{}'", entry.path));
