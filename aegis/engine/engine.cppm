@@ -770,6 +770,7 @@ public:
     /// @brief Destroys a world createWorld made, with its entities and instances, before run() or at the safe point.
     ///        This frame's update and render of it are dropped: the main world renders instead. So are the views that
     ///        name it (RenderView::world), of this frame's reply and the last.
+    ///        Destroy a shown world before replying with a view that names the main one, which would then show twice.
     void destroyWorld(world::World& world);
 
     /// @brief Replaces the passes that render the scene with the game's: once per main view, on every rebuild of the
