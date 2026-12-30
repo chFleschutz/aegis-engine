@@ -152,7 +152,8 @@ private:
     /// @brief The asset editors' windows; one whose close button was pressed is removed.
     void drawAssetEditors(FrameContext& frame);
     /// @brief The node an asset editor without a place docks into: the one of the asset editor focused last that is open
-    ///        and docked, else one split off left of the viewport.
+    ///        and docked, else the empty one left of the viewport that closed asset editors were in, else a new one split
+    ///        off there.
     [[nodiscard]] auto assetNode(std::uint64_t asset) -> std::uint32_t;
     /// @brief Docks the asset editors queued by openAsset and Reset Layout that have no place yet, before the dockspace
     ///        updates.

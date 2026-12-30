@@ -737,8 +737,8 @@ function(aegis_add_game name)
                     FAIL_REGULAR_EXPRESSION "Failed to load;Editor skeleton check failed"
             )
         endif()
-        # Assets in their asset editors: each opens on the first frame, docked left of the viewport (the screenshot). Not
-        # `slow`, like the UI mode runs.
+        # Assets in their asset editors: each opens on the first frame, docked left of the viewport (the screenshot), which
+        # must resize the viewport's view and not build the frame graph again. Not `slow`, like the UI mode runs.
         if(G_EDITOR_ASSETS)
             list(POP_FRONT G_EDITOR_ASSETS asset_scene)
             foreach(asset IN LISTS G_EDITOR_ASSETS)
@@ -748,8 +748,8 @@ function(aegis_add_game name)
                     NAME ${asset_test}
                     COMMAND
                         ${name}-Editor --headless --frames 60 --width 1280 --height 720 --scene
-                        ${asset_scene} --editor-edit-asset ${asset} --screenshot
-                        "${PROJECT_BINARY_DIR}/screenshots/${asset_test}.png"
+                        ${asset_scene} --editor-edit-asset ${asset} --editor-check-graph
+                        --screenshot "${PROJECT_BINARY_DIR}/screenshots/${asset_test}.png"
                 )
                 set_tests_properties(
                     ${asset_test}
@@ -757,7 +757,8 @@ function(aegis_add_game name)
                         LABELS "device;game;editor"
                         RESOURCE_LOCK gpu
                         TIMEOUT 300
-                        FAIL_REGULAR_EXPRESSION "Failed to load;Editor asset check failed"
+                        FAIL_REGULAR_EXPRESSION
+                            "Failed to load;Editor asset check failed;Editor graph check failed"
                 )
             endforeach()
         endif()

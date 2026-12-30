@@ -766,7 +766,8 @@ tokens, not this structure.
   (`game-<name>-editor-inspect`, "Main/Normal").
 - **Asset editors** ([#1176]) dock beside the viewport, so it stays in sight and the drawer, which is placed by its
   image, stays reachable: one that ImGui has no place for yet becomes a tab in the node of the asset editor focused last
-  that is open and docked, or, with none, in a node split off the left of the viewport, 36% of its width. The node goes
+  that is open and docked, or, with none, in a node split off the left of the viewport, 36% of its width
+  (the one closed asset editors were in, if it is still there). The node goes
   with its last window and the viewport takes the width back. From there a window can be dragged anywhere or out to
   float; the layout file keeps its place under the asset's ID (`###Asset/<16 hex digits>`), also once it is closed.
   Reset Layout keeps the open ones open and docks them left of the viewport again, and forgets the places of the closed
