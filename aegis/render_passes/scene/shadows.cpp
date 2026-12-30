@@ -274,11 +274,12 @@ auto fitShadowViews(FrameScene& scene) -> void
     }
 
     // The spot and point shadow views: all main views share them, as they share the light records. A view's tile says
-    // which spot light, or which face of which point light, it serves.
-    const auto mainView = std::ranges::find_if(scene.views, [](const FrameScene::View& view) { return view.kind == ViewKind::Main; });
+    // which spot light, or which face of which point light, it serves. A main view without a camera (one that draws
+    // another world) has no say.
+    const auto mainView = std::ranges::find_if(scene.views, [](const FrameScene::View& view) { return view.kind == ViewKind::Main && view.camera; });
     std::vector<std::uint32_t> spots;
     std::vector<std::uint32_t> points;
-    if (mainView != scene.views.end() && mainView->camera)
+    if (mainView != scene.views.end())
     {
         spots = selectShadowedSpotLights(scene, mainView->camera->position);
         points = selectShadowedPointLights(scene, mainView->camera->position);

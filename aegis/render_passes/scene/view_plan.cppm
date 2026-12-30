@@ -29,6 +29,8 @@ public:
         ///        pointShadowTile); none: a cascade, which draws into its layer of its main view's
         ///        "DirectionalShadowMap" (cascadeOf).
         std::optional<rhi::Rect2D> tile;
+        /// @brief A main view's: it draws a world of its own (MainView::ownWorld), so it shares nothing with the others.
+        bool ownWorld{ false };
     };
 
     /// @brief A view of the scene through a camera, as the shell asks for it.
@@ -37,6 +39,9 @@ public:
         std::string name;
         /// @brief The extent its textures follow; none: the output's.
         std::optional<rhi::Extent2D> extent;
+        /// @brief It draws another world than the views without it, which share theirs: its passes have instances, lights
+        ///        and skinning of their own (addDefaultPasses), and it has no shadow views, so it is lit unshadowed.
+        bool ownWorld{ false };
     };
 
     struct Desc
@@ -44,9 +49,9 @@ public:
         /// @brief The main views, in this order; none: one named names::mainView, following the output.
         std::vector<MainView> views;
         /// @brief The light budgets: maxShadowCascades shadow views (ViewKind::Shadow, shadowViewName,
-        ///        shadowMapExtent) after the main views for each, then maxShadowedSpotLights spot shadow views
+        ///        shadowMapExtent) after the main views for each without a world of its own, then maxShadowedSpotLights spot shadow views
         ///        (spotShadowViewName, shadowTileExtent, spotShadowTile), then pointShadowFaces point shadow views for
-        ///        each of maxShadowedPointLights (pointShadowViewName, shadowTileExtent, pointShadowTile), which all
+        ///        each of maxShadowedPointLights (pointShadowViewName, shadowTileExtent, pointShadowTile), which those
         ///        main views share. Without them the main views are lit unshadowed.
         bool shadows{ false };
     };

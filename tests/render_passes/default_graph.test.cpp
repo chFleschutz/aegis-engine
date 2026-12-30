@@ -195,9 +195,10 @@ TEST_SUITE("render_passes::addDefaultPasses")
         const DefaultPassesDesc desc{ .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = true };
 
         GraphBuilder shared;
-        addSharedPasses(shared, desc);
+        auto sharedDesc = desc;
+        sharedDesc.lights = addSharedPasses(shared, desc).lights; // As addDefaultPasses does: without lights nothing is shared
         shared.beginScope("Main");
-        addScenePasses(shared, desc, ViewContext::of(desc.views, 0));
+        addScenePasses(shared, sharedDesc, ViewContext::of(desc.views, 0));
         shared.endScope();
         CHECK(instanceUpdates(shared) == std::vector<std::string>{ "Instance Update" });
 
@@ -240,6 +241,70 @@ TEST_SUITE("render_passes::addDefaultPasses")
                 own.endScope();
             }
             CHECK(skinnings(own) == std::vector<std::string>{ "Main/Skinning" });
+        }
+    }
+
+    TEST_CASE("a view with a world of its own shares neither instances nor lights nor skinning nor settings")
+    {
+        const FrameSceneSource ownScene;
+        RenderSettings ownSettings;
+        for (const bool gpuDriven : { false, true })
+        {
+            CAPTURE(gpuDriven);
+            GraphBuilder builder;
+            addDefaultPasses(builder,
+                {
+                    .scene = scene,
+                    .pipelines = pipelines,
+                    .settings = settings,
+                    .gpuDriven = gpuDriven,
+                    .targetFormat = targetFormat,
+                    .ui = true,
+                    .views = ViewPlan::create({ .views = { { .name = "Main" }, { .name = "Second", .ownWorld = true } }, .shadows = true }),
+                    .shownViews = true,
+                    .ownWorlds = { { 1u, OwnWorld{ .scene = &ownScene, .settings = &ownSettings } } },
+                });
+            const auto& declarations = builder.declarations();
+
+            CHECK(declarations.find("Lights").has_value());
+            CHECK(declarations.find("Second/Lights").has_value());
+            CHECK_FALSE(declarations.find("Main/Lights").has_value());
+            for (const auto name : { names::staticInstances, names::dynamicInstances, names::drawBatches })
+            {
+                CAPTURE(name);
+                CHECK(declarations.find(name).has_value() == gpuDriven);
+                CHECK(declarations.find(scopedName("Second", name)).has_value() == gpuDriven);
+                CHECK_FALSE(declarations.find(scopedName("Main", name)).has_value());
+            }
+            if (gpuDriven)
+            {
+                // Its instance buffers start small: 256 instances against the shared world's 65536 static ones
+                const auto size = [&](std::string_view name) { return std::get<BufferDesc>(declarations.entries()[declarations.find(name)->index].info).size; };
+                CHECK(size("StaticInstances") == size("Second/StaticInstances") * 256);
+                CHECK(size("Second/DynamicInstances") == size("Second/StaticInstances"));
+            }
+
+            // One skinning pass per world, each reading its own
+            std::vector<const FrameSceneSource*> skinned;
+            std::vector<const void*> temporalAa;
+            for (const auto& pass : builder.addedPasses())
+            {
+                if (const auto* skinning = dynamic_cast<const SkinningPass*>(pass.get()))
+                    skinned.push_back(&skinning->scene());
+                if (const auto passSettings = pass->settings(); passSettings && passSettings->type.name == "TemporalAaSettings")
+                    temporalAa.push_back(passSettings->object);
+            }
+            CHECK(skinned == std::vector<const FrameSceneSource*>{ &scene, &ownScene });
+            CHECK(temporalAa == std::vector<const void*>{ &settings.temporalAa, &ownSettings.temporalAa });
+
+            // Unshadowed: no cascades and no map for them
+            CHECK(declarations.find("Main/DirectionalShadowMap").has_value());
+            CHECK_FALSE(declarations.find("Second/DirectionalShadowMap").has_value());
+            CHECK(std::ranges::none_of(declarations.scopes(), [](const auto& scope) { return scope.name == "SecondShadow0"; }));
+
+            const auto plan = builder.plan();
+            REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
+            CHECK(plan->order.size() == declarations.passCount());
         }
     }
 
