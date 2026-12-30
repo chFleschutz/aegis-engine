@@ -21,6 +21,14 @@ struct MaterialParameterInfo
     std::optional<double> max;
 };
 
+/// @brief What MaterialDocument::reload did with the file read again.
+enum class MaterialReload
+{
+    Read,         ///< The document had no unsaved edits: it is the file now
+    EditsKept,    ///< It keeps its unsaved edits and stays as it was
+    EditsDropped, ///< The file names another template: the document is the file now, its unsaved edits lost
+};
+
 /// @brief A material file (`.material`) the editor edits: the file as it is now, and as it was last read or saved.
 class MaterialDocument
 {
@@ -48,9 +56,10 @@ public:
     [[nodiscard]] auto dirty() const -> bool;
     /// @brief The file was written: it is the saved one from now on.
     void markSaved();
-    /// @brief The file changed on disk and was read again as 'file' (a hot reload): it is the file and the saved one
-    ///        from now on. Edits not saved are lost, so the editor keeps a dirty document as it is instead.
-    void reload(serialize::MaterialFile file);
+    /// @brief The file changed on disk and was read again as 'file' (a hot reload). Without unsaved edits it is the file
+    ///        and the saved one from now on. With them the document stays as it was, and Save writes them over the change,
+    ///        unless 'file' names another template, whose parameters are others: then the version on disk wins.
+    auto reload(serialize::MaterialFile file) -> MaterialReload;
     /// @brief Back to the file last read or saved (the unsaved-changes prompt's Don't Save).
     /// @return Whether the file changed.
     auto revert() -> bool;

@@ -104,10 +104,14 @@ void MaterialDocument::markSaved()
     m_saved = m_file;
 }
 
-void MaterialDocument::reload(serialize::MaterialFile file)
+auto MaterialDocument::reload(serialize::MaterialFile file) -> MaterialReload
 {
+    const bool edited = dirty();
+    if (edited && file.templateId == m_file.templateId)
+        return MaterialReload::EditsKept;
     m_saved = file;
     m_file = std::move(file);
+    return edited ? MaterialReload::EditsDropped : MaterialReload::Read;
 }
 
 auto MaterialDocument::revert() -> bool

@@ -279,6 +279,22 @@ void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<co
     reloadUiDocuments(frame, reloaded);
 }
 
+namespace
+{
+// The file of 'material' as it is on disk now, or why the editor cannot show it.
+auto readMaterialFile(const assets::AssetDatabase& database, assets::AssetId material) -> std::expected<serialize::MaterialFile, std::string>
+{
+    const auto* entry = database.find(material);
+    const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
+    if (!text)
+        return std::unexpected{ std::string{ "cannot be read again" } };
+    auto file = serialize::parseMaterial(*text);
+    if (!file)
+        return std::unexpected{ std::format("does not parse ({})", serialize::describe(file.error())) };
+    return std::move(*file);
+}
+}
+
 void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
 {
     const auto& database = projectDatabase(frame.assets);
@@ -287,29 +303,27 @@ void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const
         auto* document = m_context.materials().find(material.value);
         if (!document)
             continue;
-        if (document->dirty())
+        auto file = readMaterialFile(database, material);
+        if (!file && !document->dirty())
         {
+            log::warn("'{}' changed on disk and {}; the material editor shows it as it was", document->path(), file.error());
+            continue;
+        }
+        // A file that cannot be read names no other template: the edits stay
+        switch (file ? document->reload(std::move(*file)) : MaterialReload::EditsKept)
+        {
+        case MaterialReload::Read: break;
+        case MaterialReload::EditsDropped:
+            log::warn("'{}' changed on disk and names another template; its unsaved edits are dropped", document->path());
+            break;
+        case MaterialReload::EditsKept:
             // The loaded material is the file's now: the edits go back on it
             if (auto applied = frame.assets.applyMaterialFile(material, document->file()); !applied)
                 log::warn("'{}' changed on disk, and its unsaved edits cannot be applied again: {}", document->path(), describe(applied.error()));
             else
                 log::warn("'{}' changed on disk; the material editor keeps its unsaved edits, which Save writes over the change", document->path());
-            continue;
+            break;
         }
-        const auto* entry = database.find(material);
-        const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
-        if (!text)
-        {
-            log::warn("'{}' changed on disk and cannot be read again; the material editor shows it as it was", document->path());
-            continue;
-        }
-        auto file = serialize::parseMaterial(*text);
-        if (!file)
-        {
-            log::warn("'{}' changed on disk and does not parse ({}); the material editor shows it as it was", document->path(), serialize::describe(file.error()));
-            continue;
-        }
-        document->reload(std::move(*file));
     }
 }
 

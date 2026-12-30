@@ -505,8 +505,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
-  material and warns. While the file names another template than an edit's, undo and redo step over the edit with a
-  warning. A material file removed from the project keeps its window, with a note that its edits can't be
+  material and warns. If the file names another template now, the version on disk wins: the document reads it again and
+  its unsaved edits are dropped with a warning ([#1246]). While the file names another template than an edit's, undo and
+  redo step over the edit with a warning. A material file removed from the project keeps its window, with a note that its edits can't be
   saved. A model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Skeleton editor** ([#975], [#1177]): the asset editor of one skeleton (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open), so a model's skeletons open side by side;
@@ -1073,5 +1074,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
+[#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
