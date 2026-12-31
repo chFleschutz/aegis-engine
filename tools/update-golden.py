@@ -8,14 +8,13 @@ the path of an image of the differences. Look at each replaced reference before 
 references hold on the dev GPU only (tests/README.md, "Reference images").
 
 A game's golden test compares the screenshot its smoke test saves, so the tool runs that one through
-ctest. A test with a TOLERANCE of its own borrows another test's reference: it is checked, and never
-replaces the image. Neither does a second test of a reference this run has replaced: when the frames
-of all its tests don't match the new image, the tool reports it, and it names the tests left out.
+ctest. Several tests may share a reference, as the two geometry paths of a check do: the first replaces
+it, and the others are checked against the new image. The tool reports the ones that don't match, and
+names the tests of a replaced image that the regex left out.
 
 The frames and the images of the differences are kept in build/<preset>/update-golden/ (a game's
 beside its screenshot). The references are written as RGB PNGs, small ones: a filter chosen for each
-row and the strongest deflate. Without alpha, they suit a TOLERANCE, which counts it, only when the
-frame is opaque. Needs Python alone.
+row and the strongest deflate. Needs Python alone.
 
 Usage: tools/update-golden.py [--preset <name>] [--force] <regex>
        --preset  the build to render with (default: windows-clang-debug)
@@ -138,16 +137,10 @@ class GoldenTest:
     program: str           # aegis-test
     args: list[str]        # Its arguments without the comparison
     reference: Path
-    tolerance: str | None  # Of a test with TOLERANCE (--compare); None: --reference
     folder: str            # The working directory
     timeout: float
     skip_code: int | None
     fixtures: list[str]    # The tests that run first: a game's, which saves the screenshot --image names
-
-    def comparison(self, reference: Path) -> list[str]:
-        if self.tolerance is None:
-            return ["--reference", reference.as_posix()]
-        return ["--compare", reference.as_posix(), "--tolerance", self.tolerance]
 
 
 def list_tests(preset: str, *filters: str) -> list[GoldenTest]:
@@ -166,17 +159,12 @@ def list_tests(preset: str, *filters: str) -> list[GoldenTest]:
         if "command" not in test:
             raise Failure(f"{test['name']} has no program: build {preset} first")
         program, *args = test["command"]
-        values = {}
-        for option in ("--reference", "--compare", "--tolerance"):
-            if option in args:
-                at = args.index(option)
-                values[option] = args[at + 1]
-                del args[at:at + 2]
+        at = args.index("--reference")
+        reference = Path(args[at + 1])
+        del args[at:at + 2]
         required = set(properties.get("FIXTURES_REQUIRED", []))
         tests.append(GoldenTest(
-            name=test["name"], program=program, args=args,
-            reference=Path(values.get("--reference") or values["--compare"]),
-            tolerance=None if "--reference" in values else values.get("--tolerance", "0"),
+            name=test["name"], program=program, args=args, reference=reference,
             folder=properties.get("WORKING_DIRECTORY", str(ROOT)),
             timeout=properties.get("TIMEOUT", 600.0),
             skip_code=properties.get("SKIP_RETURN_CODE"),
@@ -230,7 +218,7 @@ def compare(test: GoldenTest, shot: Path, reference: Path) -> tuple[bool, str]:
     """Whether the frame matches, by aegis-test, and the numbers it prints."""
     if not reference.exists():
         return False, "there was no reference"
-    code, output = run([test.program, "--image", shot.as_posix(), *test.comparison(reference)], test.folder, test.timeout)
+    code, output = run([test.program, "--image", shot.as_posix(), "--reference", reference.as_posix()], test.folder, test.timeout)
     if code not in (0, 1):
         raise Failure(f"comparing {shot} failed (exit code {code}):\n{output}")
     return code == 0, output.split(f"{reference.as_posix()}: ")[-1]
@@ -247,12 +235,10 @@ def main() -> int:
     parser.add_argument("--force", action="store_true", help="replace the references that match too")
     options = parser.parse_args()
 
-    # The tests that own a reference come first, so that one with a TOLERANCE is compared with the new image
-    tests = sorted(list_tests(options.preset, "-R", options.regex), key=lambda test: test.tolerance is not None)
+    tests = list_tests(options.preset, "-R", options.regex)
     if not tests:
         raise Failure(f"no golden test of {options.preset} matches '{options.regex}' (only Debug builds have them)")
     golden = list_tests(options.preset)
-    owned = {test.reference for test in golden if test.tolerance is None}
 
     frames = ROOT / "build" / options.preset / "update-golden"
     frames.mkdir(parents=True, exist_ok=True)
@@ -264,13 +250,11 @@ def main() -> int:
             for shot, reference in render(test, options.preset, frames):
                 matches, numbers = compare(test, shot, reference)
                 name = shown(reference)
-                borrowed = test.tolerance is not None and test.reference in owned
-                if reference in replaced or borrowed:
+                if reference in replaced:
                     if matches:
                         print(f"{test.name}: matches {name}\n    {numbers}", flush=True)
                     else:
-                        why = "another test's, which this run replaced" if reference in replaced else "another test's"
-                        print(f"{test.name}: DOESN'T MATCH {name}, {why}\n    {numbers}", flush=True)
+                        print(f"{test.name}: DOESN'T MATCH {name}, another test's, which this run replaced\n    {numbers}", flush=True)
                         failed = True
                 elif matches and not options.force:
                     print(f"{test.name}: matches {name}, left as it is\n    {numbers}", flush=True)
