@@ -1,6 +1,7 @@
 module;
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "aegis/editor/theme.h"
 
@@ -53,19 +54,16 @@ void drawCheckerboard(ImDrawList& list, ImVec2 origin, ImVec2 min, ImVec2 max)
     }
 }
 
-// How far the held button dragged since the last call: nothing until it passes ImGui's drag threshold, so a click with an
-// unsteady hand moves nothing.
+// How far the button that holds the active item dragged since the last call: nothing until it passes ImGui's drag
+// threshold, so a click with an unsteady hand moves nothing. Another button held meanwhile doesn't count.
 auto takeDrag() -> ImVec2
 {
-    for (const auto button : { ImGuiMouseButton_Left, ImGuiMouseButton_Middle })
-    {
-        if (!ImGui::IsMouseDragging(button))
-            continue;
-        const auto delta = ImGui::GetMouseDragDelta(button);
-        ImGui::ResetMouseDragDelta(button);
-        return delta;
-    }
-    return {};
+    const int button = ImGui::GetCurrentContext()->ActiveIdMouseButton;
+    if (button < 0 || !ImGui::IsMouseDragging(button)) // Below 0: activated by the keyboard
+        return {};
+    const auto delta = ImGui::GetMouseDragDelta(button);
+    ImGui::ResetMouseDragDelta(button);
+    return delta;
 }
 
 // The editor of one texture, a file or one embedded in a model: its image, zoomed and panned, with its mips and channels
@@ -74,8 +72,9 @@ auto takeDrag() -> ImVec2
 class TextureEditor final : public AssetEditor
 {
 public:
-    TextureEditor(std::string path, std::string key, assets::AssetRef<assets::Texture> ref) :
+    TextureEditor(std::size_t root, std::string path, std::string key, assets::AssetRef<assets::Texture> ref) :
         AssetEditor{ ref.id().value },
+        m_root{ root },
         m_path{ std::move(path) },
         m_key{ std::move(key) },
         m_ref{ std::move(ref) }
@@ -102,8 +101,9 @@ public:
     {
         if (!followFile(frame))
         {
-            drawWarning(m_key.empty() ? std::format("'{}' is no longer in the project", m_path)
-                                      : std::format("'{}' no longer has the texture {}", m_path, m_key));
+            const bool fileGone = m_key.empty() || !projectDatabase(frame.assets).find(m_root, m_path);
+            drawWarning(fileGone ? std::format("'{}' is no longer in the project", m_path)
+                                 : std::format("'{}' no longer has the texture {}", m_path, m_key));
         }
 
         if (m_ref.state() == assets::AssetState::Pending)
@@ -156,6 +156,7 @@ private:
         const auto* entry = projectDatabase(frame.assets).find(m_ref.id());
         if (!entry)
             return false;
+        m_root = entry->root;
         m_path = entry->path;
         m_key = entry->key;
         return true;
@@ -322,6 +323,7 @@ private:
         m_viewKey.reset();
     }
 
+    std::size_t m_root; // The content root the file is in
     std::string m_path; // The file's, as of the last frame
     std::string m_key;  // The part's sub-asset key; empty for a texture file
     assets::AssetRef<assets::Texture> m_ref;
@@ -337,8 +339,9 @@ private:
 auto makeTextureEditor(const assets::AssetEntry& entry, EditorContext&, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error>
 {
     // Copied first: the request may load a model, which moves the database's entries
+    const auto root = entry.root;
     auto path = entry.path;
     auto key = entry.key;
-    return std::make_unique<TextureEditor>(std::move(path), std::move(key), frame.assets.request<assets::Texture>(entry.id));
+    return std::make_unique<TextureEditor>(root, std::move(path), std::move(key), frame.assets.request<assets::Texture>(entry.id));
 }
 }
