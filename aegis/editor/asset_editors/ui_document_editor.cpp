@@ -481,7 +481,7 @@ private:
         }
 
         // The eye at the row's end hides or shows the control
-        ImGui::SameLine(rowMax.x - rowMin.x + left - eye);
+        ImGui::SameLine(rowMax.x - eye - ImGui::GetWindowPos().x + ImGui::GetScrollX());
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f });
         ImGui::PushStyleColor(ImGuiCol_Text, hidden ? theme::textMuted : theme::textDim);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 0.0f, 0.0f });
