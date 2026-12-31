@@ -28,11 +28,29 @@ auto LogCapture::count(std::string_view text) const -> std::size_t
     return static_cast<std::size_t>(std::ranges::count_if(warnings, [&](const std::string& warning) { return warning.contains(text); }));
 }
 
+auto createNewFolder(const std::function<std::filesystem::path()>& nextPath) -> std::filesystem::path
+{
+    constexpr int maxTries{ 100 };
+    std::filesystem::path path;
+    std::error_code error;
+    for (int i = 0; i < maxTries; ++i)
+    {
+        path = nextPath();
+        if (std::filesystem::create_directory(path, error))
+            return path;
+        // A folder that exists already is no error to create_directory
+        if (!error)
+            error = std::make_error_code(std::errc::file_exists);
+    }
+    throw std::filesystem::filesystem_error{ std::format("No new folder after {} tries", maxTries), path, error };
+}
+
 TempFolder::TempFolder(std::string_view prefix)
 {
     static std::atomic<int> counter{ 0 };
-    m_path = std::filesystem::temp_directory_path() / std::format("{}-{}-{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count(), counter++);
-    std::filesystem::create_directories(m_path);
+    m_path = createNewFolder([prefix] {
+        return std::filesystem::temp_directory_path() / std::format("{}-{}-{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count(), counter++);
+    });
 }
 
 TempFolder::~TempFolder()

@@ -369,7 +369,8 @@ the executable with CTest as one test. Nothing central needs editing.
   message's subject or a sink beside the current one (`log::addSink`) keeps its own capture.
 - `test_support::TempFolder{ "aegis-<what>" }` is a new folder under the temp directory, removed with its files at
   the end; `path()` is the folder. Its name is the prefix, the steady clock's time and a count of the process's
-  folders. A test file with several folders names its prefix once, in a local
+  folders; a name that is taken is skipped (`createNewFolder`), so two test processes never share a folder. A test
+  file with several folders names its prefix once, in a local
   `struct TempFolder : test_support::TempFolder` whose constructor passes it (`tests/editor/preferences.test.cpp`).
 
 The module's name has no `aegis.` prefix: `tools/check-imports-linked.py` reads `import aegis.*` as an engine module
