@@ -198,8 +198,8 @@ public:
         drawPreview(frame, side);
         if (beside)
             ImGui::SameLine();
-        // Scrolls by itself, so the preview stays in sight
-        if (ImGui::BeginChild("##settings"))
+        // Scrolls by itself, so the preview stays in sight; flattened, so Tab goes from the window to the parameters
+        if (ImGui::BeginChild("##settings", ImVec2{}, ImGuiChildFlags_NavFlattened))
             drawSettings(editor, frame, *document, readOnly);
         ImGui::EndChild();
     }
