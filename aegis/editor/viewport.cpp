@@ -159,15 +159,26 @@ auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::o
     if (!pose || !registry.has<GlobalTransform>(pose))
         return std::nullopt;
     const auto transform = viewModelTransform(registry, entity, registry.get<GlobalTransform>(pose));
-    // Around its joints, as culling does: the palette can scale and move the vertices even in the bind pose
     const auto* posed = registry.has<animation::Pose>(pose) ? &registry.get<animation::Pose>(pose) : nullptr;
-    if (renderer.mesh && renderer.mesh->skinned() && posed && posed->builtFor && posed->matrices.size() == posed->builtFor->joints.size())
+    if (!renderer.mesh || !renderer.mesh->skinned() || !posed || !posed->builtFor || posed->matrices.size() != posed->builtFor->joints.size())
+        return placed(renderer.mesh.get(), transform);
+
+    // The joints can scale and move the vertices even in the bind pose. Two spheres hold them all: one around the mesh's as
+    // each joint moves it, exact in the bind pose, and culling's around the joints, smaller in most others
+    const auto& skeleton = *posed->builtFor;
+    const auto& bounds = renderer.mesh->bounds();
+    std::optional<Sphere> moved;
+    for (std::size_t joint = 0; joint < skeleton.joints.size(); ++joint)
     {
-        const auto palette = render_passes::detail::jointPalette(posed->matrices, *posed->builtFor);
-        if (const auto bounds = render_passes::detail::skinnedBoundingSphere(palette, *posed->builtFor))
-            return transformSphere(Sphere{ .center = bounds->center, .radius = bounds->radius }, transform.matrix);
+        if (skeleton.joints[joint].radius <= 0.0f)
+            continue; // It moves no vertex
+        const auto sphere = transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, posed->matrices[joint] * skeleton.joints[joint].inverseBind);
+        moved = moved ? enclose(*moved, sphere) : sphere;
     }
-    return placed(renderer.mesh.get(), transform);
+    const auto culled = render_passes::detail::skinnedBoundingSphere(render_passes::detail::jointPalette(posed->matrices, skeleton), skeleton);
+    if (!moved || !culled)
+        return placed(renderer.mesh.get(), transform);
+    return transformSphere(culled->radius < moved->radius ? Sphere{ .center = culled->center, .radius = culled->radius } : *moved, transform.matrix);
 }
 
 auto Viewport::aspect() const -> float
