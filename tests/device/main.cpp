@@ -5,16 +5,239 @@ namespace aegis::test
 {
 namespace
 {
+// An option: its values as the usage text shows them (none: a switch), and the field they go to (none: a run's name alone).
+struct Option
+{
+    using Field = std::variant<std::monostate, bool Options::*, std::uint32_t Options::*, std::optional<int> Options::*,
+        std::pair<float, float> Options::*, std::string Options::*>;
+
+    std::string_view name;
+    std::string_view values{};
+    Field field{};
+
+    [[nodiscard]] auto valueCount() const -> std::size_t { return static_cast<std::size_t>(std::ranges::count(values, '<')); }
+};
+
+const std::vector<Option> knownOptions{
+    { "--scene" },
+    { "--check", "<name>", &Options::check },
+    { "--gameplay" },
+    { "--movement" },
+    { "--shots" },
+    { "--ui" },
+    { "--controls" },
+    { "--flow" },
+    { "--debug-lines" },
+    { "--view-worlds" },
+    { "--inspect", "<full name>", &Options::inspect },
+    { "--canvas" },
+    { "--memory" },
+    { "--material-file" },
+    { "--hot-reload" },
+    { "--image", "<png>", &Options::image },
+    { "--list" },
+    { "--list=ctest" },
+    { "--headless", "", &Options::headless },
+    { "--frames", "<n>", &Options::frames },
+    { "--no-samples", "", &Options::noSamples },
+    { "--scene-file", "<path>", &Options::sceneFile },
+    { "--gpu-driven", "", &Options::gpuDriven },
+    { "--no-overlay", "", &Options::noOverlay },
+    { "--no-clustered-lights", "", &Options::noClusteredLights },
+    { "--no-ambient-occlusion", "", &Options::noAmbientOcclusion },
+    { "--no-temporal-aa", "", &Options::noTemporalAa },
+    { "--view-mode", "<mode>", &Options::viewMode },
+    { "--inspect-mip", "<n>", &Options::inspectMip },
+    { "--inspect-layer", "<n>", &Options::inspectLayer },
+    { "--inspect-range", "<min> <max>", &Options::inspectRange },
+    { "--screenshot", "<png>", &Options::screenshot },
+    { "--reference", "<png>", &Options::compare },
+    { "--compare", "<png>", &Options::compare },
+    { "--tolerance", "<0-255>", &Options::tolerance },
+    { "--build-type", "<type>", &Options::buildType },
+    { "--golden", "<folder>", &Options::golden },
+};
+
+// What aegis-test does, by the option that picks it, and the other options the run needs or takes (pickRun).
+struct Run
+{
+    std::string_view option; // Empty: the harness, which runs when no option picks another
+    std::vector<std::string_view> needs;
+    std::vector<std::string_view> takes;
+    int (*start)(const Options&);
+};
+
+const std::vector<Run> runs{
+    { "", {}, { "--headless", "--frames", "--no-samples", "--screenshot", "--reference", "--compare", "--tolerance" }, runHarness },
+    { "--scene", {}, { "--headless", "--scene-file", "--gpu-driven", "--frames", "--no-overlay", "--no-clustered-lights", "--no-ambient-occlusion", "--no-temporal-aa", "--view-mode", "--screenshot", "--reference", "--compare", "--tolerance" }, runScene },
+    { "--check", {}, { "--headless", "--gpu-driven", "--frames", "--screenshot", "--reference", "--compare", "--tolerance" }, runScene },
+    { "--gameplay", { "--headless" }, { "--screenshot", "--reference", "--compare", "--tolerance" }, runGameplay },
+    { "--movement", { "--headless" }, { "--screenshot" }, runMovement },
+    { "--shots", { "--headless" }, { "--gpu-driven", "--screenshot", "--reference", "--compare", "--tolerance" }, runShots },
+    { "--ui", { "--headless" }, { "--screenshot" }, runUi },
+    { "--controls", { "--headless" }, { "--screenshot", "--reference", "--compare", "--tolerance" }, runControls },
+    { "--flow", { "--headless" }, {}, runFlow },
+    { "--debug-lines", { "--headless" }, { "--gpu-driven", "--screenshot" }, runDebugLines },
+    { "--view-worlds", { "--headless" }, { "--gpu-driven", "--screenshot" }, runViewWorlds },
+    { "--inspect", { "--headless" }, { "--gpu-driven", "--inspect-mip", "--inspect-layer", "--inspect-range", "--screenshot" }, runInspect },
+    { "--canvas", { "--headless" }, { "--frames", "--screenshot", "--reference", "--compare", "--tolerance" }, runCanvas },
+    { "--memory", { "--headless" }, {}, runMemory },
+    { "--material-file", { "--headless" }, { "--gpu-driven", "--frames", "--screenshot" }, runMaterialFile },
+    { "--hot-reload", { "--headless" }, { "--gpu-driven", "--frames", "--screenshot" }, runHotReload },
+    { "--image", {}, { "--reference", "--compare", "--tolerance" }, compareImage },
+    { "--list", {}, {}, listSceneChecks },
+    { "--list=ctest", { "--build-type", "--golden" }, { "--no-samples" }, listSceneCheckTests },
+};
+
+auto allows(const Run& run, std::string_view option) -> bool
+{
+    return option == run.option || std::ranges::contains(run.needs, option) || std::ranges::contains(run.takes, option);
+}
+
+// The options that pick a run which allows 'option' (empty: every run), as a message lists them
+auto runsWith(std::string_view option) -> std::string
+{
+    std::string names;
+    for (const auto& run : runs)
+    {
+        if (!run.option.empty() && (option.empty() || allows(run, option)))
+            names += std::format("{}{}", names.empty() ? "" : ", ", run.option);
+    }
+    return names;
+}
+
+// An option as the usage text shows it, with its values
+auto shown(std::string_view name) -> std::string
+{
+    const auto option = std::ranges::find(knownOptions, name, &Option::name);
+    return option->values.empty() ? std::string{ name } : std::format("{} {}", name, option->values);
+}
+
+auto usage() -> std::string
+{
+    std::string text{ "Usage:" };
+    for (const auto& run : runs)
+    {
+        text += "\n  aegis-test";
+        if (!run.option.empty())
+            text += std::format(" {}", shown(run.option));
+        for (const auto name : run.needs)
+            text += std::format(" {}", shown(name));
+        for (const auto name : run.takes)
+            text += std::format(" [{}]", shown(name));
+    }
+    return text;
+}
+
+// 'text' as a number, with nothing after it
+template<typename Number>
+auto readNumber(std::string_view text, Number& into) -> bool
+{
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), into);
+    return error == std::errc{} && end == text.data() + text.size();
+}
+
+// An option's values, into its field: false when they aren't what it takes.
+auto read(std::span<const std::string_view> /*values*/, bool& into) -> bool
+{
+    into = true;
+    return true;
+}
+
+auto read(std::span<const std::string_view> values, std::uint32_t& into) -> bool
+{
+    return readNumber(values[0], into);
+}
+
+auto read(std::span<const std::string_view> values, std::optional<int>& into) -> bool
+{
+    return readNumber(values[0], into.emplace()) && *into >= 0 && *into <= 255;
+}
+
+auto read(std::span<const std::string_view> values, std::pair<float, float>& into) -> bool
+{
+    return readNumber(values[0], into.first) && readNumber(values[1], into.second);
+}
+
+auto read(std::span<const std::string_view> values, std::string& into) -> bool
+{
+    into = values[0];
+    return !into.empty();
+}
+
+// Reads the values of the arguments into 'options'. Returns the names of the options given.
+auto readArguments(std::span<const std::string_view> args, Options& options) -> std::expected<std::vector<std::string_view>, std::string>
+{
+    std::vector<std::string_view> given;
+    while (!args.empty())
+    {
+        const auto name = args.front();
+        const auto option = std::ranges::find(knownOptions, name, &Option::name);
+        if (option == knownOptions.end())
+            return std::unexpected{ std::format("Unknown argument '{}'", name) };
+        const auto count = option->valueCount();
+        if (args.size() <= count)
+            return std::unexpected{ std::format("{} needs {}", name, option->values) };
+        const auto values = args.subspan(1, count);
+        const auto fits = std::visit(
+            [&](auto field) {
+                if constexpr (std::same_as<decltype(field), std::monostate>)
+                    return true;
+                else
+                    return read(values, options.*field);
+            },
+            option->field);
+        if (!fits)
+            return std::unexpected{ std::format("{} takes {}, not {}", name, option->values, values) };
+        given.push_back(name);
+        args = args.subspan(1 + count);
+    }
+    return given;
+}
+
+// The one rule for what goes together: a command line picks at most one run, and gives only options that run needs or takes.
+auto pickRun(std::span<const std::string_view> given) -> std::expected<const Run*, std::string>
+{
+    const Run* picked{ nullptr };
+    for (const auto& run : runs)
+    {
+        if (!std::ranges::contains(given, run.option))
+            continue;
+        if (picked)
+            return std::unexpected{ std::format("A run takes at most one of {}; got {} and {}", runsWith(""), picked->option, run.option) };
+        picked = &run;
+    }
+    if (!picked)
+    {
+        // These two alone ask for a scene
+        const bool scene = std::ranges::contains(given, "--scene-file") || std::ranges::contains(given, "--gpu-driven");
+        picked = &*std::ranges::find(runs, scene ? "--scene" : "", &Run::option);
+    }
+
+    for (const auto option : given)
+    {
+        if (!allows(*picked, option))
+            return std::unexpected{ std::format("{} needs a run that takes it: {}{}{}", option, runsWith(option),
+                picked->option.empty() ? "" : ", not ", picked->option) };
+    }
+    for (const auto option : picked->needs)
+    {
+        if (!std::ranges::contains(given, option))
+            return std::unexpected{ std::format("{} needs {}", picked->option, shown(option)) };
+    }
+    return picked;
+}
+
 // --check: the options its run has, from what the check says of itself.
 auto applyCheck(Options& options) -> std::expected<void, std::string>
 {
-    const auto* check = findSceneCheck(*options.check);
+    const auto* check = findSceneCheck(options.check);
     if (!check)
     {
         std::string names;
         for (const auto& known : sceneChecks())
             names += std::format("{}{}", names.empty() ? "" : ", ", known.info.name);
-        return std::unexpected{ std::format("There is no scene check '{}'. The scene checks: {}", *options.check, names) };
+        return std::unexpected{ std::format("There is no scene check '{}'. The scene checks: {}", options.check, names) };
     }
     const auto& info = check->info;
     if (!info.runsOn(options.gpuDriven))
@@ -23,423 +246,55 @@ auto applyCheck(Options& options) -> std::expected<void, std::string>
     const auto frames = info.framesOn(options.gpuDriven);
     if (options.frames != 0 && options.frames < frames)
         return std::unexpected{ std::format("The scene check '{}' needs at least {} frames", info.name, frames) };
-    if (!options.compare.empty() && !options.headless)
-        return std::unexpected{ "--reference and --compare need --headless" };
     options.frames = std::max(options.frames, frames);
-    options.scene = true;
     options.sceneFile = info.scene;
     options.noOverlay = true;
     return {};
 }
-}
 
-auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
+// The run the command line asks for, whose options go into 'options'
+auto parse(std::span<const std::string_view> args, Options& options) -> std::expected<const Run*, std::string>
 {
-    Options options;
-    std::vector<std::string_view> given; // The options, without their values
-    std::string reference;               // --reference
-    bool inspectRangeGiven{ false };
-    for (std::size_t i = 1; i < args.size(); ++i)
-    {
-        const std::string_view arg{ args[i] };
-        given.push_back(arg);
-        if (arg == "--headless")
-        {
-            options.headless = true;
-        }
-        else if (arg == "--scene")
-        {
-            options.scene = true;
-        }
-        else if (arg == "--scene-file" && i + 1 < args.size())
-        {
-            options.scene = true;
-            options.sceneFile = args[++i];
-        }
-        else if (arg == "--check" && i + 1 < args.size())
-        {
-            options.check = args[++i];
-        }
-        else if (arg == "--list")
-        {
-            options.list = CheckList::Table;
-        }
-        else if (arg == "--list=ctest")
-        {
-            options.list = CheckList::CTest;
-        }
-        else if (arg == "--build-type" && i + 1 < args.size())
-        {
-            options.buildType = args[++i];
-        }
-        else if (arg == "--golden" && i + 1 < args.size())
-        {
-            options.golden = args[++i];
-        }
-        else if (arg == "--gpu-driven")
-        {
-            options.scene = true;
-            options.gpuDriven = true;
-        }
-        else if (arg == "--canvas")
-        {
-            options.canvas = true;
-        }
-        else if (arg == "--memory")
-        {
-            options.memory = true;
-        }
-        else if (arg == "--gameplay")
-        {
-            options.gameplay = true;
-        }
-        else if (arg == "--movement")
-        {
-            options.movement = true;
-        }
-        else if (arg == "--shots")
-        {
-            options.shots = true;
-        }
-        else if (arg == "--ui")
-        {
-            options.ui = true;
-        }
-        else if (arg == "--controls")
-        {
-            options.controls = true;
-        }
-        else if (arg == "--flow")
-        {
-            options.flow = true;
-        }
-        else if (arg == "--debug-lines")
-        {
-            options.debugLines = true;
-        }
-        else if (arg == "--view-worlds")
-        {
-            options.viewWorlds = true;
-        }
-        else if (arg == "--inspect" && i + 1 < args.size())
-        {
-            options.inspect = args[++i];
-        }
-        else if ((arg == "--inspect-mip" || arg == "--inspect-layer") && i + 1 < args.size())
-        {
-            std::uint32_t value{ 0 };
-            const std::string_view text{ args[++i] };
-            if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc{})
-                return std::unexpected{ std::format("{} takes a whole number, not '{}'", arg, text) };
-            (arg == "--inspect-mip" ? options.inspectMip : options.inspectLayer) = value;
-        }
-        else if (arg == "--inspect-range" && i + 2 < args.size())
-        {
-            const std::string_view low{ args[++i] };
-            const std::string_view high{ args[++i] };
-            if (std::from_chars(low.data(), low.data() + low.size(), options.inspectRange.first).ec != std::errc{} ||
-                std::from_chars(high.data(), high.data() + high.size(), options.inspectRange.second).ec != std::errc{})
-                return std::unexpected{ std::format("--inspect-range takes two numbers, not '{}' '{}'", low, high) };
-            inspectRangeGiven = true;
-        }
-        else if (arg == "--screenshot" && i + 1 < args.size())
-        {
-            options.screenshot = args[++i];
-        }
-        else if (arg == "--reference" && i + 1 < args.size())
-        {
-            reference = args[++i];
-        }
-        else if (arg == "--compare" && i + 1 < args.size())
-        {
-            options.compare = args[++i];
-        }
-        else if (arg == "--image" && i + 1 < args.size())
-        {
-            options.image = args[++i];
-        }
-        else if (arg == "--tolerance" && i + 1 < args.size())
-        {
-            const std::string_view value{ args[++i] };
-            int tolerance{ 0 };
-            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), tolerance);
-            if (error != std::errc{} || end != value.data() + value.size() || tolerance < 0 || tolerance > 255)
-                return std::unexpected{ std::format("--tolerance needs an integer from 0 to 255, got '{}'", value) };
-            options.tolerance = tolerance;
-        }
-        else if (arg == "--no-overlay")
-        {
-            options.noOverlay = true;
-        }
-        else if (arg == "--material-file")
-        {
-            options.materialFile = true;
-        }
-        else if (arg == "--hot-reload")
-        {
-            options.hotReload = true;
-        }
-        else if (arg == "--no-samples")
-        {
-            options.noSamples = true;
-        }
-        else if (arg == "--no-clustered-lights")
-        {
-            options.noClusteredLights = true;
-        }
-        else if (arg == "--no-ambient-occlusion")
-        {
-            options.noAmbientOcclusion = true;
-        }
-        else if (arg == "--no-temporal-aa")
-        {
-            options.noTemporalAa = true;
-        }
-        else if (arg == "--view-mode" && i + 1 < args.size())
-        {
-            options.viewMode = std::string{ args[++i] };
-        }
-        else if (arg == "--frames" && i + 1 < args.size())
-        {
-            const std::string_view value{ args[++i] };
-            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), options.frames);
-            if (error != std::errc{} || end != value.data() + value.size() || options.frames == 0)
-                return std::unexpected{ std::format("--frames needs a positive integer, got '{}'", value) };
-        }
-        else
-        {
-            return std::unexpected{ std::format("Unknown argument '{}'", arg) };
-        }
-    }
+    const auto given = readArguments(args, options);
+    if (!given)
+        return std::unexpected{ given.error() };
+    const auto run = pickRun(*given);
+    if (!run)
+        return run;
 
-    // The first option given that is none of 'taken'; empty when there is none
-    const auto otherThan = [&given](std::initializer_list<std::string_view> taken) -> std::string_view {
-        const auto other = std::ranges::find_if(given, [&](std::string_view arg) { return !std::ranges::contains(taken, arg); });
-        return other == given.end() ? std::string_view{} : *other;
-    };
-    if (options.list != CheckList::None)
-    {
-        const bool table = options.list == CheckList::Table;
-        if (const auto other = table ? otherThan({ "--list" }) : otherThan({ "--list=ctest", "--build-type", "--golden", "--no-samples" }); !other.empty())
-            return std::unexpected{ std::format("--list runs nothing, so it takes no option of a run, got '{}'", other) };
-        if (!table && (options.buildType.empty() || options.golden.empty()))
-            return std::unexpected{ "--list=ctest needs --build-type <type> and --golden <folder>" };
-        return options;
-    }
-    if (!options.buildType.empty() || !options.golden.empty())
-        return std::unexpected{ "--build-type and --golden say what --list=ctest prints, so they need it" };
-
-    if (!reference.empty())
-    {
-        if (!options.compare.empty() || options.tolerance)
-            return std::unexpected{ "--reference compares by a rule of its own, so it can't run with --compare or --tolerance" };
-        options.compare = std::move(reference);
-    }
-    else if (!options.tolerance)
+    const auto has = [&](std::string_view option) { return std::ranges::contains(*given, option); };
+    if (has("--reference") && (has("--compare") || has("--tolerance")))
+        return std::unexpected{ "--reference compares by a rule of its own, so it can't run with --compare or --tolerance" };
+    if (has("--image") && options.compare.empty())
+        return std::unexpected{ "--image compares a file with another, so it needs --reference <png> or --compare <png>" };
+    if (!has("--image") && !options.compare.empty() && !options.headless)
+        return std::unexpected{ "--reference and --compare need --headless" };
+    if (!has("--reference") && !options.tolerance)
         options.tolerance = 0;
-
-    // Two files compared, nothing rendered: no other check's option applies
-    if (!options.image.empty())
+    if (has("--frames") && options.frames == 0)
+        return std::unexpected{ "--frames needs a positive integer" };
+    if (has("--check"))
     {
-        if (options.compare.empty())
-            return std::unexpected{ "--image compares a file with another, so it needs --reference <png> or --compare <png>" };
-        if (const auto other = otherThan({ "--image", "--reference", "--compare", "--tolerance" }); !other.empty())
-            return std::unexpected{ std::format("--image renders nothing, so it takes no other option than --reference, --compare and --tolerance, got '{}'", other) };
-        return options;
-    }
-    if (options.check)
-    {
-        if (const auto other = otherThan({ "--check", "--headless", "--gpu-driven", "--frames", "--screenshot", "--reference", "--compare", "--tolerance" }); !other.empty())
-            return std::unexpected{ std::format("--check runs one scene check alone, so it takes no other option than --headless, --gpu-driven, --frames, --screenshot, --reference, --compare and --tolerance, got '{}'", other) };
         if (auto applied = applyCheck(options); !applied)
             return std::unexpected{ applied.error() };
-        return options;
     }
-    if (options.gameplay)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--gameplay plays its input into the headless engine, so it needs --headless" };
-        if (options.scene || options.materialFile || options.hotReload || options.frames != 0)
-            return std::unexpected{ "--gameplay runs a scene of its own for a time of its own, so it can't run with the --scene checks, --material-file, --hot-reload or --frames" };
-        if (options.noSamples)
-            return std::unexpected{ "--gameplay loads the sample project, so it can't run with --no-samples" };
-    }
-    if (options.movement)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--movement plays its input into the headless engine, so it needs --headless" };
-        if (options.scene || options.gameplay || options.ui || options.controls || options.canvas || options.memory || options.debugLines || !options.inspect.empty() ||
-            options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--movement plays a scene of its own for a time of its own, so it can't run with the --scene checks, --gameplay, --ui, --controls, --canvas, --memory, --debug-lines, --inspect, --material-file, --hot-reload, --frames, --reference or --compare" };
-        if (options.noSamples)
-            return std::unexpected{ "--movement loads the sample project, so it can't run with --no-samples" };
-    }
-    if (options.ui)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--ui reads its view back from the headless engine, so it needs --headless" };
-        if (options.scene || options.gameplay || options.canvas || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--ui plays a scene of its own for frames of its own, so it can't run with the --scene checks, --gameplay, --canvas, --material-file, --hot-reload, --frames, --reference or --compare" };
-        if (options.noSamples)
-            return std::unexpected{ "--ui loads the sample project, so it can't run with --no-samples" };
-    }
-    if (options.controls)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--controls plays its input into the headless engine, so it needs --headless" };
-        if (options.scene || options.gameplay || options.ui || options.canvas || options.memory || options.debugLines || !options.inspect.empty() ||
-            options.materialFile || options.hotReload || options.frames != 0)
-            return std::unexpected{ "--controls plays a scene of its own for frames of its own, so it can't run with the --scene checks, --gameplay, --ui, --canvas, --memory, --debug-lines, --inspect, --material-file, --hot-reload or --frames" };
-        if (options.noSamples)
-            return std::unexpected{ "--controls loads the sample project, so it can't run with --no-samples" };
-    }
-    if (options.flow)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--flow plays its scenes in the headless engine, so it needs --headless" };
-        if (options.scene || options.gameplay || options.ui || options.controls || options.canvas || options.memory || options.debugLines || !options.inspect.empty() ||
-            options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty() || !options.screenshot.empty())
-            return std::unexpected{ "--flow plays scenes of its own until it quits, so it takes no other option than --headless" };
-        if (options.noSamples)
-            return std::unexpected{ "--flow loads the sample project, so it can't run with --no-samples" };
-    }
-    if (options.canvas)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--canvas draws into an offscreen target, so it needs --headless" };
-        if (options.scene || options.gameplay || options.materialFile || options.hotReload)
-            return std::unexpected{ "--canvas draws a draw list of its own, so it can't run with the --scene checks, --gameplay, --material-file or --hot-reload" };
-    }
-    if (options.memory)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--memory checks a device of its own without a window, so it needs --headless" };
-        if (options.scene || options.gameplay || options.ui || options.debugLines || options.canvas || options.materialFile || options.hotReload || !options.compare.empty() || !options.screenshot.empty())
-            return std::unexpected{ "--memory renders no frame, so it can't run with the --scene checks, --gameplay, --ui, --debug-lines, --canvas, --material-file, --hot-reload, --reference, --compare or --screenshot" };
-    }
-    if (!options.compare.empty() && !options.headless)
-        return std::unexpected{ "--reference and --compare need --headless" };
-    if (options.materialFile && options.hotReload)
-        return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
-    // --gpu-driven picks the geometry path of --material-file, --hot-reload, --debug-lines, --view-worlds and --shots too; every other scene
-    // option is written for --scene's run.
-    const bool sceneOptions = options.sceneFile != testSceneFile || (options.scene && !options.gpuDriven);
-    if (options.materialFile || options.hotReload)
-    {
-        if (!options.headless || !options.compare.empty() || sceneOptions)
-            return std::unexpected{ "--material-file and --hot-reload render a project of their own headless, so they need --headless and take no other scene option than --gpu-driven, nor --reference or --compare" };
-        options.scene = false;
-    }
-    if (options.debugLines)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--debug-lines reads its view back from the headless engine, so it needs --headless" };
-        if (sceneOptions || options.gameplay || options.ui || options.canvas || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--debug-lines renders the test scene for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --ui, --canvas, --material-file, --hot-reload, --frames, --reference or --compare" };
-        if (options.noSamples)
-            return std::unexpected{ "--debug-lines loads the sample project, so it can't run with --no-samples" };
-        options.scene = false;
-    }
-    if (options.viewWorlds)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--view-worlds reads its views back from the headless engine, so it needs --headless" };
-        if (sceneOptions || options.gameplay || options.movement || options.ui || options.controls || options.flow || options.canvas || options.memory ||
-            options.debugLines || options.shots || !options.inspect.empty() || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--view-worlds renders scenes of its own for frames of its own, so it takes no other option than --headless, --gpu-driven and --screenshot" };
-        if (options.noSamples)
-            return std::unexpected{ "--view-worlds loads the sample project, so it can't run with --no-samples" };
-        options.scene = false;
-    }
-    if (options.shots)
-    {
-        if (!options.headless)
-            return std::unexpected{ "--shots plays its input into the headless engine, so it needs --headless" };
-        if (sceneOptions || options.gameplay || options.movement || options.ui || options.controls || options.flow || options.canvas || options.memory ||
-            options.debugLines || !options.inspect.empty() || options.materialFile || options.hotReload || options.frames != 0)
-            return std::unexpected{ "--shots plays a scene of its own for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --movement, --ui, --controls, --flow, --canvas, --memory, --debug-lines, --inspect, --material-file, --hot-reload or --frames" };
-        if (options.noSamples)
-            return std::unexpected{ "--shots loads the sample project, so it can't run with --no-samples" };
-        options.scene = false;
-    }
-    if (options.inspect.empty() && (options.inspectMip != 0 || options.inspectLayer != 0 || inspectRangeGiven))
-        return std::unexpected{ "--inspect-mip, --inspect-layer and --inspect-range pick what --inspect shows, so they need --inspect" };
-    if (!options.inspect.empty())
-    {
-        if (!options.headless)
-            return std::unexpected{ "--inspect reads its texture back from the headless engine, so it needs --headless" };
-        if (sceneOptions || options.gameplay || options.ui || options.debugLines || options.canvas || options.memory || options.materialFile ||
-            options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--inspect renders the test scene for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --ui, --debug-lines, --canvas, --memory, --material-file, --hot-reload, --frames, --reference or --compare" };
-        if (options.noSamples)
-            return std::unexpected{ "--inspect loads the sample project, so it can't run with --no-samples" };
-        options.scene = false;
-    }
-    if (options.scene && options.noSamples)
-        return std::unexpected{ "--scene loads the sample project, so it can't run with --no-samples" };
-    if (options.noClusteredLights && !options.scene)
-        return std::unexpected{ "--no-clustered-lights turns off a setting of the scene's lighting, so it needs --scene" };
-    if (options.noAmbientOcclusion && !options.scene)
-        return std::unexpected{ "--no-ambient-occlusion turns off a setting of the scene's ambient occlusion pass, so it needs --scene" };
-    if (options.noTemporalAa && !options.scene)
-        return std::unexpected{ "--no-temporal-aa turns off a setting of the scene's passes, so it needs --scene" };
-    if (options.viewMode && !options.scene)
-        return std::unexpected{ "--view-mode sets a setting of the scene's lighting, so it needs --scene" };
-
     // Headless has no window to close, so it always stops by itself.
     if (options.headless && options.frames == 0)
         options.frames = 600;
-    return options;
+    return run;
+}
 }
 }
 
 auto main(int argc, char** argv) -> int
 {
-    const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
-    if (!options)
+    const std::vector<std::string_view> args(argv, argv + argc);
+    aegis::test::Options options{ .program = std::string{ args[0] } };
+    const auto run = aegis::test::parse(std::span{ args }.subspan(1), options);
+    if (!run)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
+        std::println("{}\n{}", run.error(), aegis::test::usage());
         return 2;
     }
-
-    if (options->list != aegis::test::CheckList::None)
-        return aegis::test::listSceneChecks(*options, argv[0]);
-    if (!options->image.empty())
-        return aegis::test::compareImage(*options);
-    if (options->gameplay)
-        return aegis::test::runGameplay(*options);
-    if (options->movement)
-        return aegis::test::runMovement(*options);
-    if (options->shots)
-        return aegis::test::runShots(*options);
-    if (options->ui)
-        return aegis::test::runUi(*options);
-    if (options->controls)
-        return aegis::test::runControls(*options);
-    if (options->flow)
-        return aegis::test::runFlow();
-    if (options->debugLines)
-        return aegis::test::runDebugLines(*options);
-    if (options->viewWorlds)
-        return aegis::test::runViewWorlds(*options);
-    if (!options->inspect.empty())
-        return aegis::test::runInspect(*options);
-    if (options->canvas)
-        return aegis::test::runCanvas(*options);
-    if (options->memory)
-        return aegis::test::runMemory(*options);
-    if (options->scene)
-        return aegis::test::runScene(*options);
-    if (options->materialFile)
-        return aegis::test::runMaterialFile(*options);
-    if (options->hotReload)
-        return aegis::test::runHotReload(*options);
-
-    auto harness = aegis::test::Harness::create(*options);
-    if (!harness)
-    {
-        std::println("Failed to create the harness \n{}", harness.error());
-        return 1;
-    }
-    return harness->run();
+    return (*run)->start(options);
 }

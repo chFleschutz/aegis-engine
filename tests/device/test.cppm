@@ -47,79 +47,42 @@ inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
 // --controls plays.
 inline constexpr std::string_view controlsSceneFile{ "scenes/controls.scene" };
 
-// What --list prints instead of a run.
-enum class CheckList : std::uint8_t
-{
-    None,
-    Table, // --list: a line per scene check
-    CTest, // --list=ctest: their add_test and set_tests_properties calls
-};
-
+// The options of a run. main.cpp says which run takes which, and reads them.
 struct Options
 {
+    std::string program; // This executable, as the tests start it
     bool headless{ false };
     std::uint32_t frames{ 0 }; // 0: until the window is closed
-    bool scene{ false };       // Render the test scene file through the app instead of the triangle (runScene)
-    // With --scene: the scene file, relative to the sample project's content
-    std::string sceneFile{ testSceneFile };
-    // The scene check to run (SceneCheckInfo::name). Sets scene, sceneFile, frames and noOverlay
-    std::optional<std::string> check;
-    CheckList list{ CheckList::None };
-    std::string buildType;        // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
-    std::string golden;           // With --list=ctest: the folder of the reference images
-    bool gpuDriven{ false };      // With --scene: the GPU-driven (mesh shader) geometry path
+    bool noSamples{ false };   // Leave out the checks that load the sample project (games/examples/project/ not checked out)
+    bool gpuDriven{ false };   // The GPU-driven (mesh shader) geometry path
+
     std::string screenshot;       // Headless: save the last frame here as PNG
     std::string compare;          // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
                                   // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
     std::optional<int> tolerance; // The largest per-channel difference (0-255) a pixel may have; none with --reference
-    std::string image;            // Compare this PNG with --reference's or --compare's instead of a frame, with no device
-                                  // (see compareImage): a game's screenshot against its reference
-    bool noOverlay{ false };      // With --scene: leave the stats window out, its per-frame timings change every run
-    bool noSamples{ false };      // Skip the checks that load the sample project (games/examples/project/ not checked out)
-    // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
+
+    std::string sceneFile{ testSceneFile }; // The scene file, relative to the sample project's content
+    std::string check;                      // --check: the scene check to run (SceneCheckInfo::name), which sets sceneFile, frames and noOverlay
+    bool noOverlay{ false };                // Leave the stats window out, its per-frame timings change every run
+    // Shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
-    // With --scene: render without screen-space ambient occlusion, its settings' enabled off (disableAmbientOcclusion)
+    // Render without screen-space ambient occlusion, its settings' enabled off (disableAmbientOcclusion)
     bool noAmbientOcclusion{ false };
-    // With --scene: render without temporal AA, its settings' enabled off (disableTemporalAa): no jitter, so the
-    // ambient occlusion's noise holds still
+    // Render without temporal AA, its settings' enabled off (disableTemporalAa): no jitter, so the ambient occlusion's noise
+    // holds still
     bool noTemporalAa{ false };
-    // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
-    // channel of the G-buffer alone
-    std::optional<std::string> viewMode;
-    bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
-                                // file changed (see runMaterialFile)
-    bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
-                                // runs reaches the frame through a rescan and a reload (see runHotReload)
-    bool memory{ false };       // Headless: create a frame graph with a resource of each kind on a device of its own, and check
-                                // the device's memory stats and the sizes the graph reports (see runMemory)
-    bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
-    bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
-    bool controls{ false };     // Headless: play the controls scene (controlsSceneFile) through the platform's events alone and
-                                // check each control's events (see runControls); --screenshot and --reference take its
-                                // last frame, the Quality's list open
-    bool flow{ false };         // Headless: change scenes, start one again and quit as a game's scripts do, and play the
-                                // Examples game from its menu through its level (see runFlow)
-    bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
-                                // back (see runDebugLines); with --gpu-driven, on that path
-    bool viewWorlds{ false };   // Headless: render a second world into a view of its own beside the test scene's and compare
-                                // each view with itself rendered alone (see runViewWorlds); with --gpu-driven, on that path
-    bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
-                                // times with scripted input, and check that it plays the same, scores on its HUD and pauses
-                                // through its pause menu, by a click and by the platform's keys (see runGameplay);
-                                // --reference checks the last timed run's last frame, and the frame its pause menu shows in
-                                // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
-    bool movement{ false };     // Headless: play the movement scene's course (movementSceneFile) from recorded input at three frame
-                                // rates, and check that each run passes its checkpoints and ends at the same place, and that a
-                                // fall respawns at the checkpoint (see runMovement); --screenshot saves the last run's last frame
-    bool shots{ false };        // Headless: fire the weapon of the firing range (shotsSceneFile) and follow the impact and the
-                                // tracer each shot leaves (see runShots); with --gpu-driven, on that path. --screenshot and
-                                // --reference take its last frame: a tracer, sparks and three marks
-    // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
-    // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
-    std::string inspect;
-    std::uint32_t inspectMip{ 0 };                      // --inspect-mip: the mip shown
-    std::uint32_t inspectLayer{ 0 };                    // --inspect-layer: the layer shown
-    std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // --inspect-range: the values shown as black and as white
+    // The lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that channel of the
+    // G-buffer alone. Empty: the lit scene
+    std::string viewMode;
+
+    std::string inspect;                                // --inspect: the full name of a frame-graph texture, such as "Main/Depth"
+    std::uint32_t inspectMip{ 0 };                      // The mip shown
+    std::uint32_t inspectLayer{ 0 };                    // The layer shown
+    std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // The values shown as black and as white
+
+    std::string image;     // --image: the PNG compared
+    std::string buildType; // --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
+    std::string golden;    // --list=ctest: the folder of the reference images
 };
 
 // The target's size in --scene's run and the scene checks'. A view's size, unlike the target's, and the size of a second view
@@ -149,11 +112,15 @@ inline constexpr rhi::Extent2D controlsExtent{ 960, 540 };
 // reference resolution.
 inline constexpr rhi::Extent2D flowExtent{ 320, 180 };
 
-// scene_check.cpp: --list, the scene checks as Options::list says, or an error if two have one name. 'program' is this
-// executable, as the tests start it. Creates no device. Returns the exit code.
-auto listSceneChecks(const Options& options, std::string_view program) -> int;
-// checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options), and --check, a scene
-// check run in it. Returns the exit code.
+// The runs, each of which returns the exit code.
+
+// harness.cpp: without an option that picks another, the triangle and the device checks (Harness).
+auto runHarness(const Options& options) -> int;
+// scene_check.cpp: --list, a line per scene check. Creates no device.
+auto listSceneChecks(const Options& options) -> int;
+// scene_check.cpp: --list=ctest, the scene checks' add_test and set_tests_properties calls. Creates no device.
+auto listSceneCheckTests(const Options& options) -> int;
+// checks/scene.cpp: --scene, the scene file loaded and run by aegis::Engine, and --check, a scene check run in it.
 auto runScene(const Options& options) -> int;
 // checks/scene.cpp: turns temporal AA off for every view of the engine's graphs, through the first pass's settings as the
 // renderer panel sets them (the engine's RenderSettings, which outlive the graph's rebuilds). For checks that compare a
@@ -170,68 +137,69 @@ auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<v
 // (reflect::EnumNames<render_passes::LightingViewMode>), through the first lighting pass's settings as the editor's
 // view-mode menu sets them (the engine's RenderSettings).
 auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std::expected<void, std::string>;
-// checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
+// checks/gameplay.cpp: --gameplay, the gameplay scene (gameplaySceneFile) run for the same simulated time at three frame
+// times with scripted input: it plays the same, scores on its HUD and pauses through its pause menu, by a click and by the
+// platform's keys. --reference checks the last timed run's last frame, and the frame its pause menu shows in against the
+// reference beside it named <name>-menu.png; --screenshot saves that one there too.
 auto runGameplay(const Options& options) -> int;
-// checks/movement.cpp: --movement, the movement scene's course at three frame rates and a fall off its start platform (see
-// the Options). Returns the exit code.
+// checks/movement.cpp: --movement, the movement scene's course (movementSceneFile) played from recorded input at three frame
+// rates: each run passes its checkpoints and ends at the same place, and a fall off the start platform respawns at the
+// checkpoint. --screenshot saves the last run's last frame.
 auto runMovement(const Options& options) -> int;
 // checks/shots.cpp: --shots, the firing range played with the Examples game's Weapon script through the headless engine's
 // input. Each press leaves one impact and one tracer; an impact on the moving target moves with it and one on the wall
-// stays; its sparks live, then die; and after ten shots and a wait the world has as many entities as before. Returns the
-// exit code.
+// stays; its sparks live, then die; and after ten shots and a wait the world has as many entities as before. --screenshot
+// and --reference take the last frame: a tracer, sparks and three marks.
 auto runShots(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
 // (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout
-// puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
-// code.
+// puts its controls, then hidden, hot-reloaded and switched to another document through its field.
 auto runUi(const Options& options) -> int;
 // checks/controls.cpp: --controls, the controls scene played with the Examples game's module through the headless
 // engine's input alone: wheel steps and Tab scroll its settings, a click, typed characters and the editing keys fill and
 // submit its Name field (whose W the scene's ControlsGallery script must not see), PageDown and Enter activate one of
 // its 10,000 items, and Space, Down and Enter pick a quality from its dropdown, which the last frame shows open again.
-// Returns the exit code.
 auto runControls(const Options& options) -> int;
 // checks/game_flow.cpp: --flow, a game's flow asked for as its scripts ask (scripting::SceneChanges): a scene change, a
 // restart, scenes that are refused or don't load, a created world's own change, and a quit that ends the run; then the
-// Examples game's own flow (checkFlowSample). Returns the exit code.
-auto runFlow() -> int;
+// Examples game's own flow (checkFlowSample).
+auto runFlow(const Options& options) -> int;
 // checks/game_flow_sample.cpp: --flow's second part, scenes/flow_menu.scene and flow_level.scene played with the Examples
 // game's module by clicks and keys, in two engines that keep their files in 'saves'. Returns what failed.
 auto checkFlowSample(const std::filesystem::path& saves) -> std::vector<std::string>;
 // checks/debug_lines.cpp: --debug-lines, the test scene rendered into a view of its own through a camera facing its first
 // mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
-// behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
-// exit code.
+// behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves.
 auto runDebugLines(const Options& options) -> int;
 // checks/view_worlds.cpp: --view-worlds, the test scene in the view "Main" and the animation scene in "Second", a view with a
 // world of its own (RenderView::world), through the engine: each renders alone as it does beside the other, and the main
 // view's mode, the shown canvases, a third world in "Second" and the second world's end each change one view only.
-// --screenshot saves "Main" at the end. Returns the exit code.
+// --screenshot saves "Main" at the end.
 auto runViewWorlds(const Options& options) -> int;
 // checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell
 // adds for the named texture, whose "Main/Inspect" is read back after 60 frames (Engine::readTexture) and must not be one
-// colour; --screenshot saves it. Returns the exit code.
+// colour; --screenshot saves it.
 auto runInspect(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
-// project. Returns the exit code.
+// project.
 auto runCanvas(const Options& options) -> int;
 
 // checks/memory.cpp: --memory, the device's memory stats per heap (Device::memoryStats) before, with and after a frame graph
 // holding a resource of each kind, and the sizes its pool reports (ResourcePool::memorySize), on a device of its own. Needs
-// no sample project. Returns the exit code.
+// no sample project.
 auto runMemory(const Options& options) -> int;
 
 // checks/offscreen.cpp: --image, the file compared with --reference's or --compare's as a last frame is
-// (compareToReference), its diff image next to it. Creates no device. Returns the exit code.
+// (compareToReference), its diff image next to it: a game's screenshot against its reference. Creates no device.
 auto compareImage(const Options& options) -> int;
 // checks/material_file.cpp: --material-file, a scene that names a material file rendered four times by fresh engines: the
 // file, the file changed, an edited copy applied to the loaded material, and an unlit, additive file. Needs no sample
-// project. Returns the exit code.
+// project.
 auto runMaterialFile(const Options& options) -> int;
 // checks/hot_reload.cpp: --hot-reload, a texture of a temporary project rewritten, deleted and written back while one engine
-// renders it, each change rescanned and reloaded (AssetLibrary::reload). Needs no sample project. Returns the exit code.
+// renders it, each change rescanned and reloaded (AssetLibrary::reload). Needs no sample project.
 auto runHotReload(const Options& options) -> int;
 
 // The triangle and the device checks, on a device of its own: they test the RHI under the engine, not its startup.

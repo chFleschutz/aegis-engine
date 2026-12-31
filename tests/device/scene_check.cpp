@@ -63,7 +63,7 @@ auto bracketed(std::string_view text) -> std::string
 }
 
 // One check's test on one geometry path, as aegis_add_device_test (tests/CMakeLists.txt) registers one
-void printTest(const Options& options, std::string_view program, const SceneCheckInfo& info, bool gpuDriven)
+void printTest(const Options& options, const SceneCheckInfo& info, bool gpuDriven)
 {
     const auto test = testName(info.name, gpuDriven);
     auto arguments = std::format("--headless --check {}", bracketed(info.name));
@@ -96,7 +96,7 @@ void printTest(const Options& options, std::string_view program, const SceneChec
         arguments += std::format(" --compare {} --tolerance 1", framePath(info.sameFrameAs, gpuDriven));
         fixtures += std::format(" FIXTURES_REQUIRED {}", bracketed(testName(info.sameFrameAs, gpuDriven)));
     }
-    std::println("add_test({} {} {})", bracketed(test), bracketed(program), arguments);
+    std::println("add_test({} {} {})", bracketed(test), bracketed(options.program), arguments);
     std::println("set_tests_properties({} PROPERTIES LABELS {} RESOURCE_LOCK gpu TIMEOUT {} SKIP_RETURN_CODE {}{})",
         bracketed(test), bracketed(labels), deviceTestTimeout, skipExitCode, fixtures);
 }
@@ -120,32 +120,8 @@ auto findSceneCheck(std::string_view name) -> const RegisteredSceneCheck*
     return found == sceneChecks().end() ? nullptr : &*found;
 }
 
-auto listSceneChecks(const Options& options, std::string_view program) -> int
+auto listSceneChecks(const Options& /*options*/) -> int
 {
-    if (const auto name = duplicateName())
-    {
-        std::println(stderr, "Two scene checks are named '{}'", *name);
-        return 1;
-    }
-    if (const auto missing = missingFrame())
-    {
-        std::println(stderr, "{}", *missing);
-        return 1;
-    }
-    if (options.list == CheckList::CTest)
-    {
-        if (options.noSamples)
-            return 0; // Every check loads a scene of the samples
-        for (const auto& check : sceneChecks())
-        {
-            for (const bool gpuDriven : { false, true })
-            {
-                if (check.info.runsOn(gpuDriven))
-                    printTest(options, program, check.info, gpuDriven);
-            }
-        }
-        return 0;
-    }
     for (const auto& [info, create] : sceneChecks())
     {
         // The frames on each path it runs on, once where they are the same
@@ -157,6 +133,31 @@ auto listSceneChecks(const Options& options, std::string_view program) -> int
         else
             runs = info.runsOn(true) ? std::format("GPU-driven, {} frames", onGpu) : std::format("CPU-driven, {} frames", onCpu);
         std::println("{:<20} {:<32} {}", info.name, runs, info.summary);
+    }
+    return 0;
+}
+
+auto listSceneCheckTests(const Options& options) -> int
+{
+    if (const auto name = duplicateName())
+    {
+        std::println(stderr, "Two scene checks are named '{}'", *name);
+        return 1;
+    }
+    if (const auto missing = missingFrame())
+    {
+        std::println(stderr, "{}", *missing);
+        return 1;
+    }
+    if (options.noSamples)
+        return 0; // Every check loads a scene of the samples
+    for (const auto& check : sceneChecks())
+    {
+        for (const bool gpuDriven : { false, true })
+        {
+            if (check.info.runsOn(gpuDriven))
+                printTest(options, check.info, gpuDriven);
+        }
     }
     return 0;
 }

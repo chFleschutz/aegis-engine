@@ -48,6 +48,17 @@ auto findByName(world::Registry& registry, std::string_view name) -> world::Enti
     return {};
 }
 
+auto runHarness(const Options& options) -> int
+{
+    auto harness = Harness::create(options);
+    if (!harness)
+    {
+        std::println("Failed to create the harness \n{}", harness.error());
+        return 1;
+    }
+    return harness->run();
+}
+
 auto Harness::create(const Options& options) -> std::expected<Harness, std::string>
 {
     Harness harness{};

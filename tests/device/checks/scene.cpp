@@ -80,9 +80,9 @@ public:
             if (auto disabled = test::disableTemporalAa(frame.frameGraph); !disabled)
                 m_result.errors.push_back(std::format("Disabling temporal AA failed: {}", disabled.error()));
         }
-        if (m_options.viewMode && m_frame == 0)
+        if (!m_options.viewMode.empty() && m_frame == 0)
         {
-            if (auto set = test::setViewMode(frame.frameGraph, *m_options.viewMode); !set)
+            if (auto set = test::setViewMode(frame.frameGraph, m_options.viewMode); !set)
                 m_result.errors.push_back(std::format("Setting the view mode failed: {}", set.error()));
         }
         if (m_options.noAmbientOcclusion && m_frame == 0)
@@ -290,7 +290,7 @@ auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<v
 
 auto runScene(const Options& options) -> int
 {
-    const auto* const registered = options.check ? findSceneCheck(*options.check) : nullptr;
+    const auto* const registered = options.check.empty() ? nullptr : findSceneCheck(options.check);
 
     // Headless, the engine saves the last frame for the checks: to --screenshot, or to a file of its own.
     std::filesystem::path frameFile;
