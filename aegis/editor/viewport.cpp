@@ -20,6 +20,7 @@ import aegis.render_passes;
 import aegis.rhi;
 import aegis.ui;
 import aegis.world;
+import :control_image;
 import :edits;
 import :statistics;
 import :theme;
@@ -288,16 +289,16 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
             // UI mode edits the controls on its canvas instead of entities: no icons, brackets, gizmo or entity picking
             const auto* canvas = uiCanvas(editor); // Leaves UI mode when the canvas is gone
             const auto* tree = canvas ? canvas->tree() : nullptr;
-            const bool outlines = tree && !frame.views.empty() && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+            const bool outlines = laidOut(tree) && !frame.views.empty();
             // The canvases lay out at the extent of the view the image shows
-            math::Float2 viewSize{ 1.0f, 1.0f };
+            ControlImage image{ .tree = tree, .rect = { .position = { rect.x, rect.y }, .size = { rect.width, rect.height } }, .viewSize = { 1.0f, 1.0f } };
             if (!frame.views.empty())
-                viewSize = { static_cast<float>(frame.views.front().extent.x), static_cast<float>(frame.views.front().extent.y) };
+                image.viewSize = { static_cast<float>(frame.views.front().extent.x), static_cast<float>(frame.views.front().extent.y) };
             std::vector<PickIcon> icons;
             if (m_uiMode)
             {
                 if (outlines)
-                    drawControlOutlines(editor, *tree, rect, viewSize);
+                    drawControlOutlines(editor, image);
             }
             else
             {
@@ -309,7 +310,7 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
             drawToolbar(editor, frame, rect);
             drawOverlayCluster(editor, frame, rect);
             if (m_uiMode && outlines)
-                editControls(editor, *tree, rect, viewSize);
+                editControls(editor, image);
             else if (m_uiMode)
             {
                 // A drag outlasts a frame whose canvas tree is not laid out (rebuilt, not drawn yet)
@@ -1182,7 +1183,7 @@ void Viewport::acceptDrop(EditorContext& editor, FrameContext& frame, const Rect
     if (!ImGui::BeginDragDropTargetCustom(bounds, ImGui::GetID("##drop")))
         return;
     if (m_uiMode)
-        acceptControlDrop(editor, frame, rect);
+        acceptControlDrop(editor, frame, { .position = { rect.x, rect.y }, .size = { rect.width, rect.height } });
     if (const auto dropped = acceptAssetPayload([](const AssetPayload& payload) { return canInstantiate(payload); }))
     {
         const auto ray = m_camera.ray(toNdc(ImGui::GetIO().MousePos, rect.x, rect.y, rect.width, rect.height), aspect());

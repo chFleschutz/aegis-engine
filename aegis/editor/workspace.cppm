@@ -86,6 +86,8 @@ public:
     void reveal(std::string_view name);
     /// @brief Whether the cursor is over the window of the panel 'name', or over the flyout that shows it.
     [[nodiscard]] auto hovers(std::string_view name) const -> bool;
+    /// @brief The asset whose asset editor's window the cursor is over; none over none.
+    [[nodiscard]] auto hoveredAsset() const -> std::optional<std::uint64_t>;
 
     /// @brief Whether the viewport has the whole window: the menu bar, the status bar and the floating windows are not drawn.
     [[nodiscard]] auto fullViewport() const -> bool { return m_fullViewport.active(); }

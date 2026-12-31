@@ -35,10 +35,11 @@ enum class AssetKind
 /// @brief The kinds of assets that open in an asset editor, a window of their own (aegis.editor's AssetEditor).
 enum class AssetEditorKind
 {
-    Material, ///< A material file
-    Skeleton, ///< A skeleton, a part of a model file
-    Model,    ///< A model file
-    Mesh,     ///< A mesh, a part of a model file
+    Material,   ///< A material file
+    Skeleton,   ///< A skeleton, a part of a model file
+    Model,      ///< A model file
+    Mesh,       ///< A mesh, a part of a model file
+    UiDocument, ///< A UI document file
 };
 
 /// @brief The asset editor that opens the asset of type 'type' (AssetItem::type) with the sub-asset key 'key' in the file at

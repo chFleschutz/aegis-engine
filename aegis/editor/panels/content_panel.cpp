@@ -313,7 +313,6 @@ private:
         Nothing,
         Scene,
         Editor, // Its asset editor (assetEditorKind)
-        UiDocument,
     };
 
     // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
@@ -419,7 +418,7 @@ private:
         if (theme::iconButton(theme::icons::newUiDocument, "newUiDocument"))
             createUiDocument(editor, frame);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("%s", projectFolder ? "New UI Document: a UI document in this folder, opened in the UI Document panel" : "New UI Document: open a folder of the project first");
+        ImGui::SetItemTooltip("%s", projectFolder ? "New UI Document: a UI document in this folder, opened in its editor" : "New UI Document: open a folder of the project first");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f * theme::scale());
@@ -655,7 +654,7 @@ private:
     }
 
     // Writes "New UI Document.ui" (numbered while taken) into the open folder of the project, atomically: a root Control
-    // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in the UI Document panel.
+    // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in its asset editor.
     void createUiDocument(EditorContext& editor, FrameContext& frame)
     {
         const auto& database = projectDatabase(frame.assets);
@@ -679,7 +678,7 @@ private:
         }
         rebuild(database);
         m_selected = std::format("f0/{}", path);
-        editor.requestOpenUiDocument(created->value);
+        editor.requestOpenAsset(created->value);
     }
 
     // Whether the line is a material that is part of a model, which the material editor cannot open.
@@ -698,8 +697,6 @@ private:
             return Opens::Nothing;
         if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
             return Opens::Scene;
-        if (view.item->type == serialize::UiDocument::assetType)
-            return Opens::UiDocument;
         return Opens::Nothing;
     }
 
@@ -709,12 +706,10 @@ private:
             editor.requestOpenScene(asset);
         else if (what == Opens::Editor)
             editor.requestOpenAsset(asset);
-        else if (what == Opens::UiDocument)
-            editor.requestOpenUiDocument(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a model file and a
-    // model's mesh or skeleton in their asset editors, a UI document in the UI Document panel.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a UI document, a
+    // model file and a model's mesh or skeleton in their asset editors.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)

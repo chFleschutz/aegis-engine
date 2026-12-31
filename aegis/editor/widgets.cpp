@@ -16,6 +16,27 @@ import :widgets;
 
 namespace aegis::editor
 {
+void setControlTypePayload(const ControlTypePayload& payload)
+{
+    // The document's ID, then the name
+    std::vector<std::byte> bytes(sizeof(payload.document) + payload.type.size());
+    std::memcpy(bytes.data(), &payload.document, sizeof(payload.document));
+    std::ranges::copy(std::as_bytes(std::span{ payload.type }), bytes.begin() + sizeof(payload.document));
+    ImGui::SetDragDropPayload(controlTypePayloadType, bytes.data(), bytes.size());
+}
+
+auto draggedControlType() -> std::optional<ControlTypePayload>
+{
+    const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+    ControlTypePayload payload{};
+    const auto size = dragged && dragged->IsDataType(controlTypePayloadType) ? static_cast<std::size_t>(dragged->DataSize) : 0;
+    if (size <= sizeof(payload.document))
+        return std::nullopt;
+    std::memcpy(&payload.document, dragged->Data, sizeof(payload.document));
+    payload.type.assign(static_cast<const char*>(dragged->Data) + sizeof(payload.document), size - sizeof(payload.document));
+    return payload;
+}
+
 auto drawAnchorPresets(const std::optional<ui::Sides>& current) -> std::optional<ui::AnchorPreset>
 {
     const float scale = theme::scale();

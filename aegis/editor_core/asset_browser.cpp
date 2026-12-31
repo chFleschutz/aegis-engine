@@ -46,6 +46,8 @@ auto assetEditorKind(std::string_view type, std::string_view key, std::string_vi
         return AssetEditorKind::Mesh;
     if (key.empty() && assetKind(type, path) == AssetKind::Model)
         return AssetEditorKind::Model;
+    if (type == "UiDocument" && key.empty())
+        return AssetEditorKind::UiDocument;
     return std::nullopt;
 }
 

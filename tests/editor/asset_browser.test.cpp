@@ -364,9 +364,15 @@ TEST_SUITE("editor::assetEditorKind")
         CHECK_FALSE(assetEditorKind("StaticMesh", "", "models/helmet.gltf").has_value());
     }
 
+    TEST_CASE("a UI document opens in the UI document editor")
+    {
+        CHECK(assetEditorKind("UiDocument", "", "ui/hud.ui") == AssetEditorKind::UiDocument);
+        CHECK_FALSE(assetEditorKind("UiDocument", "Part/#0", "ui/hud.ui").has_value());
+    }
+
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "UiDocument", "material", "" })
+        for (const char* type : { "Texture", "material", "" })
         {
             CHECK_FALSE(assetEditorKind(type, "", "models/helmet.gltf").has_value());
             CHECK_FALSE(assetEditorKind(type, "Part/#0", "models/helmet.gltf").has_value());

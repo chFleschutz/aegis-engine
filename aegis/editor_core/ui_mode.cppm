@@ -49,6 +49,11 @@ inline constexpr float controlSnapStep{ 8.0f };
 ///        is picked too. None outside the root, or with the root invisible.
 [[nodiscard]] auto pickControl(const ui::ControlTree& tree, math::Float2 point) -> std::optional<ui::ControlId>;
 
+/// @brief A left click on a canvas of the UI document 'document' that hit the control 'picked' (pickControl), if any:
+///        selects it alone; with 'toggle' (Ctrl) adds or removes it, with 'add' (Shift) adds it as the active one. A click
+///        on none clears the selection, and with a modifier changes nothing.
+void clickControl(ControlSelection& selection, std::uint64_t document, std::optional<ui::ControlId> picked, bool toggle, bool add);
+
 /// @brief Whether 'control' and all its ancestors are visible, so its rectangle is the one the last layout gave it.
 [[nodiscard]] auto shownByLayout(const ui::Control& control) -> bool;
 

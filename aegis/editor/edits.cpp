@@ -82,6 +82,11 @@ auto redoEdit(EditorContext& editor) -> bool
     return step(EditSide::New, editor);
 }
 
+auto laidOut(const ui::ControlTree* tree) -> bool
+{
+    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+}
+
 auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity
 {
     const auto shows = [asset](const UiCanvas& canvas) { return canvas.document.id().value == asset; };
@@ -105,7 +110,7 @@ auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Enti
 namespace
 {
 // The tree of the edit world's canvas that shows the UI document 'document', if a view laid it out
-auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
+auto editWorldTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
 {
     auto* world = editor.editWorld();
     if (!world)
@@ -117,15 +122,23 @@ auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const u
     if (!canvasEntity)
         return nullptr;
     const auto* tree = registry.get<UiCanvas>(canvasEntity).tree();
-    if (!tree || tree->root().rect().size.x <= 0.0f || tree->root().rect().size.y <= 0.0f)
-        return nullptr; // Not laid out: a hidden canvas, or one not drawn yet
-    return tree;
+    return laidOut(tree) ? tree : nullptr; // Not laid out: a hidden canvas, or one not drawn yet
+}
+
+// The laid-out tree that says where the controls of the UI document 'document' are: the edit world's canvas's, else the
+// one its window draws
+auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
+{
+    if (const auto* tree = editWorldTree(editor, document))
+        return tree;
+    const auto* tree = editor.windowCanvas(document);
+    return laidOut(tree) ? tree : nullptr;
 }
 }
 
 auto shownRects(const ui::ControlTree* tree) -> FindShownRect
 {
-    if (!tree || tree->root().rect().size.x <= 0.0f || tree->root().rect().size.y <= 0.0f)
+    if (!laidOut(tree))
         return {};
     return [tree](ui::ControlId id) -> std::optional<ShownRect> {
         const auto* control = tree->find(id);

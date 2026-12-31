@@ -26,14 +26,18 @@ namespace aegis::editor
 auto undoEdit(EditorContext& editor) -> bool;
 auto redoEdit(EditorContext& editor) -> bool;
 
+/// @brief Whether the tree of a canvas ('tree', null while it has none) has rectangles: a view laid it out.
+[[nodiscard]] auto laidOut(const ui::ControlTree* tree) -> bool;
+
 /// @brief The canvas (UiCanvas) of 'registry' that shows the UI document 'asset': 'preferred' when it shows it (the
 ///        selected entity), else the first by sort order, then entity, as they draw; null for none.
 [[nodiscard]] auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity;
 
 /// @brief The offsets that keep a control of the UI document 'document' where it is on screen as a child of another:
 ///        offsetsKeepingRect with the rectangles of the edit world's canvas that shows the document (uiCanvasShowing,
-///        preferring the selected entity), as its last layout left them. None, so a move keeps the control's offsets,
-///        without such a canvas or when it was not laid out (a hidden one outside UI mode) or lacks one of the controls.
+///        preferring the selected entity), as its last layout left them; without such a canvas, or when it was not laid
+///        out (a hidden one outside UI mode), of the canvas the document's window draws (EditorContext::windowCanvas).
+///        None, so a move keeps the control's offsets, without either or when the canvas lacks one of the controls.
 [[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
 
 /// @brief Where the controls of 'tree' (a canvas's) and their parents are, as its last layout left them: none for a
@@ -42,7 +46,7 @@ auto redoEdit(EditorContext& editor) -> bool;
 [[nodiscard]] auto shownRects(const ui::ControlTree* tree) -> FindShownRect;
 
 /// @brief shownRects of the edit world's canvas that shows the UI document 'document' (uiCanvasShowing, preferring the
-///        selected entity); none without such a canvas.
+///        selected entity), else of the canvas its window draws, as keepRectOnCanvas; none without either.
 [[nodiscard]] auto shownRectsOnCanvas(EditorContext& editor, std::uint64_t document) -> FindShownRect;
 
 /// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRootsBelowRoot of the selected
