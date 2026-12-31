@@ -101,7 +101,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material, skeleton, model and mesh, UI document
+├─ asset_editors/   the built-in asset editors: material, skeleton, texture, model and mesh, UI document
 ├─ control_image    a canvas's controls in an image on screen: picking and outlining them, for UI mode and the UI
 │                   document editor
 ├─ preview_scene    PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the frame
@@ -488,7 +488,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   sub-assets shown after it (filled) by a button at its tile's edge. Only the list's arrow and that button show the
   sub-assets. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, or a material file, a UI document, a model file or a model's mesh or skeleton in its asset editor.
+  opens a scene file, or a material file, a texture (a file or one embedded in a model), a UI document, a model file
+  or a model's mesh or skeleton in its asset editor.
   A right click opens a menu: Open (what a double click opens), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
@@ -511,7 +512,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the asset (one with a preview: that it drew something; a UI document's: that its image showed the laid-out controls); that
   frame waits for the assets the editor asks for. The ID (16 hex digits) names a part of a file. `aegis_add_game`'s
   `EDITOR_ASSETS <scene> <asset>...` runs it per asset, a path or `<name>=<asset ID>`
-  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-fox_mesh`, `game-examples-editor-asset-hud`).
+  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-fox_mesh`,
+  `game-examples-editor-asset-embedded_texture`, `game-examples-editor-asset-hud`).
 - **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
   (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
   previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it
@@ -548,11 +550,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
   model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
-  They edit nothing. Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
+  The mesh's edits nothing, the model's only its import settings (below). Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
   the bounds of what it shows once those are known.
   The model's is an instance of its scene, as placing the model gives (`AssetLibrary::instantiateScene`), in its bind pose.
-  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, and
-  lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
+  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, its
+  import settings, and lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
   double click on a mesh or a skeleton opens its editor; a model's materials open nothing ([#245]).
   The mesh's shows it alone, with the material of the first primitive that draws it, turned by the model's root rotation but
   by no node's transform, so its size is the file's own. Below it are its counts, the center and radius of its bounds in the
@@ -580,6 +582,34 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
   `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
   joints (`game-examples-editor-skeleton`).
+- **Texture editor** ([#1182]): the asset editor of a texture, a file or one embedded in a model. It shows the image,
+  fitted to the window at first: the mouse wheel zooms around the cursor, a drag with the left or the middle button pans,
+  and Fit and 1:1 reset it (`ImageZoom`, editor core). The zoom counts mip 0's texels, so another mip keeps the image's
+  place; a texel larger than a pixel is drawn unfiltered. The mip combo picks Auto (the whole chain, filtered as in a
+  scene) or one mip. R, G, B and A pick the channels: one alone, alpha too, shows as opaque grey, several as their
+  colors, and with A among them the image is blended over a checkerboard. Below them are its size, format, mips and
+  memory, and for a file whether it is sRGB, then its import settings (below); the texel under the cursor is in a tooltip. The values are those a shader
+  samples, drawn without encoding them again, so a texture whose `srgb` is on looks darker than in an image viewer. Its
+  zoom, mip and channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
+  mip range and swizzle, `Presentation::uiTexture`), so no frame-graph pass takes part and nothing rebuilds the graph.
+  The view is made again when the mip, the channels or the image change (a hot reload brings a new image) and freed while
+  the window is hidden. A texture that failed to load shows why instead of the fallback's checker, and one that is gone
+  from the project a note.
+- **Import settings** ([#1183]): a section of the texture and the model editor. A texture has a Color Space (Default,
+  sRGB or Linear: `srgb` left out, true or false), a model Strict Names and the Color Space of each texture embedded
+  in it, the same setting that the embedded texture's own window shows. A label is in the accent color while its
+  setting is not the default. `ImportSettingsDocuments` (editor core) keeps one document per opened foreign file; an
+  `ImportSettingsEdit` on the one undo history changes a setting of the document alone, and a line says that Save
+  reimports the file. So the loaded asset changes only with Save, which writes these sidecars after the sockets', each
+  read again first (`AssetLibrary::saveSidecar`), changes only the edited settings in them, and reloads each file as a
+  changed source: the scene and the windows show it once the reload has published, and an undo after that leaves an
+  unsaved setting to save again. The `*`, the unsaved-changes prompt (which names a sidecar once, also when its
+  sockets changed too) and Don't Save cover them; an embedded texture's window has the `*` for its own setting, its
+  model's for any. A sidecar changed on disk is read again, whether or not anything of its file is loaded: a setting
+  with an unsaved edit keeps it, with a warning, and the others follow. A file that is gone, engine content and a
+  sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
+  with it (`AssetLibrary::checkStrictNames`: the names of its parts and of its nodes); otherwise the row shows the
+  first name that is missing or repeated and nothing changes. Save checks it again, as an undo turns it on too.
 - **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
   Left are the document's controls as rows, indented, with an icon per control type and the name; right, or below them
   in a window higher than wide, the document as a canvas draws it, with a line between the two that a drag moves. A click
@@ -677,7 +707,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to
   `EditorSession::start`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
-  skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
+  skeletons, import settings and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never
   to the scene's file. Save, Save As and Don't Save delete it once such changes are saved or discarded. Without
@@ -781,7 +811,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the workflows.
 - **Running game scripts in edit mode,** or giving the edit world the game's input.
 - **Editing engine content** (it is read-only) and writing anything into the project except the files
-  the user saves (scenes, later materials) and the sidecars the database already writes.
+  the user saves (scenes, materials, UI documents, and the sidecars their sockets and import settings are in) and the
+  sidecars the database already writes.
 - **Out of scope for M10:** node editors and visual scripting, terrain and foliage tools, an animation
   timeline, in-editor code editing, a build/cook UI (cooking is the CLI, [#134]).
 
@@ -1008,7 +1039,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 | R3 | **UI at the safe point:** `Presentation` owns the ImGui context and both backends, builds the UI before the world update and calls `ImGui::Render` before rendering; `UiPass` only records. Headless UI with no platform backend | Edits outside the frame; headless editor screenshots | [#83] | E1 |
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |
 | R5 | **Render views:** the shell supplies the camera (view, projection, position) instead of `extractFrameScene`'s main camera, and the scene renders into a graph texture of the view's own extent instead of the swapchain | Viewport texture, editor camera | [#192] | E2 |
-| R6 | **UI textures:** `Presentation::uiTexture(ImageViewHandle) -> std::uint64_t` (an `ImTextureID`) through `ImGui_ImplVulkan_AddTexture`, released after the frames in flight and re-registered on resize | Viewport image, later thumbnails | [#193] | E2 |
+| R6 | **UI textures:** `Presentation::uiTexture(ImageViewHandle, Filter) -> std::uint64_t` (an `ImTextureID`) through `ImGui_ImplVulkan_AddTexture`, released after the frames in flight and re-registered on resize | Viewport image, later thumbnails | [#193] | E2 |
 | R7 | **Several worlds:** the engine creates and destroys worlds, a world-setup hook adds the engine's and the game's systems (today `WorldHost::setUpWorld`), a clock and an `InstanceStore` with its `InstanceBridge` per world, and choosing the rendered world | Play-in-editor | [#194] | E5 |
 | R8 | **Edit-mode update:** `World::update(dt, UpdateMode)`; systems opt in to `Edit` (TransformSystem, CameraSystem) | Moving things without running the game | [#83] | E1 |
 | R9 | **Subtree snapshots:** `saveScene` of one entity and its descendants, and `instantiate` that keeps the IDs (undo) or gives new ones (duplicate, later paste) | Structural undo, Duplicate | [#195] | E4 |
@@ -1143,6 +1174,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
 [#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
 [#1181]: https://github.com/chFleschutz/aegis-engine/issues/1181
+[#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
+[#1183]: https://github.com/chFleschutz/aegis-engine/issues/1183
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11

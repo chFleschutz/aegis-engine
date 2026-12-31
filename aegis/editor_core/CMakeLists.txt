@@ -1,10 +1,10 @@
-# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the material editor edits, the skeletons' sockets the skeleton editor edits, the UI documents' controls, the frame times the Profiler panel graphs, and the rows of the Renderer panel's resource table. No ImGui, no GPU; tested by aegis-tests-editor.
+# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the material editor edits, the skeletons' sockets the skeleton editor edits, the import settings the texture and model editors edit, the texture editor's zoom, the UI documents' controls, the frame times the Profiler panel graphs, and the rows of the Renderer panel's resource table. No ImGui, no GPU; tested by aegis-tests-editor.
 add_library(aegis-editor-core STATIC)
 
 target_link_libraries(
     aegis-editor-core
     PUBLIC
-        aegis-assets-data # AlphaMode of material files and their edits, the sockets of skeletons and their edits
+        aegis-assets-data # AlphaMode of material files and their edits, the sockets of skeletons, import settings and their edits
         aegis-core
         aegis-math
         aegis-reflect
@@ -40,6 +40,8 @@ target_sources(
                 frame_time_history.cppm
                 graph_resources.cppm
                 hierarchy.cppm
+                image_zoom.cppm
+                import_settings_document.cppm
                 inspector.cppm
                 material_document.cppm
                 palette.cppm
@@ -80,6 +82,8 @@ target_sources(
         frame_time_history.cpp
         graph_resources.cpp
         hierarchy.cpp
+        image_zoom.cpp
+        import_settings_document.cpp
         inspector.cpp
         material_document.cpp
         palette.cpp

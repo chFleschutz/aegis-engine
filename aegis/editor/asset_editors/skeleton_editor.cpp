@@ -105,7 +105,7 @@ public:
         if (!document)
         {
             document = &editor.skeletons().open(m_part.id, m_part.model, m_part.path, m_part.key, loaded->sockets);
-            document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+            document->setReadOnlyReason(sidecarReadOnlyReason(frame, document->model(), document->path()));
             document->keepLoaded(m_ref);
         }
         if (loaded)
@@ -118,13 +118,7 @@ public:
             ImGui::PopStyleColor();
         }
         else if (!document->readOnlyReason().empty())
-        {
-            ImGui::TextDisabled("%s", theme::icons::locked);
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("%s", document->readOnlyReason().c_str());
-            ImGui::PopStyleColor();
-        }
+            drawReadOnlyNote(document->readOnlyReason());
         ImGui::Separator();
 
         drawSockets(editor, frame, *document, loaded ? *loaded : m_noJoints);

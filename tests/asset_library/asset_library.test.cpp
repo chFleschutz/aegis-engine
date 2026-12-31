@@ -54,6 +54,7 @@ constexpr AssetId animatedId{ 0x00000000000000e0 };
 constexpr AssetId walkId{ 0x00000000000000e1 };
 constexpr AssetId unnamedClipId{ 0x00000000000000e2 };
 constexpr AssetId animatedRigId{ 0x00000000000000e3 };
+constexpr AssetId swatchId{ 0x00000000000000f0 };
 
 // A component of a game whose asset references are no engine component's.
 struct ClipHolder
@@ -253,6 +254,17 @@ public:
         sidecar.subAssets.emplace("AnimationClip/#1", unnamedClipId);
         sidecar.subAssets.emplace("Skeleton/rig", animatedRigId);
         write("models/animated.gltf.meta", assets::writeSidecar(sidecar));
+    }
+
+    // textures/swatch.png, which nothing decodes here, whose sidecar says whether it is sRGB
+    void writeTexture(std::optional<bool> srgb) const
+    {
+        write("textures/swatch.png", "no pixels");
+        assets::Sidecar sidecar;
+        sidecar.id = swatchId;
+        sidecar.importer = "texture";
+        sidecar.settings.srgb = srgb;
+        write("textures/swatch.png.meta", assets::writeSidecar(sidecar));
     }
 
     [[nodiscard]] auto sources() const -> AssetLibrary::Sources
@@ -766,20 +778,61 @@ TEST_SUITE("AssetLibrary::load")
         project.writeSkinned(skinnedGltf, { { .name = "Hat", .joint = "root" } });
         auto library = project.library();
 
-        const auto written = library.modelSidecar(skinnedId);
+        const auto written = library.fileSidecar(skinnedId);
         REQUIRE(written);
         CHECK(written->keepReason.empty());
         CHECK(written->sidecar.partSockets.at("Skeleton/rig").front().name == "Hat");
 
-        const auto part = library.modelSidecar(rigId);
+        const auto part = library.fileSidecar(rigId);
         REQUIRE_FALSE(part);
         CHECK(part.error().code == AssetLibraryErrorCode::WrongType);
+        const auto unknown = library.fileSidecar(AssetId{ 0x0123456789abcdefULL });
+        REQUIRE_FALSE(unknown);
+        CHECK(unknown.error().code == AssetLibraryErrorCode::NotFound);
 
         // The library keeps a comment, so the sidecar must not be written over
         project.write("models/skinned.gltf.meta", "// Tidied by hand\n" + readBytes(project.content() / "models/skinned.gltf.meta"));
-        const auto edited = library.modelSidecar(skinnedId);
+        const auto edited = library.fileSidecar(skinnedId);
         REQUIRE(edited);
         CHECK(edited->keepReason.contains("differs from the written form"));
+    }
+
+    TEST_CASE("a texture file's sidecar comes like a model's, a native file has none, and engine content must not be written")
+    {
+        TempProject project;
+        project.writeTexture(true);
+        project.write("materials/red.material", materialText(materialId));
+        auto library = project.library();
+
+        const auto texture = library.fileSidecar(swatchId);
+        REQUIRE(texture);
+        CHECK(texture->keepReason.empty());
+        CHECK(texture->sidecar.importer == "texture");
+        CHECK(texture->sidecar.settings.srgb == true);
+
+        const auto native = library.fileSidecar(materialId);
+        REQUIRE_FALSE(native);
+        CHECK(native.error().code == AssetLibraryErrorCode::WrongType);
+
+        const auto engine = library.fileSidecar(assets::engine::cube);
+        REQUIRE(engine);
+        CHECK(engine->keepReason == "its folder is read-only");
+
+        // One that does not parse is never replaced by a fresh one
+        project.write("textures/swatch.png.meta", "{");
+        const auto broken = library.fileSidecar(swatchId);
+        REQUIRE(broken);
+        CHECK(broken->keepReason.contains("does not parse"));
+        CHECK(broken->sidecar.importer == "texture");
+
+        // Nor is one that cannot be read, which would lose a model's part IDs
+        const auto file = project.content() / "textures/swatch.png.meta";
+        std::filesystem::remove(file);
+        const auto missing = library.fileSidecar(swatchId);
+        REQUIRE(missing);
+        CHECK(missing->keepReason.contains("cannot be read"));
+        CHECK_FALSE(library.saveSidecar(swatchId, *missing));
+        CHECK_FALSE(std::filesystem::exists(file));
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
@@ -1678,6 +1731,165 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(std::ranges::contains(reloaded.reloaded, walkId));
         REQUIRE(walk.state() == AssetState::Ready);
         CHECK(walk->channels[0].interpolation == assets::AnimationInterpolation::Linear);
+    }
+}
+
+TEST_SUITE("AssetLibrary::saveSidecar")
+{
+    TEST_CASE("writes the sidecar, which no rescan reports, and reloads the file's loaded assets with it")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(library.rescan());
+
+        auto sidecar = library.fileSidecar(skinnedId);
+        REQUIRE(sidecar);
+        sidecar->sidecar.settings.strictNames = true;
+        const auto* before = skeleton.get();
+        const auto saved = library.saveSidecar(skinnedId, *sidecar);
+        REQUIRE_MESSAGE(saved, (saved ? std::string{} : describe(saved.error())));
+        CHECK(std::ranges::contains(saved->reloaded, rigId));
+        CHECK(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton.get() != before);
+        CHECK(readBytes(project.content() / "models/skinned.gltf.meta") == assets::writeSidecar(sidecar->sidecar));
+        CHECK(library.store().find(skinnedId)->settings.strictNames); // The database read it again
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(changes->empty());
+    }
+
+    TEST_CASE("a texture without color space and a part back at the default leave no trace in the file")
+    {
+        TempProject project;
+        project.writeTexture(false);
+        project.writeSkinned();
+        auto library = project.library();
+
+        auto texture = library.fileSidecar(swatchId);
+        REQUIRE(texture);
+        texture->sidecar.settings.srgb.reset();
+        REQUIRE(library.saveSidecar(swatchId, *texture));
+        CHECK_FALSE(readBytes(project.content() / "textures/swatch.png.meta").contains("srgb"));
+
+        const auto untouched = readBytes(project.content() / "models/skinned.gltf.meta");
+        auto model = library.fileSidecar(skinnedId);
+        REQUIRE(model);
+        model->sidecar.partSettings["StaticMesh/body/0"].srgb = false;
+        REQUIRE(library.saveSidecar(skinnedId, *model));
+        CHECK(readBytes(project.content() / "models/skinned.gltf.meta").contains("srgb"));
+        model->sidecar.partSettings.erase("StaticMesh/body/0");
+        REQUIRE(library.saveSidecar(skinnedId, *model));
+        CHECK(readBytes(project.content() / "models/skinned.gltf.meta") == untouched);
+    }
+
+    TEST_CASE("fails for a sidecar with a keep reason, a part and an unknown ID, writing nothing")
+    {
+        TempProject project;
+        project.writeSkinned();
+        const auto file = project.content() / "models/skinned.gltf.meta";
+        project.write("models/skinned.gltf.meta", "// Tidied by hand\n" + readBytes(file));
+        const auto before = readBytes(file);
+        auto library = project.library();
+
+        auto kept = library.fileSidecar(skinnedId);
+        REQUIRE(kept);
+        kept->sidecar.settings.strictNames = true;
+        const auto saved = library.saveSidecar(skinnedId, *kept);
+        REQUIRE_FALSE(saved);
+        CHECK(saved.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(describe(saved.error()).contains("differs from the written form"));
+        CHECK(readBytes(file) == before);
+
+        const auto part = library.saveSidecar(rigId, FileSidecar{});
+        REQUIRE_FALSE(part);
+        CHECK(part.error().code == AssetLibraryErrorCode::WrongType);
+        const auto unknown = library.saveSidecar(AssetId{ 0x0123456789abcdefULL }, FileSidecar{});
+        REQUIRE_FALSE(unknown);
+        CHECK(unknown.error().code == AssetLibraryErrorCode::NotFound);
+    }
+}
+
+TEST_SUITE("AssetLibrary::checkStrictNames")
+{
+    // skinnedGltf with a second primitive in its mesh: each has a material of its own, both called "paint".
+    auto twoPaints() -> std::string
+    {
+        const auto primitives = replaced(skinnedGltf, R"("indices": 4 } ])",
+            R"("indices": 4, "material": 0 }, { "attributes": { "POSITION": 0, "JOINTS_0": 3, "WEIGHTS_0": 1 }, "indices": 4, "material": 1 } ])");
+        return replaced(primitives, R"("skins":)", R"("materials": [ { "name": "paint" }, { "name": "paint" } ], "skins":)");
+    }
+
+    // Gives the library a loaded model with a node per name of 'nodes', as no test here has a device to load one with.
+    auto fillModel(AssetLibrary & library, std::initializer_list<std::string> nodes) -> void
+    {
+        auto model = std::make_shared<assets::Model>();
+        for (const auto& name : nodes)
+            model->nodes.push_back({ .name = name });
+        (void)library.fill<assets::Model>(skinnedId, std::move(model));
+    }
+
+    TEST_CASE("passes a model whose parts and nodes have names of their own, and changes nothing")
+    {
+        TempProject project;
+        project.writeSkinned();
+        const auto before = readBytes(project.content() / "models/skinned.gltf.meta");
+        auto library = project.library();
+        fillModel(library, { "root", "upper", "tip" });
+
+        const auto checked = library.checkStrictNames(skinnedId);
+        CHECK_MESSAGE(checked, (checked ? std::string{} : describe(checked.error())));
+        CHECK(readBytes(project.content() / "models/skinned.gltf.meta") == before);
+    }
+
+    TEST_CASE("names the part whose name is used twice or missing")
+    {
+        TempProject project;
+        project.writeSkinned(twoPaints());
+        auto library = project.library();
+        const auto repeated = library.checkStrictNames(skinnedId);
+        REQUIRE_FALSE(repeated);
+        REQUIRE(repeated.error().assets);
+        CHECK(repeated.error().assets->message.contains("Material name 'paint' is used more than once"));
+
+        TempProject other;
+        other.writeSkinned(replaced(skinnedGltf, R"("name": "body")", R"("name": "")"));
+        auto otherLibrary = other.library();
+        const auto unnamed = otherLibrary.checkStrictNames(skinnedId);
+        REQUIRE_FALSE(unnamed);
+        REQUIRE(unnamed.error().assets);
+        CHECK(unnamed.error().assets->message.contains("has no name"));
+    }
+
+    TEST_CASE("names the node whose name is used twice")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        fillModel(library, { "root", "arm", "arm" });
+        const auto checked = library.checkStrictNames(skinnedId);
+        REQUIRE_FALSE(checked);
+        REQUIRE(checked.error().serialize);
+        CHECK(checked.error().serialize->message.contains("Entity name 'arm' is used more than once"));
+    }
+
+    TEST_CASE("fails for a part, a file that is no model and a model that does not load")
+    {
+        TempProject project;
+        project.writeSkinned();
+        project.writeTexture(true);
+        auto library = project.library();
+        for (const auto id : { rigId, swatchId })
+        {
+            const auto checked = library.checkStrictNames(id);
+            REQUIRE_FALSE(checked);
+            CHECK(checked.error().code == AssetLibraryErrorCode::WrongType);
+        }
+        const auto unloaded = library.checkStrictNames(skinnedId); // There is no device
+        REQUIRE_FALSE(unloaded);
+        CHECK(unloaded.error().code == AssetLibraryErrorCode::ReadFailed);
     }
 }
 

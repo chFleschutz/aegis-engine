@@ -15,10 +15,11 @@ namespace aegis::editor
 ///        PrepareField of the edits (EditorContext::setAssetHooks), the play copy and the scenes the editor instantiates.
 [[nodiscard]] auto resolveAssets(AssetLibrary& assets) -> PrepareField;
 
-/// @brief Why the sockets of 'document' can't be edited in the editor (SkeletonDocument::readOnlyReason): the engine
-///        content's, or its model's sidecar on disk not in the form assets::writeSidecar gives (the library keeps such a
-///        sidecar as it is, so a write would drop its comments, unknown keys and hand edits). Empty if they can.
-[[nodiscard]] auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string;
+/// @brief Why what the sidecar of the foreign file 'file' (its main asset ID, 'path' its path) keeps can't be edited in the
+///        editor (SkeletonDocument::readOnlyReason, ImportSettingsDocument::readOnlyReason): the engine content's, or a
+///        sidecar on disk not in the form assets::writeSidecar gives (the library keeps such a sidecar as it is, so a write
+///        would drop its comments, unknown keys and hand edits). Empty if it can.
+[[nodiscard]] auto sidecarReadOnlyReason(FrameContext& frame, std::uint64_t file, std::string_view path) -> std::string;
 
 /// @brief Writes the entry the edit history would undo (or redo) to the world and steps the history once it applied;
 ///        false if there is nothing to do or the entry no longer applies. Then the world is rolled back, a warning names

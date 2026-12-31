@@ -708,8 +708,8 @@ private:
             editor.requestOpenAsset(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a UI document, a
-    // model file and a model's mesh or skeleton in their asset editors.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a texture, a
+    // UI document, a model file and a model's mesh or skeleton in their asset editors.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)

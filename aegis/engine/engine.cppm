@@ -334,9 +334,10 @@ public:
     /// @brief Ends the UI's frame: its draw data is ready for the UI pass.
     void endFrame();
     /// @brief An ImTextureID showing 'view' (an image of the frame graph, say) with ImGui::Image, valid in this
-    ///        frame only: ask again in every frame that shows it.
+    ///        frame only: ask again in every frame that shows it. 'filter' is how it is sampled: Linear, or Nearest to
+    ///        show the texels as they are.
     /// @note The UI pass samples it: the image must be in a shader read state by then, as a view's "Final" is.
-    [[nodiscard]] auto uiTexture(rhi::ImageViewHandle view) -> std::uint64_t;
+    [[nodiscard]] auto uiTexture(rhi::ImageViewHandle view, rhi::Filter filter = rhi::Filter::Linear) -> std::uint64_t;
 
     /// @brief Replaces the frame graph with one rendering the main camera onto the renderer's target, or, with
     ///        'views' (the shell's), each of them into a target of its own, and keeps 'graphRevision' (the shell's,

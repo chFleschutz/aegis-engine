@@ -31,6 +31,13 @@ export namespace aegis::rhi::detail
     }
     std::unreachable();
 }
+
+/// @brief Whether a view with 'usage' may have 'swizzle': Vulkan takes only the identity on a storage or attachment view.
+[[nodiscard]] constexpr auto allowsSwizzle(ImageUsage usage, Swizzle swizzle) noexcept -> bool
+{
+    constexpr auto identityOnly = ImageUsage::Storage | ImageUsage::ColorAttachment | ImageUsage::DepthStencilAttachment;
+    return swizzle == Swizzle{} || (usage & identityOnly) == ImageUsage::None;
+}
 }
 
 export namespace aegis::rhi
@@ -54,6 +61,9 @@ public:
         std::optional<ImageViewType> type; // Defaults to detail::defaultViewType
         Range range;
         ImageUsage usage;
+        /// @brief What each component read through the view is. Vulkan forbids it on a storage or attachment view: with
+        ///        such a 'usage', create returns ErrorCode::InvalidArgument for anything but the identity.
+        Swizzle swizzle{};
     };
 
     [[nodiscard]] auto vk() const noexcept -> vk::ImageView { return *m_view; }

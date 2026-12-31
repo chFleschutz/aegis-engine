@@ -7,6 +7,7 @@ import aegis.serialize;
 import aegis.ui;
 import aegis.world;
 import :error;
+import :import_settings_document;
 import :inspector;
 import :material_document;
 import :skeleton_document;
@@ -163,6 +164,19 @@ struct SocketEdit
     }
 };
 
+/// @brief An import setting of a foreign file, or of a texture embedded in it, changed (the texture and the model editor).
+///        It changes the editor's copy (ImportSettingsDocuments), not the world or the loaded asset; Save writes it to the
+///        file's sidecar and reimports the file.
+struct ImportSettingsEdit
+{
+    std::uint64_t asset{ 0 }; ///< The file's main asset ID
+    std::string file;         ///< The file's name, for titles ("painting.png")
+    std::string part;         ///< The embedded texture's sub-asset key; empty for the file's own setting
+    ImportSetting setting{ ImportSetting::Srgb };
+    std::optional<bool> oldValue; ///< None for the default
+    std::optional<bool> newValue;
+};
+
 /// @brief Fields of a component of a scene instance's entity set as overrides (an edit of the entity records one), or
 ///        set back to the values of the instance's scene (Revert). The holder's serialize::SceneInstance keeps the
 ///        overrides, so saving writes them.
@@ -285,7 +299,7 @@ struct ControlThemeEdit
 
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit, SocketEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit, SocketEdit, ImportSettingsEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide
@@ -300,19 +314,20 @@ using ApplyMaterial = std::function<std::expected<void, Error>(const MaterialDoc
 /// @brief Gives a loaded skeleton the sockets of its edited document (the asset library's setSkeletonSockets).
 using ApplySockets = std::function<std::expected<void, Error>(const SkeletonDocument& document)>;
 
-/// @brief The world edits apply to, with the type registry they are recorded through, and the material files, skeletons
-///        and UI documents they edit.
+/// @brief The world edits apply to, with the type registry they are recorded through, and the material files, skeletons,
+///        import settings and UI documents they edit.
 struct EditWorld
 {
     const reflect::TypeRegistry& types;
     world::Registry& registry;
-    PrepareField prepare{};                    ///< Finishes a written or created component (the asset library resolves its references)
-    MaterialDocuments* materials{ nullptr };   ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
-    ApplyMaterial applyMaterial{};             ///< Shows a changed material file in its loaded material; none changes only the file
-    EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents the control edits change; none refuses them
-    SkeletonDocuments* skeletons{ nullptr };   ///< The skeletons a SocketEdit changes; none refuses them
-    ApplySockets applySockets{};               ///< Shows a skeleton's changed sockets in the loaded skeleton; none changes only the document
-    std::uint64_t scene{ 0 };                  ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
+    PrepareField prepare{};                             ///< Finishes a written or created component (the asset library resolves its references)
+    MaterialDocuments* materials{ nullptr };            ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
+    ApplyMaterial applyMaterial{};                      ///< Shows a changed material file in its loaded material; none changes only the file
+    EditedUiDocuments* uiDocuments{ nullptr };          ///< The UI documents the control edits change; none refuses them
+    SkeletonDocuments* skeletons{ nullptr };            ///< The skeletons a SocketEdit changes; none refuses them
+    ApplySockets applySockets{};                        ///< Shows a skeleton's changed sockets in the loaded skeleton; none changes only the document
+    ImportSettingsDocuments* importSettings{ nullptr }; ///< The import settings an ImportSettingsEdit changes; none refuses them
+    std::uint64_t scene{ 0 };                           ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
 };
 
 /// @brief What 'edit' does, for messages: "Health.value", "add Health", "destroy 'Lamp'".

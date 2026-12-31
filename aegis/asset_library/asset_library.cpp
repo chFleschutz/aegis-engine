@@ -312,14 +312,56 @@ public:
         return {};
     }
 
-    auto modelSidecar(AssetId id) const -> std::expected<ModelSidecar, AssetLibraryError>
+    auto fileSidecar(AssetId id) const -> std::expected<FileSidecar, AssetLibraryError>
     {
         const auto* entry = m_store->find(id);
         if (!entry)
             return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
-        if (!isModelFile(*entry))
-            return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", entry->path));
-        return readModelSidecar(*entry);
+        if (!isForeignFile(*entry))
+            return noSidecar(*entry);
+        return readFileSidecar(*entry);
+    }
+
+    auto saveSidecar(AssetId id, const FileSidecar& sidecar) -> std::expected<ReloadResult, AssetLibraryError>
+    {
+        if (!m_project)
+            return makeError(AssetLibraryErrorCode::Unsupported, "only the development store writes sidecars");
+        const auto* found = m_store->find(id);
+        if (!found)
+            return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
+        const auto entry = *found; // A copy: the write moves the database's entries
+        if (!isForeignFile(entry))
+            return noSidecar(entry);
+        if (auto saved = detail::saveFileSidecar(m_project, entry, sidecar); !saved)
+            return makeError(AssetLibraryErrorCode::ReadFailed, saved.error(), std::format("cannot write the sidecar of '{}'", entry.path));
+        // The database has recorded the write, so no rescan reports it
+        return reload(assets::SourceChanges{ .changed = { { .root = entry.root, .path = entry.path } } });
+    }
+
+    auto checkStrictNames(AssetId id) -> std::expected<void, AssetLibraryError>
+    {
+        const auto* found = m_store->find(id);
+        if (!found)
+            return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
+        const auto entry = *found; // A copy: a load may move the database's entries
+        if (!isModelFile(entry))
+            return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", entry.path));
+
+        // The parts of its import, as a load names them
+        ModelPartSource source{ .part = entry, .owner = entry, .sidecar = readFileSidecar(entry).sidecar };
+        source.sidecar.settings.strictNames = true;
+        if (const auto parts = importParts(source); !parts)
+            return std::unexpected{ parts.error() };
+
+        // The entities of its scene, as loadModelScene names them; their IDs only have to differ
+        const auto model = m_cache.load<assets::Model>(id);
+        if (model.state() != AssetState::Ready)
+            return makeError(AssetLibraryErrorCode::ReadFailed, std::format("its model failed to load: {}", model.slot()->message));
+        std::uint64_t entities = 0;
+        const auto scene = serialize::modelScene(*model, id.value, m_types, [&entities](const std::string&) { return ++entities; }, true);
+        if (!scene)
+            return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot build the scene of '{}'", entry.path));
+        return {};
     }
 
 private:
@@ -623,7 +665,7 @@ private:
         const auto* owner = ownerId ? m_store->find(*ownerId) : nullptr;
         if (!owner || !isModelFile(*owner))
             return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", part.path));
-        return ModelPartSource{ .part = part, .owner = *owner, .sidecar = readModelSidecar(*owner).sidecar };
+        return ModelPartSource{ .part = part, .owner = *owner, .sidecar = readFileSidecar(*owner).sidecar };
     }
 
     // The import of the model file of 'source' and the keys the library gives its parts.
@@ -768,6 +810,17 @@ private:
         return entry.key.empty() && assets::importerFor(entry.path) == "model";
     }
 
+    // The main asset of a foreign file, which has a sidecar: not of a native file, and no part.
+    static auto isForeignFile(const assets::AssetEntry& entry) -> bool
+    {
+        return entry.key.empty() && !assets::importerFor(entry.path).empty();
+    }
+
+    static auto noSidecar(const assets::AssetEntry& entry) -> std::unexpected<AssetLibraryError>
+    {
+        return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}'{}{} has no sidecar of its own", entry.path, entry.key.empty() ? "" : " / ", entry.key));
+    }
+
     // A .material file, whose main asset is a Material (not a material part of a model file).
     static auto isMaterialFile(const assets::AssetEntry& entry) -> bool
     {
@@ -784,15 +837,15 @@ private:
             return makeError(AssetLibraryErrorCode::ReadFailed, std::format("its model failed to load: {}", model.slot()->message));
 
         const auto entry = *m_store->find(id);
-        auto modelSidecar = readModelSidecar(entry);
-        auto& sidecar = modelSidecar.sidecar;
+        auto fileSidecar = readFileSidecar(entry);
+        auto& sidecar = fileSidecar.sidecar;
         const auto known = sidecar.subAssets.size();
         auto scene = serialize::modelScene(*model, id.value, m_types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
         if (!scene)
             return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot build the scene of '{}'", entry.path));
         if (const auto added = sidecar.subAssets.size() - known; added > 0)
         {
-            if (const auto saved = detail::saveModelSidecar(m_project, entry, modelSidecar); !saved)
+            if (const auto saved = detail::saveFileSidecar(m_project, entry, fileSidecar); !saved)
                 warnNotRecorded(entry, added, saved.error());
         }
         return sharedScene(std::move(*scene));
@@ -869,9 +922,9 @@ private:
         return m_fallbackMaterial;
     }
 
-    auto readModelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar
+    auto readFileSidecar(const assets::AssetEntry& entry) const -> FileSidecar
     {
-        return detail::readModelSidecar(*m_store, m_project, entry);
+        return detail::readFileSidecar(*m_store, m_project, entry);
     }
 
     // A load goes on without the 'added' new IDs (of parts or entities) its model's sidecar could not record.
@@ -885,7 +938,7 @@ private:
     // recorded in it), fills their slots, and points the model's primitives at those slots and its skeletons at their IDs. 'keys' already has
     // the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys); 'shape' is the import's
     // (detail::modelShape), which the parts' keys depend on.
-    auto registerParts(const assets::AssetEntry& entry, AssetLoaderContext::ModelSidecar modelSidecar, assets::SubAssetKeys& keys,
+    auto registerParts(const assets::AssetEntry& entry, AssetLoaderContext::FileSidecar fileSidecar, assets::SubAssetKeys& keys,
         std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>
     {
         std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
@@ -895,7 +948,7 @@ private:
         if (!partKeys)
             return std::unexpected{ std::move(partKeys.error()) };
 
-        const auto recorded = detail::recordModelParts(m_project, entry, std::move(modelSidecar), *partKeys);
+        const auto recorded = detail::recordModelParts(m_project, entry, std::move(fileSidecar), *partKeys);
         if (!recorded)
             return std::unexpected{ recorded.error() };
         if (!recorded->saved)
@@ -1086,12 +1139,12 @@ auto AssetLoaderContext::isModelFile(const assets::AssetEntry& entry) -> bool
     return AssetLibrary::Impl::isModelFile(entry);
 }
 
-auto AssetLoaderContext::modelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar
+auto AssetLoaderContext::fileSidecar(const assets::AssetEntry& entry) const -> FileSidecar
 {
-    return m_impl->readModelSidecar(entry);
+    return m_impl->readFileSidecar(entry);
 }
 
-auto AssetLoaderContext::registerModelParts(const assets::AssetEntry& entry, ModelSidecar sidecar, assets::SubAssetKeys& keys,
+auto AssetLoaderContext::registerModelParts(const assets::AssetEntry& entry, FileSidecar sidecar, assets::SubAssetKeys& keys,
     std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>
 {
     return m_impl->registerParts(entry, std::move(sidecar), keys, imageKeys, shape, model);
@@ -1286,9 +1339,19 @@ auto AssetLibrary::setSkeletonSockets(assets::AssetId skeleton, std::vector<asse
     return m_impl->setSkeletonSockets(skeleton, std::move(sockets));
 }
 
-auto AssetLibrary::modelSidecar(assets::AssetId model) const -> std::expected<ModelSidecar, AssetLibraryError>
+auto AssetLibrary::fileSidecar(assets::AssetId file) const -> std::expected<FileSidecar, AssetLibraryError>
 {
-    return m_impl->modelSidecar(model);
+    return m_impl->fileSidecar(file);
+}
+
+auto AssetLibrary::saveSidecar(assets::AssetId file, const FileSidecar& sidecar) -> std::expected<ReloadResult, AssetLibraryError>
+{
+    return m_impl->saveSidecar(file, sidecar);
+}
+
+auto AssetLibrary::checkStrictNames(assets::AssetId model) -> std::expected<void, AssetLibraryError>
+{
+    return m_impl->checkStrictNames(model);
 }
 
 auto AssetLibrary::copyMaterial(const AssetRef<assets::Material>& material) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>

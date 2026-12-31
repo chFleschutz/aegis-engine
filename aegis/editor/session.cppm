@@ -90,8 +90,8 @@ public:
     ///        then saved.
     [[nodiscard]] auto recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>;
 
-    /// @brief Writes the edited material files and skeletons' sidecars, then the edit world to the open scene file, or
-    ///        opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
+    /// @brief Writes the edited material files, sidecars (skeletons' sockets, import settings) and UI documents, then the
+    ///        edit world to the open scene file, or opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
     ///        action.
     void save(FrameContext& frame);
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
@@ -99,8 +99,8 @@ public:
     /// @brief The file-changed prompt's Overwrite: writes the edit world over the scene's file as it is on disk now
     ///        (SceneDocument::overwrite).
     void overwrite(FrameContext& frame);
-    /// @brief Don't Save: reverts the material files, the skeletons' sockets and the UI documents to their files as
-    ///        saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
+    /// @brief Don't Save: reverts the material files, the skeletons' sockets, the import settings and the UI documents to their
+    ///        files as saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
     void discardChanges(FrameContext& frame);
     /// @brief Opens the UI document file 'asset' for its asset editor: reads and parses it against the game's types and
     ///        instantiates it (EditedUiDocuments::open; one opened before keeps its edits).
@@ -152,7 +152,7 @@ private:
     /// @brief The skeleton editor's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
     ///        without unsaved edits takes the sockets of the new skeleton; one with them keeps them, puts them on the new
     ///        skeleton and warns. A skeleton the reload removed (it failed to load) leaves its document read-only, its
-    ///        unsaved edits dropped with a warning. Each reads its read-only reason again (skeletonReadOnlyReason).
+    ///        unsaved edits dropped with a warning. Each reads its read-only reason again (sidecarReadOnlyReason).
     void reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons);
     /// @brief Writes the sockets of the skeletons with unsaved changes (SkeletonDocuments::unsaved) to their models'
     ///        sidecars, each read again first and written once through assets::ProjectStore::writeSidecar, which records
@@ -161,6 +161,15 @@ private:
     [[nodiscard]] auto saveSkeletons(FrameContext& frame) -> bool;
     /// @brief Reverts the skeletons with unsaved changes and their loaded skeletons to the sockets as saved (Don't Save).
     void revertSkeletons(FrameContext& frame);
+    /// @brief The import settings documents of the files a rescan found changed or added, whether anything of the file is
+    ///        loaded or not: each reads its sidecar and its read-only reason again; one with unsaved edits keeps them and
+    ///        warns if the settings changed. One whose file is gone turns read-only, its unsaved edits dropped with a warning.
+    void reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes);
+    /// @brief Writes the files with unsaved import settings (ImportSettingsDocuments::unsaved) to their sidecars, each read
+    ///        again first, and reimports them (AssetLibrary::saveSidecar): what is loaded of a file shows its settings once
+    ///        the reload has published. False if one failed (logged), as for a sidecar not in the written form, or
+    ///        Strict Names turned on for a model that would not load with it (AssetLibrary::checkStrictNames).
+    [[nodiscard]] auto saveImportSettings(FrameContext& frame) -> bool;
     /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
     ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document
     ///        rebuilds its tree, in the edit and the play world (UiCanvasSystem).

@@ -370,9 +370,15 @@ TEST_SUITE("editor::assetEditorKind")
         CHECK_FALSE(assetEditorKind("UiDocument", "Part/#0", "ui/hud.ui").has_value());
     }
 
+    TEST_CASE("a texture file and a model's embedded texture open in the texture editor")
+    {
+        CHECK(assetEditorKind("Texture", "", "materials/textures/painting.png") == AssetEditorKind::Texture);
+        CHECK(assetEditorKind("Texture", "Texture/Helmet_albedo", "models/helmet.gltf") == AssetEditorKind::Texture);
+    }
+
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "material", "" })
+        for (const char* type : { "material", "" })
         {
             CHECK_FALSE(assetEditorKind(type, "", "models/helmet.gltf").has_value());
             CHECK_FALSE(assetEditorKind(type, "Part/#0", "models/helmet.gltf").has_value());

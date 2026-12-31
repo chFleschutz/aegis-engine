@@ -60,6 +60,7 @@ auto EditorContext::edits() -> EditWorld
         .uiDocuments = &m_uiDocuments,
         .skeletons = &m_skeletons,
         .applySockets = m_applySockets,
+        .importSettings = &m_importSettings,
         .scene = m_scene.value_or(0),
     };
 }

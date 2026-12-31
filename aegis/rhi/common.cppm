@@ -237,6 +237,30 @@ enum class ImageViewType
     CubeArray,
 };
 
+/// @brief What a component of a view reads: the image's component of the same place (Identity), a constant, or the
+///        image's component named.
+enum class ComponentSwizzle
+{
+    Identity,
+    Zero,
+    One,
+    Red,
+    Green,
+    Blue,
+    Alpha,
+};
+
+/// @brief What each component read through an image view is; the default is the image as it is.
+struct Swizzle
+{
+    ComponentSwizzle r{ ComponentSwizzle::Identity };
+    ComponentSwizzle g{ ComponentSwizzle::Identity };
+    ComponentSwizzle b{ ComponentSwizzle::Identity };
+    ComponentSwizzle a{ ComponentSwizzle::Identity };
+
+    [[nodiscard]] friend constexpr auto operator==(const Swizzle&, const Swizzle&) noexcept -> bool = default;
+};
+
 // clang-format off
 enum class ImageUsage : std::uint32_t
 {
