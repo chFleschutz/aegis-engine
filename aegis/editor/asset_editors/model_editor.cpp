@@ -6,6 +6,7 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.animation;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.math;
@@ -188,9 +189,22 @@ private:
             m_entities = *placed;
         else
             m_placeError = std::move(placed.error());
-        // Their global transforms, which the bounds need, are there after it, in the next frame
+        // Their poses and global transforms, which the bounds need, are there after it, in the next frame at the earliest
         frame.update(previewWorld(), world::UpdateMode::Edit);
         m_boundsPending = true;
+    }
+
+    // Whether every Pose of the entities is built, or its skeleton failed: before that, what is attached to a joint is not
+    // where it belongs.
+    [[nodiscard]] auto posesSettled() -> bool
+    {
+        const auto& registry = previewRegistry();
+        return !m_entities || std::ranges::none_of(registry.subtree(m_entities), [&](world::Entity entity) {
+            if (!registry.has<animation::Pose>(entity))
+                return false;
+            const auto& pose = registry.get<animation::Pose>(entity);
+            return pose.skeleton.slot() && pose.skeleton.state() != assets::AssetState::Failed && (!pose.builtFor || pose.builtFor != pose.skeleton.shared());
+        });
     }
 
     // The bounds of everything the entities draw; none without a mesh.
@@ -211,7 +225,9 @@ private:
     // The preview, or why there is none. 'changed' says that its entities were made in this frame.
     void drawPreview(FrameContext& frame, float side, bool changed)
     {
-        if (m_boundsPending && !changed)
+        if (m_boundsPending && !changed && !posesSettled())
+            frame.update(previewWorld(), world::UpdateMode::Edit); // Builds the poses once their skeletons have loaded
+        else if (m_boundsPending && !changed)
         {
             m_boundsPending = false;
             const auto bounds = entityBounds();
