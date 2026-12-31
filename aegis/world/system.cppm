@@ -37,7 +37,8 @@ public:
     virtual void onUpdate(Registry& registry, float deltaSeconds) {}
     /// @brief Runs once per fixed step in Phase::FixedUpdate, whatever phase() says: zero or more times per update,
     ///        always with the world's step length (World::fixedStep), for physics and deterministic gameplay
-    /// @note Only in UpdateMode::Play. Registry::time().alpha says how far the frame lies past the last step.
+    /// @note Only in UpdateMode::Play. Registry::time().alpha says how far the frame lies past the last step. Read
+    ///       events here with Events::readStep, which gives each one to exactly one step.
     virtual void onFixedUpdate(Registry& registry, float stepSeconds) {}
     /// @brief A save game is about to capture the world (World::snapshotSystems): a system writes the live state it
     ///        keeps outside components (a dynamic body's velocity in the physics engine) into their state fields

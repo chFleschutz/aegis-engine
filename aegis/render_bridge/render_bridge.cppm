@@ -30,7 +30,7 @@ struct SkinnedRenderInstance
 ///        are followed through the registry's signals; what an instance draws is read by sync(). Each renderer's
 ///        entity holds the id of its instance in a RenderInstance.
 ///
-///        Static entities follow the static/dynamic rule (aegis::DynamicTag): sync() reads only the ones that changed
+///        Static entities are those without an aegis::DynamicTag: sync() reads only the ones that changed
 ///        since the last sync, which are the new renderers, entities that became static, and those tagged with
 ///        aegis::RenderDirtyTag (a recomputed global transform or a changed renderer). It reads all of them again when
 ///        the registry's static version moved (connect, a cleared registry, a world that began). New static entities
@@ -45,7 +45,6 @@ struct SkinnedRenderInstance
 ///
 ///        A renderer under an aegis::ViewModel is drawn where viewModelTransform puts it. In a world that began in Play it
 ///        is a dynamic instance whatever its DynamicTag, as its matrix depends on the main camera's: every sync() reads it.
-///        Its GlobalTransform follows a moving parent only with the tag, as any entity's.
 ///
 ///        Every sync() also hands the store the materials of the world's aegis::Decals (InstanceStore::holdMaterials),
 ///        which are no instances: extractFrameScene copies the decals themselves.

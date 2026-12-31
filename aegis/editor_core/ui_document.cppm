@@ -157,11 +157,11 @@ private:
 ///        IDs of no control of the tree are skipped.
 [[nodiscard]] auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
 
-/// @brief The control types the UI Document panel's Add menus offer: the registered controls (reflect::TypeCategory::Control)
+/// @brief The control types the UI document editor's Add menus offer: the registered controls (reflect::TypeCategory::Control)
 ///        that have a ui::ControlFactory, sorted by name (the built-in controls register no category).
 [[nodiscard]] auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const reflect::TypeInfo*>;
 
-/// @brief Where controls dragged onto a row of the UI Document panel go, by the part of the row they are dropped on.
+/// @brief Where controls dragged onto a row of the UI document editor go, by the part of the row they are dropped on.
 enum class ControlDrop
 {
     Before, ///< Before the row's control, among its siblings (the row's upper edge)

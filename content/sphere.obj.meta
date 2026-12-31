@@ -1,0 +1,16 @@
+{
+  "id": "5912fe622dcba6dc",
+  "importer": "model",
+  "importerVersion": 1,
+  "settings": {
+    "upAxis": "Y",
+    "handedness": "Right",
+    "scale": 1,
+    "strictNames": false
+  },
+  "subAssets": {
+    "Entity/#root": "2713d3b3b2130974",
+    "Material/#default": "bbb00b02d53188ff",
+    "StaticMesh/sphere/0": "64a6c860750692c0"
+  }
+}

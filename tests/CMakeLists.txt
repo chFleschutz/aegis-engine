@@ -1,8 +1,6 @@
 # Module scanning is enabled here because tests live outside the aegis/ scope that sets it.
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
-include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
-
 # doctest entry point, compiled once and reused by every test executable.
 add_library(aegis-test-main STATIC test_main.cpp)
 target_link_libraries(aegis-test-main PUBLIC doctest::doctest)
@@ -13,16 +11,17 @@ add_library(aegis-test-default-font OBJECT default_font.cpp)
 target_link_libraries(aegis-test-default-font PUBLIC aegis-assets-data aegis-paths aegis-ui)
 
 # aegis_add_test(<module> SOURCES <a.cpp> ... LIBS <lib> ...)
-# Builds one executable per module linking only that module's library, then registers its
-# cases with CTest so `ctest` aggregates across every executable. Each case is labelled with its
-# module, so `ctest -L <module>` runs one module (CTest names cases by TEST_CASE, not TEST_SUITE).
-# A case that runs past AEGIS_UNIT_TEST_TIMEOUT seconds fails: every commit runs the suite, so it stays fast.
-set(AEGIS_UNIT_TEST_TIMEOUT 30)
+# Builds one executable per module, linking only that module's library, and registers it with CTest as one test
+# of the same name, labelled with its module (`ctest -L <module>`). One test per executable, not per case: a
+# process for each of the thousands of cases took most of the suite's time. `aegis-tests-<module> -tc="*<words>*"`
+# runs single cases (tests/README.md). An executable that runs past AEGIS_UNIT_TEST_TIMEOUT seconds fails.
+set(AEGIS_UNIT_TEST_TIMEOUT 120)
 function(aegis_add_test module)
     cmake_parse_arguments(T "" "" "SOURCES;LIBS" ${ARGN})
     add_executable(aegis-tests-${module} ${T_SOURCES})
     target_link_libraries(aegis-tests-${module} PRIVATE aegis-test-main ${T_LIBS})
-    doctest_discover_tests(
+    add_test(NAME aegis-tests-${module} COMMAND aegis-tests-${module})
+    set_tests_properties(
         aegis-tests-${module}
         PROPERTIES LABELS ${module} TIMEOUT ${AEGIS_UNIT_TEST_TIMEOUT}
     )
@@ -621,6 +620,15 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-debug-lines-gpu-driven
         ARGS --headless --debug-lines --gpu-driven
+        LABELS mesh-shaders
+    )
+
+    # Two worlds in one frame (#1178): the test scene in the main view and the animation scene in a view with a world of its
+    # own, each as it renders alone, whatever changes in the other; on both geometry paths.
+    aegis_add_device_test(aegis-test-view-worlds ARGS --headless --view-worlds)
+    aegis_add_device_test(
+        aegis-test-gpu-driven-view-worlds
+        ARGS --headless --view-worlds --gpu-driven
         LABELS mesh-shaders
     )
 

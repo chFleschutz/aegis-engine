@@ -54,7 +54,7 @@ TEST_SUITE("editor::EditorContext")
         context.setWorld(world);
         const auto entity = world.registry().create();
         context.select(entity);
-        world.registry().destroy(entity);
+        world.registry().destroyKeepingChildren(entity);
 
         CHECK_FALSE(context.selectedEntity());
         CHECK_FALSE(context.isSelected(entity));
@@ -70,7 +70,7 @@ TEST_SUITE("editor::EditorContext")
         const auto id = registry.get<StableId>(original);
         context.select(original);
 
-        registry.destroy(original);
+        registry.destroyKeepingChildren(original);
         const auto restored = registry.createWithId(id.value, "Restored"); // What undo will do
         CHECK(context.selectedEntity() == restored);
     }
@@ -312,7 +312,7 @@ TEST_SUITE("editor::EditorContext inspected")
         context.controlSelection().select(hud, ControlId{ 3 });
 
         // The selected entity is destroyed (a script in play mode): the controls stay inspected
-        world.registry().destroy(lamp);
+        world.registry().destroyKeepingChildren(lamp);
         context.selection().prune(world.registry());
         CHECK(context.selection().empty());
         CHECK(context.inspected() == Inspected::Controls);
@@ -323,13 +323,28 @@ TEST_SUITE("editor::EditorContext inspected")
         CHECK(context.inspected() == Inspected::Entities);
     }
 
-    TEST_CASE("hands out a UI document request once, the last one of the frame")
+    TEST_CASE("finds the tree a document's window draws while the window is open")
     {
         EditorContext context;
-        CHECK_FALSE(context.takeUiDocumentRequest());
-        context.requestOpenUiDocument(7);
-        context.requestOpenUiDocument(hud);
-        CHECK(context.takeUiDocumentRequest() == hud);
-        CHECK_FALSE(context.takeUiDocumentRequest());
+        const aegis::ui::ControlTree tree;
+        bool drawn = true;
+        context.setWindowCanvas(hud, [&]() -> const aegis::ui::ControlTree* { return drawn ? &tree : nullptr; });
+        CHECK(context.windowCanvas(hud) == &tree);
+        CHECK(context.windowCanvas(hud + 1) == nullptr);
+        drawn = false; // The window is hidden
+        CHECK(context.windowCanvas(hud) == nullptr);
+        drawn = true;
+        context.setWindowCanvas(hud, {});
+        CHECK(context.windowCanvas(hud) == nullptr);
+    }
+
+    TEST_CASE("hands out a UI mode request once, the last one of the frame")
+    {
+        EditorContext context;
+        CHECK_FALSE(context.takeUiModeRequest());
+        context.requestUiMode(7);
+        context.requestUiMode(hud);
+        CHECK(context.takeUiModeRequest() == hud);
+        CHECK_FALSE(context.takeUiModeRequest());
     }
 }

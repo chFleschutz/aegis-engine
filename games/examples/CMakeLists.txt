@@ -41,6 +41,10 @@ aegis_add_game(
     EDITOR_ASSETS
         scenes/smoke.scene
         materials/brushed_metal.material
+        materials/red_metal.material
+        models/damaged_helmet/DamagedHelmet.gltf
+        fox_mesh=1d1f535706f76af1 # models/fox/Fox.gltf, StaticMesh/fox1/0
+        ui/hud.ui
         materials/textures/painting.png
         embedded_texture=a3b82adc02f1f5ec # models/embedded_texture/EmbeddedTexture.glb, Texture/Corners
 )

@@ -217,7 +217,7 @@ public:
     ~Rollback()
     {
         for (auto it = m_created.rbegin(); it != m_created.rend(); ++it)
-            m_registry.destroy(*it);
+            m_registry.destroyKeepingChildren(*it);
     }
 
     void add(world::Entity entity) { m_created.push_back(entity); }

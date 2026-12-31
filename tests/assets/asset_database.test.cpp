@@ -314,7 +314,7 @@ TEST_SUITE("assets::AssetDatabase")
     {
         const auto database = AssetDatabase::scan({ .roots = { { std::filesystem::path{ AEGIS_TEST_CONTENT_DIR }, true } } });
         REQUIRE(database);
-        CHECK(database->size() == 11); // The nine files and the cube's mesh and default material
+        CHECK(database->size() == 18); // The twelve files and the mesh and default material of the cube, the sphere and the plane
 
         const auto path = [&](AssetId id) -> std::string {
             const auto* entry = database->find(id);
@@ -325,10 +325,13 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(path(engine::normal) == "normal.png");
         CHECK(path(engine::checker) == "checker.png");
         CHECK(path(engine::cube) == "cube.obj");
+        CHECK(path(engine::sphere) == "sphere.obj");
+        CHECK(path(engine::plane) == "plane.obj");
         CHECK(path(engine::pbrTemplate) == "pbr.template");
         CHECK(path(engine::unlitTemplate) == "unlit.template");
         CHECK(path(engine::defaultFont) == "fonts/Inter-Regular.ttf");
         CHECK(path(engine::neutralLut) == "neutral_lut.png");
+        CHECK(path(engine::previewSky) == "editor/preview_sky.hdr");
         CHECK(database->find(engine::defaultFont)->type == "Font");
     }
 
@@ -432,6 +435,7 @@ TEST_SUITE("assets::AssetDatabase")
 
         CHECK(database->find(engine::white)->type == "Texture");
         CHECK(database->find(engine::cube)->type == "Scene");
+        CHECK(database->find(engine::previewSky)->type == "Environment");
         CHECK(database->find(engine::pbrTemplate)->type == "MaterialTemplate");
         CHECK(database->find(*database->find(0, "cube.obj", "StaticMesh/cube/0"))->type == "StaticMesh");
         CHECK(database->find(*database->find(0, "cube.obj", SubAssetKeys::defaultMaterial))->type == "Material");

@@ -31,18 +31,10 @@ constexpr float paletteTop = 48.0f;
 constexpr float paletteMargin = 16.0f;
 constexpr std::size_t visibleRows = 12;
 
-// A part's name: its key without the type prefix ("Helmet/0" for "StaticMesh/Helmet/0").
-auto partName(std::string_view key, std::string_view type) -> std::string_view
-{
-    if (key.starts_with(type) && key.size() > type.size() && key[type.size()] == '/')
-        key.remove_prefix(type.size() + 1);
-    return key;
-}
-
 // What an asset's entry matches and shows: its file's path, and a part's name after it.
 auto assetText(const assets::AssetEntry& entry) -> std::string
 {
-    return entry.key.empty() ? entry.path : std::format("{} › {}", entry.path, partName(entry.key, entry.type));
+    return entry.key.empty() ? entry.path : std::format("{} › {}", entry.path, assetPartName(entry.key, entry.type));
 }
 
 // 'text' cut to 'width' with an ellipsis, measured in the current font.

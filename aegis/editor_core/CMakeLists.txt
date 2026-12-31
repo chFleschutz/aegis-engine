@@ -28,6 +28,7 @@ target_sources(
                 chord.cppm
                 color.cppm
                 console.cppm
+                canvas_size.cppm
                 commands.cppm
                 component_text.cppm
                 context.cppm
@@ -46,6 +47,7 @@ target_sources(
                 picking.cppm
                 play.cppm
                 preferences.cppm
+                preview_view_pool.cppm
                 property_model.cppm
                 recent_picks.cppm
                 recent_scenes.cppm
@@ -66,6 +68,7 @@ target_sources(
         autosave.cpp
         chord.cpp
         color.cpp
+        canvas_size.cpp
         commands.cpp
         component_text.cpp
         console.cpp
@@ -85,6 +88,7 @@ target_sources(
         picking.cpp
         play.cpp
         preferences.cpp
+        preview_view_pool.cpp
         property_model.cpp
         recent_picks.cpp
         recent_scenes.cpp

@@ -188,11 +188,11 @@ EditorShell::EditorShell() :
             m_workspace.stop(); },
         .sceneClosing = [this] { m_viewport.leaveUiMode(m_session.context()); }, // Its canvas is in the scene being replaced
         .sceneOpened = [this] { m_viewport.resetCamera(); },
+        .previewSceneWorlds = [this] { return m_previewViews.worlds(); },
     } }
 {
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
-    m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeRendererPanel(m_preview));
@@ -202,9 +202,23 @@ EditorShell::EditorShell() :
     m_workspace.add(makePreferencesPanel()); // The dialogs: Edit > Preferences... and the Help menu open them
     m_workspace.add(makeShortcutsPanel(m_actions));
     m_workspace.add(makeAboutPanel());
-    m_workspace.addAssetEditor(AssetEditorKind::Material, makeMaterialEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Material, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMaterialEditor(entry, editor, frame, m_previewViews);
+    });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
     m_workspace.addAssetEditor(AssetEditorKind::Texture, makeTextureEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Model, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeModelEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::Mesh, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMeshEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::UiDocument,
+        [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error> {
+            if (auto opened = m_session.openUiDocument(entry.id.value, frame); !opened)
+                return std::unexpected{ std::move(opened.error()) };
+            return makeUiDocumentEditor(entry.id.value, editor, frame, m_actions, m_previewViews);
+        });
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
@@ -319,10 +333,16 @@ void EditorShell::onShutdown()
                 : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
                                                                 : "the panel never showed it");
     }
-    if (m_graphBuilds == 1u)
-        log::info("Editor graph check passed: the frame graph was built once, before the first frame");
-    else if (m_graphBuilds)
-        log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
+    if (m_graphBuilds)
+    {
+        // The view of an asset editor's preview joins the graph once
+        const bool preview = m_previewViews.gaveView();
+        const std::string_view expected = preview ? "once before the first frame and once for a preview's view" : "once before the first frame";
+        if (*m_graphBuilds == (preview ? 2u : 1u))
+            log::info("Editor graph check passed: the frame graph was built {}", expected);
+        else
+            log::error("Editor graph check failed: the frame graph was built {} times, not {}", *m_graphBuilds, expected);
+    }
     m_session.savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -368,6 +388,7 @@ void EditorShell::reply(ShellReply& reply) const
 
     if (auto view = m_viewport.renderView())
         reply.renderViews.push_back(std::move(*view));
+    reply.renderViews.append_range(m_previewViews.renderViews()); // After the viewport's, which everything else takes as the first
     // Every reply: one left at 0 after a step would rebuild the graph again
     reply.graphRevision = m_preview.revision();
 }
@@ -412,6 +433,7 @@ void EditorShell::onFrame(FrameContext& frame)
         m_session.savePreferencesIfChanged();
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
     m_viewport.drawShapes(m_session.context(), m_debugLines);
+    m_previewViews.endFrame(frame.engine, m_workspace.fullViewport()); // Every window is drawn, and Play and F11 have run
     reply(frame.reply);
 }
 
@@ -445,18 +467,21 @@ void EditorShell::drawUi(FrameContext& frame)
     if (m_session.context().renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
     if (m_session.context().controlRenameRequested())
-        m_workspace.reveal(panels::uiDocument); // The control's row is there
+        showControlRename(frame);
     if (const auto asset = m_session.context().takeAssetRequest())
     {
+        const log::SubjectScope subject{ log::Subject::asset(*asset) };
         if (auto opened = m_workspace.openAsset(*asset, frame); !opened)
             log::warn("Cannot open the asset: {}", describe(opened.error()));
     }
-    if (const auto document = m_session.context().takeUiDocumentRequest(); document && m_session.openUiDocument(*document, frame))
+    if (const auto document = m_session.context().takeUiModeRequest())
     {
+        const log::SubjectScope subject{ log::Subject::asset(*document) };
         // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
-        m_viewport.enterUiMode(m_session.context(), *document);
-        m_workspace.reveal(panels::uiDocument);
-        ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
+        if (auto opened = m_workspace.openAsset(*document, frame); !opened)
+            log::warn("Cannot open the asset: {}", describe(opened.error()));
+        else if (m_session.context().uiDocuments().find(*document))
+            m_viewport.enterUiMode(m_session.context(), *document);
     }
     if (m_session.context().revealRequested())
     {
@@ -467,6 +492,7 @@ void EditorShell::drawUi(FrameContext& frame)
     const bool full = m_workspace.fullViewport();
     if (!full)
         drawMenuBar(frame);
+    m_previewViews.setCovered(m_workspace.fullViewport()); // The menu bar's button may have entered it
     m_workspace.drawLayout(frame);
     std::function<void()> bar;
     if (m_session.document().recovery())
@@ -494,6 +520,18 @@ void EditorShell::drawUi(FrameContext& frame)
     m_session.runSceneActions(frame);
     ImGui::End();
     ImGui::PopStyleColor(tint);
+}
+
+void EditorShell::showControlRename(FrameContext& frame)
+{
+    auto& context = m_session.context();
+    const auto document = context.controlSelection().document();
+    const log::SubjectScope subject{ log::Subject::asset(document) };
+    if (auto opened = m_workspace.openAsset(document, frame); !opened)
+    {
+        (void)context.takeControlRenameRequest(); // No window will take it, and it would be tried again every frame
+        log::warn("Cannot rename the control: {}", describe(opened.error()));
+    }
 }
 
 void EditorShell::updateTitle()
@@ -671,7 +709,7 @@ auto EditorShell::requestEditUi(FrameContext& frame) -> bool
         return false;
     }
     m_editUiAsset = id->value;
-    m_session.context().requestOpenUiDocument(id->value);
+    m_session.context().requestUiMode(id->value);
     return true;
 }
 
@@ -706,7 +744,7 @@ void EditorShell::openEditAsset(FrameContext& frame)
     else
     {
         m_editAssetId = id->value;
-        frame.engine.waitForAssets(); // A short run may end before one that has to be imported first
+        frame.engine.waitForAssets(); // Nothing else waits for assets requested after the start
     }
 }
 
@@ -725,8 +763,7 @@ auto EditorShell::uiModeCanvasLaidOut() const -> bool
     const auto entity = m_viewport.uiModeCanvas(m_session.context());
     if (!entity)
         return false;
-    const auto* tree = m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree();
-    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+    return laidOut(m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree());
 }
 
 void EditorShell::drawRecoveryBar()
@@ -899,7 +936,7 @@ auto EditorShell::keyHints() const -> std::vector<KeyHint>
     }
     if (m_workspace.hovers(panels::scene))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
-    if (m_workspace.hovers(panels::uiDocument))
+    if (const auto asset = m_workspace.hoveredAsset(); asset && m_session.context().uiDocuments().find(*asset))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
     return {};
 }
@@ -950,7 +987,7 @@ void EditorShell::buildActions()
     // Duplicate would reach entities out of view
     const auto hasSelection = [this] { return m_session.context().inspected() == Inspected::Entities && static_cast<bool>(m_session.context().selectedEntity()); };
     // Delete, Duplicate and Rename act on the selected controls while the inspector shows them: one action per chord, so
-    // neither the Hierarchy nor the UI Document panel takes the other's shortcuts
+    // neither the Hierarchy nor a UI document editor takes the other's shortcuts
     const auto controlsInspected = [this] { return m_session.context().inspected() == Inspected::Controls; };
     const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_session.context()).empty(); };
 

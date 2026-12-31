@@ -280,7 +280,7 @@ auto Workspace::openAsset(std::uint64_t asset, FrameContext& frame) -> std::expe
         const auto* entry = projectDatabase(frame.assets).find(assets::AssetId{ asset });
         if (!entry)
             return makeError(ErrorCode::AssetFailed, std::format("The project has no asset {}", assets::AssetId{ asset }));
-        const auto kind = assetEditorKind(entry->type, entry->key);
+        const auto kind = assetEditorKind(entry->type, entry->key, entry->path);
         const auto factory = kind ? m_assetFactories.find(*kind) : m_assetFactories.end();
         if (factory == m_assetFactories.end())
             return makeError(ErrorCode::AssetFailed, std::format("No editor opens '{}' ({})", entry->path, entry->type));
@@ -392,6 +392,18 @@ auto Workspace::hovers(std::string_view name) const -> bool
     const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
     const ImGuiWindow* root = hovered ? hovered->RootWindow : nullptr;
     return panel && root && (root->ID == ImHashStr(windowName(panel->title()).c_str()) || root->Name == flyoutWindow(panel->title()));
+}
+
+auto Workspace::hoveredAsset() const -> std::optional<std::uint64_t>
+{
+    const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
+    const ImGuiWindow* root = hovered ? hovered->RootWindow : nullptr;
+    for (const auto& editor : m_assetEditors)
+    {
+        if (root && root->ID == ImHashStr(windowName(assetWindowTitle(editor->asset())).c_str()))
+            return editor->asset();
+    }
+    return std::nullopt;
 }
 
 void Workspace::toggleFullViewport()
@@ -775,7 +787,8 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         }
         if (m_focusAsset == asset)
         {
-            ImGui::SetNextWindowFocus(); // Also selects its tab
+            ImGui::SetNextWindowFocus();          // Also selects its tab
+            ImGui::SetNextWindowCollapsed(false); // A floating one: collapsed, it draws nothing
             focused = std::exchange(m_focusAsset, std::nullopt);
         }
         ImGui::SetNextWindowSize(ImVec2{ floatWidth * theme::scale(), floatHeight * theme::scale() }, ImGuiCond_FirstUseEver);
@@ -799,6 +812,7 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         ImGui::SetWindowFocus(windowName(assetWindowTitle(*focused)).c_str());
     for (const auto asset : closed)
     {
+        (*std::ranges::find(m_assetEditors, asset, [](const auto& editor) { return editor->asset(); }))->close(frame);
         std::erase_if(m_assetEditors, [asset](const auto& editor) { return editor->asset() == asset; });
         std::erase(m_assetFocus, asset);
     }

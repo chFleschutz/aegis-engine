@@ -246,12 +246,13 @@ auto applyInputRequests(platform::InputMap& map, const platform::InputMap& proje
 [[nodiscard]] auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>;
 
 /// @brief The order the engine lays each canvas's tree out on the main views of 'views': the indices of views() of kind
-///        Main in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
+///        Main that draw the shown world (without one of their own) in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
 ///        keeps are those of the view laid out last, which input reads (routeCanvasInput): the game view's. An empty
 ///        'gameView', or one the plan lacks, keeps the plan's order.
 [[nodiscard]] auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view gameView) -> std::vector<std::uint32_t>;
 
-/// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
+/// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size. One that
+///        names a world is a view with a world of its own: it draws that world beside the shown one, a preview's say.
 struct RenderView
 {
     using Camera = render_passes::FrameScene::Camera;
@@ -259,11 +260,21 @@ struct RenderView
     /// @brief Names the view's resources in the frame graph (its scope, render_graph::scopedName): its image is
     ///        "<name>/Final". Unique among the shell's views, without a '/'; empty is render_passes::names::mainView.
     std::string name;
-    /// @brief Replaces the world's main camera this frame; none renders through the main camera.
+    /// @brief Replaces the world's main camera this frame; none renders through the main camera of the world it draws.
     std::optional<Camera> camera;
     /// @brief The target's size, apart from the window's; at least 1x1. The scene renders into the view's "Final" at
     ///        this size, and the window shows only the UI.
     rhi::Extent2D extent;
+    /// @brief The world the view draws, one of the engine's (Engine::createWorld), as its last update left it, whether or
+    ///        not it updates this frame; none: the world that renders (ShellReply::render). Each world is drawn in one
+    ///        place at most: the engine asserts that it is neither the world that renders nor another view's.
+    ///
+    ///        Such a view gets the engine's scene passes and that world's visible canvases, whatever
+    ///        ShellReply::shownCanvases says, but neither the game's passes (Engine::setGraphBuild) nor the shell's
+    ///        (Shell::buildGraph). It has no shadow views, so it is lit unshadowed, and its passes read settings of
+    ///        their own (Presentation), at the defaults: the main views' view modes and switches leave it alone. Its
+    ///        canvases take no input.
+    world::World* world{ nullptr };
 };
 
 /// @brief A view the frame graph renders into a target of its own this frame (ShellReply::renderViews).
@@ -273,6 +284,8 @@ struct ViewTarget
     rhi::Extent2D extent;
     /// @brief The view's image in the frame graph: "<name>/Final", in a state the UI can show (Presentation::uiTexture).
     render_graph::ResourceId final;
+    /// @brief The graph renders it with a world of its own (RenderView::world), which each frame's reply names.
+    bool ownWorld{ false };
 };
 
 /// @brief What the engine shows, for its lifetime: the UI and the frame graph that renders the world and the UI.
@@ -331,8 +344,8 @@ public:
     ///        ShellReply::graphRevision) as the one it was built for. Frames in flight must have finished.
     [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
     /// @brief Follows the shell's views and graph revision (ShellReply::graphRevision) of the last frame: rebuilds the
-    ///        frame graph when the views' names or the revision changed since the last build, else resizes the views
-    ///        whose extent changed. Waits for the frames in flight first; nothing changed, it does nothing.
+    ///        frame graph when the views' names, which of them have a world of their own or the revision changed since the
+    ///        last build, else resizes the views whose extent changed. Which world a view names changes nothing here. Waits for the frames in flight first; nothing changed, it does nothing.
     [[nodiscard]] auto followViews(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
     /// @brief Sizes every main view's "DirectionalShadowMap" for the frame's directional light 'light'
     ///        (render_passes::directionalShadowMapSize), if that changed since the last frame: waits for the frames in
@@ -361,6 +374,9 @@ public:
     [[nodiscard]] auto viewPlan() const -> const render_passes::ViewPlan& { return m_viewPlan; }
     /// @brief Where the passes read the frame scene: bind each frame's before the graph records it.
     [[nodiscard]] auto frameScene() -> render_passes::FrameSceneSource& { return m_frameScene; }
+    /// @brief The same for the view at 'view' of views(), which has a world of its own (ViewTarget::ownWorld): its passes
+    ///        read that world's frame scene here. It lasts as long as the frame graph.
+    [[nodiscard]] auto ownFrameScene(std::uint32_t view) -> render_passes::FrameSceneSource& { return m_ownFrameScenes.at(view); }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
     [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return *m_pipelines; }
     [[nodiscard]] auto pipelines() -> render_passes::PipelineLibrary& { return *m_pipelines; }
@@ -400,6 +416,10 @@ private:
     // Goes before the job system its creations run on (Engine's m_jobs)
     std::unique_ptr<render_passes::PipelineLibrary> m_pipelines;
     render_passes::RenderSettings m_renderSettings;
+    // The settings all views with a world of their own read, so what is set for the main views leaves them alone
+    render_passes::RenderSettings m_ownWorldSettings;
+    // Per view with a world of its own, by its index in m_views: the source its passes read, made with their graph
+    std::map<std::uint32_t, render_passes::FrameSceneSource> m_ownFrameScenes;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
     // The shell's graph revision (ShellReply::graphRevision) the frame graph was last built for, beside its views.
@@ -429,7 +449,8 @@ struct ShellReply
 
     /// @brief The worlds that update this frame, each once; the others stand still. None by default.
     std::vector<WorldUpdate> updates;
-    /// @brief The world that renders this frame (FrameContext::render); none: the main world.
+    /// @brief The world that renders this frame (FrameContext::render), in every view that names none of its own
+    ///        (RenderView::world); none: the main world.
     world::World* render{ nullptr };
     /// @brief The input the game doesn't see: after onFrame, before the worlds update, so a shortcut the UI ran this
     ///        frame keeps its key from the game, and (with a window) at the next frame's start, before the input is
@@ -444,8 +465,9 @@ struct ShellReply
     CanvasFilter shownCanvases;
     /// @brief The views to render, each into a target of its own; none (the default) renders the main camera onto the
     ///        window (or, headless, the offscreen target). The cameras follow this frame's after onFrame; the frame
-    ///        graph follows them at the next frame's start, rebuilt when the list of view names changes and resized
-    ///        when a view's extent changes. So a change of the views the UI makes reaches the graph a frame later, and
+    ///        graph follows them at the next frame's start, rebuilt when the list of view names changes or a view gets or
+    ///        loses a world of its own (RenderView::world), and resized when a view's extent changes. Which world a view
+    ///        names takes effect this frame, as its camera does. So a change of the views the UI makes reaches the graph a frame later, and
     ///        the graph's textures the UI shows stay valid until they are drawn. Keep an extent steady while a panel
     ///        is being dragged.
     std::vector<RenderView> renderViews;
@@ -535,7 +557,8 @@ public:
     ///        before the game's canvases (ui::CanvasPass) and the output passes (UI, present), so they can draw onto the
     ///        view's "Final" under the game's HUD, as the world does: the editor's overlays in the world, such as its
     ///        render_passes::DebugLinePass. None by default. Runs in each view's scope on every rebuild of the frame
-    ///        graph: the reply's views (their names) or its graphRevision changing. It only declares passes; passes that
+    ///        graph: the reply's views (their names) or its graphRevision changing. Not for a view with a world of its own
+    ///        (RenderView::world), as the shell's passes draw things of the shown world. It only declares passes; passes that
     ///        depend on the shell's state need the shell to step ShellReply::graphRevision when that state changes.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) {}
     /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist; only after
@@ -566,7 +589,9 @@ struct CanvasPassSources
 
 /// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
 ///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then the shell's
-///        (Shell::buildGraph), then with 'canvases' a ui::CanvasPass drawing the view's canvases over both.
+///        (Shell::buildGraph), then with 'canvases' a ui::CanvasPass drawing the view's canvases over both. A view with a
+///        world of its own (render_passes::ViewPlan::View::ownWorld) gets addScenePasses and the canvases alone: the
+///        game's and the shell's passes draw things of the shown world.
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
@@ -744,13 +769,15 @@ public:
     [[nodiscard]] auto createWorld() -> world::World&;
 
     /// @brief Destroys a world createWorld made, with its entities and instances, before run() or at the safe point.
-    ///        This frame's update and render of it are dropped: the main world renders instead.
+    ///        This frame's update and render of it are dropped: the main world renders instead. So are the views that
+    ///        name it (RenderView::world), of this frame's reply and the last.
+    ///        Destroy a shown world before replying with a view that names the main one, which would then show twice.
     void destroyWorld(world::World& world);
 
     /// @brief Replaces the passes that render the scene with the game's: once per main view, on every rebuild of the
     ///        frame graph, it declares the passes that render the view's scene into "Final" (buildFrameGraph); empty for
     ///        the engine's (render_passes::addScenePasses). Shadow views and a main view's "DirectionalShadowMap" always
-    ///        get the engine's passes; a game adds its passes around addScenePasses (calling it itself) or replaces it,
+    ///        get the engine's passes, and so does a view with a world of its own (RenderView::world); a game adds its passes around addScenePasses (calling it itself) or replaces it,
     ///        and keeps no state in it. A game sets it from its onStartup, in a file that imports aegis.engine (see
     ///        GameContext). Set it before run(), which builds the frame graph.
     void setGraphBuild(GraphBuild build) { m_graphBuild = std::move(build); }
@@ -899,6 +926,20 @@ public:
 private:
     friend struct FrameContext; // Its asserts and instances read the worlds
 
+    /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
+    struct CameraSource
+    {
+        const world::World* world{ nullptr }; // None: the shell's, of the shown world
+        world::Entity mainCamera;             // None: the shell's
+        bool ownWorld{ false };               // Of a view with a world of its own, which 'world' names for the shell's camera too
+
+        auto operator==(const CameraSource&) const -> bool = default;
+    };
+    using CameraSources = std::unordered_map<std::string, CameraSource>; // By view name; a view without a camera has none
+    /// @brief The world each frame scene source drew, by the name of its view with a world of its own; empty: the shared
+    ///        source's. A source that drew none has no entry.
+    using RenderedWorlds = std::unordered_map<std::string, const world::World*>;
+
     /// @brief The OS's devices: the window and its input (none headless) and the audio (without a device headless). The
     ///        worlds' systems read the input (through m_input, which holds the headless one) and play through the audio.
     struct Platform
@@ -959,18 +1000,39 @@ private:
     /// @return True for a rendered frame, false for one skipped while the window is minimized; an error ends the run.
     [[nodiscard]] auto frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>;
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
-    ///        without a camera of its own, or the window.
+    ///        without a camera or a world of its own, or the window.
     [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;
-    /// @brief The shell's view target that shows the game (gameViewExtent's); null without views of the shell's own,
-    ///        when the one main view shows it, onto the window.
+    /// @brief The shell's view target that shows the game (gameViewExtent's), or the first that draws the shown world when
+    ///        each has a camera of its own; null when none draws it, and without views of the shell's own, when the one
+    ///        main view shows it, onto the window.
     [[nodiscard]] auto gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*;
-    /// @brief Gives every world's main camera the aspect of what it renders into (gameViewExtent).
+    /// @brief Gives every world's main camera the aspect of what it renders into: the view with a world of its own that
+    ///        draws it through that camera, or else gameViewExtent. A changed aspect changes the projection at once, for
+    ///        a world that doesn't update, but not a new camera's, which no update has given one yet.
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
     ///        through 'views' camera of the same name if it has one. A main view whose camera comes from elsewhere
-    ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
-    auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
+    ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut). A
+    ///        view that draws another world (drawsShownWorld) has no camera here. Adds the cameras' sources to 'sources'.
+    auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views, CameraSources& sources)
         -> render_passes::FrameScene;
+    /// @brief This frame's scene of the world of 'view', the view at 'index' of the plan, which has one of its own: every
+    ///        view of the plan, that one alone with a camera, 'view''s or the world's main one. Unshadowed.
+    auto ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances, CameraSources& sources)
+        -> render_passes::FrameScene;
+    /// @brief Makes the camera of 'view' a cut if it doesn't come from where last frame's did, and adds 'source' to
+    ///        'sources'.
+    void followCamera(render_passes::FrameScene::View& view, const CameraSource& source, CameraSources& sources) const;
+    /// @brief Brings the instances of 'world' up to date for the passes that read the frame scene source of the view
+    ///        'view' (empty: the shared one), all of them written if that source drew another world last frame, and adds
+    ///        the world to 'rendered'.
+    auto syncDrawn(const std::string& view, world::World& world, RenderedWorlds& rendered) -> render_passes::InstanceStore&;
+    /// @brief Lays out this frame's canvases: the shown world's on the views that draw it, and those of each view's own
+    ///        world on that view.
+    auto buildCanvases(world::World& shown, const std::vector<RenderView>& views) -> const ui::CanvasFrame&;
+    /// @brief Whether the worlds the views of 'views' name (RenderView::world) are the engine's, and each is drawn in one
+    ///        place only.
+    [[nodiscard]] auto validViewWorlds(const std::vector<RenderView>& views) -> bool;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
     ///        (PlayerStore::runSaveRequests, applyPlayerSettings, runQuitRequests, WorldHost::runSceneRequests and
     ///        runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from the defaults),
@@ -1033,21 +1095,14 @@ private:
     // onFrame (the first frame's from Shell::onStartup). destroyWorld keeps either from naming a gone world.
     ShellReply m_reply;
     ShellReply m_lastReply;
-    const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
+    RenderedWorlds m_lastRendered;                 // Last frame's: the worlds whose instances the passes' buffers hold
+    render_passes::InstanceStore m_noInstances;    // What a view with a world of its own draws while the reply names none
     bool m_waitForPipelines{ false };              // A wait for assets ran: the next prepare waits for its pipelines
-    /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
-    struct CameraSource
-    {
-        const world::World* world{ nullptr }; // None: the shell's
-        world::Entity mainCamera;
-
-        auto operator==(const CameraSource&) const -> bool = default;
-    };
-    std::unordered_map<std::string, CameraSource> m_cameraSources; // Last frame's, by view name; a view without a camera has none
-    bool m_quit{ false };                                          // quit(): run() ends after this frame
-    bool m_started{ false };                                       // start() ran
-    bool m_shellStarted{ false };                                  // The shell's onStartup succeeded, so it gets onShutdown
-    std::optional<assets::AssetId> m_startupScene;                 // The scene file start() loaded
+    CameraSources m_cameraSources;                 // Last frame's
+    bool m_quit{ false };                          // quit(): run() ends after this frame
+    bool m_started{ false };                       // start() ran
+    bool m_shellStarted{ false };                  // The shell's onStartup succeeded, so it gets onShutdown
+    std::optional<assets::AssetId> m_startupScene; // The scene file start() loaded
     // Presentation: its frame graph and UI backend live on the device, and ImGui's GLFW backend chains to the
     // input's callbacks on the window, so it goes before Gpu and Platform.
     std::unique_ptr<Presentation> m_presentation;
@@ -1083,8 +1138,8 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 /// @brief The cook (`<Name>-Cook <pak>`, cookMain, docs/asset-system.md "Import cache and cooking"): opens the project of
 ///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
 ///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
-///        engine content and the project file's cook.include, without the scenes and files its cook.exclude names (cookRoots,
-///        cookPak); and writes them, with the project file
+///        engine content without its editor/ folder and the project file's cook.include, without the scenes and files its
+///        cook.exclude names (cookRoots, cookPak); and writes them, with the project file
 ///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. The blobs go to
 ///        `<pak>.blobs.tmp` as they are cooked, and the pak is replaced only when its bytes change (assets::PakWriter).
 ///        A model's part its sidecar lacks is recorded there (collectCookSet), so it may write into the project's sources.

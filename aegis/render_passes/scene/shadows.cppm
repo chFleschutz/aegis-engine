@@ -129,7 +129,7 @@ struct ShadowMapSize
 ///        the directional light's, fitted to their slices of the main view's camera (shadowCascadeSplits,
 ///        fitDirectionalShadow); none without either or past the light's cascade count, and their passes then draw
 ///        nothing. The spot shadow views (FrameScene::View::tile), which all main views share, go in their order to the
-///        spot lights selectShadowedSpotLights picks by distance to the first main view's camera, with fitSpotShadow's
+///        spot lights selectShadowedSpotLights picks by distance to the camera of the first main view that has one, with fitSpotShadow's
 ///        camera, and each picked light points at its view (FrameScene::SpotLight::shadowView); the others get none. The point
 ///        shadow views go likewise to the point lights selectShadowedPointLights picks, six to a light (fitPointShadow's
 ///        cameras), and each picked light points at its first (FrameScene::PointLight::shadowView). Which light a view

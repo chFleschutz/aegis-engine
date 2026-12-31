@@ -23,7 +23,13 @@ auto statisticsSummary(const EditorContext& editor, const FrameContext& frame) -
 
 auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDrawCounts>
 {
-    return render_passes::viewDrawCounts(frame.frameGraph, frame.presentation.viewPlan());
+    const auto& plan = frame.presentation.viewPlan();
+    auto counts = render_passes::viewDrawCounts(frame.frameGraph, plan);
+    std::erase_if(counts, [&plan](const render_passes::ViewDrawCounts& each) {
+        const auto view = std::ranges::find(plan.views(), each.view, &render_passes::ViewPlan::View::name);
+        return view != plan.views().end() && view->ownWorld;
+    });
+    return counts;
 }
 
 auto mainViewCounts(const FrameContext& frame) -> std::optional<render_passes::DrawCounts>

@@ -7,8 +7,8 @@ export namespace aegis::editor
 {
 /// @brief One open asset in a window of its own (the glossary's asset editor): its settings and its preview. The
 ///        workspace owns the open ones, one per asset (Workspace::openAsset), and begins and ends their windows; an asset
-///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments, SkeletonDocuments),
-///        so closing the window keeps them.
+///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments, SkeletonDocuments,
+///        EditedUiDocuments), so closing the window keeps them.
 class AssetEditor
 {
 public:
@@ -38,6 +38,10 @@ public:
     /// @brief Finishes an edit still going on (a name being typed, say): the window closes, or is hidden this frame, so no
     ///        draw sees its widget left. Called every frame while hidden.
     virtual void finishEdits(EditorContext&, FrameContext&) {}
+
+    /// @brief The window was closed: gives back what the editor holds of the engine (its preview's world), at the safe
+    ///        point and after the frame's last draw. The workspace then destroys the editor. Not called at shutdown.
+    virtual void close(FrameContext&) {}
 
     /// @brief Whether a draw showed the asset, not a note that it can't; for the checks of --editor-edit-asset and
     ///        --editor-edit-skeleton.

@@ -129,9 +129,9 @@ TEST_SUITE("world::World")
         registry.add<aegis::DirectionalLight>(directional);
         CHECK(scene.mainCamera() == camera);
 
-        registry.destroy(camera);
-        registry.destroy(ambient);
-        registry.destroy(directional);
+        registry.destroyKeepingChildren(camera);
+        registry.destroyKeepingChildren(ambient);
+        registry.destroyKeepingChildren(directional);
 
         CHECK(scene.mainCamera() == Entity{});
         CHECK(scene.ambientLight() == Entity{});
@@ -144,7 +144,7 @@ TEST_SUITE("world::World")
         auto& registry = scene.registry();
         const auto camera = registry.create();
         scene.setMainCamera(camera);
-        registry.destroy(camera);
+        registry.destroyKeepingChildren(camera);
 
         registry.create(); // Takes the freed id with a new version
         CHECK(scene.mainCamera() == Entity{});

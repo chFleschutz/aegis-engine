@@ -288,8 +288,8 @@ public:
     ///        Rotate, Scale) titles the entry of several entities: "Move 3 entities".
     TransformDrag(const EditWorld& world, std::span<const world::Entity> entities, std::string verb);
 
-    /// @brief Writes 'transform' to the local Transform of 'entity', one of the drag's, through its change hook (a
-    ///        static entity only moves when told to). Records nothing.
+    /// @brief Writes 'transform' to the local Transform of 'entity', one of the drag's, through its change hook.
+    ///        Records nothing.
     /// @return An error (nothing written) for an entity not in the drag or without a Transform, or a failed write
     auto update(const EditWorld& world, world::Entity entity, const Transform& transform) -> std::expected<void, Error>;
 

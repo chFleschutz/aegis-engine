@@ -28,13 +28,15 @@ export namespace aegis::editor
 class EditorSession
 {
 public:
-    /// @brief What play and the scene actions tell the viewport and the workspace. All four must be set.
+    /// @brief What play and the scene actions tell the viewport and the workspace, and what the session asks the shell. All must
+    ///        be set.
     struct Hooks
     {
-        std::function<void()> playStarted;  ///< At the end of a startPlay that started a play session
-        std::function<void()> playStopped;  ///< At the end of a stopPlay that stopped one, once the cursor is restored
-        std::function<void()> sceneClosing; ///< Before New, Open or Restore replaces the scene
-        std::function<void()> sceneOpened;  ///< After New or Open, not after Restore
+        std::function<void()> playStarted;                              ///< At the end of a startPlay that started a play session
+        std::function<void()> playStopped;                              ///< At the end of a stopPlay that stopped one, once the cursor is restored
+        std::function<void()> sceneClosing;                             ///< Before New, Open or Restore replaces the scene
+        std::function<void()> sceneOpened;                              ///< After New or Open, not after Restore
+        std::function<std::vector<world::World*>()> previewSceneWorlds; ///< The worlds of the asset editors' previews
     };
 
     /// @brief A recent scene: its path in the project's content folder and its asset ID.
@@ -100,11 +102,10 @@ public:
     /// @brief Don't Save: reverts the material files, the skeletons' sockets and the UI documents to their files as
     ///        saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
     void discardChanges(FrameContext& frame);
-    /// @brief Opens the UI document file 'asset' (EditorContext::requestOpenUiDocument): reads and parses it against the
-    ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), and names it
-    ///        as the one the UI Document panel shows. False for a file that can't be read or parsed, which is logged (with
-    ///        its line) and not opened.
-    [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool;
+    /// @brief Opens the UI document file 'asset' for its asset editor: reads and parses it against the game's types and
+    ///        instantiates it (EditedUiDocuments::open; one opened before keeps its edits).
+    /// @return Why it can't be opened: no such file, or one that can't be read or parsed (with its line)
+    [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>;
 
     /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene), after
     ///        an autosave of the edit world; a world that can't be copied is logged and nothing plays. Not while the
@@ -137,7 +138,7 @@ private:
     ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
     /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
-    ///        worlds read their static sets again, and the documents of reloaded material files, skeletons and UI documents
+    ///        worlds, the previews' too, read their static sets again, and the documents of reloaded material files, skeletons and UI documents
     ///        read them.
     void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The material editor's documents of the reloaded 'materials': one without unsaved edits reads its file

@@ -16,5 +16,6 @@ aegis_add_test(
         aegis-math
         aegis-platform
         aegis-reflect
+        aegis-test-support
         aegis-world
 )

@@ -40,7 +40,8 @@ export namespace aegis::render_passes
 ///        The other output buffer, which the geometry passes start the instance's motion vectors from, must hold last
 ///        frame's pose: when the pass did not write it in its last execute (new buffers, or an instance it skipped),
 ///        it writes this frame's pose into both, so the instance has no motion from its pose in this frame.
-///        One pass serves every view: addSharedPasses adds it before the views' passes.
+///        One pass serves every view that reads the same frame scene source: addSharedPasses adds it before the views'
+///        passes, and a view with a world of its own adds one for its own source.
 class SkinningPass : public render_graph::RenderPass
 {
 public:
@@ -53,6 +54,8 @@ public:
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
+    /// @brief Where it reads the instances it skins from: what tells one world's skinning pass from another's.
+    [[nodiscard]] auto scene() const noexcept -> const FrameSceneSource& { return m_scene; }
     /// @brief The instances its last execute skinned, for checks.
     [[nodiscard]] auto skinnedCount() const noexcept -> std::uint32_t { return m_skinned; }
 

@@ -1,25 +1,59 @@
+module;
+#include <cassert>
+
 module aegis.render_passes;
+import std;
 
 namespace aegis::render_passes
 {
 namespace
 {
-// Adds the SkinningPass all views share unless the graph has one: addSharedPasses adds it, a view's passes declared
-// without them add their own.
+// The instances a view with a world of its own starts with room for: a preview holds a few, not a level's
+constexpr std::uint32_t ownWorldCapacity{ 256 };
+
+// 'desc' for a view with a world of its own: that world's scene and settings, and nothing shared. Every field is named, as
+// a copy's references can't be pointed elsewhere.
+auto ownWorldDesc(const DefaultPassesDesc& desc, const OwnWorld& own) -> DefaultPassesDesc
+{
+    return {
+        .scene = *own.scene,
+        .pipelines = desc.pipelines,
+        .settings = *own.settings,
+        .gpuDriven = desc.gpuDriven,
+        .targetFormat = desc.targetFormat,
+        .ui = desc.ui,
+        .uiBackend = desc.uiBackend,
+        .views = desc.views,
+        .lights = nullptr,
+        .shownViews = desc.shownViews,
+        .ownWorlds = desc.ownWorlds,
+    };
+}
+
+// Adds the SkinningPass of the scene source 'desc' reads unless the graph has one: addSharedPasses adds the one the views
+// share, a view's passes declared without them, or with a world of their own, add theirs.
 auto addSkinning(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
 {
     const auto passes = graph.addedPasses();
-    if (std::ranges::none_of(passes, [](const auto& pass) { return dynamic_cast<const SkinningPass*>(pass.get()) != nullptr; }))
+    if (std::ranges::none_of(passes, [&desc](const auto& pass) {
+            const auto* skinning = dynamic_cast<const SkinningPass*>(pass.get());
+            return skinning && &skinning->scene() == &desc.scene;
+        }))
         graph.add<SkinningPass>(desc.scene, desc.pipelines);
 }
 
-// A view's GPU-driven passes: an instance update of its own unless addSharedPasses added the one all views share
-// (which creates the unscoped "StaticInstances"), then culling, draw compaction and geometry. A main view (the G-buffer
+// A view's GPU-driven passes: an instance update of its own unless addSharedPasses added the one the views share (then
+// 'desc' has its lights too), then culling, draw compaction and geometry. A main view (the G-buffer
 // technique) culls in two phases around its depth pyramid; a shadow view in one, by frustum only.
 auto addGpuDrivenPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, std::uint32_t view, Technique technique, std::optional<DepthTile> tile) -> void
 {
-    if (!graph.declarations().find(names::staticInstances))
-        graph.add<InstanceUpdatePass>(desc.scene);
+    if (!desc.lights)
+    {
+        if (desc.views.view(view).ownWorld)
+            graph.add<InstanceUpdatePass>(desc.scene, ownWorldCapacity, ownWorldCapacity);
+        else
+            graph.add<InstanceUpdatePass>(desc.scene);
+    }
     if (technique != Technique::GBuffer)
     {
         graph.add<CullingPass>(desc.scene, desc.pipelines, view);
@@ -160,10 +194,20 @@ auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc
         {
             if (described.shadow)
                 addDirectionalShadowMapPass(graph);
-            if (mainView)
-                mainView(graph, viewDesc, view);
+            const auto declare = [&](const DefaultPassesDesc& passesDesc) {
+                if (mainView)
+                    mainView(graph, passesDesc, view);
+                else
+                    addScenePasses(graph, passesDesc, view);
+            };
+            if (described.ownWorld)
+            {
+                const auto own = desc.ownWorlds.find(index);
+                assert(own != desc.ownWorlds.end() && "addDefaultPasses: a view with a world of its own needs its entry in ownWorlds");
+                declare(ownWorldDesc(desc, own->second));
+            }
             else
-                addScenePasses(graph, viewDesc, view);
+                declare(viewDesc);
         }
         graph.endScope();
     }

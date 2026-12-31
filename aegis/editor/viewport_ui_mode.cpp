@@ -12,6 +12,7 @@ import aegis.core;
 import aegis.math;
 import aegis.ui;
 import aegis.world;
+import :control_image;
 import :edits;
 import :theme;
 import :widgets;
@@ -21,31 +22,12 @@ namespace aegis::editor
 {
 namespace
 {
-// The outlines in pixels at 100%: the hovered control's, the selected ones' and the active one's, each over a dark
-// outline so it reads on any scene; the handles' side, and how near a press has to be to take one.
-constexpr float hoverOutlineWidth{ 1.0f };
-constexpr float hoverOutlineAlpha{ 0.6f };
-constexpr float selectedOutlineWidth{ 1.5f };
-constexpr float selectedOutlineAlpha{ 0.75f };
-constexpr float activeOutlineWidth{ 2.0f };
-constexpr float outlineShadowAlpha{ 0.6f };
+// The handles' side in pixels at 100%, and how near a press has to be to take one.
 constexpr float handleSize{ 7.0f };
 constexpr float handleReach{ 6.0f };
 // The legs of an anchor's triangle, and the outline of the control a dropped control goes under
 constexpr float anchorMarkerSize{ 9.0f };
 constexpr float dropOutlineWidth{ 2.0f };
-
-// 'box' (on screen) outlined 'width' pixels at 100% in 'color', over a dark outline so it reads on any scene
-void drawOutline(ImDrawList* drawList, const ui::Rect& box, ImVec4 color, float width)
-{
-    const float scale = theme::scale();
-    ImVec4 shadow = theme::bgDeep;
-    shadow.w = outlineShadowAlpha;
-    const ImVec2 min{ box.left(), box.top() };
-    const ImVec2 max{ box.right(), box.bottom() };
-    drawList->AddRect(min, max, theme::packed(shadow), 0.0f, 0, (width + 2.0f) * scale);
-    drawList->AddRect(min, max, theme::packed(color), 0.0f, 0, width * scale);
-}
 
 // The four anchors of a control as small triangles on its parent's rectangle 'parent' (on screen): each with its right
 // angle at the anchor, its legs pointing away from the control along the edges of the corner the anchor holds
@@ -75,26 +57,6 @@ void drawAnchorMarkers(ImDrawList* drawList, const ui::Rect& parent, const ui::S
     }
 }
 
-// 'rect', in the pixels of the view of 'viewSize' the image at 'image' shows stretched over it, on screen
-auto onImage(const ui::Rect& rect, const Viewport::Rect& image, math::Float2 viewSize) -> ui::Rect
-{
-    const math::Float2 scale{ image.width / viewSize.x, image.height / viewSize.y };
-    return ui::Rect{
-        .position = { image.x + rect.position.x * scale.x, image.y + rect.position.y * scale.y },
-        .size = { rect.size.x * scale.x, rect.size.y * scale.y },
-    };
-}
-
-// The rectangle 'id' has on screen, if the last layout gave it one: none for a control that is not in 'tree' or that
-// layout skips (an invisible one, or one below an invisible ancestor)
-auto controlOnImage(const ui::ControlTree& tree, ui::ControlId id, const Viewport::Rect& image, math::Float2 viewSize) -> std::optional<ui::Rect>
-{
-    const auto* control = tree.find(id);
-    if (!control || !shownByLayout(*control))
-        return std::nullopt;
-    return onImage(control->rect(), image, viewSize);
-}
-
 // The cursor a resize handle shows
 auto handleCursor(ControlEdges handle) -> ImGuiMouseCursor
 {
@@ -106,12 +68,6 @@ auto handleCursor(ControlEdges handle) -> ImGuiMouseCursor
     if (handle == Left || handle == Right)
         return ImGuiMouseCursor_ResizeEW;
     return ImGuiMouseCursor_ResizeNS;
-}
-
-// Whether a canvas's tree has rectangles to outline: the canvas system made it and a view laid it out
-auto laidOut(const ui::ControlTree* tree) -> bool
-{
-    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
 }
 }
 
@@ -195,7 +151,7 @@ void Viewport::drawUiModeButton(EditorContext& editor)
         ImGui::SetItemTooltip("UI mode: a click picks the UI document's controls, dragging moves or resizes them. Click or press Esc to leave it.");
         return;
     }
-    // The UI Document panel's document, on the canvas that shows it
+    // The document whose window had the focus last, on the canvas that shows it
     const auto document = editor.shownUiDocument();
     const auto* edited = editor.uiDocuments().find(document);
     auto* world = editor.editWorld();
@@ -207,7 +163,7 @@ void Viewport::drawUiModeButton(EditorContext& editor)
     if (canvas)
         ImGui::SetItemTooltip("UI mode: edit the controls of '%s' on its canvas", std::string{ edited->fileName() }.c_str());
     else if (edited)
-        ImGui::SetItemTooltip("UI mode: no canvas of the scene shows '%s'; edit it in the UI Document panel and the Inspector", std::string{ edited->fileName() }.c_str());
+        ImGui::SetItemTooltip("UI mode: no canvas of the scene shows '%s'; edit it in its window and the Inspector", std::string{ edited->fileName() }.c_str());
     else
         ImGui::SetItemTooltip("UI mode: open a UI document (double-click a .ui file in Content) to edit its controls here");
 }
@@ -232,7 +188,7 @@ void Viewport::drawUiModeLabel(EditorContext& editor)
     else if (!laidOut(tree))
     {
         label = std::format("{}: not laid out", name);
-        tooltip = "The canvas is not laid out (not drawn yet), so its controls have no outlines; edit them in the UI Document panel and the Inspector";
+        tooltip = "The canvas is not laid out (not drawn yet), so its controls have no outlines; edit them in the document's window and the Inspector";
         warn = true;
     }
     else
@@ -253,60 +209,36 @@ void Viewport::drawUiModeLabel(EditorContext& editor)
     drawList->AddText(ImVec2{ min.x + style.FramePadding.x, min.y + (size.y - textSize.y) * 0.5f }, theme::packed(warn ? theme::warning : theme::text), label.c_str());
 }
 
-void Viewport::drawControlOutlines(const EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize) const
+void Viewport::drawControlOutlines(const EditorContext& editor, const ControlImage& image) const
 {
+    const auto& selection = editor.controlSelection();
+    const auto document = m_uiMode->document;
+    drawSelectionOutlines(image, selection, document, m_hoveredControl);
+
+    // The active control's anchors and handles, unless its parent places it (a container) or it is the root
+    const auto active = selection.document() == document ? selection.active() : std::nullopt;
+    const auto activeBox = active ? controlOnImage(image, *active) : std::nullopt;
+    const auto* control = activeBox ? image.tree->find(*active) : nullptr;
+    if (!control || !canDragControl(*control))
+        return;
     const float scale = theme::scale();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->PushClipRect(ImVec2{ rect.x, rect.y }, ImVec2{ rect.x + rect.width, rect.y + rect.height }, true);
-    const auto outline = [&](const ui::Rect& box, float alpha, float width) {
-        ImVec4 color = theme::accent;
-        color.w *= alpha;
-        drawOutline(drawList, box, color, width);
-    };
-
-    // The hovered control's below the selection's, the active one's on top
-    const auto& selection = editor.controlSelection();
-    const bool selected = selection.document() == m_uiMode->document;
-    if (m_hoveredControl && !(selected && selection.contains(m_uiMode->document, *m_hoveredControl)))
+    drawList->PushClipRect(ImVec2{ image.rect.left(), image.rect.top() }, ImVec2{ image.rect.right(), image.rect.bottom() }, true);
+    if (const auto parentBox = controlOnImage(image, control->parent()->id()))
+        drawAnchorMarkers(drawList, *parentBox, control->anchors());
+    const float half = handleSize * scale * 0.5f;
+    for (const auto handle : resizeHandles)
     {
-        if (const auto box = controlOnImage(tree, *m_hoveredControl, rect, viewSize))
-            outline(*box, hoverOutlineAlpha, hoverOutlineWidth);
-    }
-    const auto active = selected ? selection.active() : std::nullopt;
-    if (selected)
-    {
-        for (const auto id : selection.controls())
-        {
-            if (id == active)
-                continue;
-            if (const auto box = controlOnImage(tree, id, rect, viewSize))
-                outline(*box, selectedOutlineAlpha, selectedOutlineWidth);
-        }
-    }
-    const auto activeBox = active ? controlOnImage(tree, *active, rect, viewSize) : std::nullopt;
-    if (activeBox)
-    {
-        outline(*activeBox, 1.0f, activeOutlineWidth);
-        // Its anchors and handles, unless its parent places it (a container) or it is the root
-        if (const auto* control = tree.find(*active); control && canDragControl(*control))
-        {
-            if (const auto parentBox = controlOnImage(tree, control->parent()->id(), rect, viewSize))
-                drawAnchorMarkers(drawList, *parentBox, control->anchors());
-            const float half = handleSize * scale * 0.5f;
-            for (const auto handle : resizeHandles)
-            {
-                const auto center = handlePosition(*activeBox, handle);
-                const ImVec2 min{ center.x - half, center.y - half };
-                const ImVec2 max{ center.x + half, center.y + half };
-                drawList->AddRectFilled(min, max, theme::packed(theme::accent));
-                drawList->AddRect(min, max, theme::packed(theme::bgDeep), 0.0f, 0, scale);
-            }
-        }
+        const auto center = handlePosition(*activeBox, handle);
+        const ImVec2 min{ center.x - half, center.y - half };
+        const ImVec2 max{ center.x + half, center.y + half };
+        drawList->AddRectFilled(min, max, theme::packed(theme::accent));
+        drawList->AddRect(min, max, theme::packed(theme::bgDeep), 0.0f, 0, scale);
     }
     drawList->PopClipRect();
 }
 
-void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize)
+void Viewport::editControls(EditorContext& editor, const ControlImage& image)
 {
     const ImGuiIO& io = ImGui::GetIO();
     const math::Float2 cursor{ io.MousePos.x, io.MousePos.y };
@@ -340,12 +272,12 @@ void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, 
             return; // Nothing it can move: the root, or controls a container places
         ImGui::SetMouseCursor(drag.edges == ControlEdges::All ? ImGuiMouseCursor_ResizeAll : handleCursor(drag.edges));
         // The travel in the view's pixels (the image may be stretched while a new size settles), then in UI units
-        const math::Float2 travelInView{ travel.x * viewSize.x / rect.width, travel.y * viewSize.y / rect.height };
+        const math::Float2 travelInView = travel * image.viewSize / image.rect.size;
         const auto snap = snapping() ? std::optional{ controlSnapStep } : std::nullopt;
         std::vector<ControlOffsets> offsets;
         offsets.reserve(drag.start.size());
         for (const auto& start : drag.start)
-            offsets.push_back({ .control = start.control, .offsets = draggedOffsets(start.offsets, drag.edges, travelInView, tree.scale(), snap) });
+            offsets.push_back({ .control = start.control, .offsets = draggedOffsets(start.offsets, drag.edges, travelInView, image.tree->scale(), snap) });
         if (auto moved = setControlOffsets(editor.edits(), editor.undoStack(), document, offsets, drag.title, true); !moved)
         {
             log::warn("Cannot move the controls: {}", describe(moved.error()));
@@ -355,9 +287,9 @@ void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, 
     }
 
     // As for entities: on the image, not on an item drawn over it, and Alt (orbit) up
-    const auto point = cursorInView(cursor, { rect.x, rect.y }, { rect.width, rect.height }, viewSize);
+    const auto point = cursorOnImage(image);
     const bool canPick = point && m_hovered && !io.KeyAlt && !ImGui::IsAnyItemHovered() && !cameraDragged();
-    m_hoveredControl = canPick && !ImGui::IsAnyMouseDown() ? pickControl(tree, *point) : std::nullopt;
+    m_hoveredControl = canPick && !ImGui::IsAnyMouseDown() ? pickControl(*image.tree, *point) : std::nullopt;
     if (!canPick)
         return;
 
@@ -367,7 +299,7 @@ void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, 
     const ui::Control* activeControl = active ? edited->tree().find(*active) : nullptr;
     if (activeControl && canDragControl(*activeControl))
     {
-        if (const auto box = controlOnImage(tree, *active, rect, viewSize))
+        if (const auto box = controlOnImage(image, *active))
             handle = handleAt(*box, cursor, handleReach * theme::scale());
     }
     if (handle != ControlEdges::None)
@@ -385,24 +317,17 @@ void Viewport::editControls(EditorContext& editor, const ui::ControlTree& tree, 
         return;
     }
 
-    // A click selects the control under it: Ctrl toggles it, Shift adds it; on nothing (outside the root) it clears
-    const auto picked = pickControl(tree, *point);
-    if (!picked || !edited->tree().find(*picked))
-    {
-        if (!io.KeyCtrl && !io.KeyShift)
-            selection.clear();
-        return;
-    }
-    if (io.KeyCtrl)
-    {
-        selection.toggle(document, *picked);
-        return;
-    }
-    const bool wasSelected = selection.contains(document, *picked);
-    if (io.KeyShift || wasSelected)
+    // A click selects the control under it; one of several selected keeps the others, which a drag moves too
+    auto picked = pickControl(*image.tree, *point);
+    if (picked && !edited->tree().find(*picked))
+        picked.reset(); // Deleted, and not published to the canvas yet
+    const bool wasSelected = picked && selection.contains(document, *picked);
+    if (wasSelected && !io.KeyCtrl)
         selection.add(document, *picked);
     else
-        selection.select(document, *picked);
+        clickControl(selection, document, picked, io.KeyCtrl, io.KeyShift);
+    if (!picked || io.KeyCtrl)
+        return;
 
     // Pressing a selected control's body drags every selected root that no container places
     ControlDrag drag{ .edges = ControlEdges::All, .pressed = cursor };
@@ -458,24 +383,29 @@ void Viewport::drawAnchorsButton(EditorContext& editor, FrameContext& frame)
     ImGui::EndPopup();
 }
 
-void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, const Rect& rect)
+void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, const ui::Rect& rect)
 {
-    const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-    if (!payload || !payload->IsDataType(controlTypePayloadType) || payload->DataSize < 1 || frame.views.empty())
+    const auto dragged = draggedControlType();
+    if (!dragged || frame.views.empty())
         return;
-    const std::string typeName{ static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize - 1) };
+    const auto& typeName = dragged->type;
     const auto document = m_uiMode->document;
     const auto* canvas = uiCanvas(editor); // Leaves UI mode when the canvas is gone
     const auto* tree = canvas ? canvas->tree() : nullptr;
     auto* edited = editor.uiDocuments().find(document);
+    if (m_uiMode && edited && dragged->document != document)
+    {
+        ImGui::SetTooltip("UI mode edits '%s': drag from its own window", std::string{ edited->fileName() }.c_str());
+        return;
+    }
     if (!m_uiMode || !edited || !laidOut(tree))
     {
-        ImGui::SetTooltip("The canvas is not laid out: add the control in the UI Document panel");
+        ImGui::SetTooltip("The canvas is not laid out: add the control in the document's window");
         return;
     }
     const auto extent = frame.views.front().extent;
-    const math::Float2 viewSize{ static_cast<float>(extent.x), static_cast<float>(extent.y) };
-    const auto point = cursorInView({ ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y }, { rect.x, rect.y }, { rect.width, rect.height }, viewSize);
+    const ControlImage image{ .tree = tree, .rect = rect, .viewSize = { static_cast<float>(extent.x), static_cast<float>(extent.y) } };
+    const auto point = cursorOnImage(image);
     if (!point)
         return;
     // The control under the cursor takes it, or the root outside it
@@ -491,12 +421,11 @@ void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, con
     const auto accepted = ImGui::AcceptDragDropPayload(controlTypePayloadType, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
     if (!accepted)
         return;
-    if (const auto box = controlOnImage(*tree, target.id(), rect, viewSize))
+    if (const auto box = controlOnImage(image, target.id()))
     {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->PushClipRect(ImVec2{ rect.x, rect.y }, ImVec2{ rect.x + rect.width, rect.y + rect.height }, true);
-        drawOutline(drawList, *box, ImGui::GetStyleColorVec4(ImGuiCol_DragDropTarget), dropOutlineWidth);
-        drawList->PopClipRect();
+        ImGui::PushClipRect(ImVec2{ rect.left(), rect.top() }, ImVec2{ rect.right(), rect.bottom() }, true);
+        drawControlOutline(*box, ImGui::GetColorU32(ImGuiCol_DragDropTarget), dropOutlineWidth);
+        ImGui::PopClipRect();
     }
     if (!accepted->IsDelivery())
         return;
@@ -512,6 +441,6 @@ void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, con
         return;
     }
     editor.controlSelection().select(document, *added);
-    editor.requestControlRename(); // Its row in the UI Document panel takes its name
+    editor.requestControlRename(); // Its row in the document's window takes its name
 }
 }

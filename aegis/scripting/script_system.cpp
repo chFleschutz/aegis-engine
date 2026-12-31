@@ -46,7 +46,8 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
     for (const auto entity : m_entities)
     {
         // Index-based: a hook can destroy the entity or attach scripts to it (they run in this loop),
-        // which moves or removes the entries. Scripts attached to other entities start next frame.
+        // which moves or removes the entries. Scripts attached to other entities start the
+        // next time the scripts run (a fixed step or an update).
         for (std::size_t i = 0; registry.valid(entity) && registry.has<Scripts>(entity) && i < registry.get<Scripts>(entity).entries.size(); i++)
         {
             auto& entry = registry.get<Scripts>(entity).entries[i];
@@ -65,7 +66,7 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
             }
             if (hook == Hook::FixedUpdate)
             {
-                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor };
+                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor, true };
                 script->onFixedUpdate(stepContext, seconds);
             }
             else if (hook == Hook::Update)
@@ -81,7 +82,8 @@ void ScriptSystem::destroyScripts(world::Registry& registry, world::Entity entit
     if (!registry.valid(entity) || !registry.has<Scripts>(entity))
         return;
 
-    for (std::size_t i = 0; i < registry.get<Scripts>(entity).entries.size(); i++)
+    // An onDestroy can destroy the entity: outside Registry::destroy (destroyAll), with its parent for one
+    for (std::size_t i = 0; registry.valid(entity) && i < registry.get<Scripts>(entity).entries.size(); i++)
     {
         auto& entry = registry.get<Scripts>(entity).entries[i];
         const bool running = entry.state == ScriptEntry::State::Created;

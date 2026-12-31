@@ -9,11 +9,14 @@ export namespace aegis::world
 template<typename T>
 concept Event = std::is_object_v<T> && !std::is_const_v<T> && std::movable<T>;
 
-/// @brief A world's typed event queues, one per event type, double-buffered: what is emitted during a frame is
-///        read during the next one, by every system and script, whatever order they run in
-/// @note World::update swaps the buffers before anything else runs (deferred commands included), so an event
-///       emitted in update N, in a deferred command or in World::begin is read throughout update N+1 and then
-///       dropped. World::reset drops every pending and readable event.
+/// @brief A world's typed event queues, one per event type: what is emitted during a frame is read during the next
+///        one, by every system and script, whatever order they run in. Fixed steps, of which a frame runs none or
+///        several, read through readStep(), which gives each event to exactly one step.
+/// @note World::update swaps the queues before anything else runs (deferred commands included), so an event emitted
+///       in update N, in a deferred command or in World::begin is readable from update N+1 on: read() gives it
+///       throughout that update, readStep() in the first fixed step from then on, of whichever update runs it. An
+///       event emitted in an update that could run no step (a time scale of 0, UpdateMode::Edit), or after it and
+///       before the next, reaches read() only. World::reset drops every event.
 class Events
 {
 public:
@@ -35,17 +38,35 @@ public:
     template<Event T>
     [[nodiscard]] auto read() const -> std::span<const T>
     {
-        const auto found = m_queues.find(std::type_index{ typeid(T) });
-        if (found == m_queues.end())
-            return {};
-        return static_cast<const Queue<T>&>(*found->second).current;
+        const auto* queue = find<T>();
+        return queue ? std::span<const T>{ queue->readable }.subspan(queue->frameBegin) : std::span<const T>{};
     }
 
-    /// @brief Makes the pending events of every type readable and drops the ones read so far (World::update)
-    void swap()
+    /// @brief The events of type T that became readable since the last fixed step ran, in the order they were emitted:
+    ///        what a system reads in onFixedUpdate, so that each event reaches exactly one step at any frame rate.
+    ///        ScriptContext::events does it for a script.
+    /// @note The span stays valid until the next swap(); emit() and endStep() don't touch it.
+    template<Event T>
+    [[nodiscard]] auto readStep() const -> std::span<const T>
+    {
+        const auto* queue = find<T>();
+        return queue ? std::span<const T>{ queue->readable }.first(queue->stepCount) : std::span<const T>{};
+    }
+
+    /// @brief Makes the pending events of every type readable and drops those of the last frame, but for the ones no
+    ///        fixed step has read yet (World::update)
+    /// @param reachSteps Whether the pending events reach a fixed step; false for those of a pause
+    void swap(bool reachSteps = true)
     {
         for (auto& [type, queue] : m_queues)
-            queue->swap();
+            queue->swap(reachSteps);
+    }
+
+    /// @brief Ends a fixed step: the next one's readStep() gives only what becomes readable after this (World::update)
+    void endStep()
+    {
+        for (auto& [type, queue] : m_queues)
+            queue->stepCount = 0;
     }
 
     /// @brief Drops every pending and readable event (World::reset)
@@ -59,28 +80,51 @@ private:
     struct QueueBase
     {
         virtual ~QueueBase() = default;
-        virtual void swap() = 0;
+        virtual void swap(bool reachSteps) = 0;
         virtual void clear() = 0;
+
+        std::size_t frameBegin{ 0 }; // Where the frame's events begin in Queue::readable
+        std::size_t stepCount{ 0 };  // How many of Queue::readable, from its start, the next fixed step reads
     };
 
     template<typename T>
     struct Queue final : QueueBase
     {
-        std::vector<T> current; // Readable this frame
-        std::vector<T> pending; // Emitted this frame
+        std::vector<T> readable; // Those of earlier frames that still wait for a fixed step, then the frame's
+        std::vector<T> pending;  // Emitted this frame
 
-        void swap() override
+        void swap(bool reachSteps) override
         {
-            current.swap(pending);
+            if (stepCount == 0)
+            {
+                readable.swap(pending);
+            }
+            else
+            {
+                readable.erase(readable.begin() + static_cast<std::ptrdiff_t>(stepCount), readable.end());
+                std::ranges::move(pending, std::back_inserter(readable));
+            }
             pending.clear();
+            frameBegin = stepCount;
+            if (reachSteps)
+                stepCount = readable.size();
         }
 
         void clear() override
         {
-            current.clear();
+            readable.clear();
             pending.clear();
+            frameBegin = 0;
+            stepCount = 0;
         }
     };
+
+    template<typename T>
+    auto find() const -> const Queue<T>*
+    {
+        const auto found = m_queues.find(std::type_index{ typeid(T) });
+        return found == m_queues.end() ? nullptr : static_cast<const Queue<T>*>(found->second.get());
+    }
 
     template<typename T>
     auto queue() -> Queue<T>&

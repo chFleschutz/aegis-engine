@@ -29,7 +29,8 @@ struct aegis::reflect::EnumNames<aegis::render_passes::LightingViewMode>
 export namespace aegis::render_passes
 {
 /// @brief The pass settings of the engine's passes, grouped: one object that outlives the frame graphs
-///        (DefaultPassesDesc::settings), so a rebuilt graph keeps what was set and every view's passes read the same.
+///        (DefaultPassesDesc::settings), so a rebuilt graph keeps what was set and every view's passes read the same,
+///        but for those of a view with a world of its own (DefaultPassesDesc::ownWorlds).
 struct RenderSettings
 {
     TemporalAaPass::Settings temporalAa;             // Read by each main view's TemporalAaPass and SceneUpdatePass

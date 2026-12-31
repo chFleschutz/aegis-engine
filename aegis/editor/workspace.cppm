@@ -86,6 +86,8 @@ public:
     void reveal(std::string_view name);
     /// @brief Whether the cursor is over the window of the panel 'name', or over the flyout that shows it.
     [[nodiscard]] auto hovers(std::string_view name) const -> bool;
+    /// @brief The asset whose asset editor's window the cursor is over; none over none.
+    [[nodiscard]] auto hoveredAsset() const -> std::optional<std::uint64_t>;
 
     /// @brief Whether the viewport has the whole window: the menu bar, the status bar and the floating windows are not drawn.
     [[nodiscard]] auto fullViewport() const -> bool { return m_fullViewport.active(); }
@@ -149,7 +151,7 @@ private:
     [[nodiscard]] auto pinNode(std::string_view name) -> std::uint32_t;
     /// @brief Docks the panels queued by pin (and pinned ones found undocked) before the dockspace updates.
     void dockPinned();
-    /// @brief The asset editors' windows; one whose close button was pressed is removed.
+    /// @brief The asset editors' windows; one whose close button was pressed is closed (AssetEditor::close) and removed.
     void drawAssetEditors(FrameContext& frame);
     /// @brief The node an asset editor without a place docks into: the one of the asset editor focused last that is open
     ///        and docked, else the empty one left of the viewport that closed asset editors were in, else a new one split

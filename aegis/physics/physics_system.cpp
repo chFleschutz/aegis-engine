@@ -638,6 +638,30 @@ auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC,
     return result.Get();
 }
 
+// The fields of a RigidBody that take effect while its body plays.
+struct LiveFields
+{
+    float friction{ 0.0f };
+    float restitution{ 0.0f };
+    float linearDamping{ 0.0f };
+    float angularDamping{ 0.0f };
+    float gravityFactor{ 0.0f };
+
+    auto operator==(const LiveFields&) const -> bool = default;
+};
+
+auto liveFields(const RigidBody& rigidBody) -> LiveFields
+{
+    return LiveFields{
+        .friction = rigidBody.friction,
+        .restitution = rigidBody.restitution,
+        // Jolt asserts on a negative one
+        .linearDamping = std::max(0.0f, rigidBody.linearDamping),
+        .angularDamping = std::max(0.0f, rigidBody.angularDamping),
+        .gravityFactor = rigidBody.gravityFactor,
+    };
+}
+
 // The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
 auto supportingVolume(float radius) -> JPH::Plane
 {
@@ -695,6 +719,24 @@ void writePose(world::Registry& registry, world::Entity entity, const math::Floa
     if (rotation)
         transform.rotation = local.rotation;
 }
+
+// A call of one of the :forces setters.
+struct MotionRequest
+{
+    enum class Kind
+    {
+        LinearVelocity,
+        AngularVelocity,
+        Force,
+        Torque,
+        Impulse,
+        ImpulseAt,
+    };
+
+    Kind kind;
+    math::Float3 value;
+    math::Float3 point{ 0.0f }; // Of an ImpulseAt, in world space
+};
 
 // A StateRecorder over bytes in memory: one entity's part of the physics state (Collider::physicsState).
 class ByteRecorder final : public JPH::StateRecorder
@@ -994,6 +1036,7 @@ struct PhysicsSystem::Impl
         math::Quat previousRotation;
         math::Float3 location;
         math::Quat rotation;
+        LiveFields given; // What its RigidBody held when the body last took it
     };
 
     struct Character
@@ -1010,6 +1053,16 @@ struct PhysicsSystem::Impl
         math::Float3 velocity{ 0.0f };
         CharacterGround ground;                 // After the last step (or a restore, teleport or resize)
         std::vector<CharacterContact> contacts; // In the last step
+    };
+
+    // What the next step makes of an entity that waits for it
+    enum class Awaited
+    {
+        Nothing, // It has no Collider, or one whose collision mesh is still loading
+        StaticBody,
+        KinematicBody,
+        DynamicBody,
+        Character,
     };
 
     static constexpr JPH::uint MAX_BODIES{ 65536 };
@@ -1031,8 +1084,11 @@ struct PhysicsSystem::Impl
 
     std::unordered_map<entt::entity, Body> bodies;
     std::unordered_map<entt::entity, Character> characters;
-    std::vector<entt::entity> pending;  // Entities whose Collider or RigidBody came or went since the last step
-    std::vector<entt::entity> waiting;  // Entities whose collider's collision mesh is pending: each step tries again
+    std::unordered_set<entt::entity> pending; // Entities whose Collider, RigidBody or CharacterController came or went since the last step
+    std::unordered_set<entt::entity> waiting; // Entities whose collider's collision mesh is pending: each step tries again
+    std::unordered_set<entt::entity> lost;    // Entities whose body went with their Collider since the last step: one the next step makes replaces it
+    // What scripts asked of the entities in those two, in call order, for the body or character the next step makes
+    std::unordered_map<entt::entity, std::vector<MotionRequest>> requests;
     std::vector<entt::entity> saved;    // Entities whose state fields onSnapshot set: the next step clears them again
     std::vector<entt::entity> restored; // Made from a saved motion: they look for their ground once the rest is made
     // Made from a saved physics state with their body's saved ID: Jolt gets their states back once the rest is made
@@ -1089,12 +1145,12 @@ struct PhysicsSystem::Impl
         return bounds;
     }
 
-    // Removes the entity's body (not its character) and wakes the bodies around it.
-    void removeBody(entt::entity entity)
+    // Removes the entity's body (not its character) and wakes the bodies around it; false when it has none.
+    auto removeBody(entt::entity entity) -> bool
     {
         const auto found = bodies.find(entity);
         if (found == bodies.end())
-            return;
+            return false;
         const auto bounds = restingBounds(found->second.id);
         auto& bodyInterface = physics.GetBodyInterface();
         bodyInterface.RemoveBody(found->second.id);
@@ -1103,6 +1159,7 @@ struct PhysicsSystem::Impl
         if (bounds)
             wakeBodiesIn(*bounds);
         endContacts(keyOf(entity));
+        return true;
     }
 
     // Removes the entity's character, and with it its inner body.
@@ -1132,6 +1189,73 @@ struct PhysicsSystem::Impl
         if (found == bodies.end() || found->second.motionType != MotionType::Dynamic)
             return std::nullopt;
         return found->second.id;
+    }
+
+    // What the next step makes of the entity, by its components as they are now; none when it isn't waiting for that step
+    // and keeps what it has.
+    [[nodiscard]] auto awaited(const world::Registry& registry, world::Entity entity) const -> std::optional<Awaited>
+    {
+        if ((!pending.contains(entity.id()) && !waiting.contains(entity.id())) || !registry.valid(entity))
+            return std::nullopt;
+        if (characters.contains(entity.id())) // createBody leaves it as it moves
+            return std::nullopt;
+        if (registry.has<CharacterController>(entity))
+            return Awaited::Character;
+        if (!registry.has<Collider>(entity) || waitsForMesh(registry.get<Collider>(entity)))
+            return Awaited::Nothing;
+        if (!registry.has<RigidBody>(entity))
+            return Awaited::StaticBody;
+        switch (registry.get<RigidBody>(entity).motionType)
+        {
+        case MotionType::Static: return Awaited::StaticBody;
+        case MotionType::Kinematic: return Awaited::KinematicBody;
+        case MotionType::Dynamic: return Awaited::DynamicBody;
+        }
+        return Awaited::Nothing;
+    }
+
+    // Does what a script asked with the entity's dynamic body or character, waking the body; false when it has neither, or
+    // a character, which takes only a linear velocity.
+    auto apply(world::Entity entity, const MotionRequest& request) -> bool
+    {
+        using Kind = MotionRequest::Kind;
+        const auto value = toJolt(request.value);
+        if (const auto found = characters.find(entity.id()); found != characters.end())
+        {
+            if (request.kind != Kind::LinearVelocity)
+                return false;
+            found->second.character->SetLinearVelocity(value);
+            found->second.velocity = request.value;
+            return true;
+        }
+        const auto id = dynamicBody(entity);
+        if (!id)
+            return false;
+        auto& bodyInterface = physics.GetBodyInterface();
+        switch (request.kind)
+        {
+        case Kind::LinearVelocity: bodyInterface.SetLinearVelocity(*id, value); break;
+        case Kind::AngularVelocity: bodyInterface.SetAngularVelocity(*id, value); break;
+        case Kind::Force: bodyInterface.AddForce(*id, value, JPH::EActivation::Activate); break;
+        case Kind::Torque: bodyInterface.AddTorque(*id, value, JPH::EActivation::Activate); break;
+        case Kind::Impulse: bodyInterface.AddImpulse(*id, value); break;
+        case Kind::ImpulseAt: bodyInterface.AddImpulse(*id, value, toJoltPosition(request.point)); break;
+        }
+        return true;
+    }
+
+    // Does what a script asks at once, or keeps it for the body or character the next step makes.
+    auto ask(const world::Registry& registry, world::Entity entity, const MotionRequest& request) -> bool
+    {
+        const auto next = awaited(registry, entity);
+        if (!next)
+            return apply(entity, request);
+        const bool takes = next == Awaited::DynamicBody || (next == Awaited::Character && request.kind == MotionRequest::Kind::LinearVelocity);
+        if (!takes)
+            return false;
+        requests[entity.id()].push_back(request);
+        apply(entity, request); // The body it replaces, if any, which the getters read until then
+        return true;
     }
 
     // Whether the entity's body is awake: an awake body reports its contacts every step, a sleeping one keeps them. A
@@ -1192,6 +1316,8 @@ struct PhysicsSystem::Impl
         characters.clear();
         pending.clear();
         waiting.clear();
+        lost.clear();
+        requests.clear();
         saved.clear();
         restored.clear();
         restoring.clear();
@@ -1211,7 +1337,7 @@ struct PhysicsSystem::Impl
                 log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
             return;
         }
-        removeBody(entity.id());
+        const bool replaces = removeBody(entity.id()) || lost.contains(entity.id());
         removeCharacter(entity.id());
         if (registry.has<CharacterController>(entity))
         {
@@ -1225,17 +1351,17 @@ struct PhysicsSystem::Impl
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
         auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
         // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
-        const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
+        const bool fromSave = rigidBody && rigidBody->saved.set && motionType == MotionType::Dynamic;
         if (fromSave)
         {
-            pose.location = rigidBody->stepLocation;
-            pose.rotation = rigidBody->stepRotation;
+            pose.location = rigidBody->saved.location;
+            pose.rotation = rigidBody->saved.rotation;
         }
 
         auto& collider = registry.get<Collider>(entity);
         if (waitsForMesh(collider))
         {
-            waiting.push_back(entity.id());
+            waiting.insert(entity.id());
             return;
         }
         auto saved = takePhysicsState(registry, entity, collider.physicsState);
@@ -1258,13 +1384,14 @@ struct PhysicsSystem::Impl
         // Jolt pairs a sensor with every kinematic body (a character's inner body too), so a static sensor needs no
         // mCollideKinematicVsNonDynamic; a character's CharacterVirtual walks through it.
         settings.mIsSensor = collider.sensor;
+        const auto live = rigidBody ? liveFields(*rigidBody) : LiveFields{};
         if (rigidBody)
         {
-            settings.mFriction = rigidBody->friction;
-            settings.mRestitution = rigidBody->restitution;
-            settings.mLinearDamping = rigidBody->linearDamping;
-            settings.mAngularDamping = rigidBody->angularDamping;
-            settings.mGravityFactor = rigidBody->gravityFactor;
+            settings.mFriction = live.friction;
+            settings.mRestitution = live.restitution;
+            settings.mLinearDamping = live.linearDamping;
+            settings.mAngularDamping = live.angularDamping;
+            settings.mGravityFactor = live.gravityFactor;
             if (motionType == MotionType::Dynamic)
             {
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -1272,8 +1399,8 @@ struct PhysicsSystem::Impl
             }
             if (fromSave)
             {
-                settings.mLinearVelocity = toJolt(rigidBody->velocity);
-                settings.mAngularVelocity = toJolt(rigidBody->angularSpeed);
+                settings.mLinearVelocity = toJolt(rigidBody->saved.velocity);
+                settings.mAngularVelocity = toJolt(rigidBody->saved.angularVelocity);
             }
         }
 
@@ -1294,10 +1421,13 @@ struct PhysicsSystem::Impl
         }
         const auto id = created->GetID();
         bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        // Not in the settings: Jolt asserts there on one above its maximum, and limits it here
+        if (motionType == MotionType::Dynamic && !fromSave && !replaces)
+            bodyInterface.SetLinearVelocity(id, toJolt(rigidBody->initialVelocity));
         if (saved && !saved->state.empty())
             restoring.emplace_back(entity.id(), std::move(saved->state));
         if (rigidBody)
-            rigidBody->stepPoseSet = false;
+            rigidBody->saved.set = false;
         bodies.emplace(entity.id(), Body{
                                         .id = id,
                                         .motionType = motionType,
@@ -1305,6 +1435,7 @@ struct PhysicsSystem::Impl
                                         .previousRotation = pose.rotation,
                                         .location = pose.location,
                                         .rotation = pose.rotation,
+                                        .given = live,
                                     });
         if (moving && !registry.has<DynamicTag>(entity))
             registry.add<DynamicTag>(entity);
@@ -1334,8 +1465,8 @@ struct PhysicsSystem::Impl
 
         // A restored character starts from its feet at the last step, not the Transform's blended ones, and its inner
         // body takes its saved ID
-        const bool fromSave = controller.stepPoseSet;
-        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
+        const bool fromSave = controller.saved.set;
+        const auto feet = fromSave ? controller.saved.location : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
         auto saved = takePhysicsState(registry, entity, controller.physicsState);
         if (saved)
             settings->mInnerBodyIDOverride = saved->body;
@@ -1360,9 +1491,9 @@ struct PhysicsSystem::Impl
         };
         if (fromSave)
         {
-            character.character->SetLinearVelocity(toJolt(controller.velocity));
-            character.velocity = controller.velocity;
-            controller.stepPoseSet = false;
+            character.character->SetLinearVelocity(toJolt(controller.saved.velocity));
+            character.velocity = controller.saved.velocity;
+            controller.saved.set = false;
         }
         // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
         if (saved && !saved->state.empty())
@@ -1478,6 +1609,25 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Moves the saved pose of an entity that waits for its body or character, which a restored one (its collision mesh
+    // loaded late) is made from instead of its Transform. It keeps its saved velocity; Jolt's saved state, which holds the
+    // old pose, goes.
+    void moveSavedPose(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation)
+    {
+        if (registry.has<CharacterController>(entity))
+        {
+            auto& controller = registry.get<CharacterController>(entity);
+            controller.saved.location = location;
+            controller.physicsState.clear();
+            return;
+        }
+        registry.get<Collider>(entity).physicsState.clear();
+        auto& rigidBody = registry.get<RigidBody>(entity);
+        rigidBody.saved.location = location;
+        if (rotation)
+            rigidBody.saved.rotation = *rotation;
+    }
+
     auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
     {
         if (const auto found = characters.find(entity.id()); found != characters.end())
@@ -1507,7 +1657,15 @@ struct PhysicsSystem::Impl
 
         const auto found = bodies.find(entity.id());
         if (found == bodies.end() || found->second.motionType == MotionType::Static)
-            return false;
+        {
+            // The next step makes its body or character where its Transform is
+            const auto next = awaited(registry, entity);
+            if (next != Awaited::KinematicBody && next != Awaited::DynamicBody && next != Awaited::Character)
+                return false;
+            writePose(registry, entity, location, rotation);
+            moveSavedPose(registry, entity, location, rotation);
+            return true;
+        }
         auto& body = found->second;
         if (const auto bounds = restingBounds(body.id))
             wakeBodiesIn(*bounds);
@@ -1620,24 +1778,58 @@ struct PhysicsSystem::Impl
             if (!registry.valid(entity))
                 continue;
             if (registry.has<RigidBody>(entity))
-                registry.get<RigidBody>(entity).stepPoseSet = false;
+                registry.get<RigidBody>(entity).saved.set = false;
             if (registry.has<Collider>(entity))
                 registry.get<Collider>(entity).physicsState.clear();
             if (registry.has<CharacterController>(entity))
             {
                 auto& controller = registry.get<CharacterController>(entity);
-                controller.stepPoseSet = false;
+                controller.saved.set = false;
                 controller.physicsState.clear();
             }
         }
     }
 
+    // Gives each dynamic and kinematic body what a script wrote into its RigidBody's live fields since it last took them,
+    // and wakes a dynamic one whose gravity factor changed.
+    void giveLiveFields(const world::Registry& registry)
+    {
+        std::vector<JPH::BodyID> woken;
+        for (auto& [handle, body] : bodies)
+        {
+            const world::Entity entity{ handle };
+            if (body.motionType == MotionType::Static || !registry.has<RigidBody>(entity))
+                continue;
+            const auto live = liveFields(registry.get<RigidBody>(entity));
+            if (live == body.given)
+                continue;
+            const JPH::BodyLockWrite lock{ physics.GetBodyLockInterface(), body.id };
+            if (!lock.Succeeded())
+                continue;
+            auto& joltBody = lock.GetBody();
+            joltBody.SetFriction(live.friction);
+            joltBody.SetRestitution(live.restitution);
+            if (body.motionType == MotionType::Dynamic)
+            {
+                auto& motion = *joltBody.GetMotionProperties();
+                motion.SetLinearDamping(live.linearDamping);
+                motion.SetAngularDamping(live.angularDamping);
+                motion.SetGravityFactor(live.gravityFactor);
+                if (live.gravityFactor != body.given.gravityFactor)
+                    woken.push_back(body.id);
+            }
+            body.given = live;
+        }
+        std::sort(woken.begin(), woken.end()); // As in wakeBodiesIn: a restored world holds its bodies in another order
+        physics.GetBodyInterface().ActivateBodies(woken.data(), static_cast<int>(woken.size()));
+    }
+
     // Creates the bodies of the entities whose Collider or RigidBody changed and of those waiting for a collision mesh
-    // (which wait again while it is pending), and removes the bodies of destroyed entities.
+    // (which wait again while it is pending), and removes the bodies of destroyed entities. Then does what scripts asked
+    // of the new ones meanwhile; what was asked of an entity that got no body, or one that doesn't take it, goes.
     void applyPending(world::Registry& registry)
     {
-        auto entities = std::move(pending);
-        pending.clear();
+        auto entities = std::exchange(pending, {}) | std::ranges::to<std::vector>();
         entities.append_range(std::exchange(waiting, {}));
         sortByStableId(registry, entities);
         std::vector<entt::entity> valid;
@@ -1649,6 +1841,17 @@ struct PhysicsSystem::Impl
                 removeBody(entity);
         }
         createBodies(registry, valid);
+        lost.clear();
+
+        const auto asked = std::exchange(requests, {});
+        for (const auto entity : valid)
+        {
+            const auto found = asked.find(entity);
+            if (found == asked.end())
+                continue;
+            for (const auto& request : found->second)
+                apply(world::Entity{ entity }, request);
+        }
     }
 };
 
@@ -1709,6 +1912,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
         return;
     m_impl->clearSnapshotted(registry);
     m_impl->applyPending(registry);
+    m_impl->giveLiveFields(registry);
 
     auto& bodyInterface = m_impl->physics.GetBodyInterface();
     for (const auto& [entity, body] : m_impl->bodies)
@@ -1761,6 +1965,9 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
     if (!begun())
         return;
+    // A gravity factor written since the last step wakes its body before its sleep is saved: the body a restored world
+    // makes already has the factor, so nothing would wake it there
+    m_impl->giveLiveFields(registry);
     const auto& physics = m_impl->physics;
     const auto& bodyInterface = physics.GetBodyInterface();
     std::vector<std::uint32_t> statics;
@@ -1779,18 +1986,28 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         if (body.motionType != MotionType::Dynamic || !registry.has<RigidBody>(entity))
             continue;
         auto& rigidBody = registry.get<RigidBody>(entity);
-        rigidBody.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
-        rigidBody.angularSpeed = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
-        rigidBody.stepLocation = body.location;
-        rigidBody.stepRotation = body.rotation;
-        rigidBody.stepPoseSet = true;
+        rigidBody.saved.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
+        rigidBody.saved.angularVelocity = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
+        rigidBody.saved.location = body.location;
+        rigidBody.saved.rotation = body.rotation;
+        rigidBody.saved.set = true;
+    }
+    // A body the next step makes in place of a lost one starts at rest where its Transform is: a restored one does too
+    for (const auto id : m_impl->lost)
+    {
+        const world::Entity entity{ id };
+        if (m_impl->awaited(registry, entity) != Impl::Awaited::DynamicBody)
+            continue;
+        const auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
+        registry.get<RigidBody>(entity).saved = { .location = pose.location, .rotation = pose.rotation, .set = true };
+        m_impl->saved.push_back(id);
     }
     for (const auto& [id, character] : m_impl->characters)
     {
         auto& controller = registry.get<CharacterController>(world::Entity{ id });
-        controller.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
-        controller.stepLocation = character.location;
-        controller.stepPoseSet = true;
+        controller.saved.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
+        controller.saved.location = character.location;
+        controller.saved.set = true;
         const auto inner = character.character->GetInnerBodyID();
         controller.physicsState = inner.IsInvalid() ? std::string{} : savePhysicsState(physics, inner, statics, character.character.GetPtr());
         m_impl->saved.push_back(id);
@@ -1977,63 +2194,37 @@ auto angularVelocity(const world::Registry& registry, world::Entity entity) -> s
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    if (!impl)
-        return false;
-    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
-    {
-        found->second.character->SetLinearVelocity(toJolt(velocity));
-        found->second.velocity = velocity;
-        return true;
-    }
-    const auto id = impl->dynamicBody(entity);
-    if (id)
-        impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
 }
 
 auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
-    if (id)
-        impl->physics.GetBodyInterface().SetAngularVelocity(*id, toJolt(velocity)); // Wakes the body
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
 }
 
 auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
-    if (id)
-        impl->physics.GetBodyInterface().AddForce(*id, toJolt(force), JPH::EActivation::Activate);
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Force, .value = force });
 }
 
 auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
-    if (id)
-        impl->physics.GetBodyInterface().AddTorque(*id, toJolt(torque), JPH::EActivation::Activate);
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Torque, .value = torque });
 }
 
 auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
-    if (id)
-        impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse)); // Wakes the body
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Impulse, .value = impulse });
 }
 
 auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
-    if (id)
-        impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
-    return id.has_value();
+    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
 }
 
 auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
@@ -2067,19 +2258,23 @@ auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool
 void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 {
     if (begun())
-        m_impl->pending.push_back(entity);
+        m_impl->pending.insert(entity);
 }
 
 void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 {
-    m_impl->removeBody(entity);
-    std::erase(m_impl->waiting, entity);
+    if (m_impl->removeBody(entity))
+        m_impl->lost.insert(entity);
+    m_impl->waiting.erase(entity);
+    if (!m_impl->registry->has<CharacterController>(world::Entity{ entity })) // On a character it did nothing
+        m_impl->requests.erase(entity);
 }
 
 void PhysicsSystem::onCharacterDestroyed(entt::registry&, entt::entity entity)
 {
     m_impl->removeCharacter(entity);
+    m_impl->requests.erase(entity);
     if (begun())
-        m_impl->pending.push_back(entity); // Its Collider, if any, makes a body now
+        m_impl->pending.insert(entity); // Its Collider, if any, makes a body now
 }
 }

@@ -89,7 +89,9 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 │                   the values' and style boxes' fields as registered types
 ├─ graph_resources  the Renderer panel's rows of the frame graph's resources (one per resource, sizes as
 │                   created now), their sort and total, the pass list's scope groups, megabytes as shown
-└─ settled_extent   the viewport's render size, applied once the panel's size settles
+├─ canvas_size      the sizes the UI document editor draws its document at, and how its image fits the window
+├─ settled_extent   a viewport's or preview's render size, applied once its size on screen settles
+└─ preview_view_pool which preview each preview view of the frame graph shows
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
 ├─ editor_shell     implements Shell; owns the session, the viewport and the workspace; menus, bars and popups
@@ -99,7 +101,11 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material, skeleton, texture
+├─ asset_editors/   the built-in asset editors: material, skeleton, texture, model and mesh, UI document
+├─ control_image    a canvas's controls in an image on screen: picking and outlining them, for UI mode and the UI
+│                   document editor
+├─ preview_scene    PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the frame
+│                   graph's views they show in
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
@@ -155,13 +161,15 @@ of `ShellReply`.
 struct ShellReply
 {
     std::vector<WorldUpdate> updates;         // frame.update(world, mode): the worlds that update; none by default
-    world::World* render{ nullptr };          // frame.render(world): the world that renders; none: the main world
+    world::World* render{ nullptr };          // frame.render(world): the world that renders, in every view that
+                                              // names none of its own; none: the main world
     InputCapture capture;                     // The input the game doesn't see; none by default
     std::optional<math::Float2> gameCursor;   // In the pixels of the view that shows the game, which its canvases
                                               // point with; none by default
     CanvasFilter shownCanvases;               // All (the visible ones, the default), None, or Only one, even a
                                               // hidden one (UI mode's)
-    std::vector<RenderView> renderViews;      // Each into a target of its own (R5); none: the main camera onto
+    std::vector<RenderView> renderViews;      // Each into a target of its own (R5), one that names a world
+                                              // (RenderView::world) drawing that one; none: the main camera onto
                                               // the window
     std::uint64_t graphRevision{ 0 };         // The revision of what buildGraph declares: stepped when the state its
                                               // passes depend on changes, set in every reply; a change rebuilds the graph
@@ -206,8 +214,8 @@ unless the shell renders another.
 1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
                 ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph
                 revision of the last frame's reply (the first frame: the reply onStartup filled, which the graph
-                was built for): rebuilt when the names or the revision changed, once for both, else resized when
-                an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
+                was built for): rebuilt when the names, which views have a world of their own or the revision
+                changed, once for all, else resized when an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
                 what the worlds' scripts asked for last frame: player data saves, then rebindings, then the
                 player's settings (not in the editor), then quits (shell.onQuitRequested), then scene changes, then save game loads
@@ -216,9 +224,10 @@ unless the shell renders another.
                 Presentation: ImGui::Render() -> draw data ready
 3. simulate     the capture again (a shortcut's key stays from the game); the reply's cameras and canvas input;
                 the worlds in the reply's updates: deferred commands, then the phases
-4. render       one world W; each view's passes, in its scope, through its camera into its target: the game's
+4. render       the shown world, and each world a view names; each view's passes, in its scope, through its camera into its target: the game's
                 scene passes, the shell's (Shell::buildGraph: world overlays such as a DebugLinePass), then the
-                game's canvases over both; the UI pass then records the ready draw data onto the swapchain image
+                game's canvases over both (a view with a world of its own: the engine's scene passes, then that
+                world's canvases); the UI pass then records the ready draw data onto the swapchain image
 5. present
 ```
 
@@ -260,8 +269,12 @@ unless the shell renders another.
   edit world's undo stack (the play session keeps its own and drops it). The UI is tinted while
   playing, so nobody mistakes the play world for the edit world.
 - **Instances per world:** each world gets its own `InstanceStore` and `InstanceBridge` ([#194]).
-  Play and Stop switch which world's `FrameScene` the frame graph renders. One world renders at a
-  time in M10; edit and play views side by side need two views in one frame.
+  Play and Stop switch which world's `FrameScene` the shared views of the frame graph render. A view that
+  names a world of its own (`RenderView::world`, [#1178]) draws that one beside it in the same frame, unshadowed, with
+  its own instances, lights, skinning and pass settings and that world's canvases, but without the game's and the
+  shell's passes; its canvases take no input. A world is drawn in one place only: it is the one that renders, or one
+  view's ([`0012-views-as-scoped-subgraphs.md`](adr/0012-views-as-scoped-subgraphs.md)). The shell updates the worlds it
+  wants moving.
 
 ### Viewport and the editor camera
 
@@ -300,8 +313,8 @@ unless the shell renders another.
     brighter, with the X and Y axes through the origin in their colors. The spacing is the power of ten that keeps the
     camera between 10 and 100 spacings from the ground (`gridSpacing`), so it reads from close up, far away and below.
   - *Culling bounds:* each selected entity's mesh's world bounding sphere (what culling tests), as three circles in
-    its own axes, the active one's strongest; a scene instance's root without a mesh draws none. The brackets stay
-    the selection mark.
+    its own axes, the active one's strongest; a scene instance's root without a mesh draws none, nor does a
+    skinned mesh, whose culling sphere follows its joints. The brackets stay the selection mark.
   - *Light ranges:* in the light's icon color, dimmer when not selected: a point light's range as a sphere, a spot
     light's outer cone (its sides the range long) and its inner cone dimmer, a directional light's direction as a 2 m
     arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
@@ -318,9 +331,9 @@ unless the shell renders another.
 - **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
   color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
-  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
-  `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
-  main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
+  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass in the viewport's
+  scope whose `settings()` type is `LightingPass::Settings`, so the asset editors' previews keep showing the scene color): a pass setting, not a preference, so it holds in every
+  main view of the shown world, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
   records nothing (no sky, blended surfaces or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
@@ -345,7 +358,8 @@ unless the shell renders another.
   Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
   active one's stronger), dim around the one under the cursor, which is picked again when the cursor moves with
-  no button held. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
+  no button held. A selected skinned mesh gets them too, around the sphere of its current pose, though a click doesn't pick
+  it. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
   to have).
 - **Input routing:** the editor camera gets input while the viewport is hovered or RMB is held. The
   play world gets game input only while the viewport is focused in play mode; it shows "Shift+F1 releases
@@ -397,11 +411,12 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   angles it started from and derives the quaternion from them. It re-reads the quaternion only when
   nothing is active.
 - **Change hooks (R1):** after a write, `ComponentStorage::changed(registry, entity)` runs. For
-  `Transform` it calls `markStaticDirty` on non-dynamic entities (the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md), now in one place instead
-  of in each editor widget). For `MeshRenderer` it calls `invalidateStatic`. The editor stays generic.
+  `Transform` it calls `markStaticDirty` on non-dynamic entities, in one place instead of in each editor widget; the
+  `TransformSystem` would find the write by itself too
+  ([`0023-global-transforms-follow-by-comparison.md`](adr/0023-global-transforms-follow-by-comparison.md)). For `MeshRenderer` it calls `invalidateStatic`. The editor stays generic.
 - **Entity properties and required components:** the inspector shows name and ID (read-only, with a
   copy button) as the entity's header. Only registered components get sections, so GlobalTransform,
-  the hierarchy links and StaticDirtyTag never appear. Type metadata (R2) marks `Transform` as
+  ComputedTransform, the hierarchy links and StaticDirtyTag never appear. Type metadata (R2) marks `Transform` as
   `required` (no remove button, since `Registry::create` always adds it). That replaces
   `ComponentTraits`. Tag types (DynamicTag, MainCamera) are components with no fields: they show a
   header without a body.
@@ -470,12 +485,12 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   `folder-open`). Right of it, a breadcrumb of the open folder's path (each folder a button, an Up button
   before them) over its contents in one of two views, picked in the toolbar: a list, each file's sub-assets
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
-  sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
+  sub-assets shown after it (filled) by a button at its tile's edge. Only the list's arrow and that button show the
+  sub-assets. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file, a texture (a file or one embedded in a model) or a model's skeleton (each in its
-  asset editor) or a UI document (in the UI
-  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material, texture or UI
-  document file, or a model's embedded texture or skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, or a material file, a texture (a file or one embedded in a model), a UI document, a model file
+  or a model's mesh or skeleton in its asset editor.
+  A right click opens a menu: Open (what a double click opens), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
   New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
@@ -493,11 +508,31 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
-  "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame and waits until it has loaded, a headless
-  check that its editor showed the asset; the ID (16 hex digits) names a part of a file. `aegis_add_game`'s
+  "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame, a headless check that its editor showed
+  the asset (one with a preview: that it drew something; a UI document's: that its image showed the laid-out controls); that
+  frame waits for the assets the editor asks for. The ID (16 hex digits) names a part of a file. `aegis_add_game`'s
   `EDITOR_ASSETS <scene> <asset>...` runs it per asset, a path or `<name>=<asset ID>`
-  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-embedded_texture`).
-- **Material editor** ([#141]): the asset editor of a material file (`.material`): a row per parameter of
+  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-fox_mesh`,
+  `game-examples-editor-asset-embedded_texture`, `game-examples-editor-asset-hud`).
+- **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
+  (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
+  previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it
+  previews; a UI document's preview has no light, takes no camera input and renders at a size of its own
+  (`PreviewScene::Desc`). A left drag on the image orbits, a middle drag pans, the wheel dollies and a double click frames the
+  contents. The world is never the `EditorContext`'s, so the hierarchy, the inspector, the entity counts, Save and Play
+  don't see it. It updates in edit mode, while playing too, in the frames that draw it.
+  Each preview in sight has a view of the frame graph, "Preview", "Preview2", ... (`PreviewViews`, by the rules of
+  `PreviewViewPool` in the editor core), which draws the preview's world beside the viewport's. The views are given out at the end of
+  the frame: a preview that comes to the front takes over the view of the one behind it, which rebuilds nothing, and only
+  when none is free a view joins, which rebuilds the graph once. In the frame in which a preview gets its view the window's
+  background shows. A view without a preview draws an empty world and leaves after 120 frames. Full viewport covers the
+  docked previews: they count as out of sight, but no view leaves until it ends. Closing the window calls
+  `AssetEditor::close`, which destroys the world.
+- **Material editor** ([#141]): the asset editor of a material file (`.material`). A preview ([#1180]) shows the
+  material on a sphere, a cube or a plane, picked by the three buttons on its image, which keeps the camera's direction:
+  a square of up to 45% of the window's height above the parameters, or, in a window wider than high, of up to 45% of its
+  width at their left. An edit shows in it in the same frame as in the scene. While the material loads, or when it failed,
+  the preview's place says so. The parameters scroll by themselves: a row per parameter of
   its template (PBR or unlit) in block order, showing the file's value or the template's default. A number drags only inside its
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
   in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
@@ -514,6 +549,20 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   that no open scene uses. While the file names another template than an edit's, undo and redo step over the edit with a
   warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
   model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
+- **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
+  They edit nothing. Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
+  the bounds of what it shows once those are known.
+  The model's is an instance of its scene, as placing the model gives (`AssetLibrary::instantiateScene`), in its bind pose.
+  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, and
+  lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
+  double click on a mesh or a skeleton opens its editor; a model's materials open nothing ([#245]).
+  The mesh's shows it alone, with the material of the first primitive that draws it, turned by the model's root rotation but
+  by no node's transform, so its size is the file's own. Below it are its counts, the center and radius of its bounds in the
+  file's axes, whether it is skinned, and its material's key.
+  While the model loads, or when it failed, the preview's place says so, not the cube that stands in for it; an asset gone
+  from the project gets a note. A reload makes the preview's entities again and reads the counts again, and the camera stays.
+  A reload reads no model's node tree again (`AssetLibrary::reload`), so the preview, like the placed instances, keeps the old
+  tree with the new meshes.
 - **Skeleton editor** ([#975], [#1177]): the asset editor of one skeleton (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open), so a model's skeletons open side by side;
   with several skins, a combo opens the model's others. The window opens at once and says that the skeleton loads until
@@ -546,11 +595,23 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The view is made again when the mip, the channels or the image change (a hot reload brings a new image) and freed while
   the window is hidden. A texture that failed to load shows why instead of the fallback's checker, and one that is gone
   from the project a note.
-- **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
-  opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
-  icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
-  (`ControlSelection`). A document opens from a double click in Content, New UI Document, or the Edit button of a
-  canvas's `document` slot. `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
+- **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
+  Left are the document's controls as rows, indented, with an icon per control type and the name; right, or below them
+  in a window higher than wide, the document as a canvas draws it, with a line between the two that a drag moves. A click
+  on a row selects a control, Ctrl+click toggles it, Shift+click selects the range (`ControlSelection`, one for the whole
+  editor: selecting in one window clears another document's selection). A double click in Content and New UI Document
+  only open the window; the Edit button of a canvas's `document` slot also enters UI mode on that canvas
+  (`EditorContext::requestUiMode`).
+  *The drawn document* is a preview scene that holds one `UiCanvas` with the component's defaults, over black. It is
+  drawn at the size picked above it, in pixels (`canvasSizes`, 1920×1080 at first, or a free one of 16 to 4096 per side,
+  applied when its field is left), and fitted into the window. The canvas keeps its reference resolution of 1920×1080, so
+  a size of the same aspect shows the same layout sharper or coarser, and another aspect shows how the anchors follow.
+  Edits show in it in the same frame. A click on it picks as in UI mode (`pickControl`, `clickControl`) and the hovered
+  and the selected controls have UI mode's outlines (`:control_image`); there are no handles, and the document gets no
+  input. The size and the line's place belong to the open window and are not saved. When the file is deleted the rows and
+  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn until
+  the next edit, which publishes the tree and draws it again.
+  `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
@@ -560,25 +621,25 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. The panel changes the tree ([#793]), each change one undo entry, through editor core's
+  published over it and warns. The rows change the tree ([#793]), each change one undo entry, through editor core's
   `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
   row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
   double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
   an eye on each row records `visible`, hidden rows dimmed; Delete and Duplicate act on `selectedRoots`, never the
   root. Delete, Duplicate and Rename are the Edit menu's actions, which act on the controls while the inspector shows
-  them and on the entities otherwise. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
+  them and on the entities otherwise; Rename opens or focuses the window of the selection's document. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
   edge puts them before or after it, onto its middle into it; `checkControlDrop` refuses the root, a drop beside the
   root or into a dragged control, and a name the new siblings have, with no drop marker and the reason in a tooltip.
   A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
   the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
-  draw); without one laid out it keeps its offsets.
+  draw), else of the canvas its window draws (`EditorContext::windowCanvas`); without one laid out it keeps its offsets.
 - **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
-  where the game draws them (`Viewport::enterUiMode`). Opening a document that a canvas shows enters it on that canvas
-  (`uiCanvasShowing`, preferring the selected entity, so a canvas's Edit button picks its own), and so does the UI
-  tool button, first in the toolbar, for the UI Document panel's document; entering turns "Show UI" on and has the
+  where the game draws them (`Viewport::enterUiMode`). A canvas's Edit button enters it on that canvas
+  (`uiCanvasShowing`, preferring the selected entity), and so does the UI tool button, first in the toolbar, for the
+  document whose window had the focus last (`EditorContext::shownUiDocument`), on the canvas that shows it; entering turns "Show UI" on and has the
   inspector show the document's controls. Esc (after the drawer, the flyout and full viewport took theirs), the
   button, turning "Show UI" off, Play, another scene, and the canvas's entity or `UiCanvas` going away leave it; the
-  document stays open. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
+  document's window stays open, and closing the window doesn't leave UI mode. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
   toolbar shows the document's name and the tree's scale (`ControlTree::scale`), or why there are no outlines (no tree
   yet, a failed document, a canvas not laid out, like the hidden pause menu's). A click picks the topmost visible
   control under the cursor (`pickControl`: draw order, cut by the ancestors' clipping, mouse filters and the disabled
@@ -594,16 +655,16 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   document in UI mode on the first frame, failing the run if it isn't a UI document, no canvas shows it, or UI mode is
   left before the end; `aegis_add_game`'s `EDITOR_UI <scene> <document>...` runs it headless per document
   (`game-examples-editor-ui-hud`).
-- **Placing and anchoring in UI mode** ([#795]): a type dragged from the UI Document panel's Add list onto the
-  viewport goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
+- **Placing and anchoring in UI mode** ([#795]): a type dragged from the Add list of the edited document's
+  window onto the viewport (one of another document's window is refused with a tooltip) goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
   root outside it. It gets the TopLeft preset's anchors and offsets that put its top left corner at the drop point, its
   minimum size giving its extent (`dropOffsets`, snapped while snapping is on); under a container it is appended and
-  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its panel row.
+  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its window's row.
   The UI-mode toolbar's Anchors popup shows the ten `ui::AnchorPreset`s as diagrams; a pick gives the selected roots
   that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
   canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
   Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
-  fields; for a document no laid-out canvas shows it keeps the offsets. The active control's four anchors show as
+  fields; for a document that neither a laid-out canvas nor its window shows it keeps the offsets. The active control's four anchors show as
   small triangles on its parent's rectangle.
 - **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
   grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
@@ -654,7 +715,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   folded side column in `[Aegis][Rail]` and the viewport's render size in `[Aegis][Viewport]`. The editor reads it in
   `onStartup`, before the first frame, so the frame graph is built once for the viewport's view at that size (else at
   the window's; `Viewport::firstView`), and a size of the panel's that differs settles before the view is resized
-  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test). A View → Reset Layout action rebuilds the default with `DockBuilder`.
+  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test, and expects exactly one build more in a
+  run in which an asset editor's preview got a view). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
   `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
@@ -685,10 +747,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
     Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
-    total; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
+    total, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
     lifetime and size, sortable, and groups the passes by scope
     ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); a click on a texture previews it below the
-    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)).
+    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)). It
+    lists the previews' views too, since they cost memory and time, but their textures can't be clicked.
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
 
@@ -811,7 +874,7 @@ tokens, not this structure.
 - **Profiler panel** ([#942]): the frame, CPU and GPU times of the last 300 frames as lines on one scale
   (`ImGui::PlotLines`; the scale's top and the 16.7 ms and 33.3 ms levels marked at its left, a frame's three times on
   hover), their 50-frame averages and the frame rate above. Below, the CPU scopes (`Profiler`) by name, and the GPU passes
-  of the frame graph grouped by scope, one tree row per view with its summed average ("Unscoped" for the passes outside
+  of the frame graph grouped by scope, one tree row per view, the asset editors' previews' too, with its summed average ("Unscoped" for the passes outside
   any), in execution order, then the total; each row with its average and maximum over 50 frames and its share of the
   frame time (CPU) or the GPU total (GPU). A pass keeps its times across a graph rebuild while its name stays. Pause
   freezes the graph and the tables while the frames go on. The history lives in the editor (`FrameTimeHistory` in
@@ -955,7 +1018,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 
 | # | Runtime feature | Why the editor needs it | Lands in | Needed by |
 |---|---|---|---|---|
-| R1 | **Component storage, complete:** `remove(registry, entity)` and a change hook `changed(registry, entity)` on `world::ComponentStorage`. Transform → `markStaticDirty` unless dynamic, MeshRenderer → `invalidateStatic` | Remove Component by name; generic edits keep the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md) | [#191] (with R2) | E3 |
+| R1 | **Component storage, complete:** `remove(registry, entity)` and a change hook `changed(registry, entity)` on `world::ComponentStorage`. Transform → `markStaticDirty` unless dynamic, MeshRenderer → `invalidateStatic` | Remove Component by name; generic edits keep the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md) (since superseded) | [#191] (with R2) | E3 |
 | R2 | **Type and field metadata** in `reflect`: display name, category, `required`; per field a widget hint (`Color`, `Angle`, `Slider`, `MultilineText`), min/max/step, a unit (`"m"`; angles and rotations show degrees), `readOnly`, tooltip; the asset type of `AssetRef` fields. The serializer ignores it | Generated widgets; replaces `ComponentTraits` | [#191] (with R1) | E3 |
 | R3 | **UI at the safe point:** `Presentation` owns the ImGui context and both backends, builds the UI before the world update and calls `ImGui::Render` before rendering; `UiPass` only records. Headless UI with no platform backend | Edits outside the frame; headless editor screenshots | [#83] | E1 |
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |
@@ -1092,7 +1155,11 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
+[#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
+[#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
+[#1181]: https://github.com/chFleschutz/aegis-engine/issues/1181
 [#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
+[#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

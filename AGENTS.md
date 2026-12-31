@@ -244,7 +244,7 @@ at once; the owner decides how many milestones run.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
 owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and
-the four builds with `ctest -LE device`, no lavapipe shards or installed-game run); the milestone
+the two debug builds with `ctest -LE device`, no release builds or lavapipe shards); the milestone
 PR into main stays a draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
 milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
 for the owner and the questions still parked. The coordinator's worktree has `milestone/<slug>`
@@ -259,10 +259,9 @@ test-visible signatures (no `vk::` types, `export import` from the umbrella, par
 
     ctest --preset windows-clang-debug -LE device         # skips the device checks (no GPU needed)
     ctest --preset windows-clang-debug -L rhi             # one module, by label
-    ctest --preset windows-clang-debug -R "<case words>"  # cases by their TEST_CASE text
+    build/windows-clang-debug/tests/rhi/aegis-tests-rhi -tc="*<case words>*"  # cases by their TEST_CASE text
 
-**A `TEST_CASE` name has no `;`**: CTest discovery splits on it and both halves run zero cases while
-showing green (`tools/check-test-names.sh` checks it in CI).
+CTest has one test per executable, not per case, so `ctest -R` finds no `TEST_CASE`.
 
 ## Verifying device code
 Green unit tests are *not* sufficient when device code changed. `aegis-test` (`tests/device/`) is

@@ -171,7 +171,6 @@ TEST_SUITE("world::World phases")
         auto& registry = scene.registry();
         const auto camera = registry.create("Camera");
         registry.add<aegis::Camera>(camera);
-        registry.add<aegis::DynamicTag>(camera); // Static entities keep their transform after begin
         scene.begin();
 
         registry.get<aegis::Transform>(camera).location = { 3.0f, 0.0f, 0.0f };
@@ -207,7 +206,7 @@ TEST_SUITE("world::World phases")
         const auto doomed = registry.create("Doomed");
         aegis::world::Entity created{};
         scene.defer([&created](Registry& r) { created = r.create("Created"); });
-        scene.defer([doomed](Registry& r) { r.destroy(doomed); });
+        scene.defer([doomed](Registry& r) { r.destroyKeepingChildren(doomed); });
         scene.update(0.016f);
 
         CHECK(registry.valid(created));
@@ -297,7 +296,6 @@ TEST_SUITE("world::World update modes")
         scene.begin(UpdateMode::Edit);
 
         registry.get<aegis::Transform>(camera).location = { 3.0f, 0.0f, 0.0f };
-        registry.markStaticDirty(camera); // What the editor does after moving a static entity
         scene.update(0.016f, UpdateMode::Edit);
 
         CHECK(registry.get<aegis::GlobalTransform>(camera).location().x == doctest::Approx(3.0f));

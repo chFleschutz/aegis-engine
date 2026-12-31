@@ -15,6 +15,7 @@ using aegis::editor::anchorPresetName;
 using aegis::editor::anchorTitle;
 using aegis::editor::applyEdits;
 using aegis::editor::canDragControl;
+using aegis::editor::clickControl;
 using aegis::editor::controlDragTitle;
 using aegis::editor::ControlEdges;
 using aegis::editor::ControlOffsets;
@@ -148,6 +149,44 @@ struct Fixture
     void undo() { REQUIRE(applyEdits(edits, history.undo(), EditSide::Old).empty()); }
     void redo() { REQUIRE(applyEdits(edits, history.redo(), EditSide::New).empty()); }
 };
+}
+
+TEST_SUITE("editor::clickControl")
+{
+    TEST_CASE("a click selects the control alone, Ctrl toggles it and Shift adds it")
+    {
+        ControlSelection selection;
+        clickControl(selection, 7, ControlId{ 2 }, false, false);
+        clickControl(selection, 7, ControlId{ 3 }, false, true);
+        CHECK(std::ranges::equal(selection.controls(), std::array{ ControlId{ 2 }, ControlId{ 3 } }));
+        clickControl(selection, 7, ControlId{ 2 }, false, true); // Already selected: the active one now
+        CHECK(std::ranges::equal(selection.controls(), std::array{ ControlId{ 3 }, ControlId{ 2 } }));
+        clickControl(selection, 7, ControlId{ 3 }, true, false);
+        CHECK(std::ranges::equal(selection.controls(), std::array{ ControlId{ 2 } }));
+        clickControl(selection, 7, ControlId{ 3 }, true, false);
+        clickControl(selection, 7, ControlId{ 3 }, false, false); // One of several: it alone
+        CHECK(std::ranges::equal(selection.controls(), std::array{ ControlId{ 3 } }));
+    }
+
+    TEST_CASE("a click on no control clears the selection, but not with Ctrl or Shift")
+    {
+        ControlSelection selection;
+        selection.select(7, ControlId{ 2 });
+        clickControl(selection, 7, std::nullopt, true, false);
+        clickControl(selection, 7, std::nullopt, false, true);
+        CHECK(selection.contains(7, ControlId{ 2 }));
+        clickControl(selection, 7, std::nullopt, false, false);
+        CHECK(selection.empty());
+    }
+
+    TEST_CASE("a click in another document starts a selection there")
+    {
+        ControlSelection selection;
+        selection.select(7, ControlId{ 2 });
+        clickControl(selection, 8, ControlId{ 2 }, false, true);
+        CHECK(selection.document() == 8);
+        CHECK(selection.controls().size() == 1);
+    }
 }
 
 TEST_SUITE("editor::pickControl")

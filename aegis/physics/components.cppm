@@ -15,33 +15,65 @@ enum class MotionType : std::uint8_t
     Dynamic    ///< Moved by gravity and collisions; the PhysicsSystem writes its pose into the entity's Transform
 };
 
+/// @brief A dynamic body's motion at the last fixed step, as a save game keeps it
+struct SavedBodyMotion
+{
+    /// @brief In m/s (physics::linearVelocity reads the live one)
+    math::Float3 velocity{ 0.0f };
+    /// @brief In rad/s (physics::angularVelocity reads the live one)
+    math::Float3 angularVelocity{ 0.0f };
+    /// @brief In world space (the Transform holds a blended one)
+    math::Float3 location{ 0.0f };
+    /// @brief In world space
+    math::Quat rotation{ math::Quat::identity() };
+    /// @brief Whether it holds a motion: the body made next starts from it, and clears this
+    bool set{ false };
+};
+
+/// @brief A character's motion at the last fixed step, as a save game keeps it
+struct SavedCharacterMotion
+{
+    /// @brief In m/s, its fall speed included
+    math::Float3 velocity{ 0.0f };
+    /// @brief Its feet in world space (the Transform holds a blended location)
+    math::Float3 location{ 0.0f };
+    /// @brief Whether it holds a motion: the character made next starts from it, and clears this
+    bool set{ false };
+};
+
 /// @brief An entity's body in a playing world's physics. It needs a Collider for its shape; without one the entity has
 ///        no body (the PhysicsSystem warns at begin).
+/// @note A playing body takes a changed friction, restitution, linearDamping, angularDamping and gravityFactor at the
+///       next fixed step: a dynamic one all of them, a kinematic one friction and restitution, which are all it uses. A
+///       static one keeps what it was made with. motionType, mass and initialVelocity are read when the body is made:
+///       changing them on a playing body does nothing.
 struct RigidBody
 {
+    /// @brief Read when the body is made
     MotionType motionType{ MotionType::Dynamic };
-    /// @brief In kilograms; only a dynamic body uses it
+    /// @brief In kilograms; only a dynamic body uses it. Read when the body is made.
     float mass{ 1.0f };
     float friction{ 0.5f };
     /// @brief Bounciness: 0 keeps nothing of the speed along the contact, 1 keeps all of it
     float restitution{ 0.0f };
+    /// @brief The share of its velocity a dynamic body loses per second; a negative one counts as 0
     float linearDamping{ 0.05f };
+    /// @brief The share of its spin a dynamic body loses per second; a negative one counts as 0
     float angularDamping{ 0.05f };
-    /// @brief 0 floats, 1 falls with the world's gravity
+    /// @brief 0 floats, 1 falls with the world's gravity, a negative one rises. A change wakes a sleeping body.
     float gravityFactor{ 1.0f };
+    /// @brief In m/s, in world space: what a dynamic body moves with from its first step. Read when the body is made, for
+    ///        an entity that had none: one restored from a save game goes on with its saved motion, and one that replaces
+    ///        another (its Collider or RigidBody changed between two fixed steps) starts at rest. An entity that was
+    ///        without a body for a fixed step starts with it again.
+    /// @note A velocity a script sets before the body is made (physics::setLinearVelocity) replaces it. Setting it on a
+    ///       playing body does nothing.
+    math::Float3 initialVelocity{ 0.0f };
 
-    // State fields (saved in save games, not scene files) of a dynamic body: the PhysicsSystem writes them when a save
-    // game captures the world (PhysicsSystem::onSnapshot), and a body made while stepPoseSet is set starts from them.
-    /// @brief Its linear velocity in m/s at the last fixed step (physics::linearVelocity reads the live one)
-    math::Float3 velocity{ 0.0f };
-    /// @brief Its angular velocity in rad/s at the last fixed step (physics::angularVelocity reads the live one)
-    math::Float3 angularSpeed{ 0.0f };
-    /// @brief Its world-space location at the last fixed step (the Transform holds a blended one)
-    math::Float3 stepLocation{ 0.0f };
-    /// @brief Its world-space rotation at the last fixed step
-    math::Quat stepRotation{ math::Quat::identity() };
-    /// @brief Whether the fields above hold a saved motion: the body made next starts from them, and clears it
-    bool stepPoseSet{ false };
+    /// @brief Not for scripts, which set a velocity with physics::setLinearVelocity: the PhysicsSystem writes it when a
+    ///        save game captures the world (PhysicsSystem::onSnapshot), and the body a restored world makes starts from it
+    /// @note Registered as the state fields velocity, angularSpeed, stepLocation, stepRotation and stepPoseSet
+    SavedBodyMotion saved;
 };
 
 /// @brief A box, by half its size along each axis
@@ -90,7 +122,8 @@ enum class ShapeType : std::uint8_t
 };
 
 /// @brief The shape an entity collides with, at an offset from its location. The entity's global scale scales it.
-///        An entity with a Collider and no RigidBody is a static body.
+///        An entity with a Collider and no RigidBody is a static body: moving the entity moves what is drawn, but the
+///        body stays where it was made. What a script moves takes a kinematic RigidBody.
 struct Collider
 {
     ColliderShape shape; // A BoxShape, the first alternative
@@ -153,14 +186,12 @@ struct CharacterController
     ///        resize since (the PhysicsSystem fills it; not saved)
     bool grounded{ false };
 
-    // State fields (saved in save games, not scene files): the PhysicsSystem writes them when a save game captures the
-    // world (PhysicsSystem::onSnapshot), and a character made while stepPoseSet is set starts from them.
-    /// @brief Its velocity in m/s at the last fixed step, its fall speed included
-    math::Float3 velocity{ 0.0f };
-    /// @brief Its feet's world-space location at the last fixed step (the Transform holds a blended one)
-    math::Float3 stepLocation{ 0.0f };
-    /// @brief Whether the fields above hold a saved motion: the character made next starts from them, and clears it
-    bool stepPoseSet{ false };
+    /// @brief Not for scripts, which set a velocity with physics::setLinearVelocity: the PhysicsSystem writes it when a
+    ///        save game captures the world (PhysicsSystem::onSnapshot), and the character a restored world makes starts
+    ///        from it
+    /// @note Registered as the state fields velocity, stepLocation and stepPoseSet
+    SavedCharacterMotion saved;
+    // A state field (saved in save games, not scene files), written and used up as 'saved' is
     /// @brief The character's and its inner body's state in the physics world at the last fixed step, as Jolt keeps
     ///        it (encoded), as Collider::physicsState is a body's; empty for none
     std::string physicsState;
@@ -168,7 +199,7 @@ struct CharacterController
 
 /// @brief Registers RigidBody, Collider and CharacterController (see world::registerComponent), so a scene file saves
 ///        them and the editor shows them; CharacterController's desiredVelocity and grounded are not saved. Their
-///        motion fields (velocity, stepLocation, ...) are state fields (reflect::TypeBuilder::state): save games keep
+///        saved motion (velocity, stepLocation, ...) is in state fields (reflect::TypeBuilder::state): save games keep
 ///        them, scene files don't.
 /// @note Collider's shape is saved as the fields 'shape' (its ShapeType), 'halfExtents', 'radius', 'halfHeight' and
 ///       'mesh'. Each reads and writes the active shape; one the shape lacks reads as that shape's default and ignores

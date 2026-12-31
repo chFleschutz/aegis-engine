@@ -75,13 +75,13 @@ Said of a persistent texture or history pair that holds nothing of the previous 
 _Avoid_: invalidated, reset
 
 **Pass settings**:
-A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
+A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read; the views with a world of their own read a second one, at the defaults, so what is set for the viewport leaves them alone. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
 _Avoid_: pass options, debug UI
 
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the decals, the sky's environment and the height fog.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the decals, the sky's environment and the height fog. The shown world has one, and so has the world of each view with a world of its own, in which only that view has a camera.
 
 **Height fog**:
 Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane and the sprites at their own depth, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
@@ -116,7 +116,7 @@ An entity with a `PostProcessVolume`, which sets the post-processing of an area 
 _Avoid_: post-process zone, post-process area, override volume
 
 **View**:
-One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
+One rendering of a world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own. They draw the shown world and share its instances, lights and skinning, but for a **view with a world of its own** (`RenderView::world`), which draws another world with its own of each, unshadowed and without the game's and the shell's passes.
 _Avoid_: render view (the shell's request for one, `RenderView`), viewport (the editor's panel), camera
 
 **View plan**:
@@ -242,11 +242,11 @@ A field that names an entity by its stable ID (`EntityRef`), written in a scene 
 _Avoid_: entity pointer, entity link, entity handle
 
 **Static entity**:
-An entity without a `DynamicTag`: frozen after `begin`, and part of the static set the renderer keeps.
+An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves.
 _Avoid_: fixed entity, immovable entity
 
 **Dynamic entity**:
-An entity with a `DynamicTag`, free to move in any frame.
+An entity with a `DynamicTag`: it moves in most frames, so the renderer reads it in every one.
 _Avoid_: movable entity
 
 **System**:
@@ -266,11 +266,11 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
-Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
+Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
 **Scene change**:
@@ -339,6 +339,10 @@ The editor's panels and open asset editors, and where each one sits: docked in t
 **Asset editor**:
 A window of the editor that shows one open asset, its settings and its preview; there is one per open asset.
 _Avoid_: asset panel, document window
+
+**Preview scene**:
+The world an asset editor shows its asset in, with a camera of its own and, but for a UI document's, a sky and a light; it is in no scene file and no play world.
+_Avoid_: thumbnail, preview world
 
 **Editor action**:
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.
@@ -432,7 +436,7 @@ The component that gives an entity's body its shape (box, sphere, capsule, the t
 _Avoid_: collision shape, hitbox
 
 **RigidBody**:
-The component that sets a body's motion type, mass and surface: friction, restitution, damping and gravity factor.
+The component that sets a body's motion type, mass, surface (friction and restitution), damping, gravity factor and the velocity a dynamic one starts with (`initialVelocity`).
 _Avoid_: physics component
 
 **Static body**:
@@ -465,7 +469,7 @@ A question to a playing world's physics through its registry: `physics::raycast`
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
-How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
+How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then.
 _Avoid_: push, kick
 
 ### Animation

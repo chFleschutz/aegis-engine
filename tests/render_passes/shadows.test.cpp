@@ -549,6 +549,16 @@ TEST_SUITE("render_passes::fitShadowViews")
         for (std::uint32_t index = 1; index < maxShadowedSpotLights; ++index)
             CHECK_FALSE(scene.views[first + index].camera.has_value());
 
+        // A main view without a camera (one that draws another world) leaves the choice to the next one.
+        FrameScene second{
+            .instances = instances,
+            .views = shadowedViews({ { .name = "Preview" }, { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }),
+            .spotLights = scene.spotLights,
+        };
+        second.spotLights[0].shadowView.reset();
+        fitShadowViews(second);
+        CHECK(second.spotLights[0].shadowView == 2 + 2 * maxShadowCascades);
+
         // Without a camera to measure from, no light casts.
         FrameScene noCamera{ .instances = instances, .views = shadowedViews({ { .name = "Main" } }), .spotLights = scene.spotLights };
         noCamera.spotLights[0].shadowView.reset();

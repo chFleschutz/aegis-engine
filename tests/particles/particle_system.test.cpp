@@ -169,7 +169,7 @@ TEST_SUITE("particles::ParticleSystem")
         Fixture f;
         const auto plain = f.registry().create("Plain");
         const auto gone = f.add(stream());
-        f.registry().destroy(gone);
+        f.registry().destroyKeepingChildren(gone);
         for (const auto entity : { plain, gone, Entity{} })
         {
             particles::play(f.registry(), entity);
@@ -420,7 +420,7 @@ TEST_SUITE("particles::ParticleSystem")
 
         f.registry().remove<ParticleEmitter>(removed);
         CHECK_FALSE(f.registry().has<EmitterState>(removed));
-        f.registry().destroy(destroyed);
+        f.registry().destroyKeepingChildren(destroyed);
         CHECK(states() == 1);
         CHECK(f.count(kept) == 2);
 

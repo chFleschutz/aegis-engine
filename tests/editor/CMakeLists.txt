@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         asset_browser.test.cpp
         autosave.test.cpp
+        canvas_size.test.cpp
         chord.test.cpp
         color.test.cpp
         commands.test.cpp
@@ -25,6 +26,7 @@ aegis_add_test(
         picking.test.cpp
         play.test.cpp
         preferences.test.cpp
+        preview_view_pool.test.cpp
         property_model.test.cpp
         recent_picks.test.cpp
         recent_scenes.test.cpp

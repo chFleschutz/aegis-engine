@@ -9,6 +9,7 @@ import aegis.world;
 import :actions;
 import :palette;
 import :panel;
+import :preview_scene;
 import :session;
 import :texture_preview;
 import :viewport;
@@ -27,7 +28,7 @@ export namespace aegis::editor
 ///        of the edit world in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
-///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor, the sockets edited in the skeleton editor and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor, the sockets edited in the skeleton editor and the UI documents edited in the UI document editor and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically, and asks first if it changed on disk since it was opened or saved. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
@@ -48,7 +49,7 @@ export namespace aegis::editor
 ///        the editor showed it),
 ///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
 ///        an error unless the preview showed it).
-///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
+///        A canvas's Edit button opens its UI document and enters the viewport's UI mode on that canvas.
 ///        The panels start docked in the layout of docs/editor.md (View > Reset Layout restores it), in the look of
 ///        `ui/theme.h` scaled by the monitor's content scale and the UI-scale preference; the menus and shortcuts
 ///        come from one ActionRegistry. The drawer panels (Content, Console, the debug panels) open in the drawer, a
@@ -76,7 +77,7 @@ public:
     void onFrame(FrameContext& frame) override;
     /// @brief A quit from the play world stops play; the editor stays open.
     void onQuitRequested(FrameContext& frame, world::World& world) override;
-    /// @brief On the editor's one view: the viewport's shapes in the world (Viewport::drawShapes), one DebugLinePass,
+    /// @brief On the viewport's view: its shapes in the world (Viewport::drawShapes), one DebugLinePass,
     ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
     ///        passes leave it.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
@@ -96,7 +97,8 @@ private:
     ///        - shownCanvases: the visible canvases in play mode. In edit mode the canvas UI mode edits
     ///          (Viewport::uiModeCanvas), even a hidden one, and no other; outside UI mode the visible canvases while the
     ///          viewport's "Show UI" is on, and none while it is off;
-    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size;
+    ///        - renderViews: the viewport's view, the editor camera at the panel's settled size, always the first; then the
+    ///          asset editors' previews' (PreviewViews::renderViews);
     ///        - graphRevision: the texture preview's (TexturePreview::revision), in every reply, onStartup's too.
     void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
@@ -108,6 +110,9 @@ private:
     void drawSaveAsPopup(FrameContext& frame);
     void drawUnsavedPrompt(FrameContext& frame);
     void drawFileChangedPrompt(FrameContext& frame);
+    /// @brief Opens or focuses the window of the selected control's document, whose row takes the rename requested
+    ///        (EditorContext::requestControlRename); one that can't open drops the request.
+    void showControlRename(FrameContext& frame);
     /// @brief The window title: the scene's name and the editor's.
     void updateTitle();
     void buildActions();
@@ -132,7 +137,7 @@ private:
     void drawSceneName(FrameContext& frame);
     /// @brief Runs the action 'id' if it can run now; a deferred one once the panels have drawn (ActionRegistry::run).
     void runAction(std::string_view id, FrameContext& frame);
-    /// @brief --editor-edit-ui: asks to open the UI document at that path, whose UI mode follows as drawUi opens it;
+    /// @brief --editor-edit-ui: asks to edit the UI document at that path in UI mode, which drawUi enters as it opens its window;
     ///        false, logging the failure, for a path that is no UI document of the project.
     auto requestEditUi(FrameContext& frame) -> bool;
     /// @brief --editor-edit-ui: whether the canvas UI mode edits has a laid out tree, as the canvases it draws have.
@@ -142,8 +147,8 @@ private:
     auto requestEditSkeleton(FrameContext& frame) -> bool;
     /// @brief Whether the open asset editor of the asset 'asset' has shown it (AssetEditor::wasShown).
     [[nodiscard]] auto assetShown(std::uint64_t asset) const -> bool;
-    /// @brief --editor-edit-asset: opens the asset at that path, or with that ID, in its editor and waits for the assets it
-    ///        requested, which may still have to be imported; keeps why it can't in m_editAssetError.
+    /// @brief --editor-edit-asset: opens the asset at that path, or with that ID, in its editor and waits for the assets it asks for
+    ///        (Engine::waitForAssets), so a short run shows them; keeps why it can't open it in m_editAssetError.
     void openEditAsset(FrameContext& frame);
     /// @brief --editor-edit-asset: logs whether the asset's editor showed it.
     void logEditAssetCheck() const;
@@ -185,6 +190,7 @@ private:
     Viewport m_viewport;
     render_passes::DebugLines m_debugLines;                   // The viewport's shapes, refilled each frame; outlives the frame graph
     TexturePreview m_preview;                                 // The Renderer panel's; outlives the frame graph and the panel
+    PreviewViews m_previewViews;                              // The asset editors' previews'; outlives the workspace, which holds them
     Workspace m_workspace{ m_session.context(), m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     CommandPalette m_palette{ m_session.context(), m_actions, m_workspace, [this](std::uint64_t scene) {

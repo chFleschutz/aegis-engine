@@ -612,7 +612,7 @@ TEST_SUITE("editor::applyEdits")
             stack.record(edit(idA, "value", 1.0f, 2.0f));
             stack.record(edit(idB, "value", 1.0f, 2.0f));
         }
-        registry.destroy(a); // Outside the history: the Old side writes b, then fails on a
+        registry.destroyKeepingChildren(a); // Outside the history: the Old side writes b, then fails on a
 
         const auto failures = applyEdits(EditWorld{ types, registry }, stack.nextUndo(), EditSide::Old);
         CHECK(failures.size() == 1);
@@ -673,7 +673,7 @@ TEST_SUITE("editor::applyEdits")
         registry.add<Health>(b).value = 1.0f;
 
         const std::vector<Edit> edits{ edit(idA, "value", 1.0f, 2.0f), edit(idB, "value", 1.0f, 2.0f) };
-        registry.destroy(b); // The New side writes a, then fails on b
+        registry.destroyKeepingChildren(b); // The New side writes a, then fails on b
 
         const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::New);
         CHECK(failures.size() == 1);
@@ -834,7 +834,7 @@ TEST_SUITE("editor::applyEdit")
         const auto id = registry.get<StableId>(entity);
 
         CHECK_FALSE(applyEdit(EditWorld{ types, registry }, edit(id, "value", 1.0f, 2.0f), EditSide::Old).has_value()); // No Health
-        registry.destroy(entity);
+        registry.destroyKeepingChildren(entity);
         CHECK_FALSE(applyEdit(EditWorld{ types, registry }, edit(id, "value", 1.0f, 2.0f), EditSide::Old).has_value());
     }
 

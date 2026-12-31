@@ -9,13 +9,22 @@ import aegis.ui;
 import aegis.world;
 import :actions;
 
+namespace aegis::editor
+{
+struct ControlImage; // :control_image
+
+/// @brief The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform): a skinned mesh's, as
+///        its Pose moves it, or the unposed mesh's until the Pose is built. None without a loaded mesh.
+[[nodiscard]] auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::optional<Sphere>;
+}
+
 export namespace aegis::editor
 {
 /// @brief The scene view: the world renders into a texture of the panel's size, through the editor camera, which
 ///        the viewport moves (RMB + WASD/QE fly, Alt + LMB orbit, MMB pan, wheel dolly; F, the focus action, frames the selection). A click
 ///        selects the mesh or the light or camera icon under the cursor, Ctrl+click adds it to the selection or removes it; the gizmo
 ///        sits on the active entity and moves every selected root with it (W/E/R/Q while the viewport has focus). Corner brackets mark
-///        what a click picks by (a mesh's bounding sphere, else an icon): around the selected entities, strongest on the active one, and dim
+///        what a click picks by (a mesh's bounding sphere, else an icon; a skinned mesh's sphere too, though only the hierarchy picks it): around the selected entities, strongest on the active one, and dim
 ///        around the one under the cursor. A right click (a right press released with no drag or fly input, FlyClick) picks too and opens the
 ///        entity's menu (drawEntityMenu), keeping a selection the entity belongs to, or the Create menu on empty space. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
 ///        Overlays sit on the image: the tool buttons top left; top right the camera speed and the stats toggle, the navigation
@@ -25,7 +34,7 @@ export namespace aegis::editor
 ///        shows it, instead of entities; that canvas is the only one drawn, even one that is hidden (uiModeCanvas). A click
 ///        picks the control under the cursor (pickControl), outlines mark the hovered and the selected controls, and
 ///        dragging a selected control or the active one's handles moves or resizes them, each drag one undo entry; a
-///        control type dragged from the UI Document panel's Add list lands where it is dropped,
+///        control type dragged from a UI document editor's Add list lands where it is dropped,
 ///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
 ///        moves. The toolbar's Show menu picks what it draws over the scene: the icons, and as depth-tested lines in
 ///        the world (drawShapes) the grid, the selected meshes' culling spheres, the lights' ranges, the cameras'
@@ -156,7 +165,7 @@ private:
     // The Show menu's button (lit while any entry is on) and its popup of the preferences' show... entries.
     static void drawShowMenu(EditorContext& editor);
     // The view-mode button (lit while a channel shows) and its popup of the lighting view modes, which sets the
-    // lighting settings of the graph's passes (lightingSettings).
+    // lighting settings the viewport's passes read (lightingSettings).
     static void drawViewModeMenu(FrameContext& frame);
     // The top right cluster: the camera speed and the stats toggle, the navigation gizmo below them, and the stats box
     // below that while it is on.
@@ -195,7 +204,7 @@ private:
     // UI mode (viewport_ui_mode.cpp). The canvas it edits, or null after leaving UI mode because the canvas is gone,
     // shows another document, or play started.
     auto uiCanvas(EditorContext& editor) -> UiCanvas*;
-    // The UI tool button: lit in UI mode, which it leaves; else enters it on the UI Document panel's document, enabled
+    // The UI tool button: lit in UI mode, which it leaves; else enters it on EditorContext::shownUiDocument, enabled
     // while that has a canvas.
     void drawUiModeButton(EditorContext& editor);
     // What the toolbar says in UI mode: the document's name and the tree's scale, or why no outlines show.
@@ -203,15 +212,15 @@ private:
     // UI mode's Anchors button: its popup gives the selected roots that no container places an anchor preset, keeping
     // their rectangles on the canvas (anchorControls).
     void drawAnchorsButton(EditorContext& editor, FrameContext& frame);
-    // The outlines of the hovered and the selected controls of 'tree', the active one's handles and its anchors (small
-    // triangles on its parent's rectangle), on the image at 'rect' that shows the view of 'viewSize' pixels.
-    void drawControlOutlines(const EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize) const;
-    // Inside the image's open drop target in UI mode: a control type dragged from the UI Document panel's Add list
-    // outlines the control under the cursor it would go under (or the root), and once dropped is added there with its
-    // top left corner at the cursor (dropControl), selected, and its row in the panel renamed.
-    void acceptControlDrop(EditorContext& editor, FrameContext& frame, const Rect& rect);
+    // The outlines of the hovered and the selected controls (drawSelectionOutlines), the active one's handles and its
+    // anchors (small triangles on its parent's rectangle), on 'image', the canvas in the viewport's.
+    void drawControlOutlines(const EditorContext& editor, const ControlImage& image) const;
+    // Inside the image's open drop target in UI mode: a control type dragged from a UI document editor's Add list
+    // (of the document it edits; another's is refused with a tooltip) outlines the control under the cursor it would go under (or the root), and once dropped is added there with its
+    // top left corner at the cursor (dropControl), selected, and its row in the document's window renamed.
+    void acceptControlDrop(EditorContext& editor, FrameContext& frame, const ui::Rect& rect);
     // A left press picks a control or starts a drag; the drag goes on while the button is held.
-    void editControls(EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize);
+    void editControls(EditorContext& editor, const ControlImage& image);
     // Ends the control drag, if any: the next one is an undo entry of its own.
     void endControlDrag(EditorContext& editor);
 

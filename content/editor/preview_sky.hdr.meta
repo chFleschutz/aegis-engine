@@ -1,0 +1,12 @@
+{
+  "id": "a44a1f4980327690",
+  "importer": "environment",
+  "importerVersion": 1,
+  "settings": {
+    "upAxis": "Y",
+    "handedness": "Right",
+    "scale": 1,
+    "strictNames": false
+  },
+  "subAssets": {}
+}

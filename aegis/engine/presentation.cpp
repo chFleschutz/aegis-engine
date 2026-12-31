@@ -26,7 +26,7 @@ auto planViews(std::span<const ViewTarget> targets) -> render_passes::ViewPlan
 {
     std::vector<render_passes::ViewPlan::MainView> mainViews;
     for (const auto& target : targets)
-        mainViews.push_back({ .name = target.name, .extent = target.extent });
+        mainViews.push_back({ .name = target.name, .extent = target.extent, .ownWorld = target.ownWorld });
     return render_passes::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
 }
 
@@ -39,7 +39,7 @@ auto viewTargets(const std::vector<RenderView>& views) -> std::expected<std::vec
         auto name = view.name.empty() ? std::string{ render_passes::names::mainView } : view.name;
         if (name.contains('/') || std::ranges::contains(targets, name, &ViewTarget::name))
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("The shell's view name '{}' is used twice or has a '/'", name)) };
-        targets.push_back({ .name = std::move(name), .extent = { std::max(view.extent.x, 1u), std::max(view.extent.y, 1u) } });
+        targets.push_back({ .name = std::move(name), .extent = { std::max(view.extent.x, 1u), std::max(view.extent.y, 1u) }, .ownWorld = view.world != nullptr });
     }
     return targets;
 }
@@ -249,6 +249,13 @@ auto Presentation::build(std::vector<ViewTarget> views, std::uint64_t graphRevis
     m_graphRevision = graphRevision;
     m_viewPlan = planViews(m_views);
     m_frameGraph.reset(); // Frees the old graph's resources before the new one creates its own
+    m_ownFrameScenes.clear();
+    std::map<std::uint32_t, render_passes::OwnWorld> ownWorlds;
+    for (std::uint32_t index = 0; index < m_views.size(); ++index) // The plan's main views come first, in this order
+    {
+        if (m_views[index].ownWorld)
+            ownWorlds.emplace(index, render_passes::OwnWorld{ .scene = &m_ownFrameScenes[index], .settings = &m_ownWorldSettings });
+    }
     render_passes::DefaultPassesDesc desc{
         .scene = m_frameScene,
         .pipelines = *m_pipelines,
@@ -259,6 +266,7 @@ auto Presentation::build(std::vector<ViewTarget> views, std::uint64_t graphRevis
         .uiBackend = m_backend.get(),
         .views = m_viewPlan, // Engine::frameScene gives the scene its views too
         .shownViews = !m_views.empty(),
+        .ownWorlds = std::move(ownWorlds),
     };
     render_graph::GraphBuilder builder;
     m_declare(builder, desc);
@@ -285,8 +293,10 @@ auto Presentation::followViews(const std::vector<RenderView>& views, std::uint64
     if (!targets)
         return std::unexpected{ std::move(targets.error()) };
     auto& wanted = *targets;
-    // Other views, or the shell's passes declare something else (ShellReply::graphRevision): a new graph.
-    const bool sameGraph = graphRevision == m_graphRevision && std::ranges::equal(wanted, m_views, {}, &ViewTarget::name, &ViewTarget::name);
+    // Other views, a world of its own for one or no more, or the shell's passes declare something else
+    // (ShellReply::graphRevision): a new graph.
+    const auto declared = [](const ViewTarget& target) { return std::pair{ std::string_view{ target.name }, target.ownWorld }; };
+    const bool sameGraph = graphRevision == m_graphRevision && std::ranges::equal(wanted, m_views, {}, declared, declared);
     if (sameGraph && std::ranges::equal(wanted, m_views, {}, &ViewTarget::extent, &ViewTarget::extent))
         return {};
 

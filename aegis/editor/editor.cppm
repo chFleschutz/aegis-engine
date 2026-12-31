@@ -7,6 +7,8 @@
 //   :actions        ActionRegistry: the actions the menus and the shortcuts share.
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
 //   :asset_editor   AssetEditor, the window of one open asset, and the factory that opens it.
+//   :control_image  (internal) A canvas's controls in an image: picking and outlining them.
+//   :preview_scene  PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the views they show in.
 //   :editor_shell   EditorShell.
 //   :session        EditorSession: what is edited and played, without the UI (the context, the scene document's
 //                   saves, play, hot reload); EditorShell owns it. Not re-exported.
@@ -26,6 +28,7 @@ export import :asset_editor;
 export import :editor_shell;
 export import :options;
 export import :panel;
+export import :preview_scene;
 export import :texture_preview;
 export import :view_modes;
 export import :viewport;

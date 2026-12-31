@@ -300,7 +300,7 @@ typed into a tool. It takes the [text focus](#focus-and-keys) while it has the f
 
 ## Canvases and scale modes
 
-A `UiCanvas` component on an entity shows a document on every main view. Its fields (in a scene
+A `UiCanvas` component on an entity shows a document on every main view that draws its world. Its fields (in a scene
 file under `"UiCanvas"`):
 
 | Field | Meaning | Default |

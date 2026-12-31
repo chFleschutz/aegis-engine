@@ -129,7 +129,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         scene.add<aegis::MeshRenderer>(entity);
         scene.remove<aegis::MeshRenderer>(entity);
         scene.add<aegis::MeshRenderer>(entity);
-        scene.destroy(entity);
+        scene.destroyKeepingChildren(entity);
         CHECK(scene.staticVersion() == version);
     }
 
@@ -189,7 +189,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.sync();
         CHECK(bridge.staticReadCount() == 1);
 
-        scene.destroy(added);
+        scene.destroyKeepingChildren(added);
         bridge.sync();
         CHECK(bridge.staticReadCount() == 0);
     }
@@ -214,7 +214,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridge.staticReadCount() == 1);
     }
 
-    TEST_CASE("sync after one static edit reads only the edited subtree")
+    TEST_CASE("sync after a static entity moved reads only its subtree")
     {
         aegis::world::World world;
         world.addSystem<aegis::world::TransformSystem>();
@@ -243,7 +243,6 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridge.staticReadCount() == 0);
 
         scene.get<aegis::Transform>(parent).location.x = 2.0f;
-        scene.markStaticDirty(parent);
         world.update(0.0f);
         CHECK(scene.has<aegis::RenderDirtyTag>(parent));
         CHECK(scene.has<aegis::RenderDirtyTag>(child));
@@ -460,7 +459,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
         scene.add<aegis::ViewModel>(weapon);
         scene.add<aegis::MeshRenderer>(weapon, bridged.renderer());
-        scene.destroy(bridged.camera);
+        scene.destroyKeepingChildren(bridged.camera);
 
         bridged.world.begin();
         bridged.update();
@@ -539,7 +538,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridged.dynamic(weapon));
         CHECK(bridged.drawn(weapon) == bridged.held(weapon));
 
-        scene.destroy(weapon);
+        scene.destroyKeepingChildren(weapon);
         bridged.update();
         CHECK(bridged.store.instanceCount() == 0);
     }

@@ -29,8 +29,9 @@ inline constexpr auto viewModeNames = std::to_array<ViewModeName>({
 /// @brief The menu's name of 'mode' (viewModeNames); empty for a value it doesn't list.
 [[nodiscard]] auto viewModeLabel(render_passes::LightingViewMode mode) -> std::string_view;
 
-/// @brief The lighting settings the graph's lighting passes read (render_passes::RenderSettings::lighting): the settings
-///        object of the first of 'passes' whose RenderPass::settings type is render_passes::LightingPass::Settings, as
-///        the Renderer panel finds them. Null when no pass has them.
-[[nodiscard]] auto lightingSettings(std::span<render_graph::RenderPass* const> passes) -> render_passes::LightingPass::Settings*;
+/// @brief The lighting settings the viewport's lighting passes read (render_passes::RenderSettings::lighting): the settings
+///        object of the first of 'passes' (render_graph::FrameGraph::describePasses) in the scope of the viewport's view,
+///        names::mainView, whose RenderPass::settings type is render_passes::LightingPass::Settings, as the Renderer panel
+///        finds them. A preview's view reads others, which this never gives. Null when no such pass has them.
+[[nodiscard]] auto lightingSettings(std::span<const render_graph::PassDescription> passes) -> render_passes::LightingPass::Settings*;
 }
