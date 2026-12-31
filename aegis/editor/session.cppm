@@ -32,11 +32,11 @@ public:
     ///        be set.
     struct Hooks
     {
-        std::function<void()> playStarted;                         ///< At the end of a startPlay that started a play session
-        std::function<void()> playStopped;                         ///< At the end of a stopPlay that stopped one, once the cursor is restored
-        std::function<void()> sceneClosing;                        ///< Before New, Open or Restore replaces the scene
-        std::function<void()> sceneOpened;                         ///< After New or Open, not after Restore
-        std::function<std::vector<world::World*>()> previewWorlds; ///< The worlds of the asset editors' previews
+        std::function<void()> playStarted;                              ///< At the end of a startPlay that started a play session
+        std::function<void()> playStopped;                              ///< At the end of a stopPlay that stopped one, once the cursor is restored
+        std::function<void()> sceneClosing;                             ///< Before New, Open or Restore replaces the scene
+        std::function<void()> sceneOpened;                              ///< After New or Open, not after Restore
+        std::function<std::vector<world::World*>()> previewSceneWorlds; ///< The worlds of the asset editors' previews
     };
 
     /// @brief A recent scene: its path in the project's content folder and its asset ID.

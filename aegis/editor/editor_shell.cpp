@@ -188,7 +188,7 @@ EditorShell::EditorShell() :
             m_workspace.stop(); },
         .sceneClosing = [this] { m_viewport.leaveUiMode(m_session.context()); }, // Its canvas is in the scene being replaced
         .sceneOpened = [this] { m_viewport.resetCamera(); },
-        .previewWorlds = [this] { return m_previewViews.worlds(); },
+        .previewSceneWorlds = [this] { return m_previewViews.worlds(); },
     } }
 {
     m_workspace.add(makeScenePanel(m_actions));
