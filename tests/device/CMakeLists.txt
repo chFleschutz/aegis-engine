@@ -84,7 +84,7 @@ target_link_libraries(
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
-        aegis-particles # --particles's emitters, --shots's sparks
+        aegis-particles # The emitters of the check "particles", --shots's sparks
         aegis-paths
         aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
         aegis-platform
@@ -94,7 +94,7 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script, --flow's scene changes and player data
+        aegis-scripting # The script of the check "spawn", --flow's scene changes and player data
         aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
         aegis-test-support # --reference's rule

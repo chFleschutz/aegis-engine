@@ -125,8 +125,8 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
 
    When a bullet spans issues, draft the closing issue last, in the form of #1050, #1060 and #1099
    ("Add a <name> sample and its check"): a sample scene that uses the milestone's parts together,
-   and an `aegis-test --<name>` device check (`tests/device/checks/`, labelled as `tests/README.md`
-   says) that drives it with scripted input and asserts each command bullet that spans issues. Its
+   and an `aegis-test --check <name>` scene check (`tests/device/checks/scene/`, labelled as `tests/README.md`
+   says; one that needs a shell of its own is an `aegis-test --<name>` beside it) that drives it with scripted input and asserts each command bullet that spans issues. Its
    **Done when** quotes those bullets from the description. It is blocked by the milestone's other
    [leaves](#drafting-issues), so every other issue blocks it directly or through others. The owner
    bullets are what stays for the owner: they go word for word, without the "Owner:", into the

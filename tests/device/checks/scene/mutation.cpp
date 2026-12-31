@@ -32,7 +32,7 @@ public:
     // holds; after the third, every instance of those materials, static and dynamic, must be in their new
     // variant's batch, with a pipeline for it. 130 moves the copy and makes it static in one go, and 140 makes
     // it dynamic again and moves it back: the frame after each, its instance must be in the set it joined, where
-    // its Transform puts it. The last frame (--screenshot) shows the second model, in red, and the copy at the
+    // its Transform puts it. The last frame shows the second model, in red, and the copy at the
     // model's origin.
     auto afterUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string> override
     {

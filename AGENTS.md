@@ -270,7 +270,8 @@ synchronization** validation, and a run is only verified if it exits 0.
 
 - `aegis-test --headless` renders offscreen and stops after 600 frames; `ctest` runs it as a
   `device`-labelled test. Use this by default. `--scene` / `--gpu-driven` run the test scene through
-  `aegis::Engine`; `--screenshot <png>` saves the last frame: look at it after render changes.
+  `aegis::Engine`, and `--check <name>` one scene check in it (`--list` prints them, each a file in
+  `tests/device/checks/scene/`); `--screenshot <png>` saves the last frame: look at it after render changes.
 - When surface, swapchain, acquire, present or platform code changed, also run the windowed
   `aegis-test --frames 600`: it exits by itself, and on Windows it also checks `platform::Input`.
 - CI runs `device` tests on lavapipe, a software driver. Most PRs into main run the `smoke` scope: only the

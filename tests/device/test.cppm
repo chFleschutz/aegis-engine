@@ -144,7 +144,7 @@ auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std:
 auto runGameplay(const Options& options) -> int;
 // checks/movement.cpp: --movement, the movement scene's course (movementSceneFile) played from recorded input at three frame
 // rates: each run passes its checkpoints and ends at the same place, and a fall off the start platform respawns at the
-// checkpoint. --screenshot saves the last run's last frame.
+// checkpoint. The input is timed for the scene's layout and speeds. --screenshot saves the last run's last frame.
 auto runMovement(const Options& options) -> int;
 // checks/shots.cpp: --shots, the firing range played with the Examples game's Weapon script through the headless engine's
 // input. Each press leaves one impact and one tracer; an impact on the moving target moves with it and one on the wall

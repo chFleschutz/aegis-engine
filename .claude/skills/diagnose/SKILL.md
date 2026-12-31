@@ -50,8 +50,9 @@ above is the one limit on that.
    pure logic or can be lifted out from behind a GPU-owning type:
    `build/<preset>/tests/<module>/aegis-tests-<module> -tc="*<case words>*"`.
 2. **`aegis-test --headless --frames <n>`.** The signal is its exit code plus validation errors on
-   stderr, in a debug build. Add `--scene` (CPU-driven), `--gpu-driven` or `--mutate-scene` to reach
-   the path, and lower `--frames` to just past the failure. Headless skips surface, swapchain, present
+   stderr, in a debug build. Add `--scene` (CPU-driven), `--gpu-driven` or `--check <name>` (such as
+   `mutation`, which changes the scene as it runs; `--list` prints them) to reach the path, and lower
+   `--frames` to just past the failure (a check runs its own number at least). Headless skips surface, swapchain, present
    and input: for those, `aegis-test --frames 600` runs windowed and exits by itself.
 3. **Differential.** The same run CPU- vs GPU-driven (`--scene` vs `--gpu-driven`), or two commits in
    two worktrees. A bug on one side only cuts the suspects at once.
