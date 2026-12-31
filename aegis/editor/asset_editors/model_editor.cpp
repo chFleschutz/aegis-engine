@@ -199,12 +199,12 @@ private:
     [[nodiscard]] auto posesSettled() -> bool
     {
         const auto& registry = previewRegistry();
-        return !m_entities || std::ranges::none_of(registry.subtree(m_entities), [&](world::Entity entity) {
-            if (!registry.has<animation::Pose>(entity))
+        for (const auto [entity, pose] : registry.view<animation::Pose>().each())
+        {
+            if (pose.skeleton.slot() && pose.skeleton.state() != assets::AssetState::Failed && (!pose.builtFor || pose.builtFor != pose.skeleton.shared()))
                 return false;
-            const auto& pose = registry.get<animation::Pose>(entity);
-            return pose.skeleton.slot() && pose.skeleton.state() != assets::AssetState::Failed && (!pose.builtFor || pose.builtFor != pose.skeleton.shared());
-        });
+        }
+        return true;
     }
 
     // The bounds of everything the entities draw; none without a mesh.
@@ -225,8 +225,12 @@ private:
     // The preview, or why there is none. 'changed' says that its entities were made in this frame.
     void drawPreview(FrameContext& frame, float side, bool changed)
     {
-        if (m_boundsPending && !changed && !posesSettled())
+        // Checked each frame: a model's skeletons reload after it, and move its meshes again
+        if (!posesSettled())
+        {
+            m_boundsPending = true;
             frame.update(previewWorld(), world::UpdateMode::Edit); // Builds the poses once their skeletons have loaded
+        }
         else if (m_boundsPending && !changed)
         {
             m_boundsPending = false;
