@@ -60,6 +60,10 @@ stays on the chain, so:
   PR's checks, `timeout 480 <command>` for anything else, each run again while it exits 124.
 - **End the turn only to wait for a session of yours or for the owner:** a session's report
   continues you on the chain; a wakeup or a background command would continue you off it.
+- **The owner answers here:** the app holds back the report of a turn the owner typed into an issue
+  session, and the run stands still until they write to you. So when you give the owner a session's
+  question, ask them to answer in this session, and pass the answer on with `SendMessage`, quoting
+  their words. If they answered in the issue session anyway, ask for a "go on" here once it is done.
 - **The milestone PR stays unwatched:** leave its Auto-fix off (`set_monitor`) and read its state
   with `gh`.
 
@@ -119,7 +123,9 @@ and which the app removes when it archives the session), titled after the issue,
 > AGENTS.md ("Milestone branches") first. Notes from earlier issues: <carry-over, or "none">.
 > End with a report: the PR number, its checks, the provisional decisions you took, issues you
 > filed, and a note for later issues of this milestone if one needs it. If you stop without a
-> PR, report the question exactly as you posted it on the issue.
+> PR, report the question exactly as you posted it on the issue. The last message of your turn is the
+> report, and ending the turn delivers it: never use `SendMessage` to reach the coordinator, since
+> the app then stops it from starting sessions.
 
 A refused start means you are off **the chain**: propose the card and notify the owner.
 
