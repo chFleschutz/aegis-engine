@@ -1007,7 +1007,7 @@ private:
     [[nodiscard]] auto gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*;
     /// @brief Gives every world's main camera the aspect of what it renders into: the view with a world of its own that
     ///        draws it through that camera, or else gameViewExtent. A changed aspect changes the projection at once, for
-    ///        a world that doesn't update.
+    ///        a world that doesn't update, but not a new camera's, which no update has given one yet.
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
     ///        through 'views' camera of the same name if it has one. A main view whose camera comes from elsewhere

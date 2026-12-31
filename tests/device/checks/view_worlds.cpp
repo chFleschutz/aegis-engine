@@ -38,6 +38,8 @@ constexpr std::string_view secondDocumentFile{ "ui/test_alt.ui" };
 
 // The frame from which no world updates any more, so every later frame renders the same worlds
 constexpr std::uint32_t freezeFrame{ 10 };
+// The third world's first update, which finds its main camera with the aspect the frame before gave it
+constexpr std::uint32_t thirdWorldFrame{ 1 };
 // The frame that puts the third world's cube in front of the second one's camera, whose place is known by then
 constexpr std::uint32_t cubeFrame{ 3 };
 // The frames each step takes: the views it asks for reach the frame graph in the next frame, which the one after reads
@@ -127,6 +129,8 @@ public:
         {
             // Frames rendered apart must agree: no jitter, whatever the graph was rebuilt for
             auto stepped = disableEveryTemporalAa(frame.frameGraph);
+            if (stepped && m_frame == thirdWorldFrame)
+                stepped = checkNewCamera();
             if (stepped && m_frame == cubeFrame)
                 placeCube();
             if (stepped)
@@ -141,7 +145,7 @@ public:
         {
             for (auto* world : { &frame.world, m_second, m_third })
             {
-                if (world)
+                if (world && (world != m_third || m_frame >= thirdWorldFrame))
                     frame.update(*world, world::UpdateMode::Play);
             }
         }
@@ -182,6 +186,9 @@ private:
             return std::unexpected{ describe(cube.error()) };
         m_cube = *cube;
         auto& third = m_third->registry();
+        m_thirdCamera = third.create("Camera");
+        third.add<Camera>(m_thirdCamera);
+        m_third->setMainCamera(m_thirdCamera);
         third.add<DirectionalLight>(third.create("Sun", {}, math::Quat::fromEuler(math::Float3{ math::radians(50.0f), 0.0f, math::radians(30.0f) })));
 
         for (const auto& [world, file] : { std::pair{ &engine.world(), mainDocumentFile }, std::pair{ m_second, secondDocumentFile } })
@@ -301,6 +308,18 @@ private:
         }
     }
 
+    // Before its world's first update a main camera has its view's aspect, but the identity as its projection, by which
+    // viewModelTransform knows that it has none yet
+    [[nodiscard]] auto checkNewCamera() const -> std::expected<void, std::string>
+    {
+        const auto& matrices = m_third->registry().get<CameraMatrices>(m_thirdCamera);
+        if (matrices.aspect == CameraMatrices{}.aspect)
+            return std::unexpected{ "the main camera of a world that has not updated yet has no aspect of a view" };
+        if (matrices.projection != math::Float4x4::identity())
+            return std::unexpected{ "the main camera of a world that has not updated yet has a projection" };
+        return {};
+    }
+
     void placeCube()
     {
         const auto& camera = m_second->registry().get<GlobalTransform>(m_second->mainCamera());
@@ -355,7 +374,8 @@ private:
     world::World* m_second{ nullptr };
     world::World* m_third{ nullptr };
     world::Entity m_secondCanvas;
-    world::Entity m_cube; // In the third world
+    world::Entity m_cube;        // In the third world
+    world::Entity m_thirdCamera; // Its main camera, which no view renders through
     // What the next frame shows
     bool m_showMain{ true };
     world::World* m_drawn{ nullptr };           // By "Second"; none: no such view

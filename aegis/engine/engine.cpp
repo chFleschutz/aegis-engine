@@ -1149,9 +1149,12 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
         const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
         if (matrices.aspect == aspect)
             return;
-        // The projection too, as CameraSystem builds it: a world that stands still is drawn without an update
-        const auto& camera = registry.get<Camera>(mainCamera);
         matrices.aspect = aspect;
+        // The projection too, as CameraSystem builds it: a world that stands still is drawn without an update. Not a new
+        // camera's, whose matrices stay the identity until its first LateUpdate, by which viewModelTransform knows it.
+        if (matrices.projection == math::Float4x4::identity())
+            return;
+        const auto& camera = registry.get<Camera>(mainCamera);
         matrices.projection = math::perspective(camera.fov, aspect, camera.near, camera.far);
     };
     const auto gameExtent = gameViewExtent(views);
