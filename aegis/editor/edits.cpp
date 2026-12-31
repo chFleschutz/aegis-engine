@@ -64,7 +64,7 @@ auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& documen
         return std::format("'{}' is no longer in the project", document.path());
     if (project->readOnly(*entry))
         return "Engine content is read-only";
-    const auto sidecar = frame.assets.modelSidecar(assets::AssetId{ document.model() });
+    const auto sidecar = frame.assets.fileSidecar(assets::AssetId{ document.model() });
     if (!sidecar)
         return std::format("Its sidecar cannot be read: {}", describe(sidecar.error()));
     if (!sidecar->keepReason.empty())

@@ -72,9 +72,9 @@ auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& sha
     return result;
 }
 
-auto readModelSidecar(const assets::AssetStore& store, const assets::ProjectStore* project, const assets::AssetEntry& entry) -> ModelSidecar
+auto readFileSidecar(const assets::AssetStore& store, const assets::ProjectStore* project, const assets::AssetEntry& entry) -> FileSidecar
 {
-    ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
+    FileSidecar result{ .sidecar = { .id = entry.id, .importer = std::string{ assets::importerFor(entry.path) } }, .keepReason = {} };
     if (!project)
         result.keepReason = "its asset store is read-only";
     else if (project->readOnly(entry))
@@ -96,14 +96,14 @@ auto readModelSidecar(const assets::AssetStore& store, const assets::ProjectStor
     return result;
 }
 
-auto saveModelSidecar(assets::ProjectStore* project, const assets::AssetEntry& entry, const ModelSidecar& sidecar) -> std::expected<void, assets::Error>
+auto saveFileSidecar(assets::ProjectStore* project, const assets::AssetEntry& entry, const FileSidecar& sidecar) -> std::expected<void, assets::Error>
 {
     if (!sidecar.keepReason.empty() || !project)
         return assets::makeError(assets::ErrorCode::InvalidData, sidecar.keepReason);
     return project->writeSidecar(entry, sidecar.sidecar);
 }
 
-auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& entry, ModelSidecar sidecar, const ModelPartKeys& keys)
+auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& entry, FileSidecar sidecar, const ModelPartKeys& keys)
     -> std::expected<RecordedParts, assets::Error>
 {
     RecordedParts recorded;
@@ -122,7 +122,7 @@ auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& e
     std::ranges::for_each(keys.clips, record);
 
     if (!recorded.added.empty())
-        recorded.saved = saveModelSidecar(project, entry, sidecar);
+        recorded.saved = saveFileSidecar(project, entry, sidecar);
     if (project)
     {
         const std::vector<std::pair<std::string, assets::AssetId>> parts{ recorded.ids.begin(), recorded.ids.end() };

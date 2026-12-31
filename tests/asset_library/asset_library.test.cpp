@@ -54,6 +54,7 @@ constexpr AssetId animatedId{ 0x00000000000000e0 };
 constexpr AssetId walkId{ 0x00000000000000e1 };
 constexpr AssetId unnamedClipId{ 0x00000000000000e2 };
 constexpr AssetId animatedRigId{ 0x00000000000000e3 };
+constexpr AssetId swatchId{ 0x00000000000000f0 };
 
 // A component of a game whose asset references are no engine component's.
 struct ClipHolder
@@ -253,6 +254,17 @@ public:
         sidecar.subAssets.emplace("AnimationClip/#1", unnamedClipId);
         sidecar.subAssets.emplace("Skeleton/rig", animatedRigId);
         write("models/animated.gltf.meta", assets::writeSidecar(sidecar));
+    }
+
+    // textures/swatch.png, which nothing decodes here, whose sidecar says whether it is sRGB
+    void writeTexture(std::optional<bool> srgb) const
+    {
+        write("textures/swatch.png", "no pixels");
+        assets::Sidecar sidecar;
+        sidecar.id = swatchId;
+        sidecar.importer = "texture";
+        sidecar.settings.srgb = srgb;
+        write("textures/swatch.png.meta", assets::writeSidecar(sidecar));
     }
 
     [[nodiscard]] auto sources() const -> AssetLibrary::Sources
@@ -766,20 +778,52 @@ TEST_SUITE("AssetLibrary::load")
         project.writeSkinned(skinnedGltf, { { .name = "Hat", .joint = "root" } });
         auto library = project.library();
 
-        const auto written = library.modelSidecar(skinnedId);
+        const auto written = library.fileSidecar(skinnedId);
         REQUIRE(written);
         CHECK(written->keepReason.empty());
         CHECK(written->sidecar.partSockets.at("Skeleton/rig").front().name == "Hat");
 
-        const auto part = library.modelSidecar(rigId);
+        const auto part = library.fileSidecar(rigId);
         REQUIRE_FALSE(part);
         CHECK(part.error().code == AssetLibraryErrorCode::WrongType);
+        const auto unknown = library.fileSidecar(AssetId{ 0x0123456789abcdefULL });
+        REQUIRE_FALSE(unknown);
+        CHECK(unknown.error().code == AssetLibraryErrorCode::NotFound);
 
         // The library keeps a comment, so the sidecar must not be written over
         project.write("models/skinned.gltf.meta", "// Tidied by hand\n" + readBytes(project.content() / "models/skinned.gltf.meta"));
-        const auto edited = library.modelSidecar(skinnedId);
+        const auto edited = library.fileSidecar(skinnedId);
         REQUIRE(edited);
         CHECK(edited->keepReason.contains("differs from the written form"));
+    }
+
+    TEST_CASE("a texture file's sidecar comes like a model's, a native file has none, and engine content must not be written")
+    {
+        TempProject project;
+        project.writeTexture(true);
+        project.write("materials/red.material", materialText(materialId));
+        auto library = project.library();
+
+        const auto texture = library.fileSidecar(swatchId);
+        REQUIRE(texture);
+        CHECK(texture->keepReason.empty());
+        CHECK(texture->sidecar.importer == "texture");
+        CHECK(texture->sidecar.settings.srgb == true);
+
+        const auto native = library.fileSidecar(materialId);
+        REQUIRE_FALSE(native);
+        CHECK(native.error().code == AssetLibraryErrorCode::WrongType);
+
+        const auto engine = library.fileSidecar(assets::engine::cube);
+        REQUIRE(engine);
+        CHECK(engine->keepReason == "its folder is read-only");
+
+        // One that does not parse is never replaced by a fresh one
+        project.write("textures/swatch.png.meta", "{");
+        const auto broken = library.fileSidecar(swatchId);
+        REQUIRE(broken);
+        CHECK(broken->keepReason.contains("does not parse"));
+        CHECK(broken->sidecar.importer == "texture");
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")

@@ -416,7 +416,7 @@ auto EditorSession::saveSkeletons(FrameContext& frame) -> bool
     {
         const auto name = documents.front()->sidecarName();
         // Read again: the library may have recorded new parts in it since the skeleton was opened
-        auto sidecar = frame.assets.modelSidecar(assets::AssetId{ model });
+        auto sidecar = frame.assets.fileSidecar(assets::AssetId{ model });
         const auto* entry = project ? project->database().find(assets::AssetId{ model }) : nullptr;
         if (!sidecar || !entry)
         {

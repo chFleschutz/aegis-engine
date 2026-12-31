@@ -271,10 +271,10 @@ public:
     ///         for an empty or repeated socket name; the skeleton is unchanged then.
     [[nodiscard]] auto setSkeletonSockets(assets::AssetId skeleton, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>;
 
-    /// @brief The sidecar of the model file 'model' as it is now on disk, and why it must not be rewritten (ModelSidecar):
-    ///        what the editor changes a part's settings in before it writes it (assets::ProjectStore::writeSidecar).
-    /// @return NotFound for an unknown ID, WrongType if 'model' is no model file's main asset.
-    [[nodiscard]] auto modelSidecar(assets::AssetId model) const -> std::expected<ModelSidecar, AssetLibraryError>;
+    /// @brief The sidecar of the foreign file 'file' as it is now on disk, and why it must not be rewritten (FileSidecar):
+    ///        what the editor changes a skeleton's sockets in before it writes it (assets::ProjectStore::writeSidecar).
+    /// @return NotFound for an unknown ID, WrongType if 'file' is no foreign file's main asset (a part, a native file).
+    [[nodiscard]] auto fileSidecar(assets::AssetId file) const -> std::expected<FileSidecar, AssetLibraryError>;
 
     /// @brief Scans the asset folders of the development store again, picking up files added, changed or removed since
     ///        (new sources get sidecars). Assets already loaded stay as they are until reload is given the changes; on
@@ -411,7 +411,7 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 /// @return Every failure, one per line, naming the asset and the file that references it: a reference no asset has
 ///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a model whose
 ///         sidecar lacks parts and must not or cannot be written (ReadFailed: the engine content's, or one with hand
-///         edits, ModelSidecar). Then a line per sidecar it wrote all the same.
+///         edits, FileSidecar). Then a line per sidecar it wrote all the same.
 [[nodiscard]] auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
     -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
 
@@ -462,7 +462,7 @@ struct CookedPak
 class AssetLoaderContext
 {
 public:
-    using ModelSidecar = aegis::ModelSidecar;
+    using FileSidecar = aegis::FileSidecar;
 
     /// @brief What a device gives the library (install).
     struct Gpu
@@ -533,13 +533,13 @@ public:
     /// @brief Reads the sidecar registerModelParts adds new parts to. It is rewritten only when it is in the exact
     ///        form assets::writeSidecar gives (line endings aside): comments, unknown keys and hand edits are never
     ///        lost, and an unreadable sidecar is never replaced by a fresh one.
-    [[nodiscard]] auto modelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar;
+    [[nodiscard]] auto fileSidecar(const assets::AssetEntry& entry) const -> FileSidecar;
 
     /// @brief Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
     ///        recorded in it), fills their slots, and points the model's primitives at those slots. 'keys' already has
     ///        the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys); 'shape' is the import's
     ///        (detail::modelShape), which the parts' keys depend on.
-    [[nodiscard]] auto registerModelParts(const assets::AssetEntry& entry, ModelSidecar sidecar, assets::SubAssetKeys& keys,
+    [[nodiscard]] auto registerModelParts(const assets::AssetEntry& entry, FileSidecar sidecar, assets::SubAssetKeys& keys,
         std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>;
 
     /// @brief Resolves the external images of the model file 'entry' to their textures' IDs (assets::resolveExternalImages).
