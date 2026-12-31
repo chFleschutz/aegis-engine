@@ -271,6 +271,8 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --scene --mutate-scene --frames 150
         PATHS both
     )
+    # The GPU-driven run alone takes over 40 s on lavapipe
+    set_property(TEST aegis-test-scene-mutation-gpu-driven APPEND PROPERTY LABELS long)
 
     # A static renderer whose mesh slot is pending is drawn once the slot fills (#596).
     aegis_add_device_test(
