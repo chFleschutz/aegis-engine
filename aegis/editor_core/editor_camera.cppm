@@ -63,7 +63,7 @@ class EditorCamera
 public:
     /// @brief Radians the camera turns per pixel of cursor movement.
     static constexpr float turnRate{ 0.004f };
-    /// @brief The closest the camera dollies to its pivot.
+    /// @brief The least distance to the pivot of any camera.
     static constexpr float minDistance{ 0.05f };
 
     EditorCamera();
@@ -95,6 +95,8 @@ public:
     float fov{ math::radians(60.0f) };
     float near{ 0.1f };
     float far{ 1000.0f };
+    /// @brief The closest the wheel dollies to the pivot, minDistance or more.
+    float closest{ minDistance };
 
     /// @brief The world-to-view matrix (right handed, looking along -Z in view space).
     [[nodiscard]] auto view() const -> math::Float4x4;

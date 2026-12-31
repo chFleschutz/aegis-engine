@@ -128,6 +128,10 @@ auto requestMesh(AssetLibrary& assets, const PreviewShape& shape) -> assets::Ass
 // The preview's share of the window at most: of its height above the parameters, of its width beside them.
 constexpr float previewShare{ 0.45f };
 
+// The closest the camera dollies to the shape's center, as a share of its radius: from inside, a material that culls back
+// faces shows nothing.
+constexpr float closestShare{ 1.05f };
+
 // The editor of one material file (`.material`): a preview of it on a shape, and a row per parameter of its template, with the file's value or the
 // template's default. A parameter the file sets has its label in the accent colour and a reset button, which removes it
 // from the file (as does a texture of None). Edits change the loaded material at once, are undone with the scene's edits
@@ -216,6 +220,7 @@ private:
         registry.markStaticDirty(m_entity);
         registry.invalidateStatic(); // The mesh: only new and moved instances are read again by themselves
         m_preview.setBounds({ .center = {}, .radius = shown.radius });
+        m_preview.camera().closest = closestShare * shown.radius;
     }
 
     // The preview, a square of 'side' at the cursor, with the shapes' buttons on it; why there is none in its place.
