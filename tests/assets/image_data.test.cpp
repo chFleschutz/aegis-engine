@@ -3,6 +3,7 @@
 import std;
 import aegis.assets.data;
 import aegis.assets.importers;
+import test_support;
 
 namespace
 {
@@ -124,13 +125,13 @@ TEST_SUITE("assets::decodeImageFile")
 
     TEST_CASE("decodes a file whatever the case of its extension")
     {
-        const auto path = std::filesystem::temp_directory_path() / "aegis_image_data_test.PNG";
+        const test_support::TempFolder folder{ "aegis-image-data" };
+        const auto path = folder.path() / "image.PNG";
         {
             std::ofstream file{ path, std::ios::binary };
             file.write(reinterpret_cast<const char*>(pngBytes.data()), static_cast<std::streamsize>(pngBytes.size()));
         }
         const auto image = assets::decodeImageFile(path);
-        std::filesystem::remove(path);
         REQUIRE(image.has_value());
         CHECK(image->width == 2);
     }
