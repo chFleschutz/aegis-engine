@@ -33,6 +33,8 @@ export namespace aegis::physics
 ///   removed later changes the bodies at the next fixed step, which first gives the new ones what scripts asked of them
 ///   since (setLinearVelocity, addImpulse, ...); a removed Collider, CharacterController or entity loses its body or
 ///   character at once.
+/// - Each fixed step first gives a dynamic body the friction, restitution, damping and gravity factor its RigidBody
+///   holds, and a kinematic one the friction and restitution, where a script changed them since the last step.
 /// - Each fixed step moves the kinematic bodies to their entity's pose and the characters by their desired velocity
 ///   (CharacterController), steps Jolt by the step and keeps each dynamic body's pose and each character's location
 ///   before and after it.
@@ -85,7 +87,8 @@ public:
     ///        each character's velocity and feet into its CharacterController's; writes each
     ///        body's and character's physics state (its Jolt body ID and Jolt's state of it) into its Collider's or
     ///        CharacterController's physicsState. A dynamic body the next step makes in place of one that went with its
-    ///        Collider is saved at rest, as that step makes it.
+    ///        Collider is saved at rest, as that step makes it, and a sleeping one whose gravity factor changed since the
+    ///        last step awake, as that step wakes it.
     /// @note The next fixed step clears the saved motions and physics states again: this world's bodies keep moving, so one
     ///       made for them later starts from its Transform.
     void onSnapshot(world::Registry& registry) override;

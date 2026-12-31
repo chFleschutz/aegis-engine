@@ -43,17 +43,24 @@ struct SavedCharacterMotion
 
 /// @brief An entity's body in a playing world's physics. It needs a Collider for its shape; without one the entity has
 ///        no body (the PhysicsSystem warns at begin).
+/// @note A playing body takes a changed friction, restitution, linearDamping, angularDamping and gravityFactor at the
+///       next fixed step: a dynamic one all of them, a kinematic one friction and restitution, which are all it uses. A
+///       static one keeps what it was made with. motionType, mass and initialVelocity are read when the body is made:
+///       changing them on a playing body does nothing.
 struct RigidBody
 {
+    /// @brief Read when the body is made
     MotionType motionType{ MotionType::Dynamic };
-    /// @brief In kilograms; only a dynamic body uses it
+    /// @brief In kilograms; only a dynamic body uses it. Read when the body is made.
     float mass{ 1.0f };
     float friction{ 0.5f };
     /// @brief Bounciness: 0 keeps nothing of the speed along the contact, 1 keeps all of it
     float restitution{ 0.0f };
+    /// @brief The share of its velocity a dynamic body loses per second; a negative one counts as 0
     float linearDamping{ 0.05f };
+    /// @brief The share of its spin a dynamic body loses per second; a negative one counts as 0
     float angularDamping{ 0.05f };
-    /// @brief 0 floats, 1 falls with the world's gravity
+    /// @brief 0 floats, 1 falls with the world's gravity, a negative one rises. A change wakes a sleeping body.
     float gravityFactor{ 1.0f };
     /// @brief In m/s, in world space: what a dynamic body moves with from its first step. Read when the body is made, for
     ///        an entity that had none: one restored from a save game goes on with its saved motion, and one that replaces
