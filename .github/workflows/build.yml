@@ -43,7 +43,8 @@ env:
 # - `smoke`, any other PR: `light`, one lavapipe job with the device tests labelled `smoke`, the two release
 #   jobs building only the shipped `Template` (no unit tests) and the subproject check;
 # - `full`, a push to main, a milestone PR into main and a manual run by default: `light`, the four lavapipe
-#   shards, the two release jobs building everything with the unit tests, and the subproject check.
+#   shards, the two release jobs building everything with the unit tests, the unit tests under sanitizers and the
+#   subproject check.
 # What only `full` shows can reach main and is found there: `report-main` then opens an issue.
 #
 # Milestone branches (AGENTS.md): the milestone PR into main stays a draft while issues merge into its
@@ -142,7 +143,8 @@ jobs:
   # Both add `Subproject (linux)`, the `linux` job's check of a game outside this repository: it configures
   # tests/subproject, which builds the engine as a subproject (docs/adr/0019-engine-is-a-subproject.md),
   # in Release and in Shipping and builds its game in Release. It runs beside `Linux (release)` rather
-  # than in it because building the game builds the engine again. When this job skips, so does `linux`.
+  # than in it because building the game builds the engine again. `full` also adds `Linux (sanitizers)`: the unit
+  # tests alone, under the address and undefined behaviour sanitizers (`preset`). When this job skips, so does `linux`.
   device-shards:
     name: Pick main-only Linux jobs
     needs: changes
@@ -175,6 +177,8 @@ jobs:
             {"config": "debug", "lavapipe": true, "shard": "scenes-gpu-driven",
              "ctest_filter": "-L mesh-shaders -LE \"game|long\"",
              "targets": "aegis-test"},
+            {"config": "sanitizers", "lavapipe": false, "preset": "linux-clang-asan",
+             "targets": "aegis-unit-tests"},
             {"config": "subproject", "lavapipe": false, "subproject": true}
             ]
         run: |
@@ -192,9 +196,10 @@ jobs:
     # releases point it at the wrong std.cc path, which breaks `import std`). Public preview for now.
     runs-on: ubuntu-26.04
     # `release` builds Shipping in place of Release, like `Windows (release)`, and doesn't run in `light`; in `smoke` it
-    # builds only the shipped `Template` and runs no unit tests. The lavapipe entries are all `debug`. The subproject's
-    # `config` is its own: an `include` entry whose values all match a combination (`release`, no lavapipe) merges into
-    # it instead of adding a job, which would rename `Linux (release)`. It builds no preset.
+    # builds only the shipped `Template` and runs no unit tests. The lavapipe entries are all `debug`. The subproject and
+    # the sanitizers each have a `config` of their own: an `include` entry whose values all match a combination
+    # (`release`, no lavapipe) merges into it instead of adding a job, which would rename `Linux (release)`. The
+    # subproject builds no preset.
     strategy:
       fail-fast: false
       matrix:
@@ -203,9 +208,9 @@ jobs:
         # The lavapipe device-test builds and the subproject check, from `device-shards`.
         include: ${{ fromJSON(needs.device-shards.outputs.include) }}
     env:
-      PRESET: linux-clang-${{ matrix.config == 'release' && 'shipping' || matrix.config }}
-      # What to build: a lavapipe entry's targets, only the shipped game in a `smoke` release job, else everything,
-      # which is where the unit tests run
+      PRESET: ${{ matrix.preset || format('linux-clang-{0}', matrix.config == 'release' && 'shipping' || matrix.config) }}
+      # What to build: an entry's own targets, only the shipped game in a `smoke` release job, else everything. The unit
+      # tests run where they are all built: with everything, or with their target `aegis-unit-tests`
       TARGETS: ${{ matrix.targets || (matrix.config == 'release' && needs.changes.outputs.scope == 'smoke' && 'Template') || 'all' }}
     steps:
       - uses: actions/checkout@v4
@@ -219,11 +224,12 @@ jobs:
         run: git submodule update --init --checkout games/examples/project
 
       # The downloaded .debs are cached (keyed on the runner image, the LLVM version and the package list),
-      # so a warm run installs from local files and only apt-get update touches the mirror.
+      # so a warm run installs from local files and only apt-get update touches the mirror. The sanitizers need
+      # llvm-symbolizer, from the llvm package, to name functions in a report and to match tests/sanitizers/leaks.txt.
       - name: Prepare the apt package cache
         id: apt
         run: |
-          packages="clang-$LLVM_VERSION clang-tools-$LLVM_VERSION libstdc++-15-dev ninja-build libwayland-dev libxkbcommon-dev xorg-dev ${{ matrix.lavapipe && 'mesa-vulkan-drivers' || '' }}"
+          packages="clang-$LLVM_VERSION clang-tools-$LLVM_VERSION libstdc++-15-dev ninja-build libwayland-dev libxkbcommon-dev xorg-dev ${{ matrix.lavapipe && 'mesa-vulkan-drivers' || matrix.config == 'sanitizers' && 'llvm-$LLVM_VERSION' || '' }}"
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "key=apt-$ImageVersion-$(echo "$packages" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           mkdir -p "$HOME/apt-archives"
@@ -294,7 +300,7 @@ jobs:
       # runs spirv-val on every shader and fails on invalid SPIR-V; configure fails if CI finds no
       # spirv-val in the SDK.
       - name: Test
-        if: ${{ !matrix.subproject && env.TARGETS == 'all' }}
+        if: ${{ !matrix.subproject && contains(fromJSON('["all", "aegis-unit-tests"]'), env.TARGETS) }}
         run: ctest --preset "$PRESET" -LE device
 
       # The installed Template runs from its folder in a bare ubuntu:26.04 container that installs only Mesa's Vulkan

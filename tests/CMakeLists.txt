@@ -10,6 +10,9 @@ target_link_libraries(aegis-test-main PUBLIC doctest::doctest)
 add_library(aegis-test-default-font OBJECT default_font.cpp)
 target_link_libraries(aegis-test-default-font PUBLIC aegis-assets-data aegis-paths aegis-ui)
 
+# Every unit test executable and nothing else: what the sanitizer build builds (README.md, "Sanitizers").
+add_custom_target(aegis-unit-tests)
+
 # aegis_add_test(<module> SOURCES <a.cpp> ... LIBS <lib> ...)
 # Builds one executable per module, linking only that module's library, and registers it with CTest as one test
 # of the same name, labelled with its module (`ctest -L <module>`). One test per executable, not per case: a
@@ -20,6 +23,7 @@ function(aegis_add_test module)
     cmake_parse_arguments(T "" "" "SOURCES;LIBS" ${ARGN})
     add_executable(aegis-tests-${module} ${T_SOURCES})
     target_link_libraries(aegis-tests-${module} PRIVATE aegis-test-main ${T_LIBS})
+    add_dependencies(aegis-unit-tests aegis-tests-${module})
     add_test(NAME aegis-tests-${module} COMMAND aegis-tests-${module})
     set_tests_properties(
         aegis-tests-${module}
