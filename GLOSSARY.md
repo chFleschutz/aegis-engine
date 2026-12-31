@@ -742,9 +742,9 @@ _Avoid_: GPU test, integration test
 A device test labelled `golden`, which compares its last frame with a reference image generated on the dev GPU in a Debug build; on a software driver it renders and compares nothing.
 _Avoid_: screenshot test, reference test
 
-**Scene variant**:
-One of `aegis-test`'s runs of the test scene, named by the flag that picks it (`--culling`), with the check that flag adds.
-_Avoid_: scene mode, scene test
+**Scene check**:
+A device test that runs one scene with one check in it, a class in a file of its own, by the name it registers (`aegis-test --check culling`).
+_Avoid_: scene variant, scene mode, scene test
 
 **Smoke test**:
 A game's headless device test, which fails only on a startup, render, validation or asset-load error.

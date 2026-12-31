@@ -34,7 +34,7 @@ public:
 
 private:
     // The emissive is 8 times its color, so it reaches the bloom only through a G-buffer that holds more than 1: at a
-    // strength of 1 it stays at the threshold of addSpriteSettings. The front face is where --billboards has its orange
+    // strength of 1 it stays at the threshold of addSpriteSettings. The front face is where "billboards" has its orange
     // square, which verifyGlow looks at.
     static auto addCube(FrameContext& context) -> std::expected<void, std::string>
     {

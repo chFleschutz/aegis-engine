@@ -75,8 +75,8 @@ struct AppDesc
     ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
     ///        so a material changed or an instance added mid-run draws from the next frame, and a scene change a script
     ///        asked for (scripting::ScriptContext::loadScene) waits for the new scene's assets. Off, the frames draw while
-    ///        the assets arrive and their pipelines are created on jobs (aegis-test's --late-ready and
-    ///        --reset-during-load need them late).
+    ///        the assets arrive and their pipelines are created on jobs (aegis-test's checks
+    ///        late-ready and reset-during-load need them late).
     bool waitForStartupAssets{ false };
     /// @brief With a shell's views: the screenshot shows each view's target only, not the window's whole frame
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,

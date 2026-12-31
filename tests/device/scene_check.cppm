@@ -30,10 +30,12 @@ struct SceneCheckInfo
     std::uint32_t frames{ 30 };         // How many it renders, and the fewest --frames may ask for
     std::uint32_t framesGpuDriven{ 0 }; // On the GPU-driven path, where that needs another count; 0: 'frames'
     std::string_view reference{};       // The image in tests/device/golden/ its last frame must match; empty: none
+    std::string_view sameFrameAs{};     // The check whose last frame, on the same path, its own must match but for rounding
     CheckPaths paths{ CheckPaths::Both };
     std::vector<std::string_view> labels{};          // CTest labels beside those every device test has, such as "long"
     std::vector<std::string_view> labelsGpuDriven{}; // More of them, for the run on the GPU-driven path alone
     std::string_view scene{ testSceneFile };         // The scene file, relative to the sample project's content
+    bool loadsInBackground{ false };                 // The scene's assets still load in the first frames, instead of before them
 
     [[nodiscard]] auto runsOn(bool gpuDriven) const -> bool { return paths != (gpuDriven ? CheckPaths::CpuDriven : CheckPaths::GpuDriven); }
     [[nodiscard]] auto framesOn(bool gpuDriven) const -> std::uint32_t { return gpuDriven && framesGpuDriven != 0 ? framesGpuDriven : frames; }

@@ -2,7 +2,7 @@ add_executable(aegis-test)
 
 target_sources(
     aegis-test
-    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm
+    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm checks/scene/helpers.cppm
     PRIVATE
         main.cpp
         harness.cpp
@@ -30,10 +30,39 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/auto_exposure.cpp
+        checks/scene/billboards.cpp
+        checks/scene/blend.cpp
+        checks/scene/blend_additive.cpp
+        checks/scene/blend_swap.cpp
+        checks/scene/cascades.cpp
+        checks/scene/color_grading.cpp
+        checks/scene/color_lut.cpp
+        checks/scene/color_lut_neutral.cpp
+        checks/scene/culling.cpp
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
+        checks/scene/fog.cpp
+        checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
+        checks/scene/late_ready.cpp
+        checks/scene/mirrored.cpp
+        checks/scene/moving_camera.cpp
+        checks/scene/mutation.cpp
+        checks/scene/particles.cpp
+        checks/scene/post_process.cpp
+        checks/scene/post_process_volume.cpp
+        checks/scene/reset_during_load.cpp
+        checks/scene/save_game.cpp
+        checks/scene/shadow_atlas.cpp
+        checks/scene/spawn.cpp
+        checks/scene/unlit.cpp
+        checks/scene/unload.cpp
+        checks/scene/view.cpp
+        checks/scene/view_model.cpp
+        checks/scene/views.cpp
+        checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp
@@ -55,7 +84,7 @@ target_link_libraries(
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
-        aegis-particles # --particles's emitters, --shots's sparks
+        aegis-particles # The emitters of the check "particles", --shots's sparks
         aegis-paths
         aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
         aegis-platform
@@ -65,8 +94,8 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script, --flow's scene changes and player data
-        aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
+        aegis-scripting # The script of the check "spawn", --flow's scene changes and player data
+        aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
         aegis-test-support # --reference's rule
         aegis-ui # --canvas's draw list
