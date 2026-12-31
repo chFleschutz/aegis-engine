@@ -98,6 +98,17 @@ TEST_SUITE("editor::ImageZoom")
         CHECK(texel.fitted());
     }
 
+    TEST_CASE("zooming out at the view's edge leaves a part of the image in the view")
+    {
+        ImageZoom image;
+        image.update({ 400.0f, 300.0f }, { 400.0f, 300.0f });
+        image.pan({ -5000.0f, 0.0f }); // Its right 32 pixels are left
+        for (int i = 0; i < 20; ++i)
+            image.zoomAround({ 2.0f, 150.0f }, 0.8f);
+        CHECK(image.zoom() == doctest::Approx(0.125f));
+        CHECK(image.rect().min.x + image.rect().size.x == doctest::Approx(32.0f));
+    }
+
     TEST_CASE("1:1 shows a texel per pixel in the middle, and Fit goes back")
     {
         ImageZoom image;

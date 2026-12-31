@@ -60,6 +60,7 @@ void ImageZoom::zoomAround(math::Float2 point, float factor)
     m_fitted = false;
     m_zoom = zoom;
     m_center = at - (held - m_view * 0.5f) / (m_image * zoom);
+    keepInView();
 }
 
 void ImageZoom::pan(math::Float2 delta)

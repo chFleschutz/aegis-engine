@@ -25,7 +25,7 @@ public:
     /// @brief A pixel per texel, centered.
     void showActualSize();
     /// @brief Multiplies the zoom by 'factor', within limits, while the image keeps its place under the view's 'point'
-    ///        (the cursor); beside the image, under the image's nearest point.
+    ///        (the cursor); beside the image, under the image's nearest point. A part of it stays in the view, as in a pan.
     void zoomAround(math::Float2 point, float factor);
     /// @brief Moves the image by 'delta', a part of it staying in the view.
     void pan(math::Float2 delta);
