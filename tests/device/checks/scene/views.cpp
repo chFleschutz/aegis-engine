@@ -4,6 +4,7 @@ import std;
 import aegis.assets;
 import aegis.engine;
 import aegis.math;
+import aegis.render_passes;
 import aegis.rhi;
 import aegis.world;
 
@@ -11,8 +12,7 @@ namespace aegis::test
 {
 namespace
 {
-// The views, by name; the main one renders through the main camera.
-constexpr std::string_view mainView{ "Main" };
+// The view beside the main one, which renders through the main camera
 constexpr std::string_view sideView{ "Side" };
 
 // The frame from which the world no longer updates, so each view renders the same scene together and alone.
@@ -57,7 +57,7 @@ public:
     {
         std::vector<RenderView> views;
         if (m_viewsShown != ViewsShown::Side)
-            views.push_back({ .name = std::string{ mainView }, .extent = viewExtent });
+            views.push_back({ .name = std::string{ render_passes::names::mainView }, .extent = viewExtent });
         if (m_viewsShown != ViewsShown::Main)
             views.push_back({ .name = std::string{ sideView }, .camera = viewCamera(m_world, m_viewCamera, frame), .extent = sideViewExtent });
         return views;
@@ -151,7 +151,7 @@ private:
 
         if (frame == togetherFrame)
         {
-            for (const auto view : { mainView, sideView })
+            for (const auto view : { render_passes::names::mainView, sideView })
             {
                 auto pixels = read(view);
                 if (!pixels)
@@ -159,7 +159,7 @@ private:
                 m_together.insert_or_assign(std::string{ view }, std::move(*pixels));
             }
             constexpr std::size_t minimum{ 100 };
-            const auto inMain = unlitPixels(m_together.find(mainView)->second);
+            const auto inMain = unlitPixels(m_together.find(render_passes::names::mainView)->second);
             const auto inSide = unlitPixels(m_together.find(sideView)->second);
             if (inMain != 0 || inSide < minimum)
                 return std::unexpected{ std::format("the side cube shows in {} pixels of the main view and {} of the side view; it belongs in at least {} of the side view only", inMain, inSide, minimum) };
@@ -167,7 +167,7 @@ private:
             m_viewsShown = ViewsShown::Main;
         }
         else if (frame == togetherFrame + 2)
-            return alone(mainView, ViewsShown::Side);
+            return alone(render_passes::names::mainView, ViewsShown::Side);
         else if (frame == togetherFrame + 4)
             return alone(sideView, ViewsShown::Both);
         return {};

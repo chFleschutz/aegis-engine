@@ -3,12 +3,12 @@ module aegis.test;
 import std;
 import aegis.engine;
 import aegis.math;
+import aegis.render_passes;
 
 namespace aegis::test
 {
 namespace
 {
-constexpr std::string_view mainView{ "Main" };
 // The frame of the camera cut, and how many frames later the converged frame is compared with it.
 constexpr std::uint32_t cameraCutFrame{ 40 };
 constexpr std::uint32_t cameraCutSettleFrames{ 20 };
@@ -31,7 +31,7 @@ public:
 
     [[nodiscard]] auto views(std::uint32_t /*frame*/) const -> std::vector<RenderView> override
     {
-        return { RenderView{ .name = std::string{ mainView }, .camera = m_camera, .extent = sceneExtent } };
+        return { RenderView{ .name = std::string{ render_passes::names::mainView }, .camera = m_camera, .extent = sceneExtent } };
     }
 
 private:
@@ -63,7 +63,7 @@ private:
         constexpr double maxDiffering{ 0.0001 }; // The share of pixels allowed past it: kept history shows in ~0.1%
         if (frame != cameraCutFrame + 1 && frame != cameraCutFrame + cameraCutSettleFrames + 1)
             return {};
-        auto pixels = m_engine->readView(mainView);
+        auto pixels = m_engine->readView(render_passes::names::mainView);
         if (!pixels)
             return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         if (frame == cameraCutFrame + 1)

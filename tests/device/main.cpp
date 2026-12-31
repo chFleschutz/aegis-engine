@@ -94,14 +94,32 @@ auto allows(const Run& run, std::string_view option) -> bool
     return option == run.option || std::ranges::contains(run.needs, option) || std::ranges::contains(run.takes, option);
 }
 
-// The options that pick a run which allows 'option' (empty: every run), as a message lists them
+// A run as a message names it
+auto named(const Run& run) -> std::string_view
+{
+    return run.option.empty() ? "the triangle (no option)" : run.option;
+}
+
+// The options that pick a run, as a message lists them
+auto runOptions() -> std::string
+{
+    std::string names;
+    for (const auto& run : runs)
+    {
+        if (!run.option.empty())
+            names += std::format("{}{}", names.empty() ? "" : ", ", run.option);
+    }
+    return names;
+}
+
+// The runs that allow 'option', as a message lists them
 auto runsWith(std::string_view option) -> std::string
 {
     std::string names;
     for (const auto& run : runs)
     {
-        if (!run.option.empty() && (option.empty() || allows(run, option)))
-            names += std::format("{}{}", names.empty() ? "" : ", ", run.option);
+        if (allows(run, option))
+            names += std::format("{}{}", names.empty() ? "" : ", ", named(run));
     }
     return names;
 }
@@ -204,7 +222,7 @@ auto pickRun(std::span<const std::string_view> given) -> std::expected<const Run
         if (!std::ranges::contains(given, run.option))
             continue;
         if (picked)
-            return std::unexpected{ std::format("A run takes at most one of {}; got {} and {}", runsWith(""), picked->option, run.option) };
+            return std::unexpected{ std::format("A run takes at most one of {}; got {} and {}", runOptions(), picked->option, run.option) };
         picked = &run;
     }
     if (!picked)
@@ -217,8 +235,7 @@ auto pickRun(std::span<const std::string_view> given) -> std::expected<const Run
     for (const auto option : given)
     {
         if (!allows(*picked, option))
-            return std::unexpected{ std::format("{} needs a run that takes it: {}{}{}", option, runsWith(option),
-                picked->option.empty() ? "" : ", not ", picked->option) };
+            return std::unexpected{ std::format("{} needs a run that takes it: {}, not {}", option, runsWith(option), named(*picked)) };
     }
     for (const auto option : picked->needs)
     {

@@ -10,7 +10,6 @@ namespace aegis::test
 {
 namespace
 {
-constexpr std::string_view mainView{ "Main" };
 // The frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second headless): a quarter
 // second each, as Sponza costs 0.3-0.4 s a frame on lavapipe (#602). autoExposureSettings adapts fast enough to converge
 // within a hold.
@@ -97,7 +96,7 @@ public:
 
     [[nodiscard]] auto views(std::uint32_t /*frame*/) const -> std::vector<RenderView> override
     {
-        return { RenderView{ .name = std::string{ mainView }, .camera = m_camera, .extent = sceneExtent } };
+        return { RenderView{ .name = std::string{ render_passes::names::mainView }, .camera = m_camera, .extent = sceneExtent } };
     }
 
 private:
@@ -133,7 +132,7 @@ private:
         const bool courtyardHeld = frame + 1 == run().frames;
         if (!arcadeHeld && !courtyardHeld)
             return {};
-        auto pixels = m_engine->readView(mainView);
+        auto pixels = m_engine->readView(render_passes::names::mainView);
         if (!pixels)
             return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         const auto* where = arcadeHeld ? "arcade" : "courtyard";
