@@ -127,6 +127,111 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(std::abs(fixture.location(ball).x) < 1.0e-5f);
     }
 
+    TEST_CASE("a falling body whose gravity factor is set to 0 stops accelerating")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 50.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        const auto falling = physics::linearVelocity(fixture.registry(), box);
+        REQUIRE(falling);
+        REQUIRE(falling->z < -4.0f);
+
+        fixture.registry().get<RigidBody>(box).gravityFactor = 0.0f;
+        fixture.run(30);
+        CHECK(physics::linearVelocity(fixture.registry(), box) == *falling);
+
+        fixture.registry().get<RigidBody>(box).gravityFactor = 1.0f;
+        fixture.run(30);
+        CHECK(physics::linearVelocity(fixture.registry(), box)->z == doctest::Approx(2.0f * falling->z).epsilon(0.001));
+    }
+
+    TEST_CASE("a sleeping body whose gravity factor turns negative wakes and rises")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(240); // Resting long enough to sleep
+        const auto rested = fixture.location(box);
+
+        fixture.registry().get<RigidBody>(box).gravityFactor = -1.0f;
+        fixture.run(60);
+        CHECK(fixture.location(box).z > rested.z + 3.0f);
+    }
+
+    TEST_CASE("a sliding body stops sooner when it or the kinematic body below gets more friction")
+    {
+        Fixture fixture;
+        const RigidBody ground{ .motionType = MotionType::Kinematic, .friction = 0.2f };
+        const auto addLane = [&](float y) { return fixture.addBox({ 0.0f, y, -0.5f }, { 50.0f, 1.0f, 0.5f }, ground); };
+        const auto addSlider = [&](float y) {
+            return fixture.addBox({ 0.0f, y, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .friction = 0.2f, .initialVelocity = { 5.0f, 0.0f, 0.0f } });
+        };
+        addLane(-3.0f);
+        addLane(0.0f);
+        const auto roughLane = addLane(3.0f);
+        const auto smooth = addSlider(-3.0f);
+        const auto rough = addSlider(0.0f);
+        const auto onRough = addSlider(3.0f);
+        fixture.world.begin();
+        fixture.run(10);
+        REQUIRE(fixture.location(rough).x == doctest::Approx(fixture.location(smooth).x).epsilon(0.01));
+
+        fixture.registry().get<RigidBody>(rough).friction = 1.0f;
+        fixture.registry().get<RigidBody>(roughLane).friction = 1.0f;
+        fixture.run(300);
+        CHECK(fixture.location(rough).x < fixture.location(smooth).x - 1.0f);
+        CHECK(fixture.location(onRough).x < fixture.location(smooth).x - 1.0f);
+    }
+
+    TEST_CASE("a falling body bounces off the floor with the restitution it was given on the way")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto ball = fixture.registry().create("Ball", { 0.0f, 0.0f, 3.0f });
+        fixture.registry().add<Collider>(ball, Collider{ .shape = SphereShape{} });
+        fixture.registry().add<RigidBody>(ball);
+        fixture.world.begin();
+        fixture.run(10);
+
+        fixture.registry().get<RigidBody>(ball).restitution = 0.8f;
+        float highestRise = 0.0f;
+        for (int frame = 0; frame < 60; ++frame)
+        {
+            fixture.run(1);
+            highestRise = std::max(highestRise, physics::linearVelocity(fixture.registry(), ball)->z);
+        }
+        CHECK(highestRise > 4.0f);
+    }
+
+    TEST_CASE("a flying body slows down by the damping it is given, a negative one counting as 0")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox(
+            { 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = -1.0f, .angularDamping = -1.0f, .gravityFactor = 0.0f });
+        fixture.world.begin();
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), box, { 5.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::setAngularVelocity(fixture.registry(), box, { 0.0f, 0.0f, 2.0f }));
+        const auto speed = [&] { return math::length(*physics::linearVelocity(fixture.registry(), box)); };
+        const auto spin = [&] { return math::length(*physics::angularVelocity(fixture.registry(), box)); };
+        const float kept = std::pow(59.0f / 60.0f, 60.0f); // By a second of damping 1: each step takes 1/60
+        fixture.run(30);
+        CHECK(speed() == doctest::Approx(5.0f));
+        CHECK(spin() == doctest::Approx(2.0f));
+
+        fixture.registry().get<RigidBody>(box).linearDamping = 1.0f;
+        fixture.run(60);
+        CHECK(speed() == doctest::Approx(5.0f * kept).epsilon(0.001));
+        CHECK(spin() == doctest::Approx(2.0f));
+
+        fixture.registry().get<RigidBody>(box).linearDamping = -2.0f;
+        fixture.registry().get<RigidBody>(box).angularDamping = 1.0f;
+        fixture.run(60);
+        CHECK(speed() == doctest::Approx(5.0f * kept).epsilon(0.001));
+        CHECK(spin() == doctest::Approx(2.0f * kept).epsilon(0.001));
+    }
+
     TEST_CASE("moves a kinematic body with its entity")
     {
         // A dynamic box on a kinematic platform that rises by one metre in a second ends one metre higher.
@@ -591,6 +696,27 @@ TEST_SUITE("physics::PhysicsSystem")
             CHECK(location.y == expected.y);
             CHECK(location.z == expected.z);
         }
+    }
+
+    TEST_CASE("restores a sleeping body whose gravity factor changed just before the save awake, as the saved world wakes it")
+    {
+        Fixture original;
+        original.addFloor();
+        const auto box = original.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        original.world.begin();
+        original.run(240); // Resting long enough to sleep
+        const auto rested = original.location(box);
+        original.registry().get<RigidBody>(box).gravityFactor = -1.0f;
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+        REQUIRE(copy);
+        restored.world.begin();
+        original.run(60);
+        restored.run(60);
+        CHECK(original.location(box).z > rested.z + 3.0f);
+        CHECK(restored.location(copy) == original.location(box));
     }
 
     TEST_CASE("plays on from the saved motion when a body's physics state can't be read")

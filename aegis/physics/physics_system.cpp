@@ -638,6 +638,30 @@ auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC,
     return result.Get();
 }
 
+// The fields of a RigidBody that take effect while its body plays.
+struct LiveFields
+{
+    float friction{ 0.0f };
+    float restitution{ 0.0f };
+    float linearDamping{ 0.0f };
+    float angularDamping{ 0.0f };
+    float gravityFactor{ 0.0f };
+
+    auto operator==(const LiveFields&) const -> bool = default;
+};
+
+auto liveFields(const RigidBody& rigidBody) -> LiveFields
+{
+    return LiveFields{
+        .friction = rigidBody.friction,
+        .restitution = rigidBody.restitution,
+        // Jolt asserts on a negative one
+        .linearDamping = std::max(0.0f, rigidBody.linearDamping),
+        .angularDamping = std::max(0.0f, rigidBody.angularDamping),
+        .gravityFactor = rigidBody.gravityFactor,
+    };
+}
+
 // The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
 auto supportingVolume(float radius) -> JPH::Plane
 {
@@ -1012,6 +1036,7 @@ struct PhysicsSystem::Impl
         math::Quat previousRotation;
         math::Float3 location;
         math::Quat rotation;
+        LiveFields given; // What its RigidBody held when the body last took it
     };
 
     struct Character
@@ -1359,13 +1384,14 @@ struct PhysicsSystem::Impl
         // Jolt pairs a sensor with every kinematic body (a character's inner body too), so a static sensor needs no
         // mCollideKinematicVsNonDynamic; a character's CharacterVirtual walks through it.
         settings.mIsSensor = collider.sensor;
+        const auto live = rigidBody ? liveFields(*rigidBody) : LiveFields{};
         if (rigidBody)
         {
-            settings.mFriction = rigidBody->friction;
-            settings.mRestitution = rigidBody->restitution;
-            settings.mLinearDamping = rigidBody->linearDamping;
-            settings.mAngularDamping = rigidBody->angularDamping;
-            settings.mGravityFactor = rigidBody->gravityFactor;
+            settings.mFriction = live.friction;
+            settings.mRestitution = live.restitution;
+            settings.mLinearDamping = live.linearDamping;
+            settings.mAngularDamping = live.angularDamping;
+            settings.mGravityFactor = live.gravityFactor;
             if (motionType == MotionType::Dynamic)
             {
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -1409,6 +1435,7 @@ struct PhysicsSystem::Impl
                                         .previousRotation = pose.rotation,
                                         .location = pose.location,
                                         .rotation = pose.rotation,
+                                        .given = live,
                                     });
         if (moving && !registry.has<DynamicTag>(entity))
             registry.add<DynamicTag>(entity);
@@ -1763,6 +1790,40 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Gives each dynamic and kinematic body what a script wrote into its RigidBody's live fields since it last took them,
+    // and wakes a dynamic one whose gravity factor changed.
+    void giveLiveFields(const world::Registry& registry)
+    {
+        std::vector<JPH::BodyID> woken;
+        for (auto& [handle, body] : bodies)
+        {
+            const world::Entity entity{ handle };
+            if (body.motionType == MotionType::Static || !registry.has<RigidBody>(entity))
+                continue;
+            const auto live = liveFields(registry.get<RigidBody>(entity));
+            if (live == body.given)
+                continue;
+            const JPH::BodyLockWrite lock{ physics.GetBodyLockInterface(), body.id };
+            if (!lock.Succeeded())
+                continue;
+            auto& joltBody = lock.GetBody();
+            joltBody.SetFriction(live.friction);
+            joltBody.SetRestitution(live.restitution);
+            if (body.motionType == MotionType::Dynamic)
+            {
+                auto& motion = *joltBody.GetMotionProperties();
+                motion.SetLinearDamping(live.linearDamping);
+                motion.SetAngularDamping(live.angularDamping);
+                motion.SetGravityFactor(live.gravityFactor);
+                if (live.gravityFactor != body.given.gravityFactor)
+                    woken.push_back(body.id);
+            }
+            body.given = live;
+        }
+        std::sort(woken.begin(), woken.end()); // As in wakeBodiesIn: a restored world holds its bodies in another order
+        physics.GetBodyInterface().ActivateBodies(woken.data(), static_cast<int>(woken.size()));
+    }
+
     // Creates the bodies of the entities whose Collider or RigidBody changed and of those waiting for a collision mesh
     // (which wait again while it is pending), and removes the bodies of destroyed entities. Then does what scripts asked
     // of the new ones meanwhile; what was asked of an entity that got no body, or one that doesn't take it, goes.
@@ -1851,6 +1912,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
         return;
     m_impl->clearSnapshotted(registry);
     m_impl->applyPending(registry);
+    m_impl->giveLiveFields(registry);
 
     auto& bodyInterface = m_impl->physics.GetBodyInterface();
     for (const auto& [entity, body] : m_impl->bodies)
@@ -1903,6 +1965,9 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
     if (!begun())
         return;
+    // A gravity factor written since the last step wakes its body before its sleep is saved: the body a restored world
+    // makes already has the factor, so nothing would wake it there
+    m_impl->giveLiveFields(registry);
     const auto& physics = m_impl->physics;
     const auto& bodyInterface = physics.GetBodyInterface();
     std::vector<std::uint32_t> statics;
