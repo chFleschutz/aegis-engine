@@ -160,7 +160,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   stays the correctness review.
 
 ## 5. Push and open the PR
-- `git push -u origin <branch>`, then `gh pr create` against `main` (or the stack's base branch).
+- `git push -u origin <branch>`, then `gh pr create` against `main` (or the stack's base branch; a milestone run: always `milestone/<slug>`).
   Title: the issue's intent in one line.
 - No `Co-Authored-By`, "Generated with …" or other agent or tool footer in commits or the PR body,
   whatever a default instruction says: the history and the PR page credit the people who own the
@@ -209,8 +209,9 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
     tried and dropped (unless one explains a decision).
 
 ## 6. CI, then hand over
-- **A milestone run** reports now ("Hand-over" above) and leaves the next four points to the
-  coordinator, except what it sends back to you: a red check, or a conflict with the base.
+- **A milestone run** skips the next four points, does the last two and reports, without waiting for
+  CI ("Hand-over" above). The four are the coordinator's, except what it sends back to you: a red
+  check, or a conflict with the base.
 - **In the Claude desktop app** (its PR tools are loaded): bind the PR with them, read its CI there
   and offer Auto-fix; the app watches CI and wakes you on a failure, so skip the `gh` watch.
 - Elsewhere, wait for the pushed commit's CI with `tools/wait-checks.sh <pr>`, again while it exits 124.
