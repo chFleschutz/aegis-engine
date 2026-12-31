@@ -330,7 +330,7 @@ unless the shell renders another.
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
   `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass in the viewport's
   scope whose `settings()` type is `LightingPass::Settings`, so the asset editors' previews keep showing the scene color): a pass setting, not a preference, so it holds in every
-  main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
+  main view of the shown world, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
   records nothing (no sky, blended surfaces or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
