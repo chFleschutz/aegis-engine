@@ -274,7 +274,9 @@ synchronization** validation, and a run is only verified if it exits 0.
   `aegis::Engine`, and `--check <name>` one scene check in it (`--list` prints them, each a file in
   `tests/device/checks/scene/`); `--screenshot <png>` saves the last frame: look at it after render changes.
 - When surface, swapchain, acquire, present or platform code changed, also run the windowed
-  `aegis-test --frames 600`: it exits by itself, and on Windows it also checks `platform::Input`.
+  `aegis-test --frames 600` with `ctest --preset windows-clang-debug -C windowed -L windowed`: it exits by
+  itself, and on Windows it also checks `platform::Input`. It takes the focus and goes fullscreen, so a
+  `ctest` without `-C windowed` neither runs nor lists it.
 - CI runs `device` tests on lavapipe, a software driver. Most PRs into main run the `smoke` scope: only the
   tests labelled `smoke`, and release builds of `Template` alone, without unit tests. A push to main and
   a milestone PR run the `full` scope: four shards (`games`, `scenes-long`, `scenes-cpu`,
