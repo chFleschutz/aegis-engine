@@ -11,8 +11,8 @@ import :actions;
 
 namespace aegis::editor
 {
-/// @brief The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform): a skinned mesh's, in its
-///        bind pose, at its Pose's entity. None without a loaded mesh.
+/// @brief The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform): a skinned mesh's, around
+///        the joints of its Pose, or the unposed mesh's until the Pose is built. None without a loaded mesh.
 [[nodiscard]] auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::optional<Sphere>;
 }
 

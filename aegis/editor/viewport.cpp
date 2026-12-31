@@ -158,7 +158,16 @@ auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::o
     const auto pose = registry.find(renderer.pose);
     if (!pose || !registry.has<GlobalTransform>(pose))
         return std::nullopt;
-    return placed(renderer.mesh.get(), viewModelTransform(registry, entity, registry.get<GlobalTransform>(pose)));
+    const auto transform = viewModelTransform(registry, entity, registry.get<GlobalTransform>(pose));
+    // Around its joints, as culling does: the palette can scale and move the vertices even in the bind pose
+    const auto* posed = registry.has<animation::Pose>(pose) ? &registry.get<animation::Pose>(pose) : nullptr;
+    if (renderer.mesh && renderer.mesh->skinned() && posed && posed->builtFor && posed->matrices.size() == posed->builtFor->joints.size())
+    {
+        const auto palette = render_passes::detail::jointPalette(posed->matrices, *posed->builtFor);
+        if (const auto bounds = render_passes::detail::skinnedBoundingSphere(palette, *posed->builtFor))
+            return transformSphere(Sphere{ .center = bounds->center, .radius = bounds->radius }, transform.matrix);
+    }
+    return placed(renderer.mesh.get(), transform);
 }
 
 auto Viewport::aspect() const -> float
@@ -761,7 +770,7 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
         for (const auto id : selection.ids())
         {
             const auto entity = registry.find(id);
-            // Not a skinned mesh's: culling tests the sphere around its joints
+            // Static meshes only: a skinned one's sphere follows its pose, not the entity's axes
             const auto bounds = entity && registry.has<MeshRenderer>(entity) ? meshBounds(registry, entity) : std::nullopt;
             if (!bounds)
                 continue;
