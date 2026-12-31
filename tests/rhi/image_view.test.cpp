@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+import std;
 import aegis.rhi;
 
 TEST_SUITE("rhi::defaultViewType")
@@ -37,5 +38,31 @@ TEST_SUITE("rhi::defaultViewType")
     {
         CHECK(defaultViewType(ImageType::Cube, 1) == ImageViewType::Dim2D);
         CHECK(defaultViewType(ImageType::Cube, 3) == ImageViewType::Dim2DArray);
+    }
+}
+
+TEST_SUITE("rhi::allowsSwizzle")
+{
+    using aegis::rhi::ComponentSwizzle;
+    using aegis::rhi::ImageUsage;
+    using aegis::rhi::Swizzle;
+    using aegis::rhi::detail::allowsSwizzle;
+
+    constexpr Swizzle alphaAsGrey{ ComponentSwizzle::Alpha, ComponentSwizzle::Alpha, ComponentSwizzle::Alpha, ComponentSwizzle::One };
+
+    TEST_CASE("a sampled view and one without a usage take any swizzle")
+    {
+        CHECK(allowsSwizzle(ImageUsage::Sampled, alphaAsGrey));
+        CHECK(allowsSwizzle(ImageUsage::None, alphaAsGrey));
+    }
+
+    TEST_CASE("a storage or attachment view takes only the identity")
+    {
+        for (const auto usage : { ImageUsage::Storage, ImageUsage::ColorAttachment, ImageUsage::DepthStencilAttachment })
+        {
+            CHECK_FALSE(allowsSwizzle(usage, alphaAsGrey));
+            CHECK_FALSE(allowsSwizzle(ImageUsage::Sampled | usage, alphaAsGrey));
+            CHECK(allowsSwizzle(ImageUsage::Sampled | usage, Swizzle{}));
+        }
     }
 }
