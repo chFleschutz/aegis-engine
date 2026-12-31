@@ -462,11 +462,13 @@ void EditorShell::drawUi(FrameContext& frame)
         showControlRename(frame);
     if (const auto asset = m_session.context().takeAssetRequest())
     {
+        const log::SubjectScope subject{ log::Subject::asset(*asset) };
         if (auto opened = m_workspace.openAsset(*asset, frame); !opened)
             log::warn("Cannot open the asset: {}", describe(opened.error()));
     }
     if (const auto document = m_session.context().takeUiModeRequest())
     {
+        const log::SubjectScope subject{ log::Subject::asset(*document) };
         // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
         if (auto opened = m_workspace.openAsset(*document, frame); !opened)
             log::warn("Cannot open the asset: {}", describe(opened.error()));
@@ -515,7 +517,9 @@ void EditorShell::drawUi(FrameContext& frame)
 void EditorShell::showControlRename(FrameContext& frame)
 {
     auto& context = m_session.context();
-    if (auto opened = m_workspace.openAsset(context.controlSelection().document(), frame); !opened)
+    const auto document = context.controlSelection().document();
+    const log::SubjectScope subject{ log::Subject::asset(document) };
+    if (auto opened = m_workspace.openAsset(document, frame); !opened)
     {
         (void)context.takeControlRenameRequest(); // No window will take it, and it would be tried again every frame
         log::warn("Cannot rename the control: {}", describe(opened.error()));
