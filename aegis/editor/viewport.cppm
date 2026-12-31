@@ -156,7 +156,7 @@ private:
     // The Show menu's button (lit while any entry is on) and its popup of the preferences' show... entries.
     static void drawShowMenu(EditorContext& editor);
     // The view-mode button (lit while a channel shows) and its popup of the lighting view modes, which sets the
-    // lighting settings of the graph's passes (lightingSettings).
+    // lighting settings the viewport's passes read (lightingSettings).
     static void drawViewModeMenu(FrameContext& frame);
     // The top right cluster: the camera speed and the stats toggle, the navigation gizmo below them, and the stats box
     // below that while it is on.
