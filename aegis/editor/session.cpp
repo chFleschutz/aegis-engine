@@ -473,7 +473,11 @@ auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> 
     if (!parsed)
         return makeError(parsed.error(), std::format("Cannot open '{}'", entry->path));
     if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
-        return std::unexpected{ std::move(opened.error()) };
+    {
+        auto error = std::move(opened.error()); // Keeps its cause
+        error.message = std::format("Cannot open '{}': {}", entry->path, error.message);
+        return std::unexpected{ std::move(error) };
+    }
     return {};
 }
 
