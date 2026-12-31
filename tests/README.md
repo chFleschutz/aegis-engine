@@ -109,43 +109,59 @@ passes. The world is z-up, so a camera looking along z needs an up of its own
 
 ### Reference images
 
-`aegis-test --headless --compare <png> [--tolerance <0-255>]` compares the last frame with a reference
-and exits non-zero on a mismatch, writing `<name>.diff.png` (differing pixels in red) next to
-`--screenshot`, or into the working directory. The references in `tests/device/golden/` (triangle, `--scene`,
+`aegis-test --headless --reference <png>` compares the last frame with a reference image and exits non-zero on a
+mismatch. A frame matches when **at most 48 pixels are off by more than 8 of 255 in a channel, and the root mean square
+of all channel differences is at most 0.25**: both limits hold at once, over the red, green and blue of every pixel;
+alpha is ignored (`test_support::compareImages`; why these: `docs/adr/0010-local-reference-images.md`). So rounding,
+from run to run or after a driver update, passes, and up to 48 pixels may change unseen: **a check whose subject is that
+small reads its pixels itself**, as `verifyGlow` in `device/checks/scene.cpp` does. On a mismatch the message has the
+numbers beside their limits, and `<name>.diff.png` (every differing pixel in red, the brighter the more it differs) is
+written next to `--screenshot`, or into the working directory.
+
+`--compare <png> [--tolerance <0-255>]` compares strictly instead: no channel, alpha included, may be off by more than
+the tolerance (0 by default). It is for two runs of one build (below). `--image <png>` compares that file in place of a
+frame, with either.
+
+The references in `tests/device/golden/` (triangle, `--scene`,
 `--gpu-driven`, both scene paths with `--mirror`, `--blend`, `--blend-swap`, `--blend-additive`, `--billboards`, `--particles`, `--view-model`, `--decals` and `--emissive`, `--post-process` (and `--post-process-volume`, against the same image), Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`), the animation scene (`scenes/animation.scene`) and the look scene (`scenes/look.scene`: post-process volumes, height fog, grading and the warm lookup table on Sponza) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, the gameplay scene's last frame with its HUD and the frame its pause menu shows in (`gameplay-menu.png`) with `--gameplay`, the controls scene's last frame with its Quality dropdown open (`controls.png`) with `--controls`, and the firing range's last frame, a shot with its muzzle flash, tracer and sparks beside three marks, on both paths with `--shots`) come from `windows-clang-debug` on the dev GPU and run locally as `golden`-labelled device tests
-(`ctest --preset windows-clang-debug -L golden`), registered through `aegis_add_golden_test` (`tests/CMakeLists.txt`)
-at tolerance 0, unless a test gives its own `TOLERANCE` (the neutral color lookup table's run, which matches
-`scene-post-process.png` within 1 per channel: the table changes nothing but rounding; `--shots`, whose frames now and then differ by 1 in a
-few pixels from run to run, #1033). Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
+(`ctest --preset windows-clang-debug -L golden`), registered through `aegis_add_golden_test` (`tests/CMakeLists.txt`),
+which passes `--reference`, or `--compare` for a test with a `TOLERANCE` of its own (the neutral color lookup table's run, which matches
+`scene-post-process.png` within 1 per channel: the table changes nothing but rounding, but may move many pixels by 1, which the root mean
+square refuses). Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
 so a red golden test is the change's and not the build type's. CI's lavapipe jobs run the other device tests but
-excludes these (`-LE golden`): software rendering differs from the dev GPU's. Other
-GPUs or drivers may differ slightly, so raise `--tolerance` there rather than committing new images. A driver update
-on the dev GPU can move a few pixels by 1/255 (#762: six `--scene-file` references after the update of 2026-12-12):
-check that an untouched `main` fails the same way, then regenerate the references it fails and look at each.
+excludes these (`-LE golden`): software rendering differs from the dev GPU's. Another
+GPU may differ by more than the rule allows: don't commit its images. When a driver update on the dev GPU does, check
+that an untouched `main` fails the same way, then update the references it fails.
 The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
 `scenes/tests/aegis_test.scene` of the sample project through the app (`aegis::Engine`), or with `--scene-file`
 `scenes/sponza.scene` (or another of its scenes), `--gameplay` renders `scenes/gameplay.scene` with its HUD and pause menu (`ui/hud.ui`, `ui/pause.ui`), `--controls` `scenes/controls.scene` with `ui/controls.ui`, and `--shots` `scenes/firing_range.scene` with the prefabs, materials and textures its weapon uses, so editing those files
-changes their references too. When
-a render change is intended, regenerate the affected reference with a `windows-clang-debug` build's `aegis-test`,
-with the same arguments the test uses plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
-`aegis-test --headless --scene --frames 120 --no-overlay --screenshot tests/device/golden/scene.png`
-(triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`; `--gameplay`
-also writes the pause menu's frame beside the screenshot as `<name>-menu.png`),
-look at the image, and commit it with the change.
+changes their references too.
+
+**When a render change is intended, update the references** with a built `windows-clang-debug` and the names of the tests
+(a regex, as `ctest -R` takes it):
+
+```
+python tools/update-golden.py "^aegis-test-golden-scene"
+```
+
+It renders each test's frame and leaves a reference that still matches as it is (`--force` replaces it too). It replaces
+one that doesn't and prints its path, the numbers and the path of the diff image. **Look at each replaced image**, and
+commit it with the change. The images it writes are RGB and well compressed, so use it rather than copying a
+`--screenshot`: every version stays in the history. A test with a `TOLERANCE` never replaces the reference it borrows;
+the tests of one reference must all match the new image, or the tool says so and exits non-zero; it names those that the
+regex left out. For a new golden test, register it and build, then run the tool: it writes the missing image.
 
 A game's reference images (`tests/device/golden/game-<name>.png` and `game-<name>-editor.png`, today `Template`'s)
 check what a game and its editor draw: `aegis_add_game` (`cmake/AegisGame.cmake`) gives the game's smoke test
 (`game-<name>`, or `game-<name>-<first scene>` with `SCENES`) and its `game-<name>-editor-default` run a `--screenshot`
 in `<build>/screenshots/`, and with the reference there a golden test `<test>-golden`, which compares that screenshot
-with `aegis-test --image <png> --compare <reference>` (no device). A fixture runs the game first, so `ctest -L golden`
+with `aegis-test --image <png> --reference <reference>` (no device). A fixture runs the game first, so `ctest -L golden`
 runs both; the golden test is not labelled `game`, so the lavapipe games shard leaves it out. A headless game run
 waits for its startup assets (`games/README.md`), and `--editor-no-timings` leaves the status bar's frame rate and
-times out, so both repeat exactly. To regenerate one, run its test on `windows-clang-debug`
-(`ctest --preset windows-clang-debug -R "^game-template$"`), look at the screenshot and copy it over the reference
-(`build/windows-clang-debug/screenshots/game-template.png` to `tests/device/golden/game-template.png`; the editor's
-`game-template-editor-default.png` to `game-template-editor.png`). A game without a reference gets no golden test;
-adding or deleting one takes effect at the next build. Only games in the engine's tree have references: `Examples`'
-scenes change with the samples.
+times out, so both repeat exactly. `python tools/update-golden.py "^game-template-golden$"` updates one too: it runs the
+game's test through `ctest` for the screenshot. A game without a reference gets no golden test; to add one, copy its
+screenshot there (`game-<name>-editor-default.png` as `game-<name>-editor.png`), build, and run the tool with `--force`,
+which writes it small. Only games in the engine's tree have references: `Examples`' scenes change with the samples.
 
 A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair
 (`FIXTURES_SETUP` / `FIXTURES_REQUIRED`) renders one way into a PNG in the build folder, then the other way against it.
@@ -256,7 +272,7 @@ tests/
   <module>/            # rhi, math, assets, render_graph, render_passes, world, platform
     CMakeLists.txt
     *.test.cpp
-  support/             # test_support: LogCapture and TempFolder, for the tests of any module
+  support/             # test_support: LogCapture and TempFolder, for the tests of any module; compareImages, for aegis-test
   device/              # aegis-test, the device-level harness (not doctest), and its golden/ references
 ```
 

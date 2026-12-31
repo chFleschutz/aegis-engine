@@ -1166,8 +1166,8 @@ auto menuPath(const std::string& path) -> std::string
     return (file.parent_path() / std::format("{}-menu{}", file.stem().string(), file.extension().string())).generic_string();
 }
 
-// --screenshot and --compare for the frame the last run's pause menu shows in: saved and compared beside the last
-// frame's files, under the same tolerance. Fails on a run that read no frame.
+// --screenshot and --reference for the frame the last run's pause menu shows in: saved and compared beside the last
+// frame's files, by the same rule. Fails on a run that read no frame.
 auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
 {
     if (run.menuFrame.size() != std::size_t{ gameplayExtent.x } * gameplayExtent.y * 4)
@@ -1261,7 +1261,7 @@ auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] 
 
 auto runGameplay(const Options& options) -> int
 {
-    // The last run saves its last frame: to --screenshot, or for --compare to a file of its own.
+    // The last run saves its last frame: to --screenshot, or for --reference to a file of its own.
     std::filesystem::path frameFile{ options.screenshot };
     if (frameFile.empty() && !options.compare.empty())
         frameFile = std::filesystem::temp_directory_path() / std::format("aegis-test-gameplay-{:016x}.png", std::random_device{}() * 0x100000001ull);
