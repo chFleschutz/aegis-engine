@@ -26,7 +26,6 @@ using Channels = render_passes::InspectChannels;
 constexpr float wheelZoom{ 1.2f };      // The zoom's factor per notch of the mouse wheel
 constexpr float checkerCell{ 8.0f };    // The checkerboard's cells, times theme::scale()
 constexpr float minCanvasLines{ 6.0f }; // The image's least height in lines: a shorter window scrolls to it
-constexpr float mipComboWidth{ 10.0f }; // In font sizes
 constexpr std::uint64_t megabyte{ 1024 * 1024 };
 
 // The GPU memory a texture takes: a small one in kilobytes, which formatMegabytes would show as 0.0 MB.
@@ -176,7 +175,8 @@ private:
             const auto size = mipExtent(extent, mip);
             return std::format("Mip {} ({} × {})", mip, size.x, size.y);
         };
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * mipComboWidth);
+        // Room for mip 0, the longest label, and the arrow
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize(mipLabel(0).c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight());
         if (ImGui::BeginCombo("##mip", m_mip ? mipLabel(*m_mip).c_str() : "Auto"))
         {
             if (ImGui::Selectable("Auto", !m_mip))
