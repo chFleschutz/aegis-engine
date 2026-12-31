@@ -99,7 +99,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material, skeleton
+├─ asset_editors/   the built-in asset editors: material, skeleton, texture
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
