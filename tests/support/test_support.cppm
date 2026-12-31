@@ -25,8 +25,13 @@ public:
     std::vector<std::string> warnings; ///< Their texts, in the order they were logged
 };
 
-/// @brief A new folder under the temp directory, removed with everything in it at the end. Its name is 'prefix', the
-///        steady clock's time and a count of this process's folders ("aegis-prefs-<time>-<count>").
+/// @brief Makes a folder that nothing else has: creates the path 'nextPath' returns and asks for another while that
+///        fails, as it does for a folder that exists already, whoever made it. The parent folder must exist. Throws
+///        std::filesystem::filesystem_error with the last try's error after 100 tries.
+[[nodiscard]] auto createNewFolder(const std::function<std::filesystem::path()>& nextPath) -> std::filesystem::path;
+
+/// @brief A new folder under the temp directory (createNewFolder), removed with everything in it at the end. Its name is
+///        'prefix', the steady clock's time and a count of this process's folders ("aegis-prefs-<time>-<count>").
 class TempFolder
 {
 public:

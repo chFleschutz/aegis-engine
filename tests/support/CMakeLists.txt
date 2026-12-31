@@ -11,4 +11,4 @@ target_sources(
 # aegis.core stays in test_support.cpp: the interface names no engine type.
 target_link_libraries(aegis-test-support PRIVATE aegis-core)
 
-aegis_add_test(support SOURCES compare_images.test.cpp LIBS aegis-test-support)
+aegis_add_test(support SOURCES compare_images.test.cpp temp_folder.test.cpp LIBS aegis-test-support)
