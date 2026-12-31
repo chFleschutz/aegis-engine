@@ -326,23 +326,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         REFERENCE scene-color-lut.png
     )
 
-    # A height fog below the camera (#988): the helmet tinted, the horizon fogged and the sky glowing towards the sun, low on
-    # the frame's right.
-    aegis_add_device_test(
-        aegis-test-scene-fog
-        ARGS --headless --scene --fog --frames 30
-        REFERENCE scene-fog.png
-        PATHS both
-    )
-
-    # A camera moving past the helmet, then cutting to the sky (#498): the frame right after the cut matches the frame 20
-    # frames later, so no temporal AA history survives the cut.
-    aegis_add_device_test(
-        aegis-test-scene-moving-camera
-        ARGS --headless --scene --moving-camera --no-overlay --frames 70
-        PATHS both
-    )
-
     # The gameplay scene (#466) with scripted input, for 6 s of simulation at frame times of 1/30, 1/60 and 1/144 s: the
     # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, which falls onto the floor
     # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
@@ -432,15 +415,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --inspect Main/Bloom --inspect-mip 2
     )
 
-    # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
-    # there; the end of each hold averages within half a stop of middle grey. The holds and the move are
-    # 15 frames each (tests/device/test.cppm): 47 frames, one more than the least --auto-exposure accepts, so the
-    # courtyard's checked frame (the last but one) ends a full hold. Sponza costs 0.3-0.4 s a frame on lavapipe (#602).
-    aegis_add_device_test(
-        aegis-test-scene-auto-exposure
-        ARGS --headless --auto-exposure --no-overlay --frames 47
-        PATHS both
-    )
     # Sponza's masked, double-sided materials (foliage, #135): cut out by their alpha, both sides drawn.
     aegis_add_device_test(
         aegis-test-scene-sponza

@@ -30,6 +30,7 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/auto_exposure.cpp
         checks/scene/billboards.cpp
         checks/scene/blend.cpp
         checks/scene/blend_additive.cpp
@@ -39,10 +40,12 @@ target_sources(
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
+        checks/scene/fog.cpp
         checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
         checks/scene/late_ready.cpp
         checks/scene/mirrored.cpp
+        checks/scene/moving_camera.cpp
         checks/scene/mutation.cpp
         checks/scene/particles.cpp
         checks/scene/reset_during_load.cpp

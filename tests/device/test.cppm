@@ -31,8 +31,6 @@ auto loadSPIRV(const std::filesystem::path& path) -> std::expected<SpirvBuffer, 
 
 export namespace aegis::test
 {
-// The atrium, its arcades and its courtyard under the sun, in the sample project: what --auto-exposure loads.
-inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
 // sample project, played by the Examples game's scripts: what --gameplay runs.
 inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
@@ -84,14 +82,8 @@ struct Options
                                      // out of (postProcessBoxSettings); sets postProcess too
     bool colorGrading{ false };      // With --post-process: its settings graded (colorGradingSettings): a white balance,
                                      // contrast, saturation and a vignette
-    bool fog{ false };               // With --scene: a HeightFog below the main camera, which scatters the sun (fogSettings)
     std::string colorLut;            // With --post-process: the main camera's PostProcess::colorLut, by its path in the
                                      // project's content or else the engine's (neutral_lut.png)
-    bool movingCamera{ false };      // With --scene: render through a camera that moves past the helmet, then cuts to a pose facing
-                                     // the sky, and check that no history from before the cut shows (see SceneShell::checkCameraCut)
-    bool autoExposure{ false };      // Load the Sponza scene (sponzaSceneFile) with auto exposure, hold the camera in an arcade, move it
-                                     // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
-                                     // each hold (see SceneShell::checkAutoExposure)
     bool noSamples{ false };         // Skip the checks that load the sample project (games/examples/project/ not checked out)
     // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
@@ -144,14 +136,6 @@ struct Options
 inline constexpr rhi::Extent2D sceneExtent{ 800, 600 };
 inline constexpr rhi::Extent2D viewExtent{ 480, 270 };
 inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
-// --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
-inline constexpr std::uint32_t cameraCutFrame{ 40 };
-inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
-// --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
-// headless): a quarter second each, as Sponza costs 0.3-0.4 s a frame on lavapipe. autoExposureSettings adapts fast
-// enough to converge within a hold.
-inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
-inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
 // --debug-lines: the size of the view it reads back.

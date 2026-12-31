@@ -81,11 +81,6 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.gpuDriven = true;
         }
-        else if (arg == "--moving-camera")
-        {
-            options.scene = true;
-            options.movingCamera = true;
-        }
         else if (arg == "--post-process")
         {
             options.scene = true;
@@ -101,20 +96,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.colorLut = args[++i];
         }
-        else if (arg == "--fog")
-        {
-            options.scene = true;
-            options.fog = true;
-        }
         else if (arg == "--post-process-volume")
         {
             options.scene = true;
             options.postProcessVolume = true;
-        }
-        else if (arg == "--auto-exposure")
-        {
-            options.scene = true;
-            options.autoExposure = true;
         }
         else if (arg == "--canvas")
         {
@@ -290,15 +275,6 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             return std::unexpected{ applied.error() };
         return options;
     }
-    if (options.autoExposure)
-    {
-        if (options.sceneFile != testSceneFile)
-            return std::unexpected{ "--auto-exposure loads a scene of its own, so it can't run with --scene-file" };
-        // The last frame reads the one before it back.
-        if (options.frames != 0 && options.frames <= 2 * autoExposureHoldFrames + autoExposureMoveFrames)
-            return std::unexpected{ std::format("--auto-exposure needs more than {} frames to hold, move and hold again", 2 * autoExposureHoldFrames + autoExposureMoveFrames) };
-        options.sceneFile = sponzaSceneFile;
-    }
     if (options.gameplay)
     {
         if (!options.headless)
@@ -373,19 +349,12 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     }
     if (options.colorGrading && !options.postProcess)
         return std::unexpected{ "--color-grading grades --post-process's settings, so it needs --post-process or --post-process-volume" };
-    if (options.movingCamera && (options.postProcess))
-        return std::unexpected{ "--moving-camera renders through a view of its own, so it can't run with --post-process" };
-    if (options.autoExposure && (options.postProcess || options.movingCamera))
-        return std::unexpected{ "--auto-exposure renders through a view of its own, so it can't run with --post-process or --moving-camera" };
-    if (options.movingCamera && options.frames != 0 && options.frames < cameraCutFrame + cameraCutSettleFrames + 2)
-        return std::unexpected{ std::format("--moving-camera needs at least {} frames to cut and settle", cameraCutFrame + cameraCutSettleFrames + 2) };
     if (options.materialFile && options.hotReload)
         return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
     // --gpu-driven picks the geometry path of --material-file, --hot-reload, --debug-lines, --view-worlds and --shots too; every other scene
     // option is written for --scene's run.
     const bool sceneOptions = options.sceneFile != testSceneFile ||
-                              options.postProcess || options.movingCamera || options.autoExposure ||
-                              (options.scene && !options.gpuDriven);
+                              options.postProcess || (options.scene && !options.gpuDriven);
     if (options.materialFile || options.hotReload)
     {
         if (!options.headless || !options.compare.empty() || sceneOptions)
@@ -460,7 +429,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
         return 2;
     }
 
