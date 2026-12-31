@@ -243,9 +243,9 @@ a bare number.
 at once; the owner decides how many milestones run.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
-owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and
-the two debug builds with `ctest -LE device`, no release builds or lavapipe shards); the milestone
-PR into main stays a draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
+owner) and closes each issue as it merges. PRs into `milestone/*` run CI's `light` scope (format and
+the two debug builds with `ctest -LE device`, no release builds or lavapipe jobs); the milestone
+PR into main stays a draft, which skips CI, until its last issue is in, then runs the `full` scope. The owner reviews the
 milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
 for the owner and the questions still parked. The coordinator's worktree has `milestone/<slug>`
 checked out and follows it, so the owner builds and tries the milestone there; each issue
@@ -273,8 +273,12 @@ synchronization** validation, and a run is only verified if it exits 0.
   `aegis::Engine`; `--screenshot <png>` saves the last frame: look at it after render changes.
 - When surface, swapchain, acquire, present or platform code changed, also run the windowed
   `aegis-test --frames 600`: it exits by itself, and on Windows it also checks `platform::Input`.
-- CI's lavapipe jobs run the `device` tests on a software driver, in four shards (`games`,
-  `scenes-long`, `scenes-cpu`, `scenes-gpu-driven`), each building only what it runs. Reference images (`golden`),
-  `slow` tests, windowed runs, Windows drivers and timing need a real GPU before pushing.
+- CI runs `device` tests on lavapipe, a software driver. Most PRs into main run the `smoke` scope: only the
+  tests labelled `smoke`, and release builds of `Template` alone, without unit tests. A push to main and
+  a milestone PR run the `full` scope: four shards (`games`, `scenes-long`, `scenes-cpu`,
+  `scenes-gpu-driven`) and whole release builds; a red push opens the issue "CI fails on main". For a
+  change `smoke` doesn't reach: `gh workflow run build.yml --ref <branch> -f scope=full`. Reference
+  images (`golden`), `slow` tests, windowed runs, Windows drivers and timing need a real GPU before
+  pushing.
 
 Flags, reference images, labels and what CI covers in detail: `tests/README.md`.

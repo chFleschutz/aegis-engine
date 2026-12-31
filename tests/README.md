@@ -184,21 +184,40 @@ scene-less game's twin already covers, and such a game's pak pair, `game-<name>-
 
 ### What CI covers
 
+A run has one of three scopes, which its `changes` job picks (`.github/workflows/build.yml`):
+
+| Job | `light`: a PR into `milestone/*` | `smoke`: any other PR | `full`: a push to main, a milestone PR into main |
+| --- | --- | --- | --- |
+| `Format`, `Linux (debug)`, `Windows (debug)` | yes | yes | yes |
+| `Linux (release)`, `Windows (release)` | no | build `Template`, no unit tests | build everything, unit tests |
+| `Linux device tests (lavapipe, …)` | no | one job, `smoke` | the four shards |
+| `Subproject (linux)` | no | yes | yes |
+
+A manual run is `full` unless told otherwise: `gh workflow run build.yml --ref <branch> -f scope=smoke`. What only
+`full` shows (a release build's unit tests, `Examples`, most device tests) can reach main from a PR. The push's run
+finds it there, and its last job, `Report a red main`, opens the issue "CI fails on main" or adds a comment to the open one.
+
 `Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
 `Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
-`windows-clang-shipping`), so CI builds no Release. `Linux (release)` then installs it and runs `Template`
-from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"). PRs into a milestone
-branch run only the two debug builds; the milestone PR into main runs the rest. After a change that only
-a release build shows (`assert`, `#ifdef`s, the cook, shipping rules), build `windows-clang-shipping` locally.
+`windows-clang-shipping`), or in `smoke` build only `Template`, so CI builds no Release. In both scopes `Linux (release)`
+then installs `Template` and runs it from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a
+game"). After a change that only a release build shows (`assert`, `#ifdef`s, the cook, shipping rules), build
+`windows-clang-shipping` locally.
 
 `Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
 subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
 configures it in Release and in Shipping, then builds `Sub` in Release, so a change that only works when
 the engine is the top project (a path from `CMAKE_SOURCE_DIR`, a setting in the engine's folders that a
 game's targets need) fails there. It runs beside `Linux (release)`, since building `Sub` builds the
-engine again, and, like the lavapipe shards, not on PRs into a milestone branch.
+engine again.
 
-The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
+The label `smoke` marks the device tests that reach the most code for their time (`ctest -N -L smoke`): the harness,
+the canvas, the test scene on both geometry paths, the gameplay scene, and a game without `SCENES` (`Template`) with
+its editor's `-default` run. In the `smoke` scope the one job `Linux device tests (lavapipe, smoke)` builds
+`aegis-test Template Template-Editor` and runs them. It is what a PR into main waits for, so give a new test the label
+only when it is worth that time.
+
+In the `full` scope the `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
 Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
 lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
 share the `gpu` lock and run one at a time, so they are split over four jobs that run in parallel

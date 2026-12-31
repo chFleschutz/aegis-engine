@@ -57,7 +57,8 @@ add_subdirectory(world)
 # Registers an aegis-test run that needs a GPU with a Vulkan driver (`ctest -LE device` skips it). It
 # exits non-zero on any failed check or validation error. aegis-test returns 77 when the device lacks a
 # feature the run needs, which CTest reports as skipped. Extra LABELS name that feature (`mesh-shaders`), or
-# `long` for a run that takes 40 s or more on lavapipe: CI runs those in their own shard (tests/README.md).
+# `long` for a run that takes 40 s or more on lavapipe: CI runs those in their own shard (tests/README.md), or
+# `smoke` for the few that reach the most code for their time: the only device tests in CI's `smoke` scope.
 # The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel. Callable from any
 # directory (aegis_add_game's golden tests), so it reads no variable of this one.
 function(aegis_add_device_test name)
@@ -113,7 +114,11 @@ if(TARGET compile_shaders)
     endif()
 
     # The harness headless for a fixed number of frames.
-    aegis_add_device_test(aegis-test-headless ARGS --headless --frames 600 ${samples_args})
+    aegis_add_device_test(
+        aegis-test-headless
+        ARGS --headless --frames 600 ${samples_args}
+        LABELS smoke
+    )
 
     # A scene in a temporary project renders with the material file it names, and again after the file changed
     # (#141): engine content only, so it runs without the samples, on both geometry paths.
@@ -140,7 +145,7 @@ if(TARGET compile_shaders)
     )
     # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
     # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
-    aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
+    aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60 LABELS smoke)
     # Device memory per heap and the frame graph's resource sizes (#938): a graph of its own on a device of its own,
     # so it runs without the samples.
     aegis_add_device_test(aegis-test-memory ARGS --headless --memory)
@@ -153,11 +158,11 @@ endif()
 
 if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # The same harness rendering a loaded scene through the render graph (aegis.render_graph).
-    aegis_add_device_test(aegis-test-scene ARGS --headless --scene --frames 120)
+    aegis_add_device_test(aegis-test-scene ARGS --headless --scene --frames 120 LABELS smoke)
     aegis_add_device_test(
         aegis-test-scene-gpu-driven
         ARGS --headless --gpu-driven --frames 120
-        LABELS mesh-shaders
+        LABELS mesh-shaders smoke
     )
     # Screen-space ambient occlusion turned off (#521): its pass records only a layout change and the lighting reads
     # no AO texture, validation clean.
@@ -535,7 +540,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # keys alone, as a player's reach the canvases: Tab, Space on its CheckBox, Left on its Slider and Escape, which the
     # modal menu keeps from the Pause action. Headless runs mix without an audio device, so this runs the same on every
     # machine.
-    aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
+    aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long smoke)
     # At 640x360 it takes 280 s on CI's lavapipe (#778), near the default 300 s
     set_tests_properties(aegis-test-gameplay PROPERTIES TIMEOUT 600)
     # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD, and that run's frame the pause
