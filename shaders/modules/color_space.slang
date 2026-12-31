@@ -1,8 +1,8 @@
 module color_space;
 
 // A color's Rec. 709 luminance and the sRGB transfer functions, written once, so every shader weighs and encodes alike:
-// the debug lines and the UI canvas encode what they blend onto a "Final" that holds encoded values, and
-// post_process.slang encodes for its color lookup table.
+// the debug lines and the UI canvas encode what they blend onto a "Final" that holds encoded values, so does the editor
+// UI's ui/linear_image.slang onto its target, and post_process.slang encodes for its color lookup table.
 
 namespace colorSpace
 {

@@ -8,6 +8,7 @@ module;
 module aegis.engine;
 
 import std;
+import aegis.math;
 import aegis.platform;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -90,10 +91,15 @@ struct Presentation::Textures
             found->lastFrame = frame;
             return found->id;
         }
-        const auto id = backend->addTexture(*device, filter == rhi::Filter::Nearest ? nearest : linear, view);
+        const auto id = backend->addTexture(*device, sampler(filter), view);
         if (id != 0)
             registrations.push_back({ .view = view, .filter = filter, .id = id, .lastFrame = frame });
         return id;
+    }
+
+    [[nodiscard]] auto sampler(rhi::Filter filter) const -> rhi::SamplerHandle
+    {
+        return filter == rhi::Filter::Nearest ? nearest : linear;
     }
 
     auto nextFrame() -> void
@@ -230,6 +236,41 @@ void Presentation::endFrame()
 auto Presentation::uiTexture(rhi::ImageViewHandle view, rhi::Filter filter) -> std::uint64_t
 {
     return m_textures->get(view, filter);
+}
+
+auto Presentation::drawLinearImage(rhi::ImageViewHandle view, rhi::Filter filter, math::Float2 min, math::Float2 max)
+    -> std::expected<void, EngineError>
+{
+    const auto format = m_backend->targetFormat();
+    if (!format)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "The UI draws images once a frame graph is built") };
+    const auto image = m_device->get(view).sampledDescriptor();
+    if (!image)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "An image view the UI draws needs ImageUsage::Sampled") };
+
+    const std::array attachments{ rhi::Pipeline::ColorAttachment{ .format = *format, .blend = rhi::BlendMode::Alpha } };
+    const auto pipeline = m_pipelines->graphics(*m_device, "ui/linear_image.slang.spv",
+        rhi::Pipeline::GraphicsDesc{
+            .name = "UI Linear Image",
+            .colorAttachments = attachments,
+            .depth = { .test = false, .write = false },
+            .cullMode = rhi::CullMode::None,
+        });
+    if (!pipeline)
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to create the UI's image pipeline: {}", describe(pipeline.error()))) };
+
+    const auto& viewport = *ImGui::GetMainViewport();
+    const math::Float2 origin{ viewport.Pos.x, viewport.Pos.y };
+    const math::Float2 size{ viewport.Size.x, viewport.Size.y };
+    const auto topLeft = (min - origin) / size * 2.0f - math::Float2{ 1.0f };
+    const auto bottomRight = (max - origin) / size * 2.0f - math::Float2{ 1.0f };
+    const render_passes::LinearImageConstants constants{
+        .rect = { topLeft.x, topLeft.y, bottomRight.x, bottomRight.y },
+        .image = *image,
+        .sampler = m_device->get(m_textures->sampler(filter)).descriptor(),
+    };
+    m_backend->addDraw(**pipeline, std::as_bytes(std::span{ &constants, 1 }), 6);
+    return {};
 }
 
 void Presentation::releaseTextures()

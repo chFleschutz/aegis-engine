@@ -6,6 +6,7 @@ import std;
 export import aegis.assets;
 export import aegis.game;
 import aegis.serialize;
+import aegis.math;
 import aegis.platform;
 import aegis.project_file;
 import aegis.render_graph;
@@ -337,7 +338,15 @@ public:
     ///        frame only: ask again in every frame that shows it. 'filter' is how it is sampled: Linear, or Nearest to
     ///        show the texels as they are.
     /// @note The UI pass samples it: the image must be in a shader read state by then, as a view's "Final" is.
+    ///       Its values reach the screen as they are, which suits one holding encoded values, as "Final" does;
+    ///       drawLinearImage encodes them.
     [[nodiscard]] auto uiTexture(rhi::ImageViewHandle view, rhi::Filter filter = rhi::Filter::Linear) -> std::uint64_t;
+    /// @brief Draws 'view', whose samples are linear colors (a texture of the project, say), encoded for the display,
+    ///        into the current ImGui window: from 'min' to 'max' on the screen, blended by its alpha, which stays as it
+    ///        is, and clipped as the window's draw list is.
+    /// @note 'view' needs ImageUsage::Sampled, and its image the state uiTexture asks for.
+    [[nodiscard]] auto drawLinearImage(rhi::ImageViewHandle view, rhi::Filter filter, math::Float2 min, math::Float2 max)
+        -> std::expected<void, EngineError>;
 
     /// @brief Replaces the frame graph with one rendering the main camera onto the renderer's target, or, with
     ///        'views' (the shell's), each of them into a target of its own, and keeps 'graphRevision' (the shell's,

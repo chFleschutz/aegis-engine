@@ -423,6 +423,14 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(TextureInspectConstants) == 28);
     }
 
+    TEST_CASE("LinearImageConstants matches ui/linear_image.slang")
+    {
+        CHECK(offsetof(LinearImageConstants, rect) == 0);
+        CHECK(offsetof(LinearImageConstants, image) == 16);
+        CHECK(offsetof(LinearImageConstants, sampler) == 20);
+        CHECK(sizeof(LinearImageConstants) == 24);
+    }
+
     TEST_CASE("SkyBoxConstants matches sky_box.slang")
     {
         CHECK(offsetof(SkyBoxConstants, viewProjection) == 0);

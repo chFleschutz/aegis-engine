@@ -576,7 +576,10 @@ public:
 
         buildUi(frame.frameGraph);
         if (m_options.view)
+        {
             showView(frame);
+            checkLinearImages(frame);
+        }
         collectTimings(frame.frameGraph);
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
@@ -1555,6 +1558,86 @@ private:
         ImGui::Image(ImTextureRef{ texture }, ImVec2{ static_cast<float>(extent.x) / 2.0f, static_cast<float>(extent.y) / 2.0f });
         ImGui::End();
         ++m_result.viewShown;
+    }
+
+    // --view: colors drawn with Presentation::drawLinearImage in a row of cells at the bottom right, over ImGui's own
+    // rectangles, and in the last frame the cells read back from the frame before.
+    void checkLinearImages(FrameContext& frame)
+    {
+        struct Cell
+        {
+            std::string_view what;
+            std::array<int, 3> expected;
+        };
+        constexpr std::array cells{
+            Cell{ "a linear color, encoded", { 128, 0, 255 } },
+            Cell{ "half of it over white, blended once encoded", { 191, 128, 255 } },
+            Cell{ "a rectangle the image's clip leaves out", { 40, 60, 80 } },
+            Cell{ "a rectangle drawn after the images", { 10, 200, 30 } },
+        };
+        constexpr float cellSize{ 32.0f };
+        constexpr math::Float2 origin{ static_cast<float>(sceneExtent.x) - cellSize * (static_cast<float>(cells.size()) + 1.0f), static_cast<float>(sceneExtent.y) - cellSize * 2.0f };
+        const auto corner = [&](std::size_t cell, float down) { return ImVec2{ origin.x + cellSize * static_cast<float>(cell), origin.y + cellSize * down }; };
+
+        if (m_frame == 0)
+        {
+            auto& device = frame.frameGraph.pool().device();
+            const math::Float3 color{ 0.2140411f, 0.0f, 1.0f }; // sRGB 0.5, 0 and 1
+            for (auto [texture, alpha] : { std::pair{ &m_opaqueColor, 1.0f }, std::pair{ &m_halfColor, 0.5f } })
+            {
+                auto created = assets::Texture::solidColor(device, { color.x, color.y, color.z, alpha }, "Linear Color");
+                if (!created)
+                {
+                    m_result.errors.push_back(std::format("Linear image check failed: {}", describe(created.error())));
+                    return;
+                }
+                *texture = std::move(*created);
+            }
+        }
+        if (!m_opaqueColor || !m_halfColor)
+            return;
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
+        ImGui::SetNextWindowPos(corner(0, 0.0f));
+        ImGui::SetNextWindowSize(ImVec2{ cellSize * static_cast<float>(cells.size()), cellSize });
+        ImGui::Begin("Linear Images", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs);
+        auto& list = *ImGui::GetWindowDrawList();
+        const auto drawImage = [&](const assets::Texture& texture, std::size_t first, std::size_t last) {
+            const auto min = corner(first, 0.0f);
+            const auto max = corner(last, 1.0f);
+            if (auto drawn = frame.presentation.drawLinearImage(texture.view(), rhi::Filter::Linear, { min.x, min.y }, { max.x, max.y }); !drawn && m_frame == 0)
+                m_result.errors.push_back(std::format("Linear image check failed: {}", describe(drawn.error())));
+        };
+        list.AddRectFilled(corner(1, 0.0f), corner(2, 1.0f), IM_COL32_WHITE);
+        list.AddRectFilled(corner(2, 0.0f), corner(3, 1.0f), IM_COL32(40, 60, 80, 255));
+        drawImage(*m_opaqueColor, 0, 1);
+        list.PushClipRect(corner(1, 0.0f), corner(2, 1.0f), true);
+        drawImage(*m_halfColor, 1, 3);
+        list.PopClipRect();
+        list.AddRectFilled(corner(3, 0.0f), corner(4, 1.0f), IM_COL32(10, 200, 30, 255));
+        ImGui::End();
+        ImGui::PopStyleVar();
+
+        if (m_frame == 0 || m_frame + 1 != m_options.frames)
+            return;
+        const auto pixels = frame.engine.readFrame();
+        if (!pixels)
+        {
+            m_result.errors.push_back(std::format("Linear image check failed: {}", describe(pixels.error())));
+            return;
+        }
+        for (std::size_t cell = 0; cell < cells.size(); ++cell)
+        {
+            const auto middle = corner(cell, 0.5f);
+            const auto offset = (static_cast<std::size_t>(middle.y) * sceneExtent.x + static_cast<std::size_t>(middle.x + cellSize / 2.0f)) * 4;
+            std::array<int, 3> read{};
+            for (std::size_t channel = 0; channel < read.size(); ++channel)
+                read[channel] = std::to_integer<int>((*pixels)[offset + channel]);
+            const auto& [what, expected] = cells[cell];
+            if (!std::ranges::equal(read, expected, [](int a, int b) { return std::abs(a - b) <= 1; }))
+                m_result.errors.push_back(std::format("Linear image check failed: {} is {}, not {}", what, read, expected));
+        }
+        std::println("Linear images read back: {} cells of the UI", cells.size());
     }
 
     // The frame graph's timings, once per frame: those of the frame it read back last (framesInFlight frames earlier),
@@ -2539,6 +2622,8 @@ private:
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
     world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
     world::World* m_second{ nullptr };                                     // --worlds: the second world, from the same scene file
+    std::shared_ptr<assets::Texture> m_opaqueColor;                        // --view: a linear color (checkLinearImages)
+    std::shared_ptr<assets::Texture> m_halfColor;                          // --view: the same, half transparent
     std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
     struct
