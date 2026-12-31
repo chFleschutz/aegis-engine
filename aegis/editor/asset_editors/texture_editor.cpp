@@ -54,6 +54,21 @@ void drawCheckerboard(ImDrawList& list, ImVec2 origin, ImVec2 min, ImVec2 max)
     }
 }
 
+// How far the held button dragged since the last call: nothing until it passes ImGui's drag threshold, so a click with an
+// unsteady hand moves nothing.
+auto takeDrag() -> ImVec2
+{
+    for (const auto button : { ImGuiMouseButton_Left, ImGuiMouseButton_Middle })
+    {
+        if (!ImGui::IsMouseDragging(button))
+            continue;
+        const auto delta = ImGui::GetMouseDragDelta(button);
+        ImGui::ResetMouseDragDelta(button);
+        return delta;
+    }
+    return {};
+}
+
 // The editor of one texture, a file or one embedded in a model: its image, zoomed and panned, with its mips and channels
 // to pick, and its size, format and memory. It draws the loaded texture's image through a view of its own, which picks
 // the mip and the channels, so the frame graph has no part in it. The texture is shown as a shader samples it.
@@ -217,7 +232,10 @@ private:
 
         m_zoom.update({ size.x, size.y }, { static_cast<float>(extent.x), static_cast<float>(extent.y) });
         if (dragged)
-            m_zoom.pan({ io.MouseDelta.x, io.MouseDelta.y });
+        {
+            const auto delta = takeDrag();
+            m_zoom.pan({ delta.x, delta.y });
+        }
         if (hovered && io.MouseWheel != 0.0f)
             m_zoom.zoomAround({ io.MousePos.x - min.x, io.MousePos.y - min.y }, std::pow(wheelZoom, io.MouseWheel));
 
