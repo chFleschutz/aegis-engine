@@ -148,8 +148,8 @@ It renders each test's frame and leaves a reference that still matches as it is 
 one that doesn't and prints its path, the numbers and the path of the diff image. **Look at each replaced image**, and
 commit it with the change. The images it writes are RGB and well compressed, so use it rather than copying a
 `--screenshot`: every version stays in the history. A test with a `TOLERANCE` never replaces the reference it borrows;
-two tests of one reference must both match the new image, or the tool says so and exits non-zero. For a new golden test,
-register it and build, then run the tool: it writes the missing image.
+the tests of one reference must all match the new image, or the tool says so and exits non-zero; it names those that the
+regex left out. For a new golden test, register it and build, then run the tool: it writes the missing image.
 
 A game's reference images (`tests/device/golden/game-<name>.png` and `game-<name>-editor.png`, today `Template`'s)
 check what a game and its editor draw: `aegis_add_game` (`cmake/AegisGame.cmake`) gives the game's smoke test

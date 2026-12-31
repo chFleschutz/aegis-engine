@@ -9,12 +9,13 @@ references hold on the dev GPU only (tests/README.md, "Reference images").
 
 A game's golden test compares the screenshot its smoke test saves, so the tool runs that one through
 ctest. A test with a TOLERANCE of its own borrows another test's reference: it is checked, and never
-replaces the image. Neither does a second test of a reference this run has replaced: when the two
-frames don't both match, the tool reports it.
+replaces the image. Neither does a second test of a reference this run has replaced: when the frames
+of all its tests don't match the new image, the tool reports it, and it names the tests left out.
 
 The frames and the images of the differences are kept in build/<preset>/update-golden/ (a game's
 beside its screenshot). The references are written as RGB PNGs, small ones: a filter chosen for each
-row and the strongest deflate. Needs Python alone.
+row and the strongest deflate. Without alpha, they suit a TOLERANCE, which counts it, only when the
+frame is opaque. Needs Python alone.
 
 Usage: tools/update-golden.py [--preset <name>] [--force] <regex>
        --preset  the build to render with (default: windows-clang-debug)
@@ -194,6 +195,8 @@ def run(command: list[str], folder: str, timeout: float) -> tuple[int, str]:
                               text=True, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         raise Failure(f"ran longer than {timeout:.0f} s") from None
+    except OSError as error:
+        raise Failure(f"{command[0]} didn't start: {error}") from None
     return done.returncode, done.stdout.strip()
 
 
@@ -248,11 +251,13 @@ def main() -> int:
     tests = sorted(list_tests(options.preset, "-R", options.regex), key=lambda test: test.tolerance is not None)
     if not tests:
         raise Failure(f"no golden test of {options.preset} matches '{options.regex}' (only Debug builds have them)")
-    owned = {test.reference for test in list_tests(options.preset) if test.tolerance is None}
+    golden = list_tests(options.preset)
+    owned = {test.reference for test in golden if test.tolerance is None}
 
     frames = ROOT / "build" / options.preset / "update-golden"
     frames.mkdir(parents=True, exist_ok=True)
     replaced: list[Path] = []
+    left: list[tuple[GoldenTest, Path, Path]] = []  # The frames that matched a reference as it was, and that reference
     failed = False
     for test in tests:
         try:
@@ -269,11 +274,21 @@ def main() -> int:
                         failed = True
                 elif matches and not options.force:
                     print(f"{test.name}: matches {name}, left as it is\n    {numbers}", flush=True)
+                    left.append((test, shot, reference))
                 else:
                     before = f"{reference.stat().st_size:,}" if reference.exists() else "0"
-                    write_png(reference, *read_png(shot))
+                    try:
+                        image = read_png(shot)
+                    except (zlib.error, struct.error, IndexError) as error:
+                        raise Failure(f"{shot} is damaged: {error}") from None
+                    write_png(reference, *image)
                     replaced.append(reference)
                     print(f"{test.name}: replaced {name}, {before} -> {reference.stat().st_size:,} bytes\n    {numbers}", flush=True)
+                    for other, frame, _ in [entry for entry in left if entry[2] == reference]:
+                        matches, numbers = compare(other, frame, reference)
+                        if not matches:
+                            print(f"{other.name}: DOESN'T MATCH {name} any more\n    {numbers}", flush=True)
+                            failed = True
         except Failure as failure:
             print(f"{test.name}: {failure}", flush=True)
             failed = True
@@ -282,10 +297,19 @@ def main() -> int:
         print("\nLook at each replaced image before you commit it:")
         for reference in replaced:
             print(f"    {shown(reference)}")
+        selected = {test.name for test in tests}
+        others = [test.name for test in golden if test.reference in replaced and test.name not in selected]
+        if others:
+            print("\nThese tests share a replaced image and weren't checked against it:")
+            for name in others:
+                print(f"    {name}")
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
+    # A run's output may hold any character, and a pipe on Windows takes the code page's alone
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     except Failure as failure:
