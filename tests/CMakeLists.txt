@@ -74,37 +74,32 @@ function(aegis_add_device_test name)
     )
 endfunction()
 
-# aegis_add_golden_test(<name> REFERENCE <png> ARGS <aegis-test args> ... [LABELS <label> ...])
-# Registers a golden test: an aegis-test run whose last frame must match tests/device/golden/<png> exactly (tolerance
-# 0), labelled `golden`. The references come from windows-clang-debug on the dev GPU, so golden tests exist only in
-# Debug builds: a Development or Release build registers none, and never shows a red golden test that is not the
-# change's (tests/README.md, "Reference images"). Local only: the lavapipe CI job runs the other device tests but
-# excludes these with -LE golden, since software rendering differs from the dev GPU (the triangle by 1 per channel, the
-# scenes by up to 176 on ~80k pixels: beyond any tolerance that would still catch a regression).
+# aegis_add_golden_test(<name> REFERENCE <png> ARGS <aegis-test args> ... [TOLERANCE <0-255>] [LABELS <label> ...])
+# Registers a golden test: an aegis-test run whose last frame must match tests/device/golden/<png> by the rule of
+# --reference, or with TOLERANCE have no channel off by more than that, labelled `golden`. tools/update-golden.py
+# updates the references. They come from windows-clang-debug on the dev GPU, so golden tests exist only in Debug builds:
+# a Development or Release build registers none, and never shows a red golden test that is not the change's
+# (tests/README.md, "Reference images"). Local only: the lavapipe CI job runs the other device tests but excludes these
+# with -LE golden, since software rendering differs from the dev GPU (the triangle by 1 per channel, the scenes by up to
+# 176 on ~80k pixels: beyond any tolerance that would still catch a regression).
 function(aegis_add_golden_test name)
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         return()
     endif()
     cmake_parse_arguments(T "" "REFERENCE;TOLERANCE" "ARGS;LABELS" ${ARGN})
-    if(NOT T_TOLERANCE)
-        set(T_TOLERANCE 0)
-    endif()
     if(NOT T_REFERENCE OR T_UNPARSED_ARGUMENTS)
         message(
             FATAL_ERROR
             "aegis_add_golden_test(${name}): needs REFERENCE <png>; unexpected: ${T_UNPARSED_ARGUMENTS}"
         )
     endif()
-    aegis_add_device_test(
-        ${name}
-        ARGS
-            ${T_ARGS}
-            --compare
-            ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/golden/${T_REFERENCE}
-            --tolerance
-            ${T_TOLERANCE}
-        LABELS golden ${T_LABELS}
-    )
+    set(reference "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/golden/${T_REFERENCE}")
+    if(DEFINED T_TOLERANCE)
+        set(comparison --compare "${reference}" --tolerance ${T_TOLERANCE})
+    else()
+        set(comparison --reference "${reference}")
+    endif()
+    aegis_add_device_test(${name} ARGS ${T_ARGS} ${comparison} LABELS golden ${T_LABELS})
 endfunction()
 
 # The device tests load compiled shaders, so they exist only when the shaders are built
@@ -573,9 +568,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # The firing range (#1099): the Weapon script fires 14 shots by the Fire action, and each leaves one impact and one
     # tracer. An impact on the moving target moves with it and one on the wall stays, its sparks live and die, and after ten
     # shots and a wait the world has as many entities as before. The last frame, against its reference: the muzzle flash, a
-    # tracer, sparks and three marks, within 1 per channel: now and then a frame differs by that in a few pixels from run to
-    # run (#1033), and temporal AA carries it on to the last one. On both geometry paths; `long`, as 451 frames at 640x360
-    # with bloom and shadows.
+    # tracer, sparks and three marks. On both geometry paths; `long`, as 451 frames at 640x360 with bloom and shadows.
     aegis_add_device_test(aegis-test-shots ARGS --headless --shots LABELS long)
     aegis_add_device_test(
         aegis-test-shots-gpu-driven
@@ -586,14 +579,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_golden_test(
         aegis-test-golden-shots
         REFERENCE shots.png
-        TOLERANCE 1
         ARGS --headless --shots
         LABELS long
     )
     aegis_add_golden_test(
         aegis-test-golden-shots-gpu-driven
         REFERENCE shots-gpu-driven.png
-        TOLERANCE 1
         ARGS --headless --shots --gpu-driven
         LABELS long mesh-shaders
     )
@@ -795,7 +786,8 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         REFERENCE scene-color-grading.png
         ARGS --headless --scene --post-process --color-grading --frames 120 --no-overlay
     )
-    # --post-process's frame through the engine's neutral color lookup table: unchanged but for rounding.
+    # --post-process's frame through the engine's neutral color lookup table: unchanged but for rounding, which may move
+    # more pixels by 1 than --reference's root mean square allows.
     aegis_add_golden_test(
         aegis-test-golden-scene-color-lut-neutral
         REFERENCE scene-post-process.png

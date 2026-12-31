@@ -2282,7 +2282,7 @@ private:
     // what the scene loaded: the asset library holds as many slots as before the scene loaded. At two thirds the scene
     // loads again under the same IDs, into as many slots as the first time, and at five sixths it loads over itself,
     // keeping the slots of the assets it shares with itself; it renders to the last frame, which the
-    // offscreen frame check reads back (and --compare, if given). The frames between render the empty world. Called once per
+    // offscreen frame check reads back (and --reference, if given). The frames between render the empty world. Called once per
     // frame at the safe point, before the world's update; without a frame count (a windowed run until closed) nothing
     // switches.
     auto checkUnload() -> std::expected<void, std::string>
@@ -2445,7 +2445,7 @@ private:
     // --worlds: a second world from the scene file, with the helmet left out so it draws fewer instances. It updates
     // once, in the first frame (it begins: its transforms and camera matrices are set), and then renders in the middle
     // third of the frames without updating. The main world updates in every frame and renders in the others, the
-    // last one among them (--compare checks it against the plain scene's reference). The frame after each switch, the
+    // last one among them (--reference checks it against the plain scene's image). The frame after each switch, the
     // instance pass must have written the static instances of the world it rendered. Called once per frame at the
     // safe point; without a frame count (a windowed run until closed) the second world never renders.
     auto switchWorlds(FrameContext& frame) -> std::expected<void, std::string>
@@ -2621,7 +2621,7 @@ auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::st
 }
 
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
-// with --compare, matches the reference.
+// with --reference or --compare, matches that image.
 auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
 {
     int width{ 0 };

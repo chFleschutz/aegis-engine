@@ -330,7 +330,7 @@ private:
 
 auto runShots(const Options& options) -> int
 {
-    // The run saves its last frame: to --screenshot, or for --compare to a file of its own.
+    // The run saves its last frame: to --screenshot, or for --reference to a file of its own.
     std::filesystem::path frameFile{ options.screenshot };
     if (frameFile.empty() && !options.compare.empty())
         frameFile = std::filesystem::temp_directory_path() / std::format("aegis-test-shots-{:016x}.png", std::random_device{}() * 0x100000001ull);
