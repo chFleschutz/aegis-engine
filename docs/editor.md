@@ -502,9 +502,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
-  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset (a
-  material's: that its preview drew the shape); that frame waits for the assets the editor asks for.
-  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
+  "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame, a headless check that its editor showed
+  the asset (one with a preview: that it drew something); that frame waits for the assets the editor asks for. The ID (16
+  hex digits) names a part of a file. `aegis_add_game`'s `EDITOR_ASSETS <scene> <asset>...` runs it per asset, a path or
+  `<name>=<asset ID>` (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-fox_mesh`).
 - **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
   (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
   previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it

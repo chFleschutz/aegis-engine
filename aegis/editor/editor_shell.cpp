@@ -257,6 +257,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
         m_inspectCheck = true;
         m_workspace.pinPanels(std::array{ std::string{ "Renderer" } });
     }
+    m_editAssetGivenId = options->editAssetId;
     first.graphRevision = m_preview.revision();
     m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
@@ -708,7 +709,7 @@ auto EditorShell::assetShown(std::uint64_t asset) const -> bool
 
 void EditorShell::openEditAsset(FrameContext& frame)
 {
-    const auto id = frame.assets.find(m_editAsset);
+    const auto id = m_editAssetGivenId ? std::optional{ assets::AssetId{ *m_editAssetGivenId } } : frame.assets.find(m_editAsset);
     if (!id)
         m_editAssetError = "it is not an asset of the project";
     else if (auto opened = m_workspace.openAsset(id->value, frame); !opened)
