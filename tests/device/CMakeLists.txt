@@ -34,6 +34,9 @@ target_sources(
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
         checks/scene/helpers.cpp
+        checks/scene/reset_during_load.cpp
+        checks/scene/save_game.cpp
+        checks/scene/unload.cpp
         checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp
@@ -66,7 +69,7 @@ target_link_libraries(
         aegis-renderer
         aegis-rhi
         aegis-scripting # --spawn's script, --flow's scene changes and player data
-        aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
+        aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
         aegis-test-support # --reference's rule
         aegis-ui # --canvas's draw list

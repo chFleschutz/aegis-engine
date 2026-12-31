@@ -321,26 +321,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         PATHS both
     )
 
-    # A script saves the test scene's world to a save slot and loads it back, through the engine's save games.
-    aegis_add_device_test(
-        aegis-test-scene-save-game
-        ARGS --headless --scene --save-game --frames 30
-    )
-
-    # An empty scene releases the test scene's assets, which load again after it.
-    aegis_add_device_test(
-        aegis-test-scene-unload
-        ARGS --headless --scene --unload --frames 60
-        PATHS both
-    )
-
-    # The world is reset while the scene's assets load in the background, and the scene loads again (#597): every slot
-    # publishes, and the uploads of the loads that finish after the reset pass validation.
-    aegis_add_device_test(
-        aegis-test-scene-reset-during-load
-        ARGS --headless --scene --reset-during-load --frames 30
-    )
-
     # An unlit cube next to a PBR one: the last frame shows its colour unlit.
     aegis_add_device_test(
         aegis-test-scene-unlit

@@ -43,13 +43,9 @@ struct SceneResult
     std::vector<ViewTarget> lastViews; // The views the last frame rendered; none: it rendered onto the target
     rhi::Extent2D view{ viewExtent };  // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };      // --view: frames whose UI showed the view (Presentation::uiTexture)
-    std::size_t slotsBefore{ 0 };      // --unload, --reset-during-load: the asset library's slots before the scene loaded
     // --graph-revision: for each Shell::buildGraph call, the frame it ran before
     std::vector<std::uint32_t> graphBuilds;
 };
-
-// --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
-constexpr assets::AssetId missingMaterial{ 0x7e5a1c3b9d2f4068 };
 
 // --views: the views, by name; the main one renders through the main camera.
 constexpr std::string_view mainView{ "Main" };
@@ -120,39 +116,6 @@ struct CubeSpawner : scripting::Script
         {
             context.destroy(holder);
             destroyNow = false;
-        }
-    }
-};
-
-// --save-game: what SaveGameAsker asks for in its next update, once, and the SaveGameFinished events it read. Kept
-// outside the script, which the load replaces.
-enum class SaveGameAsk : std::uint8_t
-{
-    None,
-    Save,
-    Load,
-};
-SaveGameAsk g_saveGameAsk{ SaveGameAsk::None };
-std::string g_saveGameSlot;
-std::vector<scripting::SaveGameFinished> g_saveGameFinished;
-
-// --save-game: saves or loads the slot g_saveGameSlot when the shell asks, and records the answers.
-struct SaveGameAsker : scripting::Script
-{
-    void onUpdate(scripting::ScriptContext& context, float) override
-    {
-        for (const auto& finished : context.events<scripting::SaveGameFinished>())
-            g_saveGameFinished.push_back(finished);
-        switch (std::exchange(g_saveGameAsk, SaveGameAsk::None))
-        {
-        case SaveGameAsk::Save:
-            context.saveGame(g_saveGameSlot);
-            break;
-        case SaveGameAsk::Load:
-            context.loadGame(g_saveGameSlot);
-            break;
-        case SaveGameAsk::None:
-            break;
         }
     }
 };
@@ -280,13 +243,6 @@ public:
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
                 m_result.errors.push_back(std::format("Registering CubeSpawner failed: {}", reflect::describe(registered.error())));
         }
-        if (m_options.saveGame)
-        {
-            if (auto registered = scripting::registerScript<SaveGameAsker>(engine.types(), "SaveGameAsker"); !registered)
-                m_result.errors.push_back(std::format("Registering SaveGameAsker failed: {}", reflect::describe(registered.error())));
-            // A slot of its own, so runs at the same time don't share a file
-            g_saveGameSlot = std::format("aegis-test-{:016x}", std::random_device{}() * 0x100000001ull);
-        }
         return {};
     }
 
@@ -301,16 +257,6 @@ public:
                 report(m_check->setUp(frame.world, frame.assets));
         }
         m_result.lastViews.assign(frame.views.begin(), frame.views.end());
-        if (m_options.unload)
-        {
-            if (auto checked = checkUnload(); !checked)
-                m_result.errors.push_back(std::format("Asset unload check failed: {}", checked.error()));
-        }
-        if (m_options.resetDuringLoad)
-        {
-            if (auto checked = checkResetDuringLoad(); !checked)
-                m_result.errors.push_back(std::format("Reset during load check failed: {}", checked.error()));
-        }
         // --views compares a view rendered alone, right after a graph rebuild, with it rendered together: without
         // temporal AA, as a rebuilt view starts its history and jitter over.
         if (m_options.views && m_frame == 0)
@@ -423,11 +369,6 @@ public:
         {
             if (auto checked = checkSpawn(frame); !checked)
                 m_result.errors.push_back(std::format("Spawn check failed: {}", checked.error()));
-        }
-        if (m_options.saveGame)
-        {
-            if (auto checked = checkSaveGame(frame); !checked)
-                m_result.errors.push_back(std::format("Save game check failed: {}", checked.error()));
         }
         if (m_options.views)
         {
@@ -1671,96 +1612,6 @@ private:
         return {};
     }
 
-    // --save-game: a script saves the world to a save slot, the shell destroys one root entity and moves another, and
-    // the script loads the slot back. Called once per frame at the safe point, after the engine ran the loads scripts
-    // asked for. Frame saveAskFrame attaches SaveGameAsker to a new entity, which asks for the save in update
-    // saveAskFrame; it runs at the start of the next update. The frame after, the file exists: the shell records the
-    // entities, destroys one, moves another and has the script ask for the load, which the next frame's safe point
-    // runs, before this. That frame finds both entities as they were saved and the entity count as it was; the
-    // frame after, the restored script has read the load's SaveGameFinished. Then a missing slot and a bad slot name
-    // fail and leave the world as it is, and the slot's file is deleted.
-    auto checkSaveGame(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t saveAskFrame{ 5 };
-        constexpr std::uint32_t changeFrame{ saveAskFrame + 2 };
-        constexpr std::uint32_t restoredFrame{ changeFrame + 1 };
-        constexpr std::uint32_t answeredFrame{ restoredFrame + 1 };
-        auto& registry = frame.world.registry();
-        const auto file = paths::saved(paths::project()) / std::format("{}.save", g_saveGameSlot);
-
-        if (m_frame == saveAskFrame)
-        {
-            const auto asker = registry.create("SaveGameAsker");
-            if (auto attached = scripting::attachScript(registry, frame.types, asker, "SaveGameAsker"); !attached)
-                return std::unexpected{ std::format("attaching SaveGameAsker: {}", reflect::describe(attached.error())) };
-            g_saveGameAsk = SaveGameAsk::Save;
-        }
-        else if (m_frame == changeFrame)
-        {
-            if (!std::filesystem::exists(file))
-                return std::unexpected{ std::format("the save did not write '{}'", file.string()) };
-            // A root entity to destroy and another to move: neither the main camera nor one with scripts
-            std::vector<world::Entity> roots;
-            for (const auto handle : registry.view<StableId, Transform>())
-            {
-                const world::Entity entity{ handle };
-                const bool root = !registry.has<Parent>(entity) || !registry.get<Parent>(entity).entity;
-                if (root && entity != frame.world.mainCamera() && !registry.has<scripting::Scripts>(entity))
-                    roots.push_back(entity);
-            }
-            if (roots.size() < 2)
-                return std::unexpected{ std::format("the test scene has {} root entities without scripts, two are needed", roots.size()) };
-            std::ranges::sort(roots, {}, [&registry](world::Entity entity) { return registry.get<StableId>(entity).value; });
-            m_saveCount = registry.entityCount();
-            m_saveDestroyed = registry.get<StableId>(roots[0]);
-            m_saveMoved = registry.get<StableId>(roots[1]);
-            m_saveLocation = registry.get<Transform>(roots[1]).location;
-            registry.destroy(roots[0]);
-            registry.get<Transform>(roots[1]).location.x += 5.0f;
-            registry.markStaticDirty(roots[1]);
-            g_saveGameAsk = SaveGameAsk::Load;
-        }
-        else if (m_frame == restoredFrame)
-        {
-            if (!registry.find(m_saveDestroyed))
-                return std::unexpected{ std::format("the destroyed entity {:016x} is not back after the load", m_saveDestroyed.value) };
-            const auto moved = registry.find(m_saveMoved);
-            if (!moved)
-                return std::unexpected{ std::format("the moved entity {:016x} is gone after the load", m_saveMoved.value) };
-            const auto location = registry.get<Transform>(moved).location;
-            if (math::length(location - m_saveLocation) > 1e-5f)
-                return std::unexpected{ std::format("the moved entity is at ({}, {}, {}) after the load, saved at ({}, {}, {})", location.x, location.y,
-                    location.z, m_saveLocation.x, m_saveLocation.y, m_saveLocation.z) };
-            if (registry.entityCount() != m_saveCount)
-                return std::unexpected{ std::format("{} entities after the load, {} when it was saved", registry.entityCount(), m_saveCount) };
-        }
-        else if (m_frame == answeredFrame)
-        {
-            const auto answered = [](bool load) {
-                return std::ranges::any_of(g_saveGameFinished, [load](const scripting::SaveGameFinished& finished) {
-                    return finished.load == load && finished.ok && finished.slot == g_saveGameSlot;
-                });
-            };
-            if (!answered(false) || !answered(true) || g_saveGameFinished.size() != 2)
-                return std::unexpected{ std::format("the script read {} SaveGameFinished events, expected the save's and the load's, both ok", g_saveGameFinished.size()) };
-
-            const auto count = registry.entityCount();
-            if (frame.engine.loadGame(frame.world, "aegis-test-missing-slot"))
-                return std::unexpected{ "loading a missing slot succeeded" };
-            if (frame.engine.loadGame(frame.world, "../outside") || frame.engine.saveGame(frame.world, "../outside"))
-                return std::unexpected{ "a bad slot name was accepted" };
-            if (registry.entityCount() != count || !registry.find(m_saveMoved))
-                return std::unexpected{ "a failed load changed the world" };
-
-            std::error_code error;
-            std::filesystem::remove(file, error);
-            if (error)
-                return std::unexpected{ std::format("cannot delete '{}': {}", file.string(), error.message()) };
-            std::println("Save game verified: a script saved the world and loaded it back, with the destroyed and the moved entity as they were saved");
-        }
-        return {};
-    }
-
     [[nodiscard]] auto cubeSpawner(world::Registry& registry) const -> CubeSpawner&
     {
         return *dynamic_cast<CubeSpawner*>(registry.get<scripting::Scripts>(m_spawner).entries[0].script.get());
@@ -1934,170 +1785,6 @@ private:
         return {};
     }
 
-    // --unload: a third of the way in, the main world switches to an empty scene (Engine::newScene), which must release
-    // what the scene loaded: the asset library holds as many slots as before the scene loaded. At two thirds the scene
-    // loads again under the same IDs, into as many slots as the first time, and at five sixths it loads over itself,
-    // keeping the slots of the assets it shares with itself; it renders to the last frame, which the
-    // offscreen frame check reads back (and --reference, if given). The frames between render the empty world. Called once per
-    // frame at the safe point, before the world's update; without a frame count (a windowed run until closed) nothing
-    // switches.
-    auto checkUnload() -> std::expected<void, std::string>
-    {
-        if (m_frame == 0)
-        {
-            m_loadedSlots = m_engine->assets().slotCount();
-            // A material that fails to load: its fallback material and the checker texture it holds must go too
-            if (m_engine->assets().loadMaterial(missingMaterial).state() != assets::AssetState::Failed)
-                return std::unexpected{ std::format("material {} loaded, expected it to fail", missingMaterial) };
-        }
-        if (m_options.frames == 0)
-            return {};
-        if (m_frame == m_options.frames / 3)
-        {
-            m_engine->newScene();
-            m_helmet = {};
-            const auto slots = m_engine->assets().slotCount();
-            if (slots != m_result.slotsBefore)
-                return std::unexpected{ std::format("the library holds {} asset slots after switching to an empty scene, {} before the scene loaded ({} with it)",
-                    slots, m_result.slotsBefore, m_loadedSlots) };
-            std::println("Asset unload verified: {} asset slots with the scene, back to {} after switching to an empty scene", m_loadedSlots, slots);
-        }
-        if (m_frame == 2 * m_options.frames / 3)
-        {
-            const auto scene = m_engine->assets().find(m_options.sceneFile);
-            if (!scene)
-                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
-            if (auto loaded = m_engine->loadScene(*scene); !loaded)
-                return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
-            m_engine->waitForAssets();
-            const auto slots = m_engine->assets().slotCount();
-            if (slots != m_loadedSlots)
-                return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
-            std::println("Asset reload verified: the scene loaded again into {} asset slots", slots);
-        }
-        if (m_frame == 5 * m_options.frames / 6 && m_frame != 2 * m_options.frames / 3)
-        {
-            // The scene loads over itself: the assets both scenes use keep their slots instead of loading again. A
-            // weak reference leaves the slot to the library's collect.
-            std::weak_ptr<const void> meshSlot;
-            assets::AssetId meshId;
-            for (auto&& [entity, renderer] : m_engine->world().registry().view<MeshRenderer>().each())
-            {
-                if (renderer.mesh.slot())
-                {
-                    meshSlot = renderer.mesh.slot();
-                    meshId = renderer.mesh.id();
-                    break;
-                }
-            }
-            if (meshSlot.expired())
-                return std::unexpected{ "the scene has no mesh renderer with a mesh to watch over a reload" };
-            const auto scene = m_engine->assets().find(m_options.sceneFile);
-            if (!scene)
-                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
-            if (auto loaded = m_engine->loadScene(*scene); !loaded)
-                return std::unexpected{ std::format("loading the scene over itself: {}", describe(loaded.error())) };
-            m_helmet = {};
-            m_engine->waitForAssets();
-            if (m_engine->assets().loadMesh(meshId).slot() != meshSlot.lock())
-                return std::unexpected{ std::format("the mesh {} was loaded again into a new slot when the scene loaded over itself", meshId) };
-            std::println("Asset sharing verified: the scene loaded over itself kept the slot of mesh {}", meshId);
-        }
-        return {};
-    }
-
-    // --reset-during-load: the scene loaded without waiting, so its requests are in flight at the first frame's safe
-    // point, where the main world is reset (Engine::newScene) while their jobs run. Nothing holds their slots any more,
-    // so each finished job is dropped, by this frame's update or the wait at the next: its pending slots are erased,
-    // and the library holds as many slots as before the scene loaded. That frame loads the scene again without
-    // waiting, resets it at once and loads it once more: each request finds its load still running and takes its slot
-    // over, starting no new job. Frames render while they publish, until resetWaitFrame waits for them: no slot may
-    // stay pending. The helmet's model loads among them: its holder has no entities until the model has published
-    // (serialize::PendingInstance), and has them after the wait.
-    // Validation (the run's exit code) covers the uploads that finish after a reset. Called once per frame at the safe
-    // point, before the engine publishes the finished requests.
-    auto checkResetDuringLoad() -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t reloadFrame{ 1 };
-        constexpr std::uint32_t resetWaitFrame{ 4 };
-        auto& assets = m_engine->assets();
-        const auto loadAgain = [this, &assets]() -> std::expected<void, std::string> {
-            const auto scene = assets.find(m_options.sceneFile);
-            if (!scene)
-                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
-            if (auto loaded = m_engine->loadScene(*scene); !loaded)
-                return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
-            m_helmet = {};
-            return {};
-        };
-        if (m_frame == 0)
-        {
-            m_resetInFlight = assets.jobsInFlight();
-            if (m_resetInFlight == 0)
-                return std::unexpected{ "no request was in flight at the first frame: the scene's assets published before the reset" };
-            if (auto waiting = checkHelmetWaits(true); !waiting)
-                return waiting;
-            m_engine->newScene();
-            m_helmet = {};
-        }
-        else if (m_frame == reloadFrame)
-        {
-            assets.waitForAssets(); // Drops what the update didn't
-            if (const auto slots = assets.slotCount(); slots != m_result.slotsBefore || assets.pendingCount() != 0)
-                return std::unexpected{ std::format("the dropped requests left {} asset slots ({} pending), {} before the scene loaded",
-                    slots, assets.pendingCount(), m_result.slotsBefore) };
-            if (auto loaded = loadAgain(); !loaded)
-                return loaded;
-            m_takeOverInFlight = assets.jobsInFlight();
-            if (m_takeOverInFlight == 0)
-                return std::unexpected{ "loading the scene again requested nothing" };
-            m_engine->newScene();
-            if (auto loaded = loadAgain(); !loaded)
-                return loaded;
-            if (const auto inFlight = assets.jobsInFlight(); inFlight != m_takeOverInFlight)
-                return std::unexpected{ std::format("{} requests in flight after a reset and a load, {} before: the running loads were not taken over",
-                    inFlight, m_takeOverInFlight) };
-            if (auto waiting = checkHelmetWaits(true); !waiting)
-                return waiting;
-        }
-        else if (m_frame == resetWaitFrame)
-        {
-            m_engine->waitForAssets();
-            if (const auto pending = assets.pendingCount(); pending != 0 || assets.jobsInFlight() != 0)
-                return std::unexpected{ std::format("{} asset slots still pending and {} requests in flight after waitForAssets", pending, assets.jobsInFlight()) };
-            if (auto placed = checkHelmetWaits(false); !placed)
-                return placed;
-            std::println("Reset during load verified: {} requests dropped by a reset, {} taken over by a load after another; none pending after the wait",
-                m_resetInFlight, m_takeOverInFlight);
-        }
-        return {};
-    }
-
-    // --reset-during-load: whether the holder of the helmet's model instance still waits for its model ('waits'): it
-    // is marked (serialize::PendingInstance) and has no entities; or it has them.
-    auto checkHelmetWaits(bool waits) const -> std::expected<void, std::string>
-    {
-        auto& registry = m_world->registry();
-        world::Entity holder;
-        for (auto&& [entity, name] : registry.view<Name>().each())
-        {
-            if (name.name == "DamagedHelmet")
-                holder = world::Entity{ entity };
-        }
-        if (!holder || !registry.has<serialize::SceneInstance>(holder))
-            return std::unexpected{ std::format("{} has no DamagedHelmet holding a scene instance", m_options.sceneFile) };
-        const bool marked = registry.has<serialize::PendingInstance>(holder);
-        const bool members = static_cast<bool>(registry.get<Children>(holder).first);
-        if (waits && (!marked || members))
-            return std::unexpected{ "the helmet's instance did not wait for its model: its entities exist before the model published" };
-        // Its scene's request is one of the requests in flight that the reset drops or the load takes over
-        if (waits && registry.get<serialize::SceneInstance>(holder).scene.state() != assets::AssetState::Pending)
-            return std::unexpected{ "the helmet's instance is marked, but its scene is not pending" };
-        if (!waits && (marked || !members))
-            return std::unexpected{ "the helmet's instance has no entities after waitForAssets" };
-        return {};
-    }
-
     // --worlds: a second world from the scene file, with the helmet left out so it draws fewer instances. It updates
     // once, in the first frame (it begins: its transforms and camera matrices are set), and then renders in the middle
     // third of the frames without updating. The main world updates in every frame and renders in the others, the
@@ -2154,9 +1841,6 @@ private:
     SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
-    std::size_t m_loadedSlots{ 0 };      // --unload: the asset library's slots with the scene loaded
-    std::size_t m_resetInFlight{ 0 };    // --reset-during-load: the requests in flight at the first reset
-    std::size_t m_takeOverInFlight{ 0 }; // --reset-during-load: the loads a reset and a load took over
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
     std::uint64_t m_graphRevision{ 0 };                                    // --graph-revision: the reply's graph revision
@@ -2188,10 +1872,6 @@ private:
     bool m_occlusionVerified{ false };                                     // --culling: the hidden cube was counted occluded
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
     std::uint32_t m_spawnBaseline{ 0 };                                    // --spawn: drawable static entities before the spawn
-    std::size_t m_saveCount{ 0 };                                          // --save-game: the entities when the world was saved
-    StableId m_saveDestroyed;                                              // --save-game: the root entity destroyed after the save
-    StableId m_saveMoved;                                                  // --save-game: the root entity moved after the save
-    math::Float3 m_saveLocation;                                           // --save-game: its saved location
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
     world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
@@ -2340,6 +2020,8 @@ auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<v
 
 auto runScene(const Options& options) -> int
 {
+    const auto* const registered = options.check ? findSceneCheck(*options.check) : nullptr;
+
     // Headless, the engine saves the last frame for the checks: to --screenshot, or to a file of its own.
     std::filesystem::path frameFile;
     if (options.headless)
@@ -2356,9 +2038,8 @@ auto runScene(const Options& options) -> int
         .headless = options.headless,
         .frames = options.frames,
         .screenshot = frameFile.string(),
-        // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load
-        // resets the world while they load
-        .waitForStartupAssets = !options.resetDuringLoad,
+        // Every frame sees the scene's assets, windowed too, so the checks are deterministic
+        .waitForStartupAssets = !registered || !registered->info.loadsInBackground,
         .screenshotView = true,
         .gpuDriven = options.gpuDriven,
         .pipelineCache = false,
@@ -2375,13 +2056,12 @@ auto runScene(const Options& options) -> int
     }
 
     SceneResult result;
-    result.slotsBefore = (*engine)->assets().slotCount();
     // Outlives the engine, for afterRun and verify
     std::unique_ptr<SceneCheck> check;
-    if (options.check)
+    if (registered)
     {
-        check = findSceneCheck(*options.check)->create();
-        check->startRun({ .frames = options.frames, .gpuDriven = options.gpuDriven, .scene = options.sceneFile, .slotsBefore = result.slotsBefore });
+        check = registered->create();
+        check->startRun({ .frames = options.frames, .gpuDriven = options.gpuDriven, .scene = options.sceneFile, .slotsBefore = (*engine)->assets().slotCount() });
     }
     // The game as the launcher starts it, where aegis-test has it (its samples are the project)
 #ifdef AEGIS_TEST_EXAMPLES

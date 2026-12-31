@@ -34,6 +34,7 @@ struct SceneCheckInfo
     std::vector<std::string_view> labels{};          // CTest labels beside those every device test has, such as "long"
     std::vector<std::string_view> labelsGpuDriven{}; // More of them, for the run on the GPU-driven path alone
     std::string_view scene{ testSceneFile };         // The scene file, relative to the sample project's content
+    bool loadsInBackground{ false };                 // The scene's assets still load in the first frames, instead of before them
 
     [[nodiscard]] auto runsOn(bool gpuDriven) const -> bool { return paths != (gpuDriven ? CheckPaths::CpuDriven : CheckPaths::GpuDriven); }
     [[nodiscard]] auto framesOn(bool gpuDriven) const -> std::uint32_t { return gpuDriven && framesGpuDriven != 0 ? framesGpuDriven : frames; }

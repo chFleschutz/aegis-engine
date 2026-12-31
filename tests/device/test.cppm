@@ -127,12 +127,7 @@ struct Options
     // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
     // channel of the G-buffer alone
     std::optional<std::string> viewMode;
-    // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
-    // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
-    bool resetDuringLoad{ false };
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
-    bool saveGame{ false };     // With --scene: a script saves the world, the shell changes it and the script loads it back
-                                // (see SceneShell::checkSaveGame)
     bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
                                 // fills, frames later (see SceneShell::checkLateReady)
     bool culling{ false };      // With --scene: a cube added behind the main camera is counted culled in the main view, not
@@ -142,8 +137,6 @@ struct Options
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
     bool shadowAtlas{ false };  // With --scene: turn the spot light's castsShadows off, then the point light's on and off, and
                                 // check "ShadowAtlas" is full only while one casts (see SceneShell::checkShadowAtlas)
-    bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
-                                // assets, and load the scene again at two thirds (see SceneShell::checkUnload)
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
