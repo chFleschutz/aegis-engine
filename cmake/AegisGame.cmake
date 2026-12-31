@@ -738,7 +738,7 @@ function(aegis_add_game name)
             )
         endif()
         # Assets in their asset editors: each opens on the first frame, docked left of the viewport (the screenshot), which
-        # must resize the viewport's view and not build the frame graph again. Not `slow`, like the UI mode runs.
+        # must resize the viewport's view and build the frame graph again only for the view of the editor's preview. Not `slow`, like the UI mode runs.
         if(G_EDITOR_ASSETS)
             list(POP_FRONT G_EDITOR_ASSETS asset_scene)
             foreach(asset IN LISTS G_EDITOR_ASSETS)

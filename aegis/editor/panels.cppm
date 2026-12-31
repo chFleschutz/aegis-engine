@@ -5,6 +5,7 @@ import aegis.engine;
 import :actions;
 import :asset_editor;
 import :panel;
+import :preview_scene;
 import :texture_preview;
 
 namespace aegis::editor
@@ -42,8 +43,9 @@ inline constexpr std::string_view about = "About";
 [[nodiscard]] auto makeProfilerPanel() -> std::unique_ptr<Panel>;
 
 // The built-in asset editors' factories (AssetEditorFactory), each defined in its own .cpp (asset_editors/).
-// The editor of the material file 'entry': reads the file, unless it was opened before (then it keeps its edits).
-[[nodiscard]] auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)
+// The editor of the material file 'entry', with a preview shown through 'previews', which must outlive it: reads the file,
+// unless it was opened before (then it keeps its edits).
+[[nodiscard]] auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame, PreviewViews& previews)
     -> std::expected<std::unique_ptr<AssetEditor>, Error>;
 // The editor of the skeleton 'entry', a part of a model file: requests it, and says that it loads until it has.
 [[nodiscard]] auto makeSkeletonEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)

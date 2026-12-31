@@ -799,6 +799,7 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         ImGui::SetWindowFocus(windowName(assetWindowTitle(*focused)).c_str());
     for (const auto asset : closed)
     {
+        (*std::ranges::find(m_assetEditors, asset, [](const auto& editor) { return editor->asset(); }))->close(frame);
         std::erase_if(m_assetEditors, [asset](const auto& editor) { return editor->asset() == asset; });
         std::erase(m_assetFocus, asset);
     }

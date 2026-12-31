@@ -72,7 +72,7 @@ auto createAssetFile(AssetLibrary& library, std::string_view path, std::string_v
 EditorSession::EditorSession(Hooks hooks) :
     m_hooks{ std::move(hooks) }
 {
-    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && "EditorSession needs all four hooks");
+    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && m_hooks.previewWorlds && "EditorSession needs all its hooks");
     // The console sees every message from here on, and the log still writes to stderr.
     m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
 }
@@ -266,7 +266,10 @@ void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<co
     if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
-        for (auto* world : { m_context.editWorld(), playWorld() })
+        auto worlds = m_hooks.previewWorlds();
+        worlds.push_back(m_context.editWorld());
+        worlds.push_back(playWorld());
+        for (auto* world : worlds)
         {
             if (world)
                 world->registry().invalidateStatic();

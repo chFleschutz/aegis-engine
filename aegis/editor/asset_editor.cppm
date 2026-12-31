@@ -39,6 +39,10 @@ public:
     ///        draw sees its widget left. Called every frame while hidden.
     virtual void finishEdits(EditorContext&, FrameContext&) {}
 
+    /// @brief The window was closed: gives back what the editor holds of the engine (its preview's world), at the safe
+    ///        point and after the frame's last draw. The workspace then destroys the editor. Not called at shutdown.
+    virtual void close(FrameContext&) {}
+
     /// @brief Whether a draw showed the asset, not a note that it can't; for the checks of --editor-edit-asset and
     ///        --editor-edit-skeleton.
     [[nodiscard]] auto wasShown() const -> bool { return m_shown; }

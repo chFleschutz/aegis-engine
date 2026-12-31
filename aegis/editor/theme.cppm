@@ -84,6 +84,10 @@ inline constexpr const char* none = lucide::ban;
 
 // The material editor's button that resets a parameter to the template's default.
 inline constexpr const char* resetValue = lucide::rotateCcw;
+// The shapes the material editor's preview shows the material on.
+inline constexpr const char* previewSphere = lucide::circle;
+inline constexpr const char* previewCube = lucide::box;
+inline constexpr const char* previewPlane = lucide::square;
 // The menu of a row of the inspector's Theme Overrides section (Remove).
 inline constexpr const char* rowMenu = lucide::ellipsisVertical;
 
