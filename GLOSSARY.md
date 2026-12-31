@@ -341,7 +341,7 @@ A window of the editor that shows one open asset, its settings and its preview; 
 _Avoid_: asset panel, document window
 
 **Preview scene**:
-The world an asset editor shows its asset in, with a camera, a sky and a light of its own; it is in no scene file and no play world.
+The world an asset editor shows its asset in, with a camera of its own and, but for a UI document's, a sky and a light; it is in no scene file and no play world.
 _Avoid_: thumbnail, preview world
 
 **Editor action**:

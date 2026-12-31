@@ -89,6 +89,7 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 │                   the values' and style boxes' fields as registered types
 ├─ graph_resources  the Renderer panel's rows of the frame graph's resources (one per resource, sizes as
 │                   created now), their sort and total, the pass list's scope groups, megabytes as shown
+├─ canvas_size      the sizes the UI document editor draws its document at, and how its image fits the window
 ├─ settled_extent   a viewport's or preview's render size, applied once its size on screen settles
 └─ preview_view_pool which preview each preview view of the frame graph shows
 
@@ -100,7 +101,9 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material, skeleton
+├─ asset_editors/   the built-in asset editors: material, skeleton, UI document
+├─ control_image    a canvas's controls in an image on screen: picking and outlining them, for UI mode and the UI
+│                   document editor
 ├─ preview_scene    PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the frame
 │                   graph's views they show in
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
@@ -482,8 +485,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file or a model's skeleton (each in its asset editor) or a UI document (in the UI
-  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
+  opens a scene file, or a material file, a UI document or a model's skeleton in its asset editor, or shows a model's
+  parts. A right click opens a menu: Open (a scene, material or UI
   document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
@@ -503,12 +506,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
   "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset (a
-  material's: that its preview drew the shape); that frame waits for the assets the editor asks for.
-  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
+  material's: that its preview drew the shape; a UI document's: that its image showed the laid-out controls); that frame waits for the assets the editor asks for.
+  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-hud`).
 - **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
   (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
   previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it
-  previews. A left drag on the image orbits, a middle drag pans, the wheel dollies and a double click frames the
+  previews; a UI document's preview has no light, takes no camera input and renders at a size of its own
+  (`PreviewScene::Desc`). A left drag on the image orbits, a middle drag pans, the wheel dollies and a double click frames the
   contents. The world is never the `EditorContext`'s, so the hierarchy, the inspector, the entity counts, Save and Play
   don't see it. It updates in edit mode, while playing too, in the frames that draw it.
   Each preview in sight has a view of the frame graph, "Preview", "Preview2", ... (`PreviewViews`, by the rules of
@@ -558,11 +562,22 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
   `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
   joints (`game-examples-editor-skeleton`).
-- **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
-  opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
-  icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
-  (`ControlSelection`). A document opens from a double click in Content, New UI Document, or the Edit button of a
-  canvas's `document` slot. `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
+- **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
+  Left are the document's controls as rows, indented, with an icon per control type and the name; right, or below them
+  in a window higher than wide, the document as a canvas draws it, with a line between the two that a drag moves. A click
+  on a row selects a control, Ctrl+click toggles it, Shift+click selects the range (`ControlSelection`, one for the whole
+  editor: selecting in one window clears another document's selection). A double click in Content and New UI Document
+  only open the window; the Edit button of a canvas's `document` slot also enters UI mode on that canvas
+  (`EditorContext::requestUiMode`).
+  *The drawn document* is a preview scene that holds one `UiCanvas` with the component's defaults, over black. It is
+  drawn at the size picked above it, in pixels (`canvasSizes`, 1920×1080 at first, or a free one of 16 to 4096 per side,
+  applied when its field is left), and fitted into the window. The canvas keeps its reference resolution of 1920×1080, so
+  a size of the same aspect shows the same layout sharper or coarser, and another aspect shows how the anchors follow.
+  Edits show in it in the same frame. A click on it picks as in UI mode (`pickControl`, `clickControl`) and the hovered
+  and the selected controls have UI mode's outlines (`:control_image`); there are no handles, and the document gets no
+  input. The size and the line's place belong to the open window and are not saved. When the file is deleted the rows and
+  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn.
+  `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
@@ -572,25 +587,25 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. The panel changes the tree ([#793]), each change one undo entry, through editor core's
+  published over it and warns. The rows change the tree ([#793]), each change one undo entry, through editor core's
   `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
   row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
   double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
   an eye on each row records `visible`, hidden rows dimmed; Delete and Duplicate act on `selectedRoots`, never the
   root. Delete, Duplicate and Rename are the Edit menu's actions, which act on the controls while the inspector shows
-  them and on the entities otherwise. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
+  them and on the entities otherwise; Rename opens or focuses the window of the selection's document. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
   edge puts them before or after it, onto its middle into it; `checkControlDrop` refuses the root, a drop beside the
   root or into a dragged control, and a name the new siblings have, with no drop marker and the reason in a tooltip.
   A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
   the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
-  draw); without one laid out it keeps its offsets.
+  draw), else of the canvas its window draws (`EditorContext::windowCanvas`); without one laid out it keeps its offsets.
 - **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
-  where the game draws them (`Viewport::enterUiMode`). Opening a document that a canvas shows enters it on that canvas
-  (`uiCanvasShowing`, preferring the selected entity, so a canvas's Edit button picks its own), and so does the UI
-  tool button, first in the toolbar, for the UI Document panel's document; entering turns "Show UI" on and has the
+  where the game draws them (`Viewport::enterUiMode`). A canvas's Edit button enters it on that canvas
+  (`uiCanvasShowing`, preferring the selected entity), and so does the UI tool button, first in the toolbar, for the
+  document whose window had the focus last (`EditorContext::shownUiDocument`), on the canvas that shows it; entering turns "Show UI" on and has the
   inspector show the document's controls. Esc (after the drawer, the flyout and full viewport took theirs), the
   button, turning "Show UI" off, Play, another scene, and the canvas's entity or `UiCanvas` going away leave it; the
-  document stays open. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
+  document's window stays open, and closing the window doesn't leave UI mode. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
   toolbar shows the document's name and the tree's scale (`ControlTree::scale`), or why there are no outlines (no tree
   yet, a failed document, a canvas not laid out, like the hidden pause menu's). A click picks the topmost visible
   control under the cursor (`pickControl`: draw order, cut by the ancestors' clipping, mouse filters and the disabled
@@ -606,16 +621,16 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   document in UI mode on the first frame, failing the run if it isn't a UI document, no canvas shows it, or UI mode is
   left before the end; `aegis_add_game`'s `EDITOR_UI <scene> <document>...` runs it headless per document
   (`game-examples-editor-ui-hud`).
-- **Placing and anchoring in UI mode** ([#795]): a type dragged from the UI Document panel's Add list onto the
-  viewport goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
+- **Placing and anchoring in UI mode** ([#795]): a type dragged from the Add list of the edited document's
+  window onto the viewport (one of another document's window is refused with a tooltip) goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
   root outside it. It gets the TopLeft preset's anchors and offsets that put its top left corner at the drop point, its
   minimum size giving its extent (`dropOffsets`, snapped while snapping is on); under a container it is appended and
-  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its panel row.
+  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its window's row.
   The UI-mode toolbar's Anchors popup shows the ten `ui::AnchorPreset`s as diagrams; a pick gives the selected roots
   that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
   canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
   Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
-  fields; for a document no laid-out canvas shows it keeps the offsets. The active control's four anchors show as
+  fields; for a document that neither a laid-out canvas nor its window shows it keeps the offsets. The active control's four anchors show as
   small triangles on its parent's rectangle.
 - **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
   grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
@@ -1108,6 +1123,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
 [#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
+[#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
