@@ -155,13 +155,15 @@ of `ShellReply`.
 struct ShellReply
 {
     std::vector<WorldUpdate> updates;         // frame.update(world, mode): the worlds that update; none by default
-    world::World* render{ nullptr };          // frame.render(world): the world that renders; none: the main world
+    world::World* render{ nullptr };          // frame.render(world): the world that renders, in every view that
+                                              // names none of its own; none: the main world
     InputCapture capture;                     // The input the game doesn't see; none by default
     std::optional<math::Float2> gameCursor;   // In the pixels of the view that shows the game, which its canvases
                                               // point with; none by default
     CanvasFilter shownCanvases;               // All (the visible ones, the default), None, or Only one, even a
                                               // hidden one (UI mode's)
-    std::vector<RenderView> renderViews;      // Each into a target of its own (R5); none: the main camera onto
+    std::vector<RenderView> renderViews;      // Each into a target of its own (R5), one that names a world
+                                              // (RenderView::world) drawing that one; none: the main camera onto
                                               // the window
     std::uint64_t graphRevision{ 0 };         // The revision of what buildGraph declares: stepped when the state its
                                               // passes depend on changes, set in every reply; a change rebuilds the graph
@@ -206,8 +208,8 @@ unless the shell renders another.
 1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
                 ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph
                 revision of the last frame's reply (the first frame: the reply onStartup filled, which the graph
-                was built for): rebuilt when the names or the revision changed, once for both, else resized when
-                an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
+                was built for): rebuilt when the names, which views have a world of their own or the revision
+                changed, once for all, else resized when an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
                 what the worlds' scripts asked for last frame: player data saves, then rebindings, then the
                 player's settings (not in the editor), then quits (shell.onQuitRequested), then scene changes, then save game loads
@@ -216,9 +218,10 @@ unless the shell renders another.
                 Presentation: ImGui::Render() -> draw data ready
 3. simulate     the capture again (a shortcut's key stays from the game); the reply's cameras and canvas input;
                 the worlds in the reply's updates: deferred commands, then the phases
-4. render       one world W; each view's passes, in its scope, through its camera into its target: the game's
+4. render       the shown world, and each world a view names; each view's passes, in its scope, through its camera into its target: the game's
                 scene passes, the shell's (Shell::buildGraph: world overlays such as a DebugLinePass), then the
-                game's canvases over both; the UI pass then records the ready draw data onto the swapchain image
+                game's canvases over both (a view with a world of its own: the engine's scene passes, then that
+                world's canvases); the UI pass then records the ready draw data onto the swapchain image
 5. present
 ```
 
@@ -260,8 +263,12 @@ unless the shell renders another.
   edit world's undo stack (the play session keeps its own and drops it). The UI is tinted while
   playing, so nobody mistakes the play world for the edit world.
 - **Instances per world:** each world gets its own `InstanceStore` and `InstanceBridge` ([#194]).
-  Play and Stop switch which world's `FrameScene` the frame graph renders. One world renders at a
-  time in M10; edit and play views side by side need two views in one frame.
+  Play and Stop switch which world's `FrameScene` the shared views of the frame graph render. A view that
+  names a world of its own (`RenderView::world`, [#1178]) draws that one beside it in the same frame, unshadowed, with
+  its own instances, lights, skinning and pass settings and that world's canvases, but without the game's and the
+  shell's passes; its canvases take no input. A world is drawn in one place only: it is the one that renders, or one
+  view's ([`0012-views-as-scoped-subgraphs.md`](adr/0012-views-as-scoped-subgraphs.md)). The shell updates the worlds it
+  wants moving.
 
 ### Viewport and the editor camera
 
@@ -1076,6 +1083,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
+[#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

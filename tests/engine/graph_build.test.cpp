@@ -136,6 +136,42 @@ TEST_SUITE("engine::buildFrameGraph")
         CHECK(position(names, "Play/Canvas") < position(names, "UI"));
     }
 
+    TEST_CASE("a view with a world of its own gets the engine's passes and its canvases but not the game's or the shell's")
+    {
+        GraphBuilder builder;
+        OverlayShell shell;
+        const aegis::GraphBuild game = [](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+            addScenePasses(graph, desc, view);
+            graph.add<OverlayPass>("Game Overlay");
+        };
+        const aegis::ui::CanvasSource source;
+        aegis::ui::GlyphAtlasImages atlases;
+        const aegis::CanvasPassSources canvases{ .source = source, .atlases = atlases };
+        const FrameSceneSource ownScene;
+        RenderSettings ownSettings;
+        buildFrameGraph(builder,
+            {
+                .scene = scene,
+                .pipelines = pipelines,
+                .settings = settings,
+                .gpuDriven = false,
+                .targetFormat = targetFormat,
+                .ui = true,
+                .views = ViewPlan::create({ .views = { { .name = "Main" }, { .name = "Preview", .ownWorld = true } } }),
+                .shownViews = true,
+                .ownWorlds = { { 1u, OwnWorld{ .scene = &ownScene, .settings = &ownSettings } } },
+            },
+            game, shell, &canvases);
+
+        const auto names = plannedNames(builder);
+        CHECK(std::ranges::contains(names, "Main/Game Overlay"));
+        CHECK(std::ranges::contains(names, "Main/Shell Overlay"));
+        CHECK_FALSE(std::ranges::contains(names, "Preview/Game Overlay"));
+        CHECK_FALSE(std::ranges::contains(names, "Preview/Shell Overlay"));
+        CHECK(position(names, "Preview/Post Processing") < position(names, "Preview/Canvas"));
+        CHECK(position(names, "Preview/Canvas") < position(names, "UI"));
+    }
+
     TEST_CASE("a game's hook replaces the scene passes")
     {
         GraphBuilder builder;

@@ -90,6 +90,19 @@ TEST_SUITE("render_passes::ViewPlan")
         CHECK(tiles == tileViews);
     }
 
+    TEST_CASE("a view with a world of its own has no cascades")
+    {
+        const auto plan = ViewPlan::create({ .views = { { .name = "Preview", .ownWorld = true }, { .name = "Main" } }, .shadows = true });
+        REQUIRE(plan.views().size() == 2 + maxShadowCascades + tileViews);
+        CHECK(plan.view(0).ownWorld);
+        CHECK_FALSE(plan.view(0).shadow.has_value());
+        CHECK_FALSE(plan.view(1).ownWorld);
+        CHECK(plan.view(1).shadow == 2u);
+        CHECK(plan.view(2).name == "MainShadow0");
+        CHECK(plan.cascadeOf(2)->view == 1u);
+        CHECK(std::ranges::none_of(plan.views() | std::views::drop(2), &ViewPlan::View::ownWorld));
+    }
+
     TEST_CASE("the spot and point shadow views are declared first, then the cascades, then the main views")
     {
         const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } }, .shadows = true });

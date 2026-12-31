@@ -12,6 +12,14 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
+/// @brief What the passes of a view with a world of its own (ViewPlan::View::ownWorld) read in place of the shared scene
+///        and settings.
+struct OwnWorld
+{
+    const FrameSceneSource* scene; // Where they read that world's frame scene
+    RenderSettings* settings;      // The pass settings they read
+};
+
 struct DefaultPassesDesc
 {
     /// @brief Where the scene passes read the frame scene; it must outlive the graph. The engine's is bound to
@@ -37,12 +45,15 @@ struct DefaultPassesDesc
     ///        (ViewPlan::sceneViews).
     ViewPlan views;
     /// @brief The pass writing the lights all views share (addSharedPasses), which the lighting passes read; none:
-    ///        addScenePasses adds one of its own to the view.
+    ///        nothing is shared, and addScenePasses adds one of its own to the view, with gpuDriven an
+    ///        InstanceUpdatePass too.
     const LightUpdatePass* lights{ nullptr };
     /// @brief Render the views into targets of their own, which the UI shows: the UI pass reads each view's "Final"
     ///        and draws onto the frame's target, and there is no present pass. Implies ui. Without it, the first
     ///        view's "Final" is presented.
     bool shownViews{ false };
+    /// @brief What each view with a world of its own reads, by its index in 'views'; both of each must outlive the graph.
+    std::map<std::uint32_t, OwnWorld> ownWorlds{};
 
     /// @brief Whether the frame's target encodes on write (an sRGB format), so post-processing leaves "Final" linear.
     [[nodiscard]] auto targetEncodes() const noexcept -> bool
@@ -79,11 +90,11 @@ struct SharedPasses
 /// @brief Adds the passes all views share, outside any scope: the LightUpdatePass writing the frame's lights, the
 ///        "Shadow Atlas" pass creating "ShadowAtlas" when a view draws into it (ViewPlan::View::tile), with gpuDriven
 ///        the InstanceUpdatePass writing its instances and draw batches, and the SkinningPass deforming the skinned
-///        instances. The views' passes share these instead of adding their own.
+///        instances. The views' passes share these instead of adding their own, but for a view with a world of its own.
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
 
 /// @brief Adds the passes that render 'view': for a main view, into "Final": skinning (when the graph has no
-///        SkinningPass yet: without addSharedPasses), scene update, light update (without desc.lights), CPU- or GPU-driven geometry, decals, ambient occlusion, lighting (sampling its "DirectionalShadowMap", which
+///        SkinningPass of desc.scene yet: without addSharedPasses), scene update, light update (without desc.lights), CPU- or GPU-driven geometry (GPU-driven with an instance update without desc.lights), decals, ambient occlusion, lighting (sampling its "DirectionalShadowMap", which
 ///        addDirectionalShadowMapPass must have added to its scope when it has shadow views), sky box,
 ///        forward (blended materials, CPU-driven on both paths), transparent (point lights), temporal
 ///        anti-aliasing, bloom and post-processing; for a shadow view, addShadowPasses. Its lighting samples
@@ -112,6 +123,8 @@ using MainViewPasses = std::function<void(render_graph::GraphBuilder& graph, con
 ///        set, declares a main view's passes in place of addScenePasses, inside the view's scope and after
 ///        addDirectionalShadowMapPass. It is called once per main view, in declaration order, during this call only;
 ///        shadow views never reach it. The desc it is handed is the caller's with lights set, so it passes that one on
-///        to addScenePasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan without a device).
+///        to addScenePasses. For a view with a world of its own it has that world's scene and settings (ownWorlds) and no
+///        lights instead, so the view's scope holds all that its passes read: its own "Lights", "StaticInstances",
+///        "DynamicInstances" and "DrawBatches", and its skinning. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan without a device).
 auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const MainViewPasses& mainView = {}) -> void;
 }

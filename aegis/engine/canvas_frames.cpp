@@ -18,7 +18,7 @@ auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view ga
     const auto all = views.views();
     for (std::uint32_t index = 0; index < all.size(); ++index)
     {
-        if (all[index].kind == render_passes::ViewKind::Main)
+        if (all[index].kind == render_passes::ViewKind::Main && !all[index].ownWorld)
             order.push_back(index);
     }
     const auto game = std::ranges::find_if(order, [&](std::uint32_t index) { return all[index].name == gameView; });
@@ -28,12 +28,26 @@ auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view ga
 }
 
 auto CanvasFrameBuilder::build(world::Registry& registry, const CanvasFilter& filter, const render_passes::ViewPlan& views, std::string_view gameView,
-    rhi::Extent2D output, float contentScale) -> const ui::CanvasFrame&
+    rhi::Extent2D output, float contentScale, std::span<const OtherView> others) -> const ui::CanvasFrame&
 {
     m_frame.views.clear();
     m_frame.textures.clear();
     m_used = 0;
 
+    auto order = canvasLayoutOrder(views, gameView);
+    std::erase_if(order, [&](std::uint32_t index) { return std::ranges::contains(others, index, &OtherView::view); });
+    add(registry, filter, views, order, output, contentScale);
+    for (const auto& other : others)
+    {
+        if (other.registry)
+            add(*other.registry, {}, views, std::array{ other.view }, output, contentScale);
+    }
+    return m_frame;
+}
+
+void CanvasFrameBuilder::add(world::Registry& registry, const CanvasFilter& filter, const render_passes::ViewPlan& views,
+    std::span<const std::uint32_t> order, rhi::Extent2D output, float contentScale)
+{
     struct Shown
     {
         std::int32_t sortOrder;
@@ -47,10 +61,10 @@ auto CanvasFrameBuilder::build(world::Registry& registry, const CanvasFilter& fi
             shown.push_back({ .sortOrder = canvas.sortOrder, .entity = std::to_underlying(entity), .tree = canvas.tree() });
     }
     if (shown.empty())
-        return m_frame;
+        return;
     std::ranges::sort(shown, {}, [](const Shown& each) { return std::pair{ each.sortOrder, each.entity }; });
 
-    for (const auto index : canvasLayoutOrder(views, gameView))
+    for (const auto index : order)
     {
         const auto extent = views.view(index).extent.value_or(output);
         const math::Float2 size{ static_cast<float>(extent.x), static_cast<float>(extent.y) };
@@ -67,7 +81,6 @@ auto CanvasFrameBuilder::build(world::Registry& registry, const CanvasFilter& fi
             lists.push_back(&list);
         }
     }
-    return m_frame;
 }
 
 auto CanvasFrameBuilder::nextList() -> ui::DrawList&

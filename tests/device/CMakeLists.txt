@@ -33,6 +33,7 @@ target_sources(
         checks/skinning.cpp
         checks/ui.cpp
         checks/uploads.cpp
+        checks/view_worlds.cpp
         checks/window.cpp
 )
 

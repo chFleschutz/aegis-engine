@@ -63,11 +63,13 @@ export namespace aegis::render_passes
 class InstanceUpdatePass : public render_graph::RenderPass
 {
 public:
-    /// @brief Instances the buffers hold before they first grow.
+    /// @brief Instances the buffers hold before they first grow, unless the constructor is given others.
     static constexpr std::uint32_t initialStaticCapacity{ 65536 };
     static constexpr std::uint32_t initialDynamicCapacity{ 4096 };
 
-    InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene);
+    /// @param staticCapacity, dynamicCapacity The instances each buffer holds before it first grows, at least one.
+    InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
+        std::uint32_t staticCapacity = initialStaticCapacity, std::uint32_t dynamicCapacity = initialDynamicCapacity);
 
     [[nodiscard]] auto name() const -> std::string_view override;
     /// @brief Starts each frame copy's dirty range at all positions.
