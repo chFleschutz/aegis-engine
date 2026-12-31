@@ -76,13 +76,14 @@ struct Options
     bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
                                      // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG
-    std::string compare;             // Headless: fail unless the last frame matches this reference PNG (see compareToReference())
-    int tolerance{ 0 };              // With --compare: the largest per-channel difference (0-255) a pixel may have
-    std::string image;               // Compare this PNG with --compare instead of a frame, with no device (see compareImage):
-                                     // a game's screenshot against its reference
+    std::string compare;             // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
+                                     // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
+    std::optional<int> tolerance;    // The largest per-channel difference (0-255) a pixel may have; none with --reference
+    std::string image;               // Compare this PNG with --reference's or --compare's instead of a frame, with no device
+                                     // (see compareImage): a game's screenshot against its reference
     bool noOverlay{ false };         // With --scene: leave the stats window out, its per-frame timings change every run
     bool view{ false };              // With --scene: render through a second camera into a view of its own size, which
-                                     // --screenshot and --compare then read (see viewExtent)
+                                     // --screenshot, --reference and --compare then read (see viewExtent)
     bool views{ false };             // With --scene: render two views of different sizes in one frame, the main camera's and a
                                      // second camera's, and check each against the view rendered alone (see SceneShell::checkViews);
                                      // --screenshot then writes one PNG per view
@@ -140,7 +141,7 @@ struct Options
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool controls{ false };     // Headless: play the controls scene (controlsSceneFile) through the platform's events alone and
-                                // check each control's events (see runControls); --screenshot and --compare take its
+                                // check each control's events (see runControls); --screenshot and --reference take its
                                 // last frame, the Quality's list open
     bool flow{ false };         // Headless: change scenes, start one again and quit as a game's scripts do, and play the
                                 // Examples game from its menu through its level (see runFlow)
@@ -151,14 +152,14 @@ struct Options
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
-                                // --compare checks the last timed run's last frame, and the frame its pause menu shows in
+                                // --reference checks the last timed run's last frame, and the frame its pause menu shows in
                                 // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
     bool movement{ false };     // Headless: play the movement scene's course (movementSceneFile) from recorded input at three frame
                                 // rates, and check that each run passes its checkpoints and ends at the same place, and that a
                                 // fall respawns at the checkpoint (see runMovement); --screenshot saves the last run's last frame
     bool shots{ false };        // Headless: fire the weapon of the firing range (shotsSceneFile) and follow the impact and the
                                 // tracer each shot leaves (see runShots); with --gpu-driven, on that path. --screenshot and
-                                // --compare take its last frame: a tracer, sparks and three marks
+                                // --reference take its last frame: a tracer, sparks and three marks
     // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
     // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
     std::string inspect;
@@ -275,8 +276,8 @@ auto runCanvas(const Options& options) -> int;
 // no sample project. Returns the exit code.
 auto runMemory(const Options& options) -> int;
 
-// checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
-// next to it. Creates no device. Returns the exit code.
+// checks/offscreen.cpp: --image, the file compared with --reference's or --compare's as a last frame is
+// (compareToReference), its diff image next to it. Creates no device. Returns the exit code.
 auto compareImage(const Options& options) -> int;
 // checks/material_file.cpp: --material-file, a scene that names a material file rendered four times by fresh engines: the
 // file, the file changed, an edited copy applied to the loaded material, and an unlit, additive file. Needs no sample
@@ -493,10 +494,10 @@ auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& hdr)
     -> std::expected<std::shared_ptr<assets::Texture>, std::string>;
 auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
     -> std::expected<std::shared_ptr<assets::Environment>, std::string>;
-// checks/offscreen.cpp: --compare, for the triangle and the scene. 'pixels' is the last frame, RGBA8.
+// checks/offscreen.cpp: --reference and --compare. 'pixels' is the last frame, RGBA8.
 auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
-// checks/gameplay.cpp: the saved frame 'file', which must have the size 'extent', against --compare's reference
-// (compareToReference).
+// checks/gameplay.cpp: the saved frame 'file', which must have the size 'extent', against --reference's or
+// --compare's PNG (compareToReference).
 auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>;
 // checks/offscreen.cpp: writes 'pixels' (RGBA8) as a PNG, for --screenshot.
 auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;

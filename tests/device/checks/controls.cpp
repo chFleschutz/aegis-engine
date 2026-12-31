@@ -116,7 +116,7 @@ auto release(platform::Key released) -> platform::KeyEvent
 // Ctrl+C, End, Ctrl+V and Enter fill and submit the Name field, a click, PageDown and Enter activate an item, and Space,
 // Down and Enter pick a quality from the dropdown. The scene's ControlsGallery script writes each event into the Status
 // Label, with the count of the W presses it saw. The last frame shows the dropdown open again, for --screenshot and
-// --compare.
+// --reference.
 class ControlsShell final : public Shell
 {
 public:
