@@ -540,8 +540,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   scene) or one mip. R, G, B and A pick the channels: one alone, alpha too, shows as opaque grey, several as their
   colors, and with A among them the image is blended over a checkerboard. Below them are its size, format, mips and
   memory, and for a file whether it is sRGB; the texel under the cursor is in a tooltip. The values are those a shader
-  samples, so a texture whose `srgb` is off looks brighter than in an image viewer. It edits nothing, and its zoom, mip and
-  channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
+  samples, drawn without encoding them again, so a texture whose `srgb` is on looks darker than in an image viewer. It
+  edits nothing, and its zoom, mip and channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
   mip range and swizzle, `Presentation::uiTexture`), so no frame-graph pass takes part and nothing rebuilds the graph.
   The view is made again when the mip, the channels or the image change (a hot reload brings a new image) and freed while
   the window is hidden. A texture that failed to load shows why instead of the fallback's checker, and one that is gone
