@@ -101,12 +101,7 @@ public:
 
     void draw(EditorContext&, FrameContext& frame) override
     {
-        if (const auto* entry = projectDatabase(frame.assets).find(m_ref.id()))
-        {
-            m_path = entry->path; // The file may have moved, which keeps the ID
-            m_key = entry->key;
-        }
-        else
+        if (!followFile(frame))
         {
             drawWarning(m_key.empty() ? std::format("'{}' is no longer in the project", m_path)
                                       : std::format("'{}' no longer has the texture {}", m_path, m_key));
@@ -138,8 +133,12 @@ public:
         drawImage(frame, device, *texture, extent, image.mipLevels(), m_channels & channels);
     }
 
-    // The window closes or is hidden: a texture costs nothing until it shows again
-    void finishEdits(EditorContext&, FrameContext&) override { freeView(); }
+    // The window closes or is hidden: a texture costs nothing until it shows again. A hidden one's tab still shows its name.
+    void finishEdits(EditorContext&, FrameContext& frame) override
+    {
+        freeView();
+        followFile(frame);
+    }
 
 private:
     // What the view shows of which image; it is made again when one of them changes.
@@ -151,6 +150,17 @@ private:
 
         [[nodiscard]] auto operator==(const ViewKey&) const -> bool = default;
     };
+
+    // Takes the file's name from the project, since it may have moved, which keeps the ID; false when it is gone.
+    auto followFile(FrameContext& frame) -> bool
+    {
+        const auto* entry = projectDatabase(frame.assets).find(m_ref.id());
+        if (!entry)
+            return false;
+        m_path = entry->path;
+        m_key = entry->key;
+        return true;
+    }
 
     static void drawWarning(const std::string& text)
     {
@@ -312,7 +322,7 @@ private:
         m_viewKey.reset();
     }
 
-    std::string m_path; // The file's, as of the last draw
+    std::string m_path; // The file's, as of the last frame
     std::string m_key;  // The part's sub-asset key; empty for a texture file
     assets::AssetRef<assets::Texture> m_ref;
     ImageZoom m_zoom;
