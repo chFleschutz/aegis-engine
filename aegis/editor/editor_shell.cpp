@@ -207,10 +207,10 @@ EditorShell::EditorShell() :
     });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
     m_workspace.addAssetEditor(AssetEditorKind::UiDocument,
-        [this](const assets::AssetEntry& entry, EditorContext&, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error> {
+        [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error> {
             if (auto opened = m_session.openUiDocument(entry.id.value, frame); !opened)
                 return std::unexpected{ std::move(opened.error()) };
-            return makeUiDocumentEditor(entry.id.value, frame, m_actions, m_previewViews);
+            return makeUiDocumentEditor(entry.id.value, editor, frame, m_actions, m_previewViews);
         });
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));

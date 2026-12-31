@@ -323,6 +323,21 @@ TEST_SUITE("editor::EditorContext inspected")
         CHECK(context.inspected() == Inspected::Entities);
     }
 
+    TEST_CASE("finds the tree a document's window draws while the window is open")
+    {
+        EditorContext context;
+        const aegis::ui::ControlTree tree;
+        bool drawn = true;
+        context.setWindowCanvas(hud, [&]() -> const aegis::ui::ControlTree* { return drawn ? &tree : nullptr; });
+        CHECK(context.windowCanvas(hud) == &tree);
+        CHECK(context.windowCanvas(hud + 1) == nullptr);
+        drawn = false; // The window is hidden
+        CHECK(context.windowCanvas(hud) == nullptr);
+        drawn = true;
+        context.setWindowCanvas(hud, {});
+        CHECK(context.windowCanvas(hud) == nullptr);
+    }
+
     TEST_CASE("hands out a UI mode request once, the last one of the frame")
     {
         EditorContext context;

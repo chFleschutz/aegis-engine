@@ -104,15 +104,24 @@ struct Drop
 class UiDocumentEditor final : public AssetEditor
 {
 public:
-    UiDocumentEditor(std::uint64_t asset, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) :
+    UiDocumentEditor(std::uint64_t asset, EditorContext& editor, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) :
         AssetEditor{ asset },
+        m_editor{ editor },
         m_actions{ actions },
         m_preview{ previews, frame, { .lit = false, .cameraInput = false, .extent = canvasSizes.front() } }
     {
         auto& registry = m_preview.world().registry();
         m_canvas = registry.create("Canvas");
         registry.add<UiCanvas>(m_canvas).document = frame.assets.request<serialize::UiDocument>(assets::AssetId{ asset });
+        m_editor.setWindowCanvas(asset, [this]() -> const ui::ControlTree* {
+            return m_drawn ? std::as_const(m_preview.world().registry()).get<UiCanvas>(m_canvas).tree() : nullptr;
+        });
     }
+    ~UiDocumentEditor() override { m_editor.setWindowCanvas(asset(), {}); }
+    UiDocumentEditor(const UiDocumentEditor&) = delete;
+    UiDocumentEditor(UiDocumentEditor&&) = delete;
+    auto operator=(const UiDocumentEditor&) -> UiDocumentEditor& = delete;
+    auto operator=(UiDocumentEditor&&) -> UiDocumentEditor& = delete;
 
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::uiDocument; }
 
@@ -163,6 +172,7 @@ public:
     // window, and Ctrl+Tab hides it, with the field active. So does a size still being typed
     void finishEdits(EditorContext& editor, FrameContext&) override
     {
+        m_drawn = false;
         if (m_freeSize)
             applyTypedSize();
         const auto* document = editor.uiDocuments().find(asset());
@@ -172,7 +182,11 @@ public:
         m_renaming.reset();
     }
 
-    void close(FrameContext& frame) override { m_preview.close(frame); }
+    void close(FrameContext& frame) override
+    {
+        m_drawn = false;
+        m_preview.close(frame);
+    }
 
 private:
     // Draws 'rows' and 'image' into the window's free space, side by side or, unless 'beside', one above the other, with a
@@ -257,6 +271,7 @@ private:
     // controls; why there is none in its place. A click selects as in UI mode.
     void drawDocument(const EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
     {
+        m_drawn = false;
         const auto& canvas = m_preview.world().registry().get<UiCanvas>(m_canvas);
         const auto state = canvas.document.state();
         if (state != assets::AssetState::Ready)
@@ -273,6 +288,7 @@ private:
         const auto extent = m_preview.shownExtent();
         if (!extent)
             return;
+        m_drawn = true;
         const auto* tree = canvas.tree();
         if (!tree)
         {
@@ -659,9 +675,11 @@ private:
         ImGui::EndPopup();
     }
 
+    EditorContext& m_editor;
     ActionRegistry& m_actions;
     PreviewScene m_preview;
     world::Entity m_canvas;             // In the preview's world, with the canvas that shows the document
+    bool m_drawn{ false };              // The last frame drew the canvas; hidden, its tree falls behind the document
     PixelSize m_size{ canvasSizes[0] }; // The preview's extent
     bool m_freeSize{ false };           // m_size is typed, not picked from canvasSizes
     std::array<int, 2> m_typedSize{};   // The free size's fields
@@ -681,8 +699,9 @@ private:
 };
 }
 
-auto makeUiDocumentEditor(std::uint64_t asset, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) -> std::unique_ptr<AssetEditor>
+auto makeUiDocumentEditor(std::uint64_t asset, EditorContext& editor, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews)
+    -> std::unique_ptr<AssetEditor>
 {
-    return std::make_unique<UiDocumentEditor>(asset, frame, actions, previews);
+    return std::make_unique<UiDocumentEditor>(asset, editor, frame, actions, previews);
 }
 }

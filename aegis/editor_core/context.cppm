@@ -1,6 +1,7 @@
 export module aegis.editor.core:context;
 import std;
 import aegis.reflect;
+import aegis.ui;
 import aegis.world;
 import :console;
 import :edits;
@@ -88,6 +89,25 @@ public:
     ///        0 for none. The windows set it.
     [[nodiscard]] auto shownUiDocument() const -> std::uint64_t { return m_shownUiDocument; }
     void showUiDocument(std::uint64_t document) { m_shownUiDocument = document; }
+
+    /// @brief Finds the control tree a window draws for a document; null while it draws none.
+    using FindDrawnTree = std::function<const ui::ControlTree*()>;
+    /// @brief The window of the UI document 'document' is open and draws it on a canvas of its own, whose tree 'find'
+    ///        gives while it shows the document as last published; none as the window closes.
+    void setWindowCanvas(std::uint64_t document, FindDrawnTree find)
+    {
+        if (find)
+            m_windowCanvases.insert_or_assign(document, std::move(find));
+        else
+            m_windowCanvases.erase(document);
+    }
+    /// @brief The control tree the window of the UI document 'document' draws: where the controls are when no canvas of
+    ///        the edit world shows them. Null while the window is closed or draws none.
+    [[nodiscard]] auto windowCanvas(std::uint64_t document) const -> const ui::ControlTree*
+    {
+        const auto found = m_windowCanvases.find(document);
+        return found == m_windowCanvases.end() ? nullptr : found->second();
+    }
 
     /// @brief The game's type registry, which the edits are recorded through (edits()) and the UI documents are captured
     ///        and compared through; the editor session sets it at startup. Without it, unsaved() leaves the UI documents out and
@@ -213,6 +233,7 @@ private:
     EditedUiDocuments m_uiDocuments;
     ControlSelection m_controlSelection;
     std::uint64_t m_shownUiDocument{ 0 };
+    std::map<std::uint64_t, FindDrawnTree> m_windowCanvases;
     const reflect::TypeRegistry* m_types{ nullptr };
     PrepareField m_prepare;
     ApplyMaterial m_applyMaterial;

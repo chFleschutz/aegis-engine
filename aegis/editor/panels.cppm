@@ -47,7 +47,7 @@ inline constexpr std::string_view about = "About";
 [[nodiscard]] auto makeSkeletonEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)
     -> std::expected<std::unique_ptr<AssetEditor>, Error>;
 // The editor of the UI document 'asset', which the session has open (EditorSession::openUiDocument), with the document
-// drawn through 'previews'. Its row menu shows the actions' labels and shortcuts. Both must outlive it.
-[[nodiscard]] auto makeUiDocumentEditor(std::uint64_t asset, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews)
+// drawn through 'previews'. Its row menu shows the actions' labels and shortcuts. All but 'frame' must outlive it.
+[[nodiscard]] auto makeUiDocumentEditor(std::uint64_t asset, EditorContext& editor, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews)
     -> std::unique_ptr<AssetEditor>;
 }

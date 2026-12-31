@@ -110,7 +110,7 @@ auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Enti
 namespace
 {
 // The tree of the edit world's canvas that shows the UI document 'document', if a view laid it out
-auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
+auto editWorldTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
 {
     auto* world = editor.editWorld();
     if (!world)
@@ -123,6 +123,16 @@ auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const u
         return nullptr;
     const auto* tree = registry.get<UiCanvas>(canvasEntity).tree();
     return laidOut(tree) ? tree : nullptr; // Not laid out: a hidden canvas, or one not drawn yet
+}
+
+// The laid-out tree that says where the controls of the UI document 'document' are: the edit world's canvas's, else the
+// one its window draws
+auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
+{
+    if (const auto* tree = editWorldTree(editor, document))
+        return tree;
+    const auto* tree = editor.windowCanvas(document);
+    return laidOut(tree) ? tree : nullptr;
 }
 }
 
