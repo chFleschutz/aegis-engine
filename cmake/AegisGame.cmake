@@ -604,8 +604,8 @@ function(aegis_add_game name)
             )
         endforeach()
         # The reference images (aegis_add_golden_test, Debug only): aegis-test compares the screenshot the run saved, which
-        # the fixture runs first, so `ctest -L golden` runs both. Not labelled `game`, so CI's lavapipe games shard
-        # (-L game) leaves them out.
+        # the fixture runs first, so `ctest -L golden` runs both. Labelled `image-only` and not `game`, so none of
+        # CI's lavapipe shards runs them.
         if(COMMAND aegis_add_golden_test)
             cmake_path(
                 SET golden
@@ -624,7 +624,7 @@ function(aegis_add_game name)
                 aegis_add_golden_test(
                     ${run_test}-golden
                     REFERENCE ${reference}
-                    ARGS --image "${screenshots}/${run_test}.png"
+                    IMAGE "${screenshots}/${run_test}.png"
                 )
                 if(TEST ${run_test}-golden)
                     set_tests_properties(

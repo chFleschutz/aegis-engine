@@ -149,6 +149,7 @@ constexpr double spawnSeconds{ 1.0 };
 struct GameplayRun
 {
     int rate{ 0 };
+    bool softwareDevice{ false };
     std::map<std::string, math::Float3, std::less<>> start; // Each box's location before the first update
     std::map<std::string, math::Float3, std::less<>> rest;  // ... and after the last
     std::uint32_t crates{ 0 };                              // Entities named crateName after the last update
@@ -279,6 +280,7 @@ public:
         const double now = static_cast<double>(time.steps) * time.fixedStepSeconds;
         if (m_frame == 0)
         {
+            m_run.softwareDevice = frame.frameGraph.pool().device().isSoftware();
             m_run.start = boxLocations(registry);
             m_platform = findByName(registry, platformName);
             m_marker = findByName(registry, markerName);
@@ -1190,19 +1192,17 @@ auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
         menuOptions.compare = menuPath(options.compare);
         if (!options.screenshot.empty())
             menuOptions.screenshot = menuPath(options.screenshot);
-        if (auto matched = compareToReference(menuOptions, run.menuFrame, gameplayExtent); !matched)
+        if (auto matched = compareToReference(menuOptions, run.menuFrame, gameplayExtent, run.softwareDevice); !matched)
         {
             std::println("Gameplay menu frame check failed: {}", matched.error());
             passed = false;
         }
-        else
-            std::println("Gameplay menu frame verified: the frame '{}' shows in matches '{}'", pauseName, menuOptions.compare);
     }
     return passed;
 }
 }
 
-auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
+auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>
 {
     int width{ 0 };
     int height{ 0 };
@@ -1214,7 +1214,7 @@ auto compareFrame(const Options& options, const std::filesystem::path& file, rhi
         return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
     if (std::cmp_not_equal(width, extent.x) || std::cmp_not_equal(height, extent.y))
         return std::unexpected{ std::format("the frame is {}x{}, the target {}x{}", width, height, extent.x, extent.y) };
-    return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 }), extent);
+    return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 }), extent, softwareDevice);
 }
 
 auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell,
@@ -1287,13 +1287,11 @@ auto runGameplay(const Options& options) -> int
 
     if (!options.compare.empty())
     {
-        if (auto matched = compareFrame(options, frameFile, gameplayExtent); !matched)
+        if (auto matched = compareFrame(options, frameFile, gameplayExtent, runs.back().softwareDevice); !matched)
         {
             std::println("Gameplay frame check failed: {}", matched.error());
             exitCode = exitFailure;
         }
-        else
-            std::println("Gameplay frame verified: the last frame matches '{}'", options.compare);
         if (options.screenshot.empty())
         {
             std::error_code ignored;

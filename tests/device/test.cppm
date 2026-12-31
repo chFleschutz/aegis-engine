@@ -494,11 +494,12 @@ auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& hdr)
     -> std::expected<std::shared_ptr<assets::Texture>, std::string>;
 auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
     -> std::expected<std::shared_ptr<assets::Environment>, std::string>;
-// checks/offscreen.cpp: --reference and --compare. 'pixels' is the last frame, RGBA8.
-auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
+// checks/offscreen.cpp: --reference and --compare. 'pixels' is the last frame, RGBA8; 'softwareDevice' whether a software
+// driver drew it (rhi::Device::isSoftware), which --reference then doesn't compare.
+auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: the saved frame 'file', which must have the size 'extent', against --reference's or
 // --compare's PNG (compareToReference).
-auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>;
+auto compareFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>;
 // checks/offscreen.cpp: writes 'pixels' (RGBA8) as a PNG, for --screenshot.
 auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
 }
