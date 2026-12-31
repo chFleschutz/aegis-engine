@@ -69,8 +69,9 @@ auto takeDrag() -> ImVec2
 
 // The editor of one texture, a file or one embedded in a model: its image, zoomed and panned, with its mips and channels
 // to pick, and its size, format and memory. It draws the loaded texture's image through a view of its own, which picks
-// the mip and the channels, so the frame graph has no part in it. The texture is shown as a shader samples it. Its color
-// space is edited in the import settings of its file, the model for an embedded one: Save writes them and reimports it.
+// the mip and the channels, so the frame graph has no part in it. Its colors are those a shader samples, encoded for the
+// display: a texture read as sRGB looks as in an image viewer, one read as linear data brighter. Its color space is edited
+// in the import settings of its file, the model for an embedded one: Save writes them and reimports it.
 class TextureEditor final : public AssetEditor
 {
 public:
@@ -272,9 +273,12 @@ private:
         if (hovered && io.MouseWheel != 0.0f)
             m_zoom.zoomAround({ io.MousePos.x - min.x, io.MousePos.y - min.y }, std::pow(wheelZoom, io.MouseWheel));
 
+        const auto drawFailure = [&](const std::string& error) {
+            ImGui::GetWindowDrawList()->AddText(min, theme::packed(theme::warning), std::format("The texture can't be shown: {}", error).c_str());
+        };
         if (const auto view = updateView(device, texture.image(), mips, channels); !view)
         {
-            ImGui::GetWindowDrawList()->AddText(min, theme::packed(theme::warning), std::format("The texture can't be shown: {}", describe(view.error())).c_str());
+            drawFailure(describe(view.error()));
             return;
         }
 
@@ -288,9 +292,7 @@ private:
         const auto shownExtent = mipExtent(extent, mip);
         // A texel larger than a pixel shows as it is; Auto's is mip 0's, which is the one sampled then
         const bool magnified = rect.size.x > static_cast<float>(shownExtent.x) || rect.size.y > static_cast<float>(shownExtent.y);
-        const auto shown = frame.presentation.uiTexture(*m_view, magnified ? rhi::Filter::Nearest : rhi::Filter::Linear);
-        if (!shown)
-            return;
+        const auto filter = magnified ? rhi::Filter::Nearest : rhi::Filter::Linear;
 
         auto& list = *ImGui::GetWindowDrawList();
         list.PushClipRect(min, max, true);
@@ -299,8 +301,20 @@ private:
         const ImVec2 clippedMax{ std::min(imageMax.x, max.x), std::min(imageMax.y, max.y) };
         if (blended && visible)
             drawCheckerboard(list, min, clippedMin, clippedMax);
-        list.AddImage(ImTextureRef{ shown }, imageMin, imageMax);
+        std::expected<void, EngineError> drawn;
+        if (channels == Channels::Alpha) // Coverage, not a color: no color space applies to it
+        {
+            if (const auto shown = frame.presentation.uiTexture(*m_view, filter))
+                list.AddImage(ImTextureRef{ shown }, imageMin, imageMax);
+        }
+        else
+            drawn = frame.presentation.drawLinearImage(*m_view, filter, { imageMin.x, imageMin.y }, { imageMax.x, imageMax.y });
         list.PopClipRect();
+        if (!drawn)
+        {
+            drawFailure(describe(drawn.error()));
+            return;
+        }
         if (visible)
             markShown();
 
@@ -319,12 +333,11 @@ private:
         if (m_view && m_viewKey == key)
             return {};
         freeView();
-        // No usage: ImGui takes the view itself, so it needs no slot of the bindless heap
         auto view = device.createImageView(image,
             rhi::ImageView::Desc{
                 .name = "Texture Editor",
                 .range = { .baseMipLevel = m_mip.value_or(0), .mipLevelCount = m_mip ? 1 : mips },
-                .usage = rhi::ImageUsage::None,
+                .usage = rhi::ImageUsage::Sampled,
                 .swizzle = channelSwizzle(channels),
             });
         if (!view)
