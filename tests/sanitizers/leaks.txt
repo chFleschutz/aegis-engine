@@ -1,0 +1,9 @@
+# Leaks in external/ that LeakSanitizer leaves out of its report, each with its reason: README.md, "Sanitizers". Read at
+# run time (LSAN_OPTIONS in the linux-clang-asan test preset); a line matches a function on the allocation's stack.
+
+# libktx never frees its memory stream when the blob it reads is malformed (40 bytes per failed read).
+leak:ktxTexture2_constructFromMemory
+
+# libktx adds its version to the "KTXwriter" entry of a blob it writes, and unlinks the old entry without freeing it
+# (ktxHashList_DeleteEntry, about 100 bytes per blob).
+leak:ktxHashList_AddKVPair
