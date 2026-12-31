@@ -163,6 +163,19 @@ TEST_SUITE("editor::EditorCamera")
         CHECK(camera.distance() == doctest::Approx(EditorCamera::minDistance));
     }
 
+    TEST_CASE("the wheel stops at the camera's closest distance")
+    {
+        EditorCamera camera = originCamera();
+        const math::Float3 pivot = camera.pivot();
+        camera.closest = 0.6f;
+        camera.update({ .wheel = 1000.0f }, 0.0f);
+        CHECK(camera.distance() == doctest::Approx(0.6f));
+        CHECK(near(camera.pivot(), pivot));
+        camera.closest = 0.0f;
+        camera.update({ .wheel = 1000.0f }, 0.0f);
+        CHECK(camera.distance() == doctest::Approx(EditorCamera::minDistance));
+    }
+
     TEST_CASE("focus frames the sphere along the view direction")
     {
         EditorCamera camera = originCamera();

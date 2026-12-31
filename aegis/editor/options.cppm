@@ -26,7 +26,8 @@ struct EditorOptions
     /// @brief --editor-check-stats: check that during play the statistics count the play world (StatisticsCheck).
     bool checkStats{ false };
     /// @brief --editor-check-graph: check that the frame graph was built once, before the first frame: the viewport's
-    ///        view the first frame asks for is the one onStartup named (Viewport::firstView).
+    ///        view the first frame asks for is the one onStartup named (Viewport::firstView). In a run in which an asset
+    ///        editor's preview got a view, exactly twice: once more for the view that joined.
     bool checkGraph{ false };
     /// @brief --editor-edit-ui <path>: open the UI document at this asset path on the first frame and enter UI mode on
     ///        the canvas that shows it; the run fails if it isn't a UI document or no canvas shows it. Empty for none.
@@ -35,7 +36,8 @@ struct EditorOptions
     ///        asset editor from the first frame; the run fails unless the editor showed it with its joints. None for none.
     std::optional<std::uint64_t> editSkeleton;
     /// @brief --editor-edit-asset <path>: open the asset at this asset path in its asset editor on the first frame; the run
-    ///        fails if it is no asset of the project, nothing opens it or its editor never showed it. Empty for none.
+    ///        fails if it is no asset of the project, nothing opens it or its editor never showed it (a material's: its
+    ///        preview, with the shape drawn). That frame waits for the assets the editor asks for. Empty for none.
     std::string editAsset;
     /// @brief --editor-inspect <full name>: preview this frame-graph texture ("Main/Normal", "ShadowAtlas") in the Renderer
     ///        panel, pinned in front, from the start; the run fails unless the preview showed it. Empty for none.
@@ -58,7 +60,7 @@ inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-edit-ui <path>", "Open the UI document at this asset path and edit it in UI mode on the\ncanvas that shows it (a test)." },
     OptionHelp{ "--editor-edit-skeleton <id>", "Open the skeleton with this asset ID (16 hex digits) in its editor (a test)." },
     OptionHelp{ "--editor-edit-asset <path>", "Open the asset at this asset path in its editor (a test)." },
-    OptionHelp{ "--editor-check-graph", "Check that the frame graph is built once, before the first frame (a test)." },
+    OptionHelp{ "--editor-check-graph", "Check that the frame graph is built once, before the first frame, and once\nmore only for an asset editor's preview (a test)." },
     OptionHelp{ "--editor-inspect <name>", "Preview this frame-graph texture (its full name, e.g. Main/Normal) in the\nRenderer panel, pinned in front (a test)." },
     OptionHelp{ "--editor-no-timings", "Leave the frame rate and the CPU and GPU times out of the status bar\n(a reference image)." },
 };

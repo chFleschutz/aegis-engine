@@ -21,7 +21,8 @@ struct StatisticsSummary
 
 /// @brief The instances each view of the frame graph 'frame' holds drew, culled and occluded
 ///        (render_passes::viewDrawCounts), in the view plan's order: the main views, their cascades, then the spot
-///        shadow views. During play they are the play world's, as the summary is.
+///        shadow views. During play they are the play world's, as the summary is. Without the views that draw a world of
+///        their own, the asset editors' previews: the summary doesn't count their worlds either.
 [[nodiscard]] auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDrawCounts>;
 
 /// @brief The main view's entry of viewCounts (the plan's first view, the viewport's); none when it had no camera.

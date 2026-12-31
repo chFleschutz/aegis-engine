@@ -24,6 +24,7 @@ aegis_add_test(
         picking.test.cpp
         play.test.cpp
         preferences.test.cpp
+        preview_view_pool.test.cpp
         property_model.test.cpp
         recent_picks.test.cpp
         recent_scenes.test.cpp

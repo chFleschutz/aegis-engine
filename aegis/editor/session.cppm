@@ -28,13 +28,15 @@ export namespace aegis::editor
 class EditorSession
 {
 public:
-    /// @brief What play and the scene actions tell the viewport and the workspace. All four must be set.
+    /// @brief What play and the scene actions tell the viewport and the workspace, and what the session asks the shell. All must
+    ///        be set.
     struct Hooks
     {
-        std::function<void()> playStarted;  ///< At the end of a startPlay that started a play session
-        std::function<void()> playStopped;  ///< At the end of a stopPlay that stopped one, once the cursor is restored
-        std::function<void()> sceneClosing; ///< Before New, Open or Restore replaces the scene
-        std::function<void()> sceneOpened;  ///< After New or Open, not after Restore
+        std::function<void()> playStarted;                              ///< At the end of a startPlay that started a play session
+        std::function<void()> playStopped;                              ///< At the end of a stopPlay that stopped one, once the cursor is restored
+        std::function<void()> sceneClosing;                             ///< Before New, Open or Restore replaces the scene
+        std::function<void()> sceneOpened;                              ///< After New or Open, not after Restore
+        std::function<std::vector<world::World*>()> previewSceneWorlds; ///< The worlds of the asset editors' previews
     };
 
     /// @brief A recent scene: its path in the project's content folder and its asset ID.
@@ -137,7 +139,7 @@ private:
     ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
     /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
-    ///        worlds read their static sets again, and the documents of reloaded material files, skeletons and UI documents
+    ///        worlds, the previews' too, read their static sets again, and the documents of reloaded material files, skeletons and UI documents
     ///        read them.
     void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The material editor's documents of the reloaded 'materials': one without unsaved edits reads its file

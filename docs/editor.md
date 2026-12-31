@@ -89,7 +89,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 │                   the values' and style boxes' fields as registered types
 ├─ graph_resources  the Renderer panel's rows of the frame graph's resources (one per resource, sizes as
 │                   created now), their sort and total, the pass list's scope groups, megabytes as shown
-└─ settled_extent   the viewport's render size, applied once the panel's size settles
+├─ settled_extent   a viewport's or preview's render size, applied once its size on screen settles
+└─ preview_view_pool which preview each preview view of the frame graph shows
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
 ├─ editor_shell     implements Shell; owns the session, the viewport and the workspace; menus, bars and popups
@@ -100,6 +101,8 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
 ├─ asset_editors/   the built-in asset editors: material, skeleton
+├─ preview_scene    PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the frame
+│                   graph's views they show in
 ├─ actions          action registry: id, label, shortcut, enabled(), run()
 ├─ theme            colors, sizes, fonts and icons in one place (theme.h: tokens)
 ├─ edits            the edits the menus and panels share that need the engine or log (undo, redo, the controls'
@@ -325,9 +328,9 @@ unless the shell renders another.
 - **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
   color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
-  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
-  `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
-  main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
+  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass in the viewport's
+  scope whose `settings()` type is `LightingPass::Settings`, so the asset editors' previews keep showing the scene color): a pass setting, not a preference, so it holds in every
+  main view of the shown world, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
   records nothing (no sky, blended surfaces or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
@@ -499,9 +502,27 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
-  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset;
+  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset (a
+  material's: that its preview drew the shape); that frame waits for the assets the editor asks for.
   `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
-- **Material editor** ([#141]): the asset editor of a material file (`.material`): a row per parameter of
+- **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
+  (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
+  previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it
+  previews. A left drag on the image orbits, a middle drag pans, the wheel dollies and a double click frames the
+  contents. The world is never the `EditorContext`'s, so the hierarchy, the inspector, the entity counts, Save and Play
+  don't see it. It updates in edit mode, while playing too, in the frames that draw it.
+  Each preview in sight has a view of the frame graph, "Preview", "Preview2", ... (`PreviewViews`, by the rules of
+  `PreviewViewPool` in the editor core), which draws the preview's world beside the viewport's. The views are given out at the end of
+  the frame: a preview that comes to the front takes over the view of the one behind it, which rebuilds nothing, and only
+  when none is free a view joins, which rebuilds the graph once. In the frame in which a preview gets its view the window's
+  background shows. A view without a preview draws an empty world and leaves after 120 frames. Full viewport covers the
+  docked previews: they count as out of sight, but no view leaves until it ends. Closing the window calls
+  `AssetEditor::close`, which destroys the world.
+- **Material editor** ([#141]): the asset editor of a material file (`.material`). A preview ([#1180]) shows the
+  material on a sphere, a cube or a plane, picked by the three buttons on its image, which keeps the camera's direction:
+  a square of up to 45% of the window's height above the parameters, or, in a window wider than high, of up to 45% of its
+  width at their left. An edit shows in it in the same frame as in the scene. While the material loads, or when it failed,
+  the preview's place says so. The parameters scroll by themselves: a row per parameter of
   its template (PBR or unlit) in block order, showing the file's value or the template's default. A number drags only inside its
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
   in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
@@ -645,7 +666,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   folded side column in `[Aegis][Rail]` and the viewport's render size in `[Aegis][Viewport]`. The editor reads it in
   `onStartup`, before the first frame, so the frame graph is built once for the viewport's view at that size (else at
   the window's; `Viewport::firstView`), and a size of the panel's that differs settles before the view is resized
-  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test). A View → Reset Layout action rebuilds the default with `DockBuilder`.
+  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test, and expects exactly one build more in a
+  run in which an asset editor's preview got a view). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
   `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
@@ -676,10 +698,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
     Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
-    total; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
+    total, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
     lifetime and size, sortable, and groups the passes by scope
     ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); a click on a texture previews it below the
-    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)).
+    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)). It
+    lists the previews' views too, since they cost memory and time, but their textures can't be clicked.
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
 
@@ -802,7 +825,7 @@ tokens, not this structure.
 - **Profiler panel** ([#942]): the frame, CPU and GPU times of the last 300 frames as lines on one scale
   (`ImGui::PlotLines`; the scale's top and the 16.7 ms and 33.3 ms levels marked at its left, a frame's three times on
   hover), their 50-frame averages and the frame rate above. Below, the CPU scopes (`Profiler`) by name, and the GPU passes
-  of the frame graph grouped by scope, one tree row per view with its summed average ("Unscoped" for the passes outside
+  of the frame graph grouped by scope, one tree row per view, the asset editors' previews' too, with its summed average ("Unscoped" for the passes outside
   any), in execution order, then the total; each row with its average and maximum over 50 frames and its share of the
   frame time (CPU) or the GPU total (GPU). A pass keeps its times across a graph rebuild while its name stays. Pause
   freezes the graph and the tables while the frames go on. The history lives in the editor (`FrameTimeHistory` in
@@ -1084,6 +1107,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
+[#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

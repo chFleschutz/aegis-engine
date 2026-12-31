@@ -229,8 +229,8 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
         m_hovered = ImGui::IsWindowHovered() && cursor.x >= rect.x && cursor.y >= rect.y && cursor.x < rect.x + rect.width && cursor.y < rect.y + rect.height;
         m_focused = ImGui::IsWindowFocused();
 
-        // The graph renders into the view the viewport asked for last frame (the editor's only one); until then the
-        // scene renders onto the window. While a new size settles, the image stretches to the panel.
+        // The graph renders into the view the viewport asked for last frame, always the first (EditorShell::reply);
+        // until then the scene renders onto the window. While a new size settles, the image stretches to the panel.
         if (!frame.views.empty())
         {
             if (const auto texture = frame.presentation.uiTexture(frame.frameGraph.pool().texture(frame.views.front().final).view))
@@ -246,8 +246,8 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
         int cornerRow = 0;
         if (givesInputToGame() && !m_releaseHint.empty())
             drawCornerLabel(rect, m_releaseHint, cornerRow++);
-        // Every main view shows the mode, so a screenshot of any says what it shows
-        if (const auto* lighting = lightingSettings(frame.frameGraph.passes()); lighting && lighting->viewMode != render_passes::LightingViewMode::SceneColor)
+        // Every main view of the shown world shows the mode, so a screenshot of any says what it shows
+        if (const auto* lighting = lightingSettings(frame.frameGraph.describePasses()); lighting && lighting->viewMode != render_passes::LightingViewMode::SceneColor)
             drawCornerLabel(rect, std::format("View mode: {}", viewModeLabel(lighting->viewMode)), cornerRow);
         if (topBar)
             drawTopBar(rect, topBar);
@@ -699,8 +699,8 @@ void Viewport::drawShowMenu(EditorContext& editor)
 
 void Viewport::drawViewModeMenu(FrameContext& frame)
 {
-    // A pass setting, not a preference: every main view's lighting passes read it, in play too, until the editor exits
-    auto* lighting = lightingSettings(frame.frameGraph.passes());
+    // A pass setting, not a preference: the lighting passes of every main view of the shown world read it, in play too, until the editor exits
+    auto* lighting = lightingSettings(frame.frameGraph.describePasses());
     const auto mode = lighting ? lighting->viewMode : render_passes::LightingViewMode::SceneColor;
     // A graph without a lighting pass (one a game built itself) has no mode to pick
     ImGui::BeginDisabled(!lighting);

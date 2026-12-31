@@ -22,8 +22,8 @@ void resetInspection(render_passes::TextureInspection& inspection, rhi::Format f
 ///        texture, from its top left), clamped to the texture.
 [[nodiscard]] auto texelAt(float u, float v, rhi::Extent2D extent) -> std::array<std::uint32_t, 2>;
 
-/// @brief The frame-graph texture the Renderer panel previews: one at a time, of the editor's one view (the viewport's,
-///        names::mainView, which play renders through too, so Play and Stop keep it). The shell owns it, declares its
+/// @brief The frame-graph texture the Renderer panel previews: one at a time, of the viewport's view
+///        (names::mainView, which play renders through too, so Play and Stop keep it). The shell owns it, declares its
 ///        TextureInspectPass in its buildGraph (declare) and replies its revision (ShellReply::graphRevision), so picking
 ///        another texture rebuilds the graph once; its mip, layer, channels and range take effect in the next frame
 ///        without a rebuild.
@@ -35,8 +35,8 @@ public:
     {
         None,          ///< Nothing is inspected
         Pending,       ///< The graph is rebuilt for the inspected texture at the next frame's start
-        Shown,         ///< The editor's view writes it into "<view>/Inspect" (names::inspect)
-        Missing,       ///< The editor's view has no texture of that name declared before the inspection
+        Shown,         ///< The viewport's view writes it into "<view>/Inspect" (names::inspect)
+        Missing,       ///< The viewport's view has no texture of that name declared before the inspection
         Uninspectable, ///< Its format can't be shown (render_passes::TextureInspectPass::inspectable)
     };
 
@@ -56,7 +56,7 @@ public:
     ///        inspected name changes.
     [[nodiscard]] auto revision() const -> std::uint64_t { return m_revision; }
 
-    /// @brief In the shell's buildGraph for 'view': in the editor's view, adds a TextureInspectPass after the passes
+    /// @brief In the shell's buildGraph for 'view': in the viewport's view, adds a TextureInspectPass after the passes
     ///        declared so far when the inspected texture is one of them in an inspectable format, and records the
     ///        outcome (state). A texture inspected anew starts at its format's settings.
     void declare(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view);
@@ -68,7 +68,7 @@ public:
 private:
     render_passes::TextureInspection m_inspection; // The pass reads it every frame; it outlives the frame graph
     std::uint64_t m_revision{ 0 };
-    std::string m_builtName;      // The inspected name the last declare in the editor's view saw
+    std::string m_builtName;      // The inspected name the last declare in the viewport's view saw
     State m_built{ State::None }; // What that declare did with it
     std::string m_settingsFor;    // The name whose format the settings were reset for
     bool m_shown{ false };

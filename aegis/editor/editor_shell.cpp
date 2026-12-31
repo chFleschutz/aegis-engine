@@ -188,6 +188,7 @@ EditorShell::EditorShell() :
             m_workspace.stop(); },
         .sceneClosing = [this] { m_viewport.leaveUiMode(m_session.context()); }, // Its canvas is in the scene being replaced
         .sceneOpened = [this] { m_viewport.resetCamera(); },
+        .previewSceneWorlds = [this] { return m_previewViews.worlds(); },
     } }
 {
     m_workspace.add(makeScenePanel(m_actions));
@@ -202,7 +203,9 @@ EditorShell::EditorShell() :
     m_workspace.add(makePreferencesPanel()); // The dialogs: Edit > Preferences... and the Help menu open them
     m_workspace.add(makeShortcutsPanel(m_actions));
     m_workspace.add(makeAboutPanel());
-    m_workspace.addAssetEditor(AssetEditorKind::Material, makeMaterialEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Material, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMaterialEditor(entry, editor, frame, m_previewViews);
+    });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
@@ -317,10 +320,16 @@ void EditorShell::onShutdown()
                 : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
                                                                 : "the panel never showed it");
     }
-    if (m_graphBuilds == 1u)
-        log::info("Editor graph check passed: the frame graph was built once, before the first frame");
-    else if (m_graphBuilds)
-        log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
+    if (m_graphBuilds)
+    {
+        // The view of an asset editor's preview joins the graph once
+        const bool preview = m_previewViews.gaveView();
+        const std::string_view expected = preview ? "once before the first frame and once for a preview's view" : "once before the first frame";
+        if (*m_graphBuilds == (preview ? 2u : 1u))
+            log::info("Editor graph check passed: the frame graph was built {}", expected);
+        else
+            log::error("Editor graph check failed: the frame graph was built {} times, not {}", *m_graphBuilds, expected);
+    }
     m_session.savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -366,6 +375,7 @@ void EditorShell::reply(ShellReply& reply) const
 
     if (auto view = m_viewport.renderView())
         reply.renderViews.push_back(std::move(*view));
+    reply.renderViews.append_range(m_previewViews.renderViews()); // After the viewport's, which everything else takes as the first
     // Every reply: one left at 0 after a step would rebuild the graph again
     reply.graphRevision = m_preview.revision();
 }
@@ -410,6 +420,7 @@ void EditorShell::onFrame(FrameContext& frame)
         m_session.savePreferencesIfChanged();
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
     m_viewport.drawShapes(m_session.context(), m_debugLines);
+    m_previewViews.endFrame(frame.engine, m_workspace.fullViewport()); // Every window is drawn, and Play and F11 have run
     reply(frame.reply);
 }
 
@@ -465,6 +476,7 @@ void EditorShell::drawUi(FrameContext& frame)
     const bool full = m_workspace.fullViewport();
     if (!full)
         drawMenuBar(frame);
+    m_previewViews.setCovered(m_workspace.fullViewport()); // The menu bar's button may have entered it
     m_workspace.drawLayout(frame);
     std::function<void()> bar;
     if (m_session.document().recovery())
@@ -702,7 +714,10 @@ void EditorShell::openEditAsset(FrameContext& frame)
     else if (auto opened = m_workspace.openAsset(id->value, frame); !opened)
         m_editAssetError = describe(opened.error());
     else
+    {
         m_editAssetId = id->value;
+        frame.engine.waitForAssets(); // Nothing else waits for assets requested after the start
+    }
 }
 
 void EditorShell::logEditAssetCheck() const
