@@ -167,7 +167,8 @@ private:
     void reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes);
     /// @brief Writes the files with unsaved import settings (ImportSettingsDocuments::unsaved) to their sidecars, each read
     ///        again first, and reimports them (AssetLibrary::saveSidecar): what is loaded of a file shows its settings once
-    ///        the reload has published. False if one failed (logged), as for a sidecar not in the written form.
+    ///        the reload has published. False if one failed (logged), as for a sidecar not in the written form, or
+    ///        Strict Names turned on for a model that would not load with it (AssetLibrary::checkStrictNames).
     [[nodiscard]] auto saveImportSettings(FrameContext& frame) -> bool;
     /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
     ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document

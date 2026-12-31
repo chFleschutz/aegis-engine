@@ -125,6 +125,7 @@ public:
             // The slot holds the checker fallback, which would pass for the texture
             freeView();
             drawWarning(std::format("The texture did not load: {}", m_ref.slot() ? m_ref.slot()->message : "it has no slot"));
+            drawImportSettings(editor, frame);
             return;
         }
 

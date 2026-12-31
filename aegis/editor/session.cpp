@@ -503,6 +503,16 @@ auto EditorSession::saveImportSettings(FrameContext& frame) -> bool
             saved = false;
             continue;
         }
+        // Checked as the editor turned it on, but an undo turns it on too, and the file may have changed since
+        if (document->dirty(std::string_view{}) && document->value({}, ImportSetting::StrictNames))
+        {
+            if (const auto checked = frame.assets.checkStrictNames(file); !checked)
+            {
+                log::warn("Cannot save the import settings to '{}' with Strict Names: {}", document->sidecarName(), describe(checked.error()));
+                saved = false;
+                continue;
+            }
+        }
         document->writeTo(sidecar->sidecar);
         const auto reloaded = frame.assets.saveSidecar(file, *sidecar);
         if (!reloaded)

@@ -609,7 +609,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   with an unsaved edit keeps it, with a warning, and the others follow. A file that is gone, engine content and a
   sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
   with it (`AssetLibrary::checkStrictNames`: the names of its parts and of its nodes); otherwise the row shows the
-  first name that is missing or repeated and nothing changes.
+  first name that is missing or repeated and nothing changes. Save checks it again, as an undo turns it on too.
 - **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
   Left are the document's controls as rows, indented, with an icon per control type and the name; right, or below them
   in a window higher than wide, the document as a canvas draws it, with a line between the two that a drag moves. A click
@@ -707,7 +707,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to
   `EditorSession::start`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
-  skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
+  skeletons, import settings and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never
   to the scene's file. Save, Save As and Don't Save delete it once such changes are saved or discarded. Without
