@@ -12,6 +12,7 @@
 //   :drawers        Drawers: which drawer panel the drawer shows and which ones are pinned into the layout.
 //   :full_viewport  FullViewport: whether the viewport has the whole window, and whether Play entered it.
 //   :preferences    EditorPreferences: the user's settings, kept in the config folder.
+//   :preview_view_pool PreviewViewPool: which preview scene each preview view of the frame graph shows.
 //   :recent_scenes  RecentScenes: the project's scenes opened or saved last, for File > Open Recent.
 //   :palette        The command palette's entries, its query's prefixes, and how it matches and ranks them.
 //   :recent_picks   RecentPicks: the project's last palette picks, which its empty query lists.
@@ -79,6 +80,7 @@ export import :palette;
 export import :picking;
 export import :play;
 export import :preferences;
+export import :preview_view_pool;
 export import :property_model;
 export import :recent_picks;
 export import :recent_scenes;
