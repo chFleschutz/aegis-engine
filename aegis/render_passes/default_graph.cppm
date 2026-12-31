@@ -29,7 +29,8 @@ struct DefaultPassesDesc
     ///        engine's outlives all its graphs, so every view and every rebuilt graph shares one set of pipelines.
     PipelineLibrary& pipelines;
     /// @brief The pass settings the passes read while recording; it must outlive the graph. The engine's outlives all
-    ///        its graphs, so a rebuild keeps what the renderer panel set and every view reads the same.
+    ///        its graphs, so a rebuild keeps what the renderer panel set and every view reads the same, but for one with
+    ///        a world of its own (ownWorlds).
     RenderSettings& settings;
     /// @brief The mesh-shader geometry path; needs rhi::Device::Capabilities::meshShaders.
     bool gpuDriven;

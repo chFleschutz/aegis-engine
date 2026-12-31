@@ -1,8 +1,8 @@
 // aegis.game:ui_canvas: UI documents on screen (docs/adr/0016-own-retained-ui-for-games-and-editor.md). The UiCanvas
 // component names a UI document, the canvas system makes its control tree, and the engine lays the trees out and draws
-// them on every main view through the canvas pass. The engine also routes the game's input to the canvases of the world
-// it shows (routeCanvasInput), and the canvas system turns what the controls did into world events for scripts (the
-// ControlPressed family: CanvasEvent). aegis.ui stays free of the world; the engine joins the two.
+// them on every main view of their world through the canvas pass. The engine also routes the game's input to the
+// canvases of the world it shows (routeCanvasInput), and the canvas system turns what the controls did into world events
+// for scripts (the ControlPressed family: CanvasEvent). aegis.ui stays free of the world; the engine joins the two.
 export module aegis.game:ui_canvas;
 
 import std;
@@ -17,9 +17,9 @@ import aegis.world;
 export namespace aegis
 {
 /// @brief Shows a UI document over the views (the glossary's Canvas). The canvas system (UiCanvasSystem) makes the
-///        document's control tree once the document is ready, and every main view lays it out at its own extent and
-///        draws it, after the scene and before the shell's passes. The view that shows the game lays it out last, so
-///        the tree keeps that view's layout, which input reads (routeCanvasInput). The tree is an instance: another
+///        document's control tree once the document is ready, and every main view of its world lays it out at its own
+///        extent and draws it, after the scene and before the shell's passes. The view that shows the game lays it out
+///        last, so the tree keeps that view's layout, which input reads (routeCanvasInput). The tree is an instance: another
 ///        document, or a hot reload of this one, makes a new tree, dropping what changed at run time. A canvas whose
 ///        document is pending or failed to load shows nothing.
 struct UiCanvas
