@@ -550,11 +550,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
   model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
-  They edit nothing. Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
+  The mesh's edits nothing, the model's only its import settings (below). Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
   the bounds of what it shows once those are known.
   The model's is an instance of its scene, as placing the model gives (`AssetLibrary::instantiateScene`), in its bind pose.
-  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, and
-  lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
+  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, its
+  import settings, and lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
   double click on a mesh or a skeleton opens its editor; a model's materials open nothing ([#245]).
   The mesh's shows it alone, with the material of the first primitive that draws it, turned by the model's root rotation but
   by no node's transform, so its size is the file's own. Below it are its counts, the center and radius of its bounds in the
@@ -588,13 +588,28 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   place; a texel larger than a pixel is drawn unfiltered. The mip combo picks Auto (the whole chain, filtered as in a
   scene) or one mip. R, G, B and A pick the channels: one alone, alpha too, shows as opaque grey, several as their
   colors, and with A among them the image is blended over a checkerboard. Below them are its size, format, mips and
-  memory, and for a file whether it is sRGB; the texel under the cursor is in a tooltip. The values are those a shader
-  samples, drawn without encoding them again, so a texture whose `srgb` is on looks darker than in an image viewer. It
-  edits nothing, and its zoom, mip and channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
+  memory, and for a file whether it is sRGB, then its import settings (below); the texel under the cursor is in a tooltip. The values are those a shader
+  samples, drawn without encoding them again, so a texture whose `srgb` is on looks darker than in an image viewer. Its
+  zoom, mip and channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
   mip range and swizzle, `Presentation::uiTexture`), so no frame-graph pass takes part and nothing rebuilds the graph.
   The view is made again when the mip, the channels or the image change (a hot reload brings a new image) and freed while
   the window is hidden. A texture that failed to load shows why instead of the fallback's checker, and one that is gone
   from the project a note.
+- **Import settings** ([#1183]): a section of the texture and the model editor. A texture has a Color Space (Default,
+  sRGB or Linear: `srgb` left out, true or false), a model Strict Names and the Color Space of each texture embedded
+  in it, the same setting that the embedded texture's own window shows. A label is in the accent color while its
+  setting is not the default. `ImportSettingsDocuments` (editor core) keeps one document per opened foreign file; an
+  `ImportSettingsEdit` on the one undo history changes a setting of the document alone, and a line says that Save
+  reimports the file. So the loaded asset changes only with Save, which writes these sidecars after the sockets', each
+  read again first (`AssetLibrary::saveSidecar`), changes only the edited settings in them, and reloads each file as a
+  changed source: the scene and the windows show it once the reload has published, and an undo after that leaves an
+  unsaved setting to save again. The `*`, the unsaved-changes prompt (which names a sidecar once, also when its
+  sockets changed too) and Don't Save cover them; an embedded texture's window has the `*` for its own setting, its
+  model's for any. A sidecar changed on disk is read again, whether or not anything of its file is loaded: a setting
+  with an unsaved edit keeps it, with a warning, and the others follow. A file that is gone, engine content and a
+  sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
+  with it (`AssetLibrary::checkStrictNames`: the names of its parts and of its nodes); otherwise the row shows the
+  first name that is missing or repeated and nothing changes.
 - **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
   Left are the document's controls as rows, indented, with an icon per control type and the name; right, or below them
   in a window higher than wide, the document as a canvas draws it, with a line between the two that a drag moves. A click
@@ -796,7 +811,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the workflows.
 - **Running game scripts in edit mode,** or giving the edit world the game's input.
 - **Editing engine content** (it is read-only) and writing anything into the project except the files
-  the user saves (scenes, later materials) and the sidecars the database already writes.
+  the user saves (scenes, materials, UI documents, and the sidecars their sockets and import settings are in) and the
+  sidecars the database already writes.
 - **Out of scope for M10:** node editors and visual scripting, terrain and foliage tools, an animation
   timeline, in-editor code editing, a build/cook UI (cooking is the CLI, [#134]).
 
@@ -1159,6 +1175,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
 [#1181]: https://github.com/chFleschutz/aegis-engine/issues/1181
 [#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
+[#1183]: https://github.com/chFleschutz/aegis-engine/issues/1183
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11

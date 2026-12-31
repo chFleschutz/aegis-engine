@@ -16,6 +16,15 @@ import :widgets;
 
 namespace aegis::editor
 {
+void drawReadOnlyNote(const std::string& reason)
+{
+    ImGui::TextDisabled("%s", theme::icons::locked);
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", reason.c_str());
+    ImGui::PopStyleColor();
+}
+
 void setControlTypePayload(const ControlTypePayload& payload)
 {
     // The document's ID, then the name

@@ -16,6 +16,9 @@ namespace aegis::editor
 ///        cursor stays where it was, so what follows (a drop target over the free space) still covers it.
 void drawCenteredHint(std::string_view text);
 
+/// @brief The lock icon and 'reason', dimmed and wrapped: why an asset editor's contents can't be edited.
+void drawReadOnlyNote(const std::string& reason);
+
 /// @brief A text field with the search icon inside its left end and 'hint' while empty; returns what
 ///        ImGui::InputTextWithHint returns. 'flags' are ImGuiInputTextFlags.
 auto searchField(const char* id, const char* hint, std::string& text, int flags = 0) -> bool;

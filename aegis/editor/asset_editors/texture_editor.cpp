@@ -13,6 +13,7 @@ import aegis.core;
 import aegis.math;
 import aegis.render_passes;
 import aegis.rhi;
+import :import_settings;
 import :panels;
 import :texture_preview;
 import :theme;
@@ -68,7 +69,8 @@ auto takeDrag() -> ImVec2
 
 // The editor of one texture, a file or one embedded in a model: its image, zoomed and panned, with its mips and channels
 // to pick, and its size, format and memory. It draws the loaded texture's image through a view of its own, which picks
-// the mip and the channels, so the frame graph has no part in it. The texture is shown as a shader samples it.
+// the mip and the channels, so the frame graph has no part in it. The texture is shown as a shader samples it. Its color
+// space is edited in the import settings of its file, the model for an embedded one: Save writes them and reimports it.
 class TextureEditor final : public AssetEditor
 {
 public:
@@ -95,9 +97,14 @@ public:
         return m_key.empty() ? file : std::format("{} · {}", file, m_key);
     }
 
-    [[nodiscard]] auto dirty(const EditorContext&) const -> bool override { return false; } // It edits nothing
+    // An embedded texture's for its own setting only, not for the model's others
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.importSettings().find(m_file.value);
+        return document && document->dirty(m_key);
+    }
 
-    void draw(EditorContext&, FrameContext& frame) override
+    void draw(EditorContext& editor, FrameContext& frame) override
     {
         if (!followFile(frame))
         {
@@ -129,6 +136,7 @@ public:
             m_mip = std::min(*m_mip, image.mipLevels() - 1);
         drawToolbar(extent, image.mipLevels(), channels);
         drawInfo(image, extent);
+        drawImportSettings(editor, frame);
         drawImage(frame, device, *texture, extent, image.mipLevels(), m_channels & channels);
     }
 
@@ -159,6 +167,7 @@ private:
         m_root = entry->root;
         m_path = entry->path;
         m_key = entry->key;
+        m_file = m_key.empty() ? m_ref.id() : projectDatabase(frame.assets).find(m_root, m_path).value_or(assets::AssetId{});
         return true;
     }
 
@@ -225,6 +234,18 @@ private:
         ImGui::PushStyleColor(ImGuiCol_Text, theme::textMuted);
         ImGui::TextWrapped("%s", info.c_str());
         ImGui::PopStyleColor();
+    }
+
+    void drawImportSettings(EditorContext& editor, FrameContext& frame) const
+    {
+        const auto* document = openImportSettings(editor, frame, m_file.value);
+        if (!document || !beginImportSettings(*document))
+            return;
+        drawColorSpaceRow(editor, *document, m_key, "Color Space",
+            m_key.empty() ? "How the pixels are read: as colors (sRGB), or as data such as normals and roughness (Linear). Default is sRGB"
+                          : "How the pixels are read: as colors (sRGB), or as data such as normals and roughness (Linear). Default is what the "
+                            "model's materials use it for");
+        endImportSettings();
     }
 
     // The image in the window's space left, which takes the mouse: the wheel zooms around the cursor, a drag pans.
@@ -323,9 +344,10 @@ private:
         m_viewKey.reset();
     }
 
-    std::size_t m_root; // The content root the file is in
-    std::string m_path; // The file's, as of the last frame
-    std::string m_key;  // The part's sub-asset key; empty for a texture file
+    std::size_t m_root;     // The content root the file is in
+    std::string m_path;     // The file's, as of the last frame
+    std::string m_key;      // The part's sub-asset key; empty for a texture file
+    assets::AssetId m_file; // The file's main asset, whose import settings it edits: the texture itself, or the model
     assets::AssetRef<assets::Texture> m_ref;
     ImageZoom m_zoom;
     std::optional<std::uint32_t> m_mip;                     // None is Auto, the whole chain

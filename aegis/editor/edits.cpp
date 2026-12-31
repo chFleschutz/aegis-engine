@@ -55,20 +55,20 @@ auto resolveAssets(AssetLibrary& assets) -> PrepareField
     return [&assets](const reflect::TypeInfo& type, void* object) { assets.resolve(type, object); };
 }
 
-auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string
+auto sidecarReadOnlyReason(FrameContext& frame, std::uint64_t file, std::string_view path) -> std::string
 {
     const auto& database = frame.assets.store();
-    const auto* entry = database.find(assets::AssetId{ document.model() });
+    const auto* entry = database.find(assets::AssetId{ file });
     const auto* project = frame.assets.projectStore();
     if (!entry || !project)
-        return std::format("'{}' is no longer in the project", document.path());
+        return std::format("'{}' is no longer in the project", path);
     if (project->readOnly(*entry))
         return "Engine content is read-only";
-    const auto sidecar = frame.assets.fileSidecar(assets::AssetId{ document.model() });
+    const auto sidecar = frame.assets.fileSidecar(assets::AssetId{ file });
     if (!sidecar)
         return std::format("Its sidecar cannot be read: {}", describe(sidecar.error()));
     if (!sidecar->keepReason.empty())
-        return std::format("'{}' is kept as it is, as {}: edit its sockets there by hand", document.sidecarName(), sidecar->keepReason);
+        return std::format("'{}.meta' is kept as it is, as {}: edit it by hand", path.substr(path.rfind('/') + 1), sidecar->keepReason); // npos + 1 is 0
     return {};
 }
 

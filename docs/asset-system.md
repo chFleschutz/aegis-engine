@@ -897,6 +897,10 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **New source files get a sidecar:** the database writes a `.meta` with new IDs next to every source
   file that has none (a scene file carries its ID inside). A new source therefore shows an untracked
   `.meta` in the samples: commit it there, since scenes reference assets by ID.
+- **Who writes a sidecar:** the database for a new source, the library as it records a model's new parts, and the editor's
+  Save for the sockets (`ProjectStore::writeSidecar`) and the import settings (`AssetLibrary::saveSidecar`) edited there.
+  All of them record the write in the database, so no rescan reports it: `saveSidecar` therefore reloads the file itself,
+  as a changed source. None writes over a sidecar that is not in the written form (`FileSidecar::keepReason`).
 - An image file a model names by URI is no sub-asset but its own texture asset.
 - **Loaded assets are shared:** editing one (a material's parameters) changes every user, so code that
   changes one object's material gives it its own first (`assets.copyMaterial(ref)` / `createMaterial`).

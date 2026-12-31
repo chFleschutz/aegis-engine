@@ -257,6 +257,7 @@ void EditorSession::pollAssets(FrameContext& frame)
         if (m_document.fileChanged(database.absolutePath(*entry)))
             log::warn("'{}' changed on disk; the editor keeps the scene as it was opened, and Save asks before it overwrites the change", entry->path);
     }
+    reloadImportSettings(frame, *changes);
     const auto reloaded = frame.assets.reload(*changes);
     applyReloaded(frame, reloaded.resync, reloaded.reloaded);
 }
@@ -386,7 +387,7 @@ void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const
                 log::warn("'{}' no longer has the skeleton {}: its unsaved socket edits are dropped", document->path(), document->key());
             continue;
         }
-        document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+        document->setReadOnlyReason(sidecarReadOnlyReason(frame, document->model(), document->path()));
         // Kept edits that match the disk now leave nothing unsaved
         if (!document->reload(skeleton->sockets) || !document->dirty())
             continue;
@@ -454,6 +455,66 @@ void EditorSession::revertSkeletons(FrameContext& frame)
         if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ skeleton }, document->sockets()); !set)
             log::warn("Cannot revert the sockets of '{}' {}: {}", document->path(), document->key(), describe(set.error()));
     }
+}
+
+void EditorSession::reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes)
+{
+    const auto& store = frame.assets.store();
+    for (auto* document : m_context.importSettings().all())
+    {
+        const assets::AssetId file{ document->asset() };
+        const auto* entry = store.find(file);
+        if (entry)
+            document->setPath(entry->path); // It may have moved, which keeps the ID
+        const auto source = entry ? assets::SourceFile{ .root = entry->root, .path = entry->path } : assets::SourceFile{};
+        if (!entry || std::ranges::contains(changes.removed, source))
+        {
+            if (document->markRemoved())
+                log::warn("'{}' is no longer in the project: its unsaved import settings are dropped", document->path());
+            continue;
+        }
+        if (!std::ranges::contains(changes.changed, source) && !std::ranges::contains(changes.added, source) && !document->removed())
+            continue;
+        const auto sidecar = frame.assets.fileSidecar(file);
+        if (!sidecar)
+            continue; // Not for a foreign file, which has one
+        document->setReadOnlyReason(sidecarReadOnlyReason(frame, file.value, document->path()));
+        const bool kept = document->reload(sidecar->sidecar);
+        if (document->dirty() && !document->editable())
+            log::warn("'{}' changed on disk and is read-only now ({}): Save cannot write its unsaved import settings, so undo them or choose "
+                      "Don't Save",
+                document->sidecarName(), document->readOnlyReason());
+        else if (kept)
+            log::warn("'{}' changed on disk; the editor keeps its unsaved import settings, which Save writes over the change", document->sidecarName());
+    }
+}
+
+auto EditorSession::saveImportSettings(FrameContext& frame) -> bool
+{
+    bool saved = true;
+    for (auto* document : m_context.importSettings().unsaved())
+    {
+        const assets::AssetId file{ document->asset() };
+        // Read again: it may hold sockets just saved, and the library may have recorded new parts in it
+        auto sidecar = frame.assets.fileSidecar(file);
+        if (!sidecar)
+        {
+            log::warn("Cannot save '{}': {}", document->sidecarName(), describe(sidecar.error()));
+            saved = false;
+            continue;
+        }
+        document->writeTo(sidecar->sidecar);
+        const auto reloaded = frame.assets.saveSidecar(file, *sidecar);
+        if (!reloaded)
+        {
+            log::warn("Cannot save the import settings to '{}': {}", document->sidecarName(), describe(reloaded.error()));
+            saved = false;
+            continue;
+        }
+        document->reload(sidecar->sidecar);
+        applyReloaded(frame, reloaded->resync, reloaded->reloaded);
+    }
+    return saved;
 }
 
 auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>
@@ -576,8 +637,9 @@ void EditorSession::save(FrameContext& frame)
     // Every file is tried, so one that fails doesn't keep the others unsaved
     const bool materials = saveMaterials(frame);
     const bool skeletons = saveSkeletons(frame);
+    const bool importSettings = saveImportSettings(frame);
     const bool documents = saveUiDocuments(frame);
-    if (!materials || !skeletons || !documents)
+    if (!materials || !skeletons || !importSettings || !documents)
     {
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
@@ -594,8 +656,9 @@ void EditorSession::overwrite(FrameContext& frame)
 
 void EditorSession::discardChanges(FrameContext& frame)
 {
-    revertMaterials(frame);   // The loaded materials show their files again
-    revertSkeletons(frame);   // And the loaded skeletons their sockets
+    revertMaterials(frame); // The loaded materials show their files again
+    revertSkeletons(frame); // And the loaded skeletons their sockets
+    m_context.importSettings().revert();
     revertUiDocuments(frame); // And the canvases their documents, once published
     m_document.discard();
 }
