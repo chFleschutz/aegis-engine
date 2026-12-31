@@ -144,10 +144,12 @@ my_game/
   it is ever named by path, paths get a mount prefix (Unreal's `/Game/` and `/Engine/`).
 - **Lowercase snake_case** is the convention for engine folders and files the editor creates; it is
   not enforced on imported files, whose names other files (a glTF's URIs) may depend on.
-- **Engine content** (default textures, the checker texture, the default cube, the PBR and unlit templates, the neutral color lookup table) is a
+- **Engine content** (default textures, the checker texture, the default cube, a sphere and a plane of its size, the PBR and unlit templates, the neutral color lookup table) is a
   content folder in the engine repository, with normal sidecars and native files, mounted read-only
   next to the project and cooked like project assets. Code names its assets through constants
-  (`assets::engine::white`); there are no reserved or special IDs.
+  (`assets::engine::white`); there are no reserved or special IDs. Its `editor/` folder holds what only the
+  editor needs (the sky of its previews, `assets::engine::previewSky`, which `tools/make-preview-assets.py` writes with the
+  sphere): the cook takes nothing from it unless an asset of the game names it.
 
 ### Sample project
 
@@ -952,7 +954,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Cook** (`<Name>-Cook <pak>`, #134, an executable of its own since #921): follow `AssetRef`s from every
   scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
-  take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
+  take the engine content except its `editor/` folder, what `project.aegis` lists under `cook.include` (assets only code
   loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), leave out the scenes and
   folders under its `cook.exclude` (`cookRoots`, #929: test and debug scenes), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack

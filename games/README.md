@@ -197,7 +197,7 @@ read it from the list. Building `<Name>-pak` alone brings the pak up to date, an
 cook: run `<Name>-Cook <pak> --content content` for that, or delete the pak.
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
-DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
+DLLs, if any), its cooked `<Name>.pak` (the game's assets and the engine content it can use) and the engine's compiled
 shaders in `shaders/`; copy or archive it as it is. Its symbols stay behind: Shipping compiles every
 target with full debug information, and `<Name>` links with its symbols in a file beside it in the
 build tree, `build/<preset>/games/<game>/<Name>.pdb` on Windows and `<Name>.debug` on Linux (`<Name>`

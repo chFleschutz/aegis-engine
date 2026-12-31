@@ -1,0 +1,16 @@
+{
+  "id": "c3d8e830f28fc737",
+  "importer": "model",
+  "importerVersion": 1,
+  "settings": {
+    "upAxis": "Y",
+    "handedness": "Right",
+    "scale": 1,
+    "strictNames": false
+  },
+  "subAssets": {
+    "Entity/#root": "89dfae038264d7a3",
+    "Material/#default": "b06d37bb5c308840",
+    "StaticMesh/plane/0": "2e29d04de4ef5b78"
+  }
+}

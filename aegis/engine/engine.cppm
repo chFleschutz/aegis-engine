@@ -1137,8 +1137,8 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 /// @brief The cook (`<Name>-Cook <pak>`, cookMain, docs/asset-system.md "Import cache and cooking"): opens the project of
 ///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
 ///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
-///        engine content and the project file's cook.include, without the scenes and files its cook.exclude names (cookRoots,
-///        cookPak); and writes them, with the project file
+///        engine content without its editor/ folder and the project file's cook.include, without the scenes and files its
+///        cook.exclude names (cookRoots, cookPak); and writes them, with the project file
 ///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. The blobs go to
 ///        `<pak>.blobs.tmp` as they are cooked, and the pak is replaced only when its bytes change (assets::PakWriter).
 ///        A model's part its sidecar lacks is recorded there (collectCookSet), so it may write into the project's sources.
