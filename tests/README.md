@@ -91,7 +91,58 @@ before. Its presses are timed for the moving target's `Oscillator`.
 rendered alone pixel for pixel, and what changes in one (its view mode, its canvases, the world it names, that world's
 end) leaves the other alone.
 
-**Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
+**Writing a check.** One that looks at a scene is a *scene check*: a class and its registration, in a file of its own,
+`device/checks/scene/<name>.cpp`, and that file's line in the sources of `device/CMakeLists.txt`. Nothing else names it.
+
+```cpp
+module aegis.test;
+// its imports, import std first
+
+namespace aegis::test
+{
+namespace
+{
+// What it adds to the scene and what the last frame must then show
+class SignpostCheck final : public SceneCheck
+{
+public:
+    // The first frame is 0; from the second on the camera and the scene have their global transforms
+    auto beforeUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string> override
+    {
+        return frame == 1 ? addSignpost(context) : std::expected<void, std::string>{};
+    }
+
+    // The last frame's pixels, RGBA8
+    auto verify(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string> override;
+};
+
+const RegisterSceneCheck<SignpostCheck> registered{ {
+    .name = "signpost",
+    .summary = "a signpost turns to the camera",
+    .reference = "signpost.png",
+} };
+}
+}
+```
+
+`SceneCheck` (`device/scene_check.cppm`) has a hook for each point of a run, from `onStartup` to `afterRun`; a check
+overrides those it needs, and an error one returns fails the run. `SceneCheckInfo` beside it is what the registration
+says: the frames (30 unless the check or its picture needs more, as they take most of a run's time on lavapipe), a
+reference image, one geometry path instead of both, CTest labels, another scene than the test scene. What several checks
+share is in `device/checks/scene/helpers.cpp`. Build it, then run it:
+
+```
+cmake --build --preset windows-clang-debug --target aegis-test
+ctest --preset windows-clang-debug -R "^aegis-test-signpost"
+```
+
+The build registers the tests: linking `aegis-test` writes them into a file CTest includes, `aegis-test-<name>` and
+`aegis-test-<name>-gpu-driven`. A build folder that never linked it has one test in their place,
+`aegis-test-checks_NOT_BUILT`, which fails. `aegis-test --list` prints the checks, and `aegis-test --headless --check
+<name> [--gpu-driven] [--frames <n>] [--screenshot <png>]` runs one by hand. A run has one check and no other scene option;
+two things checked together are a check that says so.
+
+A check of the RHI or a pass, without the engine, is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
@@ -114,7 +165,7 @@ mismatch. A frame matches when **at most 48 pixels are off by more than 8 of 255
 of all channel differences is at most 0.25**: both limits hold at once, over the red, green and blue of every pixel;
 alpha is ignored (`test_support::compareImages`; why these: `docs/adr/0010-local-reference-images.md`). So rounding,
 from run to run or after a driver update, passes, and up to 48 pixels may change unseen: **a check whose subject is that
-small reads its pixels itself**, as `verifyGlow` in `device/checks/scene.cpp` does. On a mismatch the message has the
+small reads its pixels itself**, as `verifyGlow` in `device/checks/scene/helpers.cpp` does. On a mismatch the message has the
 numbers beside their limits, and `<name>.diff.png` (every differing pixel in red, the brighter the more it differs) is
 written next to `--screenshot`, or into the working directory.
 
@@ -122,16 +173,34 @@ written next to `--screenshot`, or into the working directory.
 the tolerance (0 by default). It is for two runs of one build (below). `--image <png>` compares that file in place of a
 frame, with either.
 
-The references in `tests/device/golden/` (triangle, `--scene`,
-`--gpu-driven`, both scene paths with `--mirror`, `--blend`, `--blend-swap`, `--blend-additive`, `--billboards`, `--particles`, `--view-model`, `--decals` and `--emissive`, `--post-process` (and `--post-process-volume`, against the same image), Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`), the animation scene (`scenes/animation.scene`) and the look scene (`scenes/look.scene`: post-process volumes, height fog, grading and the warm lookup table on Sponza) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, the gameplay scene's last frame with its HUD and the frame its pause menu shows in (`gameplay-menu.png`) with `--gameplay`, the controls scene's last frame with its Quality dropdown open (`controls.png`) with `--controls`, and the firing range's last frame, a shot with its muzzle flash, tracer and sparks beside three marks, on both paths with `--shots`) come from `windows-clang-debug` on the dev GPU and run locally as `golden`-labelled device tests
-(`ctest --preset windows-clang-debug -L golden`), registered through `aegis_add_golden_test` (`tests/CMakeLists.txt`),
-which passes `--reference`, or `--compare` for a test with a `TOLERANCE` of its own (the neutral color lookup table's run, which matches
-`scene-post-process.png` within 1 per channel: the table changes nothing but rounding, but may move many pixels by 1, which the root mean
-square refuses). Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
-so a red golden test is the change's and not the build type's. CI's lavapipe jobs run the other device tests but
-excludes these (`-LE golden`): software rendering differs from the dev GPU's. Another
-GPU may differ by more than the rule allows: don't commit its images. When a driver update on the dev GPU does, check
-that an untouched `main` fails the same way, then update the references it fails.
+The references are in `tests/device/golden/`: the triangle, the test scene and its variants, Sponza, the point shadow room,
+the normal-tangent mirror test, the animation scene, the look scene, the canvas pass's draw list, the gameplay scene's last
+frame and its pause menu's (`gameplay-menu.png`), the controls scene and the firing range. They come from
+`windows-clang-debug` on the dev GPU. A scene check names its reference in its registration ("Writing a check"); every other
+run is registered once with `aegis_add_device_test` (`tests/CMakeLists.txt`):
+
+```cmake
+aegis_add_device_test(
+    aegis-test-scene-fog
+    ARGS --headless --scene --fog --frames 30
+    REFERENCE scene-fog.png
+    PATHS both
+)
+```
+
+- `REFERENCE` passes `--reference` and adds the label `golden`, so `ctest --preset windows-clang-debug -L golden` runs the
+  tests with a reference. Only Debug builds compare: a `dev` or `release` build runs the test without, so a red comparison
+  is the change's and not the build type's.
+- `PATHS both` registers the test on both geometry paths, `<name>` and `<name>-gpu-driven`, which compare with the same
+  image, as a scene check's two tests do. A check that must differ between the paths calls twice, with a reference each.
+- On a software driver (`rhi::Device::isSoftware`) the run renders and is validated, but compares nothing and says so: its
+  frames differ from the dev GPU's by more than the rule allows. So CI's lavapipe jobs run these tests too, and list the
+  comparisons they skipped at the end of their log.
+- A scene run renders 30 frames unless its check or picture needs more: the frames take most of its time on lavapipe.
+
+Another GPU may differ by more than the rule allows: don't commit its images. When a driver update on the dev GPU does,
+check that an untouched `main` fails the same way, then update the references it fails.
+
 The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
 `scenes/tests/aegis_test.scene` of the sample project through the app (`aegis::Engine`), or with `--scene-file`
 `scenes/sponza.scene` (or another of its scenes), `--gameplay` renders `scenes/gameplay.scene` with its HUD and pause menu (`ui/hud.ui`, `ui/pause.ui`), `--controls` `scenes/controls.scene` with `ui/controls.ui`, and `--shots` `scenes/firing_range.scene` with the prefabs, materials and textures its weapon uses, so editing those files
@@ -141,22 +210,23 @@ changes their references too.
 (a regex, as `ctest -R` takes it):
 
 ```
-python tools/update-golden.py "^aegis-test-golden-scene"
+python tools/update-golden.py "^aegis-test-scene"
 ```
 
 It renders each test's frame and leaves a reference that still matches as it is (`--force` replaces it too). It replaces
 one that doesn't and prints its path, the numbers and the path of the diff image. **Look at each replaced image**, and
 commit it with the change. The images it writes are RGB and well compressed, so use it rather than copying a
-`--screenshot`: every version stays in the history. A test with a `TOLERANCE` never replaces the reference it borrows;
-the tests of one reference must all match the new image, or the tool says so and exits non-zero; it names those that the
-regex left out. For a new golden test, register it and build, then run the tool: it writes the missing image.
+`--screenshot`: every version stays in the history. The tests of one reference must all match the new image, or the tool
+says so and exits non-zero; it names those that the regex left out. For a new golden test, register it and build, then
+run the tool: it writes the missing image.
 
 A game's reference images (`tests/device/golden/game-<name>.png` and `game-<name>-editor.png`, today `Template`'s)
 check what a game and its editor draw: `aegis_add_game` (`cmake/AegisGame.cmake`) gives the game's smoke test
 (`game-<name>`, or `game-<name>-<first scene>` with `SCENES`) and its `game-<name>-editor-default` run a `--screenshot`
 in `<build>/screenshots/`, and with the reference there a golden test `<test>-golden`, which compares that screenshot
 with `aegis-test --image <png> --reference <reference>` (no device). A fixture runs the game first, so `ctest -L golden`
-runs both; the golden test is not labelled `game`, so the lavapipe games shard leaves it out. A headless game run
+runs both. The golden test has no device to tell a software driver by, so it is labelled `image-only`, which the lavapipe
+shards leave out (`aegis_add_golden_test`). A headless game run
 waits for its startup assets (`games/README.md`), and `--editor-no-timings` leaves the status bar's frame rate and
 times out, so both repeat exactly. `python tools/update-golden.py "^game-template-golden$"` updates one too: it runs the
 game's test through `ctest` for the screenshot. A game without a reference gets no golden test; to add one, copy its
@@ -165,8 +235,10 @@ which writes it small. Only games in the engine's tree have references: `Example
 
 A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair
 (`FIXTURES_SETUP` / `FIXTURES_REQUIRED`) renders one way into a PNG in the build folder, then the other way against it.
-`aegis-test-scene-lights-clustered-*` checks clustered light culling against the loop over every light
-(`--no-clustered-lights`) on the samples' stress scene this way.
+`aegis-test-scene-lights` checks clustered light culling against the loop over every light (`--no-clustered-lights`,
+`aegis-test-scene-lights-loop`) on the samples' stress scene this way, on both geometry paths, and
+`aegis-test-scene-color-lut-neutral` that the neutral color lookup table changes `aegis-test-scene-post-process`'s frame by
+rounding alone.
 
 ### Flaky tests
 
@@ -251,28 +323,28 @@ its editor's `-default` run. In the `smoke` scope the one job `Linux device test
 only when it is worth that time.
 
 In the `full` scope the `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
-Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
+Vulkan driver, with validation, except `slow` and `image-only`, on Debug builds (`dev` saves no test time on
 lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
 share the `gpu` lock and run one at a time, so they are split over four jobs that run in parallel
 (`.github/workflows/build.yml`):
 - `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
   cooks its pak in the fixture `game-template-pak` needs, which renders from it),
-- `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
-  scene of 1024 lights on both paths, the gameplay scene, the movement scene, the firing range on both paths) and the game flow check
-  (`--flow`) (`-L long -LE "golden|game"`),
+- `scenes-long`: aegis-test's runs labelled `long` (`-L long -LE game`): those that take about 40 s or more on lavapipe (the
+  gameplay scene, the movement scene, the firing range on both paths, the changing scene on the GPU-driven path), and two
+  shorter ones that keep the shards even, the stress scene of 1024 lights on both paths and the game flow check (`--flow`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
-  draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),
+  draw no scene (`-L device -LE "game|mesh-shaders|long|image-only"`),
 - `scenes-gpu-driven`: aegis-test's other GPU-driven runs, which carry `mesh-shaders`
-  (`-L mesh-shaders -LE "golden|game|long"`).
+  (`-L mesh-shaders -LE "game|long"`).
 
 The scenes are split by geometry path, and the `long` runs pulled out, so that no shard runs much longer
-than the others (about 5–6 min of tests each, `games` 3 min); a new device test lands in a shard by its
+than the others (about 7–11 min of tests each); a new device test lands in a shard by its
 labels. Give a new run `long` when it takes 40 s or more in its lavapipe job's log, and move one out when
 a shard's test time outgrows the others. Each job builds only the targets its tests run (the matrix entry's `targets`), so a
 device test that runs a new executable needs that target added to its shard's list, or it fails as
 `Not Run`. lavapipe has mesh shaders, so both geometry paths run. The jobs do not cover the following, so
 run these on a real GPU before pushing:
-- the reference images (`golden`; software rendering differs in the last bits),
+- the comparisons with the reference images (`golden`): the tests run, but a software driver's frames differ too much,
 - the `slow` tests: the lavapipe `games` shard skips them (`-LE slow`) to cut its wall time.
   They are the Examples editor variants (`-default`, `-play`, `-play-stop`, `-full`, `-folded`) and its
   pak pair (`-cook`, `-pak`), whose Template twins run in CI, so only the Inspector flyout of a selected

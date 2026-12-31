@@ -57,7 +57,7 @@ above is the one limit on that.
    two worktrees. A bug on one side only cuts the suspects at once.
 4. **`--screenshot` against the reference images.** For a wrong image that validation doesn't report:
    `--reference tests/device/golden/<name>.png`, or `ctest --preset windows-clang-debug -L golden`
-   (a Development or Release build registers no golden test). They were generated on the dev GPU, so they only
+   (a Development or Release build compares nothing). They were generated on the dev GPU, so they only
    hold on it.
 5. **`git bisect run`** for a bug between two known states, in its own worktree. Exit 125 skips a
    commit that doesn't build, and `--no-tests=error` stops a test name that matches nothing from

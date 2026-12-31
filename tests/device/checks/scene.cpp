@@ -39,9 +39,11 @@ namespace
 struct SceneResult
 {
     std::vector<std::string> errors;
-    rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
-    std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
-    std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
+    bool softwareDevice{ false };
+    std::vector<ViewTarget> lastViews; // The views the last frame rendered; none: it rendered onto the target
+    rhi::Extent2D view{ viewExtent };  // --view: the view's size in the last frame
+    std::uint32_t viewShown{ 0 };      // --view: frames whose UI showed the view (Presentation::uiTexture)
+    std::size_t slotsBefore{ 0 };      // --unload, --reset-during-load: the asset library's slots before the scene loaded
     // --graph-revision: for each Shell::buildGraph call, the frame it ran before
     std::vector<std::uint32_t> graphBuilds;
 };
@@ -167,19 +169,6 @@ auto describe(const render_passes::DrawCounts& counts) -> std::string
     return std::format("{} drawn, {} culled, {} occluded", counts.drawn, counts.culled, counts.occluded);
 }
 
-// 'root' and its descendants.
-auto subtree(world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
-{
-    std::vector<world::Entity> entities{ root };
-    for (std::size_t i = 0; i < entities.size(); ++i)
-    {
-        for (auto child = registry.get<Children>(entities[i]).first; child;
-            child = registry.get<Siblings>(child).next)
-            entities.push_back(child);
-    }
-    return entities;
-}
-
 // --spawn: what CubeSpawner announces.
 struct CubeSpawned
 {
@@ -244,24 +233,12 @@ struct SaveGameAsker : scripting::Script
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
 
-// --unlit: the unlit cube's colour. Pure channels survive tone mapping and gamma exactly where they are 0, so any
-// light on the cube shows as red (verifyUnlit).
-constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
-
 // --post-process: settings far enough from the defaults that a frame rendered with the defaults fails the reference.
 const PostProcess postProcessSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposure = 1.8f,
     .bloomIntensity = 0.5f,
     .bloomThreshold = 0.5f,
-};
-
-// --billboards, --particles, --decals, --emissive: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
-const PostProcess spriteSettings{
-    .exposure = 0.3f,
-    .bloomIntensity = 2.0f,
-    .bloomThreshold = 2.0f,
-    .bloomSoftThreshold = 0.0f,
 };
 
 // --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
@@ -347,29 +324,17 @@ auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
     return std::accumulate(kept.begin(), kept.end(), 0.0f) / static_cast<float>(kept.size());
 }
 
-// --views: the pixels of 'pixels' (RGBA8) that show --unlit's cube colour unlit (see verifyUnlit).
-auto unlitPixels(std::span<const std::byte> pixels) -> std::size_t
-{
-    std::size_t count{ 0 };
-    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
-    {
-        const auto red = std::to_integer<int>(pixels[i]);
-        const auto green = std::to_integer<int>(pixels[i + 1]);
-        const auto blue = std::to_integer<int>(pixels[i + 2]);
-        if (red == 0 && green >= 184 && green <= 190 && blue >= 184 && blue <= 190)
-            ++count;
-    }
-    return count;
-}
-
 // The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), renders it
 // through a second camera into a view of its own (--view) or next to the main camera's (--views), renders a second world for a while (--worlds), draws the
-// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. Failures go to the SceneResult; the run carries on.
+// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. With --check it calls the
+// check's hooks instead. Failures go to the SceneResult; the run carries on.
 class SceneShell final : public Shell
 {
 public:
-    SceneShell(const Options& options, SceneResult& result) :
+    // 'check': --check's, null without one
+    SceneShell(const Options& options, SceneCheck* check, SceneResult& result) :
         m_options{ options },
+        m_check{ check },
         m_result{ result }
     {
     }
@@ -377,11 +342,12 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        if (m_check)
+            report(m_check->onStartup(engine, first));
         first.renderViews = currentViews(); // The graph follows the view from the first frame on
         // --graph-revision: not 0 from the start, so the first frame rebuilds unless the graph was built for this one
         if (m_options.graphRevision)
-            m_graphRevision = 1;
-        first.graphRevision = m_graphRevision;
+            first.graphRevision = m_graphRevision = 1;
         if (m_options.spawn)
         {
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
@@ -401,7 +367,13 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
+        {
+            m_result.softwareDevice = frame.frameGraph.pool().device().isSoftware();
             setUp(frame.world, frame.assets);
+            if (m_check)
+                report(m_check->setUp(frame.world, frame.assets));
+        }
+        m_result.lastViews.assign(frame.views.begin(), frame.views.end());
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -456,11 +428,6 @@ public:
             if (auto added = addUnlitCubes(frame); !added)
                 m_result.errors.push_back(std::format("Adding the unlit cubes failed: {}", added.error()));
         }
-        if (m_options.doubleSided && m_frame == 1)
-        {
-            if (auto added = addBackFacingPlane(frame); !added)
-                m_result.errors.push_back(std::format("Adding the double-sided plane failed: {}", added.error()));
-        }
         if (m_options.blend && m_frame == 1)
         {
             if (auto added = addBlendedCubes(frame); !added)
@@ -491,21 +458,6 @@ public:
             if (auto verified = verifyViewModel(frame); !verified)
                 m_result.errors.push_back(std::format("View model check failed: {}", verified.error()));
         }
-        if (m_options.decals && m_frame == 1)
-        {
-            if (auto added = addDecals(frame); !added)
-                m_result.errors.push_back(std::format("Adding the decals failed: {}", added.error()));
-        }
-        if (m_options.decals && m_options.frames != 0 && m_frame + 1 == m_options.frames)
-        {
-            if (auto verified = verifyDecals(frame.frameGraph); !verified)
-                m_result.errors.push_back(std::format("Decal check failed: {}", verified.error()));
-        }
-        if (m_options.emissive && m_frame == 1)
-        {
-            if (auto added = addEmissiveCube(frame); !added)
-                m_result.errors.push_back(std::format("Adding the emissive cube failed: {}", added.error()));
-        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -518,9 +470,13 @@ public:
             if (auto checked = checkOcclusion(frame); !checked)
                 m_result.errors.push_back(std::format("Occlusion culling check failed: {}", checked.error()));
         }
+        if (m_check)
+            report(m_check->beforeUpdate(frame, m_frame));
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
             frame.update(frame.world, world::UpdateMode::Play);
+        if (m_check)
+            report(m_check->afterUpdate(frame, m_frame));
         if (m_options.cascades)
         {
             if (auto checked = checkCascades(frame); !checked)
@@ -585,20 +541,38 @@ public:
             ++m_graphRevision;
         ++m_frame;
         frame.reply.renderViews = currentViews();
-        frame.reply.graphRevision = m_graphRevision;
+        if (m_options.graphRevision)
+            frame.reply.graphRevision = m_graphRevision;
     }
 
-    // Declares nothing: counts the builds (--graph-revision), once per main view.
-    void buildGraph(render_graph::GraphBuilder& /*graph*/, const render_passes::DefaultPassesDesc& /*desc*/, const render_passes::ViewContext& /*view*/) override
+    // Declares nothing of its own: counts the builds (--graph-revision), once per main view.
+    void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override
     {
         m_result.graphBuilds.push_back(m_frame);
+        if (m_check)
+            report(m_check->buildGraph(graph, desc, view, m_frame));
+    }
+
+    void onShutdown() override
+    {
+        if (m_check)
+            m_check->onShutdown();
     }
 
 private:
+    // --check: what one of its hooks returned.
+    void report(std::expected<void, std::string> hook)
+    {
+        if (!hook)
+            m_result.errors.push_back(std::format("The check failed at frame {}: {}", m_frame, hook.error()));
+    }
+
     // The views of the next frame's graph, from m_frame, m_viewsShown, m_movingCamera and viewCamera(). The view's
     // camera replaces the main one once the update has given it its matrices (from the second frame).
     [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
     {
+        if (m_check)
+            return m_check->views(m_frame);
         // --post-process: through the main camera into a view, then onto the target, so the frame graph is rebuilt
         // halfway and the last frame shows whether the settings survived it.
         if (m_options.postProcess)
@@ -697,20 +671,13 @@ private:
         {
             if (auto added = addBillboards(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
-        }
-        if (m_options.decals || m_options.emissive)
-        {
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
+            addSpriteSettings(world);
         }
         if (m_options.particles)
         {
             if (auto added = addParticleEmitters(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the particle emitters failed: {}", added.error()));
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
+            addSpriteSettings(world);
         }
         if (m_options.autoExposure)
         {
@@ -875,7 +842,7 @@ private:
         auto& unlit = *unlitCreated;
         if (auto set = unlit->setParameter("color", unlitColor); !set)
             return std::unexpected{ assets::describe(set.error()) };
-        auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
         auto& transform = registry.get<Transform>(*cube);
@@ -1006,7 +973,7 @@ private:
             }
             material->setAlphaMode(blendedAlphaMode());
 
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -1203,7 +1170,7 @@ private:
                 return std::unexpected{ assets::describe(set.error()) };
             if (auto set = (*material)->setParameter("roughness", 0.6f); !set)
                 return std::unexpected{ assets::describe(set.error()) };
-            const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            const auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             if (auto attached = registry.setParent(*cube, camera); !attached)
@@ -1229,152 +1196,6 @@ private:
             return std::unexpected{ held.error() };
         registry.add<ViewModel>(*held);
         m_viewModel = *held;
-        return {};
-    }
-
-    // --decals, in the second frame (the camera has its global transform): a grey cube left of the helmet, turned so that
-    // its front and its left face show, with two decals. A painting is centered on the edge between the two faces and
-    // projected straight onto the front one: it must end at the edge, the left face showing none of it although the box
-    // reaches along it. The other, a metal plate with a normal map of studs, is turned about its projection, from behind
-    // the camera through it onto the front face, so the camera is in its box. The painting covers it where they overlap.
-    auto addDecals(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        auto& registry = frame.world.registry();
-        const auto camera = frame.world.mainCamera();
-        if (!camera)
-            return std::unexpected{ "the scene has no main camera" };
-
-        struct Parameter
-        {
-            std::string_view name;
-            assets::MaterialValue value;
-        };
-        const auto materialOf = [&](std::span<const Parameter> parameters) -> std::expected<assets::AssetRef<assets::Material>, std::string> {
-            const auto material = frame.assets.createMaterial();
-            if (!material)
-                return std::unexpected{ describe(material.error()) };
-            for (const auto& [name, value] : parameters)
-            {
-                if (auto set = (*material)->setParameter(std::string{ name }, value); !set)
-                    return std::unexpected{ assets::describe(set.error()) };
-            }
-            return *material;
-        };
-        const auto textureAt = [&](std::string_view path) -> std::expected<std::shared_ptr<assets::Texture>, std::string> {
-            const auto id = frame.assets.store().find(assets::AssetStore::projectRoot, path);
-            if (!id)
-                return std::unexpected{ std::format("no asset at {} in the project's content", path) };
-            auto texture = frame.assets.load<assets::Texture>(*id).shared();
-            if (!texture)
-                return std::unexpected{ std::format("{} did not load", path) };
-            return texture;
-        };
-        const auto painting = textureAt("materials/textures/painting.png");
-        if (!painting)
-            return std::unexpected{ painting.error() };
-        const auto studs = textureAt("models/normal_tangent_mirror_test/NormalTangentMirrorTest_Normal.png");
-        if (!studs)
-            return std::unexpected{ studs.error() };
-
-        const auto grey = materialOf(std::array{ Parameter{ "albedo", math::Float3{ 0.25f } }, Parameter{ "roughness", 0.8f } });
-        const auto paint = materialOf(std::array{ Parameter{ "albedoMap", *painting }, Parameter{ "roughness", 0.8f } });
-        const auto plate = materialOf(std::array{
-            Parameter{ "albedo", math::Float3{ 0.9f, 0.6f, 0.25f } },
-            Parameter{ "metallic", 1.0f },
-            Parameter{ "roughness", 0.35f },
-            Parameter{ "normalMap", *studs },
-        });
-        for (const auto* material : { &grey, &paint, &plate })
-        {
-            if (!*material)
-                return std::unexpected{ material->error() };
-        }
-
-        constexpr float size{ 0.6f };
-        const math::Float3 location{ -0.68f, -1.3f, 0.0f };
-        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(50.0f)); // The front in the point light
-        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
-        if (!cube)
-            return std::unexpected{ describe(cube.error()) };
-        auto& transform = registry.get<Transform>(*cube);
-        transform.location = location;
-        transform.rotation = turned;
-        transform.scale = math::Float3{ size };
-        for (const auto entity : subtree(registry, *cube))
-        {
-            if (registry.has<MeshRenderer>(entity))
-                registry.get<MeshRenderer>(entity).material = *grey;
-            registry.markStaticDirty(entity);
-        }
-
-        const auto add = [&](std::string_view name, const Transform& placed, Decal decal) {
-            const auto entity = registry.create(std::string{ name }, placed.location, placed.rotation, placed.scale);
-            registry.add<Decal>(entity, std::move(decal));
-            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
-        };
-        // A point of the front face, from its middle in the cube's size
-        const auto onFront = [&](float right, float up) { return location + turned * (math::Float3{ right, -0.5f, up } * size); };
-        add("Painting", { .location = onFront(-0.5f, 0.15f), .rotation = turned, .scale = { 0.36f, 0.4f, 0.36f } },
-            { .material = *paint, .order = 1 });
-
-        const auto eye = registry.get<GlobalTransform>(camera).location();
-        const auto target = onFront(0.1f, -0.1f);
-        const auto along = math::normalize(target - eye);
-        const auto aimed = math::Quat::fromAxisAngle(math::world::up<float>, std::atan2(-along.x, along.y)) *
-                           math::Quat::fromAxisAngle(math::world::right<float>, std::asin(along.z)) *
-                           math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(25.0f));
-        add("Plate", { .location = eye + along * 1.0f, .rotation = aimed, .scale = { 0.4f, 3.0f, 0.4f } }, { .material = *plate });
-        return {};
-    }
-
-    // --decals, in the last frame: the decal pass drew both.
-    static auto verifyDecals(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
-    {
-        for (const auto* pass : frameGraph.passes())
-        {
-            if (const auto* decals = dynamic_cast<const render_passes::DecalPass*>(pass))
-            {
-                if (decals->drawnCount() != 2)
-                    return std::unexpected{ std::format("{} decals are drawn, not 2", decals->drawnCount()) };
-                std::println("Decals verified: 2 drawn by the decal pass");
-                return {};
-            }
-        }
-        return std::unexpected{ "no pass draws decals" };
-    }
-
-    // --emissive, in the second frame: an opaque cube over the helmet's dark visor whose emissive is 8 times its color, so
-    // it reaches the bloom only through a G-buffer that holds more than 1: at a strength of 1 it stays at spriteSettings'
-    // threshold. Its front face is where --billboards has its orange square (verifyGlow).
-    auto addEmissiveCube(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        const auto material = frame.assets.createMaterial();
-        if (!material)
-            return std::unexpected{ describe(material.error()) };
-        const std::array<std::pair<std::string_view, assets::MaterialValue>, 3> parameters{ {
-            { assets::pbr::albedo, math::Float3{ 0.0f } },
-            { assets::pbr::emissive, math::Float3{ 1.0f, 0.1f, 0.01f } },
-            { assets::pbr::emissiveStrength, 8.0f },
-        } };
-        for (const auto& [name, value] : parameters)
-        {
-            if (auto set = (*material)->setParameter(std::string{ name }, value); !set)
-                return std::unexpected{ assets::describe(set.error()) };
-        }
-
-        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
-        if (!cube)
-            return std::unexpected{ describe(cube.error()) };
-        auto& registry = frame.world.registry();
-        auto& transform = registry.get<Transform>(*cube);
-        transform.location = { 0.0f, -1.3f, 0.22f };
-        transform.scale = math::Float3{ 0.2f };
-        for (const auto entity : subtree(registry, *cube))
-        {
-            if (registry.has<MeshRenderer>(entity))
-                registry.get<MeshRenderer>(entity).material = *material;
-            registry.markStaticDirty(entity);
-        }
         return {};
     }
 
@@ -1434,7 +1255,7 @@ private:
 
         for (const auto& [material, side] : { std::pair{ unlit, 1.0f }, std::pair{ pbr, -1.0f } })
         {
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -1450,81 +1271,6 @@ private:
         }
 
         return showUnlitColor(frame.world);
-    }
-
-    // --double-sided, in the second frame (the camera has its global transform): a plane of an unlit, double-sided
-    // material in front of the main camera, with its back to it. Its meshlets all face away from the camera, so the
-    // GPU-driven path's normal cone test would drop them; drawn, the plane's colour reaches the last frame as
-    // verifyBackFaces expects.
-    auto addBackFacingPlane(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        auto& registry = frame.world.registry();
-        const auto mainCamera = frame.world.mainCamera();
-        if (!mainCamera)
-            return std::unexpected{ "the scene has no main camera" };
-        const auto camera = registry.get<GlobalTransform>(mainCamera);
-
-        auto created = frame.assets.createMaterial(frame.assets.templates().unlit);
-        if (!created)
-            return std::unexpected{ describe(created.error()) };
-        auto& material = *created;
-        if (auto set = material->setParameter("color", unlitColor); !set)
-            return std::unexpected{ assets::describe(set.error()) };
-        material->setCullMode(rhi::CullMode::None);
-
-        // plane.obj is 10 units square in its xy plane, its front facing +z.
-        auto plane = instantiateModel(frame.world, "models/basic/plane.obj");
-        if (!plane)
-            return std::unexpected{ plane.error() };
-        auto& transform = registry.get<Transform>(*plane);
-        transform.location = camera.location() + camera.forward() * 1.5f;
-        // Turns the plane's front (+z) to the camera's forward (+y), away from the camera.
-        transform.rotation = camera.rotation() * math::Quat::fromAxisAngle(math::Float3{ 1.0f, 0.0f, 0.0f }, math::radians(-90.0f));
-        transform.scale = math::Float3{ 0.05f };
-        for (const auto entity : subtree(registry, *plane))
-        {
-            if (registry.has<MeshRenderer>(entity))
-                registry.get<MeshRenderer>(entity).material = material;
-            registry.markStaticDirty(entity);
-        }
-        return showUnlitColor(frame.world);
-    }
-
-    // --unlit, --views, --double-sided: the main camera's PostProcess turns bloom off and tone maps with Reinhard at
-    // exposure 1, so an unlit colour reaches the last frame as unlitPixels expects.
-    static auto showUnlitColor(world::World& world) -> std::expected<void, std::string>
-    {
-        const auto mainCamera = world.mainCamera();
-        if (!mainCamera)
-            return std::unexpected{ "the scene has no main camera" };
-        auto& registry = world.registry();
-        const PostProcess settings{ .toneMapping = ToneMapping::Reinhard, .exposure = 1.0f, .gamma = 2.2f, .bloomIntensity = 0.0f };
-        if (registry.has<PostProcess>(mainCamera))
-            registry.get<PostProcess>(mainCamera) = settings;
-        else
-            registry.add<PostProcess>(mainCamera, settings);
-        return {};
-    }
-
-    // An instance of the model file 'path' (in the sample project) in the scene, as a root entity, with its entities.
-    auto instantiateModel(world::World& world, std::string_view path) -> std::expected<world::Entity, std::string>
-    {
-        const auto id = m_engine->assets().find(path);
-        if (!id)
-            return std::unexpected{ std::format("'{}' is not in the sample project", path) };
-        auto holder = instantiateLoaded(world, *id);
-        if (!holder)
-            return std::unexpected{ describe(holder.error()) };
-        return *holder;
-    }
-
-    // An instance of the model file 'model' as a root entity, with its entities at once: the model is loaded first, so
-    // its scene loads at once instead of in the background (serialize::PendingInstance), and the checks can edit them
-    // in the frame they add it.
-    auto instantiateLoaded(world::World& world, assets::AssetId model) -> std::expected<world::Entity, AssetLibraryError>
-    {
-        (void)m_engine->assets().loadModel(model);
-        return m_engine->assets().instantiateScene(world, model, {});
     }
 
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
@@ -1723,7 +1469,7 @@ private:
             m_cullingBefore = *counts;
             m_cullingStaticBefore = staticCount;
             const auto& view = registry.get<GlobalTransform>(camera);
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             registry.get<Transform>(*cube).location = view.location() - view.forward() * 5.0f;
@@ -2148,7 +1894,7 @@ private:
         if (m_frame == loadFrame)
         {
             m_staticDrawn = drawableStatic(registry);
-            auto model = instantiateModel(frame.world, "models/sci_fi_helmet/SciFiHelmet.gltf");
+            auto model = instantiateModel(frame.assets, frame.world, "models/sci_fi_helmet/SciFiHelmet.gltf");
             if (!model)
                 return std::unexpected{ std::format("Loading the second model: {}", model.error()) };
             m_addedModel = *model;
@@ -2495,6 +2241,7 @@ private:
     }
 
     const Options& m_options;
+    SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
     std::size_t m_loadedSlots{ 0 };      // --unload: the asset library's slots with the scene loaded
@@ -2569,60 +2316,11 @@ auto verifyUnlit(std::span<const std::byte> pixels) -> std::expected<void, std::
     return {};
 }
 
-// --double-sided: the plane, seen from behind, shows its colour as --unlit's cube does (see verifyUnlit) over a good
-// part of the frame: its back faces were drawn, on the GPU-driven path too.
-auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, std::string>
-{
-    const auto count = unlitPixels(pixels);
-    constexpr std::size_t minimum{ 10000 };
-    if (count < minimum)
-        return std::unexpected{ std::format("{} pixels show the double-sided plane's back, fewer than {}", count, minimum) };
-    std::println("Double-sided material verified: {} pixels show the plane's back", count);
-    return {};
-}
-
-// --billboards, --emissive: the bloom around 'what', the orange square or the front of the emissive cube, is a glow, not a
-// flat veil: over the dark visor above it, red is much brighter right at its edge than a few percent of the frame's height
-// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip; 43 for
-// the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive" target of 8 bits.
-auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>
-{
-    // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
-    // seen with a vertical field of view of 60 degrees, and half the width of the strip above it.
-    constexpr float edge{ 0.3268f };
-    constexpr float halfWidth{ 0.04f };
-
-    const auto height = static_cast<float>(extent.y);
-    const auto left = extent.x / 2 - static_cast<std::uint32_t>(halfWidth * height);
-    const auto right = extent.x / 2 + static_cast<std::uint32_t>(halfWidth * height);
-    // The strip's mean red between two distances above the edge.
-    const auto meanRed = [&](float from, float to) {
-        const auto top = static_cast<std::uint32_t>((edge - to) * height);
-        const auto bottom = static_cast<std::uint32_t>((edge - from) * height);
-        std::size_t sum{ 0 };
-        std::size_t count{ 0 };
-        for (auto y = top; y < bottom; ++y)
-        {
-            for (auto x = left; x < right; ++x)
-            {
-                sum += std::to_integer<std::size_t>(pixels[(std::size_t{ y } * extent.x + x) * 4]);
-                ++count;
-            }
-        }
-        return count > 0 ? static_cast<float>(sum) / static_cast<float>(count) : 0.0f;
-    };
-    const float atEdge = meanRed(0.0015f, 0.0085f);
-    const float further = meanRed(0.027f, 0.042f);
-    constexpr float minimumFalloff{ 30.0f };
-    if (atEdge - further < minimumFalloff)
-        return std::unexpected{ std::format("the glow of the {} doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", what, atEdge, further) };
-    std::println("Glow verified: red falls from {:.0f} at the edge of the {} to {:.0f} further up", atEdge, what, further);
-    return {};
-}
-
-// Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
-// with --reference or --compare, matches that image.
-auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
+// Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have, matches
+// the image of --reference or --compare, if given, and passes 'check' (SceneCheck::verify), if there is one. 'what' it
+// shows, the target or a view, is for the messages.
+auto verifyFrame(const Options& options, SceneCheck* check, const std::filesystem::path& file, rhi::Extent2D extent, std::string_view what, bool softwareDevice)
+    -> std::expected<void, std::string>
 {
     int width{ 0 };
     int height{ 0 };
@@ -2633,13 +2331,19 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
     if (!image)
         return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
     if (std::cmp_not_equal(width, extent.x) || std::cmp_not_equal(height, extent.y))
-        return std::unexpected{ std::format("the frame is {}x{}, the {} {}x{}", width, height, options.view || options.views ? "view" : "target", extent.x, extent.y) };
+        return std::unexpected{ std::format("the frame is {}x{}, the {} {}x{}", width, height, what, extent.x, extent.y) };
     const auto pixels = std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 });
 
     if (!options.compare.empty())
     {
-        if (auto matched = compareToReference(options, pixels, extent); !matched)
+        if (auto matched = compareToReference(options, pixels, extent, softwareDevice); !matched)
             return matched;
+    }
+
+    if (check)
+    {
+        if (auto verified = check->verify(pixels, extent); !verified)
+            return verified;
     }
 
     if (options.unlit)
@@ -2648,18 +2352,12 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
             return unlit;
     }
 
-    if (options.doubleSided)
-    {
-        if (auto backFaces = verifyBackFaces(pixels); !backFaces)
-            return backFaces;
-    }
-
-    // These show the glow from elsewhere, hide it, or have other post-processing than spriteSettings.
-    const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.doubleSided || options.viewModel ||
+    // These show the glow from elsewhere, hide it, or have other post-processing than addSpriteSettings gives.
+    const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.viewModel ||
                             options.viewMode || options.postProcess || options.autoExposure;
-    if ((options.billboards || options.emissive) && !glowHidden)
+    if (options.billboards && !glowHidden)
     {
-        if (auto glow = verifyGlow(pixels, extent, options.emissive ? "emissive cube" : "orange square"); !glow)
+        if (auto glow = verifyGlow(pixels, extent, "orange square"); !glow)
             return glow;
     }
 
@@ -2669,7 +2367,7 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
     };
     if (texel(extent.x / 2, extent.y / 2) == texel(0, 0))
         return std::unexpected{ "the scene frame's centre and corner have the same color" };
-    std::println("Offscreen scene frame verified: {}x{} {} read back, not uniform", extent.x, extent.y, options.view || options.views ? "view" : "target");
+    std::println("Offscreen scene frame verified: {}x{} {} read back, not uniform", extent.x, extent.y, what);
     return {};
 }
 }
@@ -2768,6 +2466,13 @@ auto runScene(const Options& options) -> int
 
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
+    // Outlives the engine, for afterRun and verify
+    std::unique_ptr<SceneCheck> check;
+    if (options.check)
+    {
+        check = findSceneCheck(*options.check)->create();
+        check->startRun({ .frames = options.frames, .gpuDriven = options.gpuDriven, .scene = options.sceneFile, .slotsBefore = result.slotsBefore });
+    }
     // The game as the launcher starts it, where aegis-test has it (its samples are the project)
 #ifdef AEGIS_TEST_EXAMPLES
     const auto game = aegis::launch::gameModule();
@@ -2777,7 +2482,7 @@ auto runScene(const Options& options) -> int
 #endif
     const auto started = (*engine)->start({
         .game = gameModule,
-        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, result); },
+        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, check.get(), result); },
         .scene = options.sceneFile,
     });
     if (!started)
@@ -2792,6 +2497,14 @@ auto runScene(const Options& options) -> int
     {
         std::println("{}", error);
         exitCode = exitFailure;
+    }
+    if (check)
+    {
+        if (auto finished = check->afterRun(); !finished)
+        {
+            std::println("The check failed after the run: {}", finished.error());
+            exitCode = exitFailure;
+        }
     }
     // The graph follows the view from the first frame on, so the UI can show it in every frame.
     if (options.view && options.frames != 0)
@@ -2823,15 +2536,16 @@ auto runScene(const Options& options) -> int
 
     if (options.headless && exitCode == exitSuccess)
     {
-        if (options.views)
+        const auto& views = result.lastViews;
+        if (views.size() > 1)
         {
             // One screenshot per view, named after it.
-            for (const auto& [view, extent] : { std::pair{ mainView, viewExtent }, std::pair{ sideView, sideViewExtent } })
+            for (const auto& view : views)
             {
-                const auto file = frameFile.parent_path() / std::format("{}-{}{}", frameFile.stem().string(), view, frameFile.extension().string());
-                if (auto verified = verifyFrame(options, file, extent); !verified)
+                const auto file = frameFile.parent_path() / std::format("{}-{}{}", frameFile.stem().string(), view.name, frameFile.extension().string());
+                if (auto verified = verifyFrame(options, check.get(), file, view.extent, "view", result.softwareDevice); !verified)
                 {
-                    std::println("Offscreen frame check failed for the view '{}': {}", view, verified.error());
+                    std::println("Offscreen frame check failed for the view '{}': {}", view.name, verified.error());
                     exitCode = exitFailure;
                 }
                 if (options.screenshot.empty())
@@ -2841,7 +2555,9 @@ auto runScene(const Options& options) -> int
                 }
             }
         }
-        else if (auto verified = verifyFrame(options, frameFile, options.view ? result.view : sceneExtent); !verified)
+        else if (auto verified = verifyFrame(options, check.get(), frameFile, views.empty() ? sceneExtent : views.front().extent,
+                     views.empty() ? "target" : "view", result.softwareDevice);
+            !verified)
         {
             std::println("Offscreen frame check failed: {}", verified.error());
             exitCode = exitFailure;

@@ -1,10 +1,15 @@
 # Reference images: local comparison
 
 Decided 2026-10-17, amended 2026-12-31 ([#1279](https://github.com/chFleschutz/aegis-engine/issues/1279)): a frame
-matches its reference within limits, not in every bit.
+matches its reference within limits, not in every bit. And ([#1283](https://github.com/chFleschutz/aegis-engine/issues/1283)):
+both geometry paths share one image, and a software driver's run compares nothing.
 
 Compare against images from the dev GPU (8.1, [#88](https://github.com/chFleschutz/aegis-engine/issues/88)). lavapipe CI
 is not a priority ([#136](https://github.com/chFleschutz/aegis-engine/issues/136), backlog).
+CI's lavapipe jobs run the tests that have a reference, for their validation and their other checks, and skip the comparison.
+
+A check has one image. The CPU-driven and the GPU-driven path must draw the same picture, so both compare with it; until
+2026-12-31 each had its own, and every pair was equal but for one, which differed by 1 of 255 in 15 pixels.
 
 A frame matches when at most 48 pixels are off by more than 8 of 255 in a channel, and the root mean square of all
 channel differences is at most 0.25. Both limits hold at once, over the red, green and blue of every pixel. In an
