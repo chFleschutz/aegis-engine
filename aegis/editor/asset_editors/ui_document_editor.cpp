@@ -611,8 +611,13 @@ private:
             m_renameGrace = 0;
         if (!ImGui::IsItemDeactivated())
         {
-            // Never got the keyboard (the row out of view), or lost it without a deactivation
-            if (!focus && !ImGui::IsItemActive() && m_renameGrace-- <= 0)
+            if (focus || ImGui::IsItemActive())
+                return;
+            // Without the keyboard: asked again while the grace lasts, since focusing the window after it drew (opened for
+            // the rename) drops the request; then it never got it, or lost it without a deactivation
+            if (m_renameGrace-- > 0)
+                m_renameFocus = true;
+            else
                 m_renaming.reset();
             return;
         }
