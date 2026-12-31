@@ -30,16 +30,22 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/blend.cpp
+        checks/scene/blend_additive.cpp
+        checks/scene/blend_swap.cpp
+        checks/scene/culling.cpp
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
         checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
         checks/scene/late_ready.cpp
+        checks/scene/mirrored.cpp
         checks/scene/mutation.cpp
         checks/scene/reset_during_load.cpp
         checks/scene/save_game.cpp
         checks/scene/spawn.cpp
+        checks/scene/unlit.cpp
         checks/scene/unload.cpp
         checks/scene/worlds.cpp
         checks/shots.cpp

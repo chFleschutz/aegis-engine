@@ -70,13 +70,6 @@ struct Options
     std::string buildType;           // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
     std::string golden;              // With --list=ctest: the folder of the reference images
     bool gpuDriven{ false };         // With --scene: the GPU-driven (mesh shader) geometry path
-    bool mirror{ false };            // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
-    bool unlit{ false };             // With --scene: an unlit cube next to a PBR one, whose colour the last frame must show
-                                     // unlit (see SceneShell::addUnlitCubes)
-    bool blend{ false };             // With --scene: two overlapping half-transparent cubes in front of the helmet, drawn by the
-                                     // forward pass alone, back to front (see SceneShell::addBlendedCubes)
-    bool blendSwap{ false };         // With --blend: the two cubes swap places, so the one added first is the farther
-    bool blendAdditive{ false };     // With --blend: the two cubes add their light to what is behind them (AlphaMode::Additive)
     bool billboards{ false };        // With --scene: three billboards in front of the helmet, a textured one, a glowing one
                                      // and a beam, one of each blend (see SceneShell::addBillboards)
     bool particles{ false };         // With --scene: a smoke and a spark emitter in front of the helmet (see
@@ -121,9 +114,6 @@ struct Options
     // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
     // channel of the G-buffer alone
     std::optional<std::string> viewMode;
-    bool culling{ false };      // With --scene: a cube added behind the main camera is counted culled in the main view, not
-                                // drawn, on either geometry path, and on the GPU-driven one a cube behind a box occluded
-                                // (see SceneShell::checkCulling and checkOcclusion; that needs 45 frames)
     bool cascades{ false };     // With --scene: remove the directional light, give it back with one cascade, then raise its
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
     bool shadowAtlas{ false };  // With --scene: turn the spot light's castsShadows off, then the point light's on and off, and

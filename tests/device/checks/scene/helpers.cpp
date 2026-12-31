@@ -198,4 +198,95 @@ auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<s
     }
     return std::unexpected{ "no forward pass draws sprites" };
 }
+
+BlendedCubesCheck::BlendedCubesCheck(assets::AlphaMode alphaMode, bool swapped) :
+    m_alphaMode{ alphaMode },
+    m_swapped{ swapped }
+{
+}
+
+auto BlendedCubesCheck::beforeUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string>
+{
+    // In the second frame, as the camera has its global transform then
+    if (frame == 1)
+        return addBlendedCubes(context);
+    return isLastFrame(frame) ? verifyBlended(context) : std::expected<void, std::string>{};
+}
+
+void BlendedCubesCheck::onShutdown()
+{
+    m_blended.reset();
+}
+
+auto BlendedCubesCheck::addBlendedCubes(FrameContext& context) -> std::expected<void, std::string>
+{
+    auto& registry = context.world.registry();
+    std::optional<GlobalTransform> camera;
+    for (auto&& [entity, cameraComponent, transform] : registry.view<Camera, GlobalTransform>().each())
+        camera = transform;
+    if (!camera)
+        return std::unexpected{ "the scene has no camera" };
+
+    const math::Float3 nearer = camera->location() + camera->forward() * 1.1f + camera->right() * 0.12f;
+    const math::Float3 farther = camera->location() + camera->forward() * 1.5f + camera->right() * 0.38f + camera->up() * 0.16f;
+    const std::array<std::pair<math::Float3, math::Float3>, 2> cubes{ {
+        { math::Float3{ 1.0f, 0.25f, 0.1f }, m_swapped ? farther : nearer },
+        { math::Float3{ 0.1f, 0.35f, 1.0f }, m_swapped ? nearer : farther },
+    } };
+    for (const auto& [albedo, location] : cubes)
+    {
+        const auto created = context.assets.createMaterial();
+        if (!created)
+            return std::unexpected{ describe(created.error()) };
+        const auto& material = *created;
+        const std::array<std::pair<std::string_view, assets::MaterialValue>, 3> parameters{ {
+            { "albedo", albedo },
+            { "roughness", 0.6f },
+            { "alpha", 0.5f },
+        } };
+        for (const auto& [name, value] : parameters)
+        {
+            if (auto set = material->setParameter(std::string{ name }, value); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+        }
+        material->setAlphaMode(m_alphaMode);
+
+        auto cube = instantiateLoaded(context.assets, context.world, assets::engine::cube);
+        if (!cube)
+            return std::unexpected{ describe(cube.error()) };
+        auto& transform = registry.get<Transform>(*cube);
+        transform.location = location;
+        // Turned so that three faces, each lit differently, face the camera.
+        transform.rotation = math::Quat::fromEuler(math::Float3{ math::radians(30.0f), 0.0f, math::radians(40.0f) });
+        transform.scale = math::Float3{ 0.25f };
+        for (const auto entity : subtree(registry, *cube))
+        {
+            if (registry.has<MeshRenderer>(entity))
+                registry.get<MeshRenderer>(entity).material = material;
+            registry.markStaticDirty(entity);
+        }
+        if (!m_blended)
+            m_blended = material.shared();
+    }
+    return {};
+}
+
+// The forward pass holds the pipeline of the blended cube's variant, and the G-buffer pass (whose batches the shadow views'
+// depth passes draw too) does not.
+auto BlendedCubesCheck::verifyBlended(const FrameContext& context) const -> std::expected<void, std::string>
+{
+    if (!m_blended)
+        return std::unexpected{ "no blended cube was added" };
+    const auto variant = m_blended->variant();
+    if (variant.alphaMode != m_alphaMode)
+        return std::unexpected{ "the cube's material does not blend as it was set to" };
+    if (!context.instances(context.world).batchId(variant))
+        return std::unexpected{ "no draw batch holds the blended cube" };
+    if (!hasForwardPipeline(context.frameGraph, variant))
+        return std::unexpected{ "the forward pass has no pipeline for the blended cube" };
+    if (hasGeometryPipeline(context.frameGraph, variant))
+        return std::unexpected{ "the G-buffer pass has a pipeline for the blended cube" };
+    std::println("Blended material verified: drawn by the forward pass, not into the G-buffer");
+    return {};
+}
 }

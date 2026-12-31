@@ -268,19 +268,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         )
     endforeach()
 
-    # A cube behind the main camera is counted culled in the main view, and --blend's blended cubes in neither count
-    # (#517, #631). On the GPU-driven path a cube behind a box is counted occluded too (#519), which takes more frames, so
-    # each path has a call of its own.
-    aegis_add_device_test(
-        aegis-test-scene-culling
-        ARGS --headless --scene --culling --blend --frames 30
-    )
-    aegis_add_device_test(
-        aegis-test-scene-culling-gpu-driven
-        ARGS --headless --scene --culling --blend --frames 50 --gpu-driven
-        LABELS mesh-shaders
-    )
-
     # The shadow cascades follow the directional light's presence and count, in the same frame graph,
     # while the UI shows a view: resizing them must leave its texture registered.
     aegis_add_device_test(
@@ -294,45 +281,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-scene-shadow-atlas
         ARGS --headless --scene --view --shadow-atlas --frames 30
-        PATHS both
-    )
-
-    # An unlit cube next to a PBR one: the last frame shows its colour unlit.
-    aegis_add_device_test(
-        aegis-test-scene-unlit
-        ARGS --headless --scene --unlit --no-overlay --frames 30
-        PATHS both
-    )
-
-    # The helmet mirrored (a scale of -1 on x): it must look like the plain one, not inside out (#171).
-    aegis_add_device_test(
-        aegis-test-scene-mirrored
-        ARGS --headless --scene --mirror --frames 30
-        REFERENCE scene-mirrored.png
-        PATHS both
-    )
-
-    # Two overlapping half-transparent cubes in front of the helmet: the G-buffer does not draw them, the forward pass does,
-    # lit and composed back to front. With --blend-swap they trade places, so a fixed draw order composes one of the two
-    # images wrongly.
-    aegis_add_device_test(
-        aegis-test-scene-blend
-        ARGS --headless --scene --blend --frames 30
-        REFERENCE scene-blend.png
-        PATHS both
-    )
-    aegis_add_device_test(
-        aegis-test-scene-blend-swap
-        ARGS --headless --scene --blend-swap --frames 30
-        REFERENCE scene-blend-swap.png
-        PATHS both
-    )
-
-    # The same cubes adding their light: they brighten the helmet and each other, with no visible order.
-    aegis_add_device_test(
-        aegis-test-scene-blend-additive
-        ARGS --headless --scene --blend-additive --frames 30
-        REFERENCE scene-blend-additive.png
         PATHS both
     )
 

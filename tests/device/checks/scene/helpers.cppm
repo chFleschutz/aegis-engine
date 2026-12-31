@@ -52,4 +52,26 @@ auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const asset
 auto hasForwardPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool;
 // The sprites the forward pass drew in the frame before.
 auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<std::span<const render_passes::SpriteData>, std::string>;
+
+// "blend", and what its variants and "culling" start from: two overlapping cubes of half-transparent PBR materials between
+// the camera and the helmet, an orange one and a blue one, added in that order. The blue one sits behind the orange one, or
+// with 'swapped' in front of it, covering part of it, so the last frame shows the far cube through the near one and the
+// helmet through both, composed correctly only if the far cube draws first. The forward pass draws them, lit, and the G-buffer
+// pass does not.
+class BlendedCubesCheck : public SceneCheck
+{
+public:
+    explicit BlendedCubesCheck(assets::AlphaMode alphaMode = assets::AlphaMode::Blend, bool swapped = false);
+
+    auto beforeUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string> override;
+    void onShutdown() override;
+
+private:
+    auto addBlendedCubes(FrameContext& context) -> std::expected<void, std::string>;
+    [[nodiscard]] auto verifyBlended(const FrameContext& context) const -> std::expected<void, std::string>;
+
+    assets::AlphaMode m_alphaMode;
+    bool m_swapped;
+    std::shared_ptr<assets::Material> m_blended; // The first cube's material
+};
 }

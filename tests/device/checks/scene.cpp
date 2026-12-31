@@ -49,47 +49,6 @@ struct SceneResult
 constexpr std::string_view mainView{ "Main" };
 constexpr std::string_view sideView{ "Side" };
 
-// --culling: every view's draw counts on either geometry path (render_passes::viewDrawCounts), checked to list each view
-// of the plan in its order: the default graph gives every view a geometry pass. The main view's come first.
-auto planViewCounts(const FrameContext& frame) -> std::expected<std::vector<render_passes::ViewDrawCounts>, std::string>
-{
-    const auto& plan = frame.presentation.viewPlan();
-    auto views = render_passes::viewDrawCounts(frame.frameGraph, plan);
-    const auto names = views | std::views::transform(&render_passes::ViewDrawCounts::view) | std::ranges::to<std::vector>();
-    const auto planned = plan.views() | std::views::transform(&render_passes::ViewPlan::View::name) | std::ranges::to<std::vector>();
-    if (names != planned)
-        return std::unexpected{ std::format("the views counted are {}, the plan's {}", names, planned) };
-    return views;
-}
-
-// --culling: each view's counts as "<view> <drawn>/<culled>/<occluded>", or "<view> none" for one without a camera.
-auto describeCounts(std::span<const render_passes::ViewDrawCounts> views) -> std::string
-{
-    std::string text;
-    for (const auto& [view, counts] : views)
-    {
-        if (!text.empty())
-            text += ", ";
-        text += counts ? std::format("{} {}/{}/{}", view, counts->drawn, counts->culled, counts->occluded) : std::format("{} none", view);
-    }
-    return text;
-}
-
-// --culling: whether 'frameGraph' culls a view in two phases (the GPU-driven path's main views), so it counts occlusion.
-auto cullsOcclusion(const render_graph::FrameGraph& frameGraph) -> bool
-{
-    return std::ranges::any_of(frameGraph.passes(), [](const render_graph::RenderPass* pass) {
-        const auto* culling = dynamic_cast<const render_passes::CullingPass*>(pass);
-        return culling && culling->phase() == render_passes::OcclusionPhase::Second;
-    });
-}
-
-// The counts as "<drawn> drawn, <culled> culled, <occluded> occluded".
-auto describe(const render_passes::DrawCounts& counts) -> std::string
-{
-    return std::format("{} drawn, {} culled, {} occluded", counts.drawn, counts.culled, counts.occluded);
-}
-
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
 
@@ -258,21 +217,6 @@ public:
             if (auto checked = checkCameraCut(); !checked)
                 m_result.errors.push_back(std::format("Camera cut check failed: {}", checked.error()));
         }
-        if (m_options.unlit && m_frame == 1)
-        {
-            if (auto added = addUnlitCubes(frame); !added)
-                m_result.errors.push_back(std::format("Adding the unlit cubes failed: {}", added.error()));
-        }
-        if (m_options.blend && m_frame == 1)
-        {
-            if (auto added = addBlendedCubes(frame); !added)
-                m_result.errors.push_back(std::format("Adding the blended cubes failed: {}", added.error()));
-        }
-        if (m_options.blend && m_options.frames != 0 && m_frame + 1 == m_options.frames)
-        {
-            if (auto verified = verifyBlended(frame); !verified)
-                m_result.errors.push_back(std::format("Blended material check failed: {}", verified.error()));
-        }
         if (m_options.billboards && m_options.frames != 0 && m_frame + 1 == m_options.frames)
         {
             if (auto verified = verifyBillboards(frame.frameGraph); !verified)
@@ -297,13 +241,6 @@ public:
         {
             if (auto added = addSideCube(frame); !added)
                 m_result.errors.push_back(std::format("Adding the side view's cube failed: {}", added.error()));
-        }
-        if (m_options.culling)
-        {
-            if (auto checked = checkCulling(frame); !checked)
-                m_result.errors.push_back(std::format("Culling check failed: {}", checked.error()));
-            if (auto checked = checkOcclusion(frame); !checked)
-                m_result.errors.push_back(std::format("Occlusion culling check failed: {}", checked.error()));
         }
         if (m_check)
             report(m_check->beforeUpdate(frame, m_frame));
@@ -405,20 +342,6 @@ private:
     {
         m_world = &world;
         auto& registry = world.registry();
-        for (auto&& [entity, name] : registry.view<Name>().each())
-        {
-            if (name.name == "DamagedHelmet")
-                m_helmet = world::Entity{ entity };
-        }
-        // Another scene file (--scene-file) has no helmet, and no option that edits it runs with one.
-        if (!m_helmet && m_options.sceneFile == testSceneFile)
-            m_result.errors.push_back(std::format("{} has no entity named DamagedHelmet", m_options.sceneFile));
-        else if (m_options.mirror)
-        {
-            // A scale of -1 on x must not turn the helmet inside out.
-            registry.get<Transform>(m_helmet).scale.x = -1.0f;
-            registry.markStaticDirty(m_helmet);
-        }
 
         if (m_options.postProcess || m_options.autoExposure)
         {
@@ -731,89 +654,6 @@ private:
         return {};
     }
 
-    // The alpha mode of --blend's cubes.
-    auto blendedAlphaMode() const -> assets::AlphaMode
-    {
-        return m_options.blendAdditive ? assets::AlphaMode::Additive : assets::AlphaMode::Blend;
-    }
-
-    // --blend, in the second frame (the camera has its global transform): two cubes of half-transparent, blended PBR
-    // materials between the camera and the helmet, an orange one and a blue one, added in that order. The blue one sits
-    // behind the orange one (--blend-swap: in front of it), covering part of it, so the last frame shows the far cube
-    // through the near one and the helmet through both, composed correctly only if the far cube draws first.
-    // --blend-additive: the cubes add their light instead, so the helmet and each other brighten in any order.
-    auto addBlendedCubes(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        auto& registry = frame.world.registry();
-        std::optional<GlobalTransform> camera;
-        for (auto&& [entity, cameraComponent, transform] : registry.view<Camera, GlobalTransform>().each())
-            camera = transform;
-        if (!camera)
-            return std::unexpected{ "the scene has no camera" };
-
-        const math::Float3 nearer = camera->location() + camera->forward() * 1.1f + camera->right() * 0.12f;
-        const math::Float3 farther = camera->location() + camera->forward() * 1.5f + camera->right() * 0.38f + camera->up() * 0.16f;
-        const std::array<std::pair<math::Float3, math::Float3>, 2> cubes{ {
-            { math::Float3{ 1.0f, 0.25f, 0.1f }, m_options.blendSwap ? farther : nearer },
-            { math::Float3{ 0.1f, 0.35f, 1.0f }, m_options.blendSwap ? nearer : farther },
-        } };
-        for (const auto& [albedo, location] : cubes)
-        {
-            const auto created = frame.assets.createMaterial();
-            if (!created)
-                return std::unexpected{ describe(created.error()) };
-            const auto& material = *created;
-            const std::array<std::pair<std::string_view, assets::MaterialValue>, 3> parameters{ {
-                { "albedo", albedo },
-                { "roughness", 0.6f },
-                { "alpha", 0.5f },
-            } };
-            for (const auto& [name, value] : parameters)
-            {
-                if (auto set = material->setParameter(std::string{ name }, value); !set)
-                    return std::unexpected{ assets::describe(set.error()) };
-            }
-            material->setAlphaMode(blendedAlphaMode());
-
-            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
-            if (!cube)
-                return std::unexpected{ describe(cube.error()) };
-            auto& transform = registry.get<Transform>(*cube);
-            transform.location = location;
-            // Turned so that three faces, each lit differently, face the camera.
-            transform.rotation = math::Quat::fromEuler(math::Float3{ math::radians(30.0f), 0.0f, math::radians(40.0f) });
-            transform.scale = math::Float3{ 0.25f };
-            for (const auto entity : subtree(registry, *cube))
-            {
-                if (registry.has<MeshRenderer>(entity))
-                    registry.get<MeshRenderer>(entity).material = material;
-                registry.markStaticDirty(entity);
-            }
-            if (!m_blended)
-                m_blended = material.shared();
-        }
-        return {};
-    }
-
-    // --blend, in the last frame: the forward pass holds the pipeline of the blended cube's variant, and the G-buffer pass
-    // (whose batches the shadow views' depth passes draw too) does not.
-    auto verifyBlended(const FrameContext& frame) const -> std::expected<void, std::string>
-    {
-        if (!m_blended)
-            return std::unexpected{ "no blended cube was added" };
-        const auto variant = m_blended->variant();
-        if (variant.alphaMode != blendedAlphaMode())
-            return std::unexpected{ "the cube's material does not blend as it was set to" };
-        if (!frame.instances(frame.world).batchId(variant))
-            return std::unexpected{ "no draw batch holds the blended cube" };
-        if (!hasForwardPipeline(frame.frameGraph, variant))
-            return std::unexpected{ "the forward pass has no pipeline for the blended cube" };
-        if (hasGeometryPipeline(frame.frameGraph, variant))
-            return std::unexpected{ "the G-buffer pass has a pipeline for the blended cube" };
-        std::println("Blended material verified: drawn by the forward pass, not into the G-buffer");
-        return {};
-    }
-
     // --billboards: one billboard of each blend between the main camera (at Y -3, looking along +Y) and the helmet. On the
     // left a green icon, cut out by its texture's alpha; over the helmet's dark visor an orange square bright enough to
     // bloom; below them a blue beam, half covering, whose entity's forward axis runs from the lower left, near the camera,
@@ -1015,49 +855,6 @@ private:
         return {};
     }
 
-    // --unlit, in the second frame (the camera has its global transform): an unlit cube to the right of a PBR one, side
-    // by side in front of the main camera, both instances of the engine's cube. The main camera's PostProcess turns
-    // bloom off and tone maps with Reinhard at exposure 1, so the unlit cube's colour reaches the last frame as verifyUnlit expects.
-    auto addUnlitCubes(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        auto& registry = frame.world.registry();
-        std::optional<GlobalTransform> camera;
-        for (auto&& [entity, cameraComponent, transform] : registry.view<Camera, GlobalTransform>().each())
-            camera = transform;
-        if (!camera)
-            return std::unexpected{ "the scene has no camera" };
-
-        auto unlitCreated = frame.assets.createMaterial(frame.assets.templates().unlit);
-        if (!unlitCreated)
-            return std::unexpected{ describe(unlitCreated.error()) };
-        auto& unlit = *unlitCreated;
-        if (auto set = unlit->setParameter("color", unlitColor); !set)
-            return std::unexpected{ assets::describe(set.error()) };
-        const auto pbrCreated = frame.assets.createMaterial();
-        if (!pbrCreated)
-            return std::unexpected{ describe(pbrCreated.error()) };
-        const auto& pbr = *pbrCreated;
-
-        for (const auto& [material, side] : { std::pair{ unlit, 1.0f }, std::pair{ pbr, -1.0f } })
-        {
-            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
-            if (!cube)
-                return std::unexpected{ describe(cube.error()) };
-            auto& transform = registry.get<Transform>(*cube);
-            transform.location = camera->location() + camera->forward() * 1.5f + camera->right() * (0.6f * side);
-            transform.rotation = camera->rotation();
-            transform.scale = math::Float3{ 0.2f };
-            for (const auto entity : subtree(registry, *cube))
-            {
-                if (registry.has<MeshRenderer>(entity))
-                    registry.get<MeshRenderer>(entity).material = material;
-                registry.markStaticDirty(entity);
-            }
-        }
-
-        return showUnlitColor(frame.world);
-    }
-
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
     void buildUi(const render_graph::FrameGraph& frameGraph) const
     {
@@ -1125,176 +922,6 @@ private:
             const auto samples = static_cast<double>(std::max<std::size_t>(count, 1));
             std::println("  {:<26} GPU {:7.4f} ms ({:7.4f})  CPU {:7.4f} ms ({:7.4f})", name, gpuMs, gpuSum / samples, cpuMs, cpuSum / samples);
         }
-    }
-
-    // --culling, before the update: frame addFrame adds the engine's cube 5 m behind the main camera, as a static
-    // entity; frame storeFrame finds it in the instance store. From then on the main view's counts (planViewCounts)
-    // must follow it: the first counts that differ from those before the cube must count its instances culled and draw
-    // what was drawn before. Waiting covers the GPU-driven path, whose counts lag by the frames in flight; the CPU-driven
-    // path's are the last frame's. The comparison holds whichever batches the scene has.
-    auto checkCulling(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t addFrame{ 5 };
-        constexpr std::uint32_t storeFrame{ addFrame + 4 };
-        constexpr std::uint32_t deadline{ storeFrame + 10 };
-        if (m_frame < addFrame || m_frame > deadline || m_cullingVerified || (m_frame > addFrame && m_frame < storeFrame))
-            return {};
-        const auto views = planViewCounts(frame);
-        if (!views)
-            return std::unexpected{ views.error() };
-        const auto& counts = views->front().counts;
-        if (!counts)
-            return std::unexpected{ std::format("the main view has no counts in frame {}, although it has a camera", m_frame) };
-        auto& registry = frame.world.registry();
-        const auto staticCount = frame.instances(frame.world).staticInstanceCount();
-        if (m_frame == addFrame)
-        {
-            const auto camera = frame.world.mainCamera();
-            if (!camera)
-                return std::unexpected{ std::format("{} has no main camera", m_options.sceneFile) };
-            m_cullingBefore = *counts;
-            m_cullingStaticBefore = staticCount;
-            const auto& view = registry.get<GlobalTransform>(camera);
-            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
-            if (!cube)
-                return std::unexpected{ describe(cube.error()) };
-            registry.get<Transform>(*cube).location = view.location() - view.forward() * 5.0f;
-            m_cullingAdded = 0;
-            for (const auto entity : subtree(registry, *cube))
-            {
-                if (registry.has<MeshRenderer>(entity))
-                    ++m_cullingAdded;
-                registry.markStaticDirty(entity);
-            }
-            if (m_cullingAdded == 0)
-                return std::unexpected{ "the engine's cube has no mesh renderer" };
-            return {};
-        }
-
-        if (m_frame == storeFrame && staticCount != m_cullingStaticBefore + m_cullingAdded)
-            return std::unexpected{ std::format("{} static instances with the cube, expected {} + {}", staticCount, m_cullingStaticBefore, m_cullingAdded) };
-        if (counts->drawn == m_cullingBefore.drawn && counts->culled == m_cullingBefore.culled && counts->occluded == m_cullingBefore.occluded)
-        {
-            if (m_frame == deadline)
-            {
-                return std::unexpected{ std::format("the main view still counts {} drawn and {} culled {} frames after the cube was added",
-                    counts->drawn, counts->culled, deadline - addFrame) };
-            }
-            return {};
-        }
-        m_cullingVerified = true;
-        if (counts->culled != m_cullingBefore.culled + m_cullingAdded || counts->drawn != m_cullingBefore.drawn || counts->occluded != m_cullingBefore.occluded)
-        {
-            return std::unexpected{ std::format("the main view counts {} with the cube behind the camera, {} before: expected {} more culled and the rest the same",
-                describe(*counts), describe(m_cullingBefore), m_cullingAdded) };
-        }
-        // Every instance of a batch the G-buffer pass draws counts once; a blended one (--blend's) in neither count.
-        std::uint32_t geometryInstances{ 0 };
-        std::uint32_t blendedInstances{ 0 };
-        for (const auto& batch : frame.instances(frame.world).batches())
-        {
-            if (render_passes::drawsInGBuffer(batch))
-                geometryInstances += batch.instanceCount;
-            else if (render_passes::drawsForward(batch))
-                blendedInstances += batch.instanceCount;
-        }
-        if (counts->drawn + counts->culled + counts->occluded != geometryInstances)
-        {
-            return std::unexpected{ std::format("the main view counts {}, but the batches its G-buffer pass draws hold {} instances ({} blended ones count in none)",
-                describe(*counts), geometryInstances, blendedInstances) };
-        }
-        std::println("Culling verified: a cube behind the main camera is culled from the main view, {} drawn, {} -> {} culled ({} blended instances in neither), counted by frame {}, {} after it was added. Per view, drawn/culled/occluded: {}",
-            counts->drawn, m_cullingBefore.culled, counts->culled, blendedInstances, m_frame, m_frame - addFrame, describeCounts(*views));
-        return {};
-    }
-
-    // --culling on the GPU-driven path, before the update, once checkCulling is done: frame occluderFrame adds a large
-    // opaque box (the engine's cube, scaled) 6 m in front of the main camera, and frame hiddenFrame, once the counts have
-    // settled with it, a second cube 20 m in front, behind the box. Two-phase occlusion culling must then count the
-    // second cube's instances occluded and leave the rest of the main view's counts as they were with the box alone.
-    // The counts lag by the frames in flight, and the cube may first be drawn by phase 1 from a stale "VisibleLastFrame"
-    // entry, so the check waits for the counts it expects until the deadline.
-    auto checkOcclusion(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t occluderFrame{ 20 };
-        constexpr std::uint32_t hiddenFrame{ occluderFrame + 8 };
-        constexpr std::uint32_t deadline{ hiddenFrame + 16 };
-        if (m_occlusionVerified || !cullsOcclusion(frame.frameGraph))
-            return {};
-        if (m_options.frames != 0 && m_frame + 1 == m_options.frames && m_frame < deadline)
-            return std::unexpected{ std::format("it needs {} frames, the run has {}", deadline + 1, m_options.frames) };
-        if (m_frame < occluderFrame || m_frame > deadline)
-            return {};
-        if (!m_cullingVerified)
-            return std::unexpected{ "the cube behind the camera was not counted culled first" };
-        if (m_frame != occluderFrame && m_frame < hiddenFrame)
-            return {};
-
-        auto& registry = frame.world.registry();
-        const auto camera = frame.world.mainCamera();
-        if (!camera)
-            return std::unexpected{ std::format("{} has no main camera", m_options.sceneFile) };
-        const auto& view = registry.get<GlobalTransform>(camera);
-        // The engine's cube, 1 m across, at 'distance' in front of the main camera, scaled by 'scale', as a static entity.
-        const auto addCube = [&](float distance, float scale) -> std::expected<std::uint32_t, std::string> {
-            auto cube = frame.assets.instantiateScene(frame.world, assets::engine::cube, {});
-            if (!cube)
-                return std::unexpected{ describe(cube.error()) };
-            auto& transform = registry.get<Transform>(*cube);
-            transform.location = view.location() + view.forward() * distance;
-            transform.scale = math::Float3{ scale };
-            std::uint32_t renderers{ 0 };
-            for (const auto entity : subtree(registry, *cube))
-            {
-                if (registry.has<MeshRenderer>(entity))
-                    ++renderers;
-                registry.markStaticDirty(entity);
-            }
-            if (renderers == 0)
-                return std::unexpected{ "the engine's cube has no mesh renderer" };
-            return renderers;
-        };
-
-        if (m_frame == occluderFrame)
-        {
-            // 4 m across, from 4 m to 8 m: it covers the middle of the view, the second cube's footprint in the depth
-            // pyramid included.
-            if (auto added = addCube(6.0f, 4.0f); !added)
-                return std::unexpected{ added.error() };
-            return {};
-        }
-
-        const auto views = planViewCounts(frame);
-        if (!views)
-            return std::unexpected{ views.error() };
-        const auto& counts = views->front().counts;
-        if (!counts)
-            return std::unexpected{ std::format("the main view has no counts in frame {}, although it has a camera", m_frame) };
-        if (m_frame == hiddenFrame)
-        {
-            m_occluderCounts = *counts;
-            auto added = addCube(20.0f, 1.0f);
-            if (!added)
-                return std::unexpected{ added.error() };
-            m_hiddenAdded = *added;
-            return {};
-        }
-
-        const bool expected = counts->occluded == m_occluderCounts.occluded + m_hiddenAdded && counts->drawn == m_occluderCounts.drawn &&
-                              counts->culled == m_occluderCounts.culled;
-        if (!expected)
-        {
-            if (m_frame == deadline)
-            {
-                return std::unexpected{ std::format("the main view counts {} {} frames after a cube was added behind the box, {} with the box alone: expected {} more occluded and the rest the same",
-                    describe(*counts), deadline - hiddenFrame, describe(m_occluderCounts), m_hiddenAdded) };
-            }
-            return {};
-        }
-        m_occlusionVerified = true;
-        std::println("Occlusion culling verified: a cube behind a box in front of the main camera is counted occluded, {} with the box alone -> {}, by frame {}, {} after it was added",
-            describe(m_occluderCounts), describe(*counts), m_frame, m_frame - hiddenFrame);
-        return {};
     }
 
     // --cascades: the extent and layers of the main view's "DirectionalShadowMap".
@@ -1453,7 +1080,6 @@ private:
     Engine* m_engine{ nullptr };
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
-    world::Entity m_helmet;                                                // The holder of the model instance the scene file holds
     world::Entity m_viewCamera;                                            // --view, --views: the camera the view renders through, not the main one
     ViewsShown m_viewsShown{ ViewsShown::Both };                           // --views: the views rendered
     std::map<std::string, std::vector<std::byte>, std::less<>> m_together; // --views: each view's image, rendered with the other
@@ -1467,14 +1093,6 @@ private:
     world::Entity m_atlasPoint;                                            // --shadow-atlas: the scene's point light, not casting
     const render_graph::FrameGraph* m_atlasGraph{ nullptr };               // --shadow-atlas: the graph of the first check
     std::vector<render_graph::RenderPass*> m_atlasPasses;                  // --shadow-atlas: its passes
-    render_passes::DrawCounts m_cullingBefore;                             // --culling: the main view's counts before the cube
-    std::size_t m_cullingStaticBefore{ 0 };                                // --culling: the static instances before the cube
-    std::uint32_t m_cullingAdded{ 0 };                                     // --culling: the cube's mesh renderers
-    bool m_cullingVerified{ false };                                       // --culling: the counts followed the cube
-    render_passes::DrawCounts m_occluderCounts;                            // --culling: the main view's counts with the box alone
-    std::uint32_t m_hiddenAdded{ 0 };                                      // --culling: the hidden cube's mesh renderers
-    bool m_occlusionVerified{ false };                                     // --culling: the hidden cube was counted occluded
-    std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
     world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
     std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
@@ -1484,27 +1102,6 @@ private:
         std::shared_ptr<assets::Texture> brdfLut;
     } m_pipelinesTogether;
 };
-
-// --unlit: the unlit cube shows its colour, (0, 1, 1), as it is: Reinhard maps 1 to 0.5, which gamma 2.2 or an sRGB
-// target encodes as about 186 to 188, and 0 stays exactly 0 in red, which any light on the cube would raise. Its
-// pixels must cover a good part of the frame.
-auto verifyUnlit(std::span<const std::byte> pixels) -> std::expected<void, std::string>
-{
-    std::size_t count{ 0 };
-    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
-    {
-        const auto red = std::to_integer<int>(pixels[i]);
-        const auto green = std::to_integer<int>(pixels[i + 1]);
-        const auto blue = std::to_integer<int>(pixels[i + 2]);
-        if (red == 0 && green >= 184 && green <= 190 && blue >= 184 && blue <= 190)
-            ++count;
-    }
-    constexpr std::size_t minimum{ 1000 };
-    if (count < minimum)
-        return std::unexpected{ std::format("{} pixels show the unlit cube's colour unlit, fewer than {}", count, minimum) };
-    std::println("Unlit material verified: {} pixels show the unlit cube's colour unlit", count);
-    return {};
-}
 
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have, matches
 // the image of --reference or --compare, if given, and passes 'check' (SceneCheck::verify), if there is one. 'what' it
@@ -1536,14 +1133,8 @@ auto verifyFrame(const Options& options, SceneCheck* check, const std::filesyste
             return verified;
     }
 
-    if (options.unlit)
-    {
-        if (auto unlit = verifyUnlit(pixels); !unlit)
-            return unlit;
-    }
-
     // These show the glow from elsewhere, hide it, or have other post-processing than addSpriteSettings gives.
-    const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.viewModel ||
+    const bool glowHidden = options.view || options.views || options.movingCamera || options.viewModel ||
                             options.viewMode || options.postProcess || options.autoExposure;
     if (options.billboards && !glowHidden)
     {
