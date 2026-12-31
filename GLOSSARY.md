@@ -739,7 +739,7 @@ A CTest test labelled `device`, which needs a live `rhi::Device`.
 _Avoid_: GPU test, integration test
 
 **Golden test**:
-A device test labelled `golden`, which compares the last frame with a reference image generated on the dev GPU in a Debug build.
+A device test labelled `golden`, which compares its last frame with a reference image generated on the dev GPU in a Debug build; on a software driver it renders and compares nothing.
 _Avoid_: screenshot test, reference test
 
 **Scene variant**:
