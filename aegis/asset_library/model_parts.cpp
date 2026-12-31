@@ -82,7 +82,12 @@ auto readFileSidecar(const assets::AssetStore& store, const assets::ProjectStore
 
     auto text = store.sidecar(entry);
     if (!text)
+    {
+        // A fresh one in its place would lose the parts' IDs, sockets and settings
+        if (result.keepReason.empty())
+            result.keepReason = "it is missing or cannot be read";
         return result;
+    }
     auto sidecar = assets::parseSidecar(*text);
     if (!sidecar)
     {

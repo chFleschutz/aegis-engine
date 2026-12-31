@@ -824,6 +824,15 @@ TEST_SUITE("AssetLibrary::load")
         REQUIRE(broken);
         CHECK(broken->keepReason.contains("does not parse"));
         CHECK(broken->sidecar.importer == "texture");
+
+        // Nor is one that cannot be read, which would lose a model's part IDs
+        const auto file = project.content() / "textures/swatch.png.meta";
+        std::filesystem::remove(file);
+        const auto missing = library.fileSidecar(swatchId);
+        REQUIRE(missing);
+        CHECK(missing->keepReason.contains("cannot be read"));
+        CHECK_FALSE(library.saveSidecar(swatchId, *missing));
+        CHECK_FALSE(std::filesystem::exists(file));
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
