@@ -29,6 +29,7 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/helpers.cpp
         checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp

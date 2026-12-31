@@ -168,19 +168,6 @@ auto describe(const render_passes::DrawCounts& counts) -> std::string
     return std::format("{} drawn, {} culled, {} occluded", counts.drawn, counts.culled, counts.occluded);
 }
 
-// 'root' and its descendants.
-auto subtree(world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
-{
-    std::vector<world::Entity> entities{ root };
-    for (std::size_t i = 0; i < entities.size(); ++i)
-    {
-        for (auto child = registry.get<Children>(entities[i]).first; child;
-            child = registry.get<Siblings>(child).next)
-            entities.push_back(child);
-    }
-    return entities;
-}
-
 // --spawn: what CubeSpawner announces.
 struct CubeSpawned
 {
@@ -245,24 +232,12 @@ struct SaveGameAsker : scripting::Script
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
 
-// --unlit: the unlit cube's colour. Pure channels survive tone mapping and gamma exactly where they are 0, so any
-// light on the cube shows as red (verifyUnlit).
-constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
-
 // --post-process: settings far enough from the defaults that a frame rendered with the defaults fails the reference.
 const PostProcess postProcessSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposure = 1.8f,
     .bloomIntensity = 0.5f,
     .bloomThreshold = 0.5f,
-};
-
-// --billboards, --particles, --decals, --emissive: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
-const PostProcess spriteSettings{
-    .exposure = 0.3f,
-    .bloomIntensity = 2.0f,
-    .bloomThreshold = 2.0f,
-    .bloomSoftThreshold = 0.0f,
 };
 
 // --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
@@ -346,21 +321,6 @@ auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
     const auto trimmed = static_cast<std::ptrdiff_t>(static_cast<float>(evs.size()) * render_passes::exposureHistogramTrim);
     const std::span kept{ evs.begin() + trimmed, evs.end() - trimmed };
     return std::accumulate(kept.begin(), kept.end(), 0.0f) / static_cast<float>(kept.size());
-}
-
-// --views: the pixels of 'pixels' (RGBA8) that show --unlit's cube colour unlit (see verifyUnlit).
-auto unlitPixels(std::span<const std::byte> pixels) -> std::size_t
-{
-    std::size_t count{ 0 };
-    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
-    {
-        const auto red = std::to_integer<int>(pixels[i]);
-        const auto green = std::to_integer<int>(pixels[i + 1]);
-        const auto blue = std::to_integer<int>(pixels[i + 2]);
-        if (red == 0 && green >= 184 && green <= 190 && blue >= 184 && blue <= 190)
-            ++count;
-    }
-    return count;
 }
 
 // The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), renders it
@@ -701,20 +661,15 @@ private:
         {
             if (auto added = addBillboards(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
+            addSpriteSettings(world);
         }
         if (m_options.decals || m_options.emissive)
-        {
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
-        }
+            addSpriteSettings(world);
         if (m_options.particles)
         {
             if (auto added = addParticleEmitters(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the particle emitters failed: {}", added.error()));
-            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, spriteSettings);
+            addSpriteSettings(world);
         }
         if (m_options.autoExposure)
         {
@@ -879,7 +834,7 @@ private:
         auto& unlit = *unlitCreated;
         if (auto set = unlit->setParameter("color", unlitColor); !set)
             return std::unexpected{ assets::describe(set.error()) };
-        auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
         auto& transform = registry.get<Transform>(*cube);
@@ -1010,7 +965,7 @@ private:
             }
             material->setAlphaMode(blendedAlphaMode());
 
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -1207,7 +1162,7 @@ private:
                 return std::unexpected{ assets::describe(set.error()) };
             if (auto set = (*material)->setParameter("roughness", 0.6f); !set)
                 return std::unexpected{ assets::describe(set.error()) };
-            const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            const auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             if (auto attached = registry.setParent(*cube, camera); !attached)
@@ -1297,7 +1252,7 @@ private:
         constexpr float size{ 0.6f };
         const math::Float3 location{ -0.68f, -1.3f, 0.0f };
         const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(50.0f)); // The front in the point light
-        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        const auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
         auto& transform = registry.get<Transform>(*cube);
@@ -1348,7 +1303,7 @@ private:
     }
 
     // --emissive, in the second frame: an opaque cube over the helmet's dark visor whose emissive is 8 times its color, so
-    // it reaches the bloom only through a G-buffer that holds more than 1: at a strength of 1 it stays at spriteSettings'
+    // it reaches the bloom only through a G-buffer that holds more than 1: at a strength of 1 it stays at addSpriteSettings'
     // threshold. Its front face is where --billboards has its orange square (verifyGlow).
     auto addEmissiveCube(FrameContext& frame) -> std::expected<void, std::string>
     {
@@ -1366,7 +1321,7 @@ private:
                 return std::unexpected{ assets::describe(set.error()) };
         }
 
-        const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+        const auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
         auto& registry = frame.world.registry();
@@ -1438,7 +1393,7 @@ private:
 
         for (const auto& [material, side] : { std::pair{ unlit, 1.0f }, std::pair{ pbr, -1.0f } })
         {
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -1477,7 +1432,7 @@ private:
         material->setCullMode(rhi::CullMode::None);
 
         // plane.obj is 10 units square in its xy plane, its front facing +z.
-        auto plane = instantiateModel(frame.world, "models/basic/plane.obj");
+        auto plane = instantiateModel(frame.assets, frame.world, "models/basic/plane.obj");
         if (!plane)
             return std::unexpected{ plane.error() };
         auto& transform = registry.get<Transform>(*plane);
@@ -1492,43 +1447,6 @@ private:
             registry.markStaticDirty(entity);
         }
         return showUnlitColor(frame.world);
-    }
-
-    // --unlit, --views, --double-sided: the main camera's PostProcess turns bloom off and tone maps with Reinhard at
-    // exposure 1, so an unlit colour reaches the last frame as unlitPixels expects.
-    static auto showUnlitColor(world::World& world) -> std::expected<void, std::string>
-    {
-        const auto mainCamera = world.mainCamera();
-        if (!mainCamera)
-            return std::unexpected{ "the scene has no main camera" };
-        auto& registry = world.registry();
-        const PostProcess settings{ .toneMapping = ToneMapping::Reinhard, .exposure = 1.0f, .gamma = 2.2f, .bloomIntensity = 0.0f };
-        if (registry.has<PostProcess>(mainCamera))
-            registry.get<PostProcess>(mainCamera) = settings;
-        else
-            registry.add<PostProcess>(mainCamera, settings);
-        return {};
-    }
-
-    // An instance of the model file 'path' (in the sample project) in the scene, as a root entity, with its entities.
-    auto instantiateModel(world::World& world, std::string_view path) -> std::expected<world::Entity, std::string>
-    {
-        const auto id = m_engine->assets().find(path);
-        if (!id)
-            return std::unexpected{ std::format("'{}' is not in the sample project", path) };
-        auto holder = instantiateLoaded(world, *id);
-        if (!holder)
-            return std::unexpected{ describe(holder.error()) };
-        return *holder;
-    }
-
-    // An instance of the model file 'model' as a root entity, with its entities at once: the model is loaded first, so
-    // its scene loads at once instead of in the background (serialize::PendingInstance), and the checks can edit them
-    // in the frame they add it.
-    auto instantiateLoaded(world::World& world, assets::AssetId model) -> std::expected<world::Entity, AssetLibraryError>
-    {
-        (void)m_engine->assets().loadModel(model);
-        return m_engine->assets().instantiateScene(world, model, {});
     }
 
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
@@ -1727,7 +1645,7 @@ private:
             m_cullingBefore = *counts;
             m_cullingStaticBefore = staticCount;
             const auto& view = registry.get<GlobalTransform>(camera);
-            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             registry.get<Transform>(*cube).location = view.location() - view.forward() * 5.0f;
@@ -2152,7 +2070,7 @@ private:
         if (m_frame == loadFrame)
         {
             m_staticDrawn = drawableStatic(registry);
-            auto model = instantiateModel(frame.world, "models/sci_fi_helmet/SciFiHelmet.gltf");
+            auto model = instantiateModel(frame.assets, frame.world, "models/sci_fi_helmet/SciFiHelmet.gltf");
             if (!model)
                 return std::unexpected{ std::format("Loading the second model: {}", model.error()) };
             m_addedModel = *model;
@@ -2585,45 +2503,6 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
     return {};
 }
 
-// --billboards, --emissive: the bloom around 'what', the orange square or the front of the emissive cube, is a glow, not a
-// flat veil: over the dark visor above it, red is much brighter right at its edge than a few percent of the frame's height
-// further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom kept only its smallest mip; 43 for
-// the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive" target of 8 bits.
-auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>
-{
-    // As fractions of the frame's height: the square's top edge, 0.32 m above the main camera's axis and 1.6 m away,
-    // seen with a vertical field of view of 60 degrees, and half the width of the strip above it.
-    constexpr float edge{ 0.3268f };
-    constexpr float halfWidth{ 0.04f };
-
-    const auto height = static_cast<float>(extent.y);
-    const auto left = extent.x / 2 - static_cast<std::uint32_t>(halfWidth * height);
-    const auto right = extent.x / 2 + static_cast<std::uint32_t>(halfWidth * height);
-    // The strip's mean red between two distances above the edge.
-    const auto meanRed = [&](float from, float to) {
-        const auto top = static_cast<std::uint32_t>((edge - to) * height);
-        const auto bottom = static_cast<std::uint32_t>((edge - from) * height);
-        std::size_t sum{ 0 };
-        std::size_t count{ 0 };
-        for (auto y = top; y < bottom; ++y)
-        {
-            for (auto x = left; x < right; ++x)
-            {
-                sum += std::to_integer<std::size_t>(pixels[(std::size_t{ y } * extent.x + x) * 4]);
-                ++count;
-            }
-        }
-        return count > 0 ? static_cast<float>(sum) / static_cast<float>(count) : 0.0f;
-    };
-    const float atEdge = meanRed(0.0015f, 0.0085f);
-    const float further = meanRed(0.027f, 0.042f);
-    constexpr float minimumFalloff{ 30.0f };
-    if (atEdge - further < minimumFalloff)
-        return std::unexpected{ std::format("the glow of the {} doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", what, atEdge, further) };
-    std::println("Glow verified: red falls from {:.0f} at the edge of the {} to {:.0f} further up", atEdge, what, further);
-    return {};
-}
-
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
 // with --reference or --compare, matches that image.
 auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>
@@ -2658,7 +2537,7 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
             return backFaces;
     }
 
-    // These show the glow from elsewhere, hide it, or have other post-processing than spriteSettings.
+    // These show the glow from elsewhere, hide it, or have other post-processing than addSpriteSettings gives.
     const bool glowHidden = options.view || options.views || options.movingCamera || options.unlit || options.doubleSided || options.viewModel ||
                             options.viewMode || options.postProcess || options.autoExposure;
     if ((options.billboards || options.emissive) && !glowHidden)

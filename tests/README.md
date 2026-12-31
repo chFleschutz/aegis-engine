@@ -114,7 +114,7 @@ mismatch. A frame matches when **at most 48 pixels are off by more than 8 of 255
 of all channel differences is at most 0.25**: both limits hold at once, over the red, green and blue of every pixel;
 alpha is ignored (`test_support::compareImages`; why these: `docs/adr/0010-local-reference-images.md`). So rounding,
 from run to run or after a driver update, passes, and up to 48 pixels may change unseen: **a check whose subject is that
-small reads its pixels itself**, as `verifyGlow` in `device/checks/scene.cpp` does. On a mismatch the message has the
+small reads its pixels itself**, as `verifyGlow` in `device/checks/scene/helpers.cpp` does. On a mismatch the message has the
 numbers beside their limits, and `<name>.diff.png` (every differing pixel in red, the brighter the more it differs) is
 written next to `--screenshot`, or into the working directory.
 
