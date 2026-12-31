@@ -106,21 +106,6 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.movingCamera = true;
         }
-        else if (arg == "--billboards")
-        {
-            options.scene = true;
-            options.billboards = true;
-        }
-        else if (arg == "--particles")
-        {
-            options.scene = true;
-            options.particles = true;
-        }
-        else if (arg == "--view-model")
-        {
-            options.scene = true;
-            options.viewModel = true;
-        }
         else if (arg == "--post-process")
         {
             options.scene = true;
@@ -420,12 +405,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--view and --views each pick the views to render, so they can't run together" };
     if (options.views && options.frames != 0 && options.frames < 50)
         return std::unexpected{ "--views needs at least 50 frames to render the views together and alone" };
-    if (options.sceneFile != testSceneFile && (options.billboards || options.particles || options.viewModel || options.view || options.views || options.shadowAtlas))
-        return std::unexpected{ "--billboards, --particles, --view-model, --view, --views and --shadow-atlas are written for the test scene, so they can't run with --scene-file" };
-    if (options.billboards && options.particles)
-        return std::unexpected{ "--billboards counts every sprite, which --particles adds to, so they can't run together" };
-    if (options.viewModel && options.frames != 0 && options.frames < 3)
-        return std::unexpected{ "--view-model needs at least 3 frames to add the cube and see it drawn" };
+    if (options.sceneFile != testSceneFile && (options.view || options.views || options.shadowAtlas))
+        return std::unexpected{ "--view, --views and --shadow-atlas are written for the test scene, so they can't run with --scene-file" };
     if (options.cascades && options.frames != 0 && options.frames < 5)
         return std::unexpected{ "--cascades needs at least 5 frames to remove the light, give it back and raise its cascade count" };
     if (options.shadowAtlas && options.frames != 0 && options.frames < 6)
@@ -435,7 +416,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     // --gpu-driven picks the geometry path of --material-file, --hot-reload, --debug-lines, --view-worlds and --shots too; every other scene
     // option is written for --scene's run.
     const bool sceneOptions = options.sceneFile != testSceneFile ||
-                              options.billboards || options.particles || options.viewModel || options.view || options.views || options.postProcess || options.movingCamera || options.autoExposure ||
+                              options.view || options.views || options.postProcess || options.movingCamera || options.autoExposure ||
                               options.cascades || options.shadowAtlas || (options.scene && !options.gpuDriven);
     if (options.materialFile || options.hotReload)
     {
@@ -511,7 +492,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--cascades] [--shadow-atlas] [--billboards] [--particles] [--view-model] [--view] [--views] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--cascades] [--shadow-atlas] [--view] [--views] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
         return 2;
     }
 

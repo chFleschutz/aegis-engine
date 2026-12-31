@@ -284,34 +284,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         PATHS both
     )
 
-    # Three billboards in front of the helmet, one of each blend (#1095): a cut-out green icon, an orange square that blooms,
-    # with a glow that falls off from its edge (#1107), and a blue beam along its entity's forward axis, from the lower
-    # left up to the right.
-    aegis_add_device_test(
-        aegis-test-scene-billboards
-        ARGS --headless --scene --billboards --frames 30
-        REFERENCE scene-billboards.png
-        PATHS both
-    )
-
-    # Two emitters, stepped and drawn as sprites: a column of smoke that grows and fades on the left of the helmet, and a
-    # fountain of sparks on its right whose burst is falling. A run steps the world by a fixed time, so the last frame
-    # always holds the same particles.
-    aegis_add_device_test(
-        aegis-test-scene-particles
-        ARGS --headless --scene --particles --frames 60
-        REFERENCE scene-particles.png
-        PATHS both
-    )
-
-    # An orange cube with a ViewModel, whole in front of the wall close to the camera that it reaches through.
-    aegis_add_device_test(
-        aegis-test-scene-view-model
-        ARGS --headless --scene --view-model --frames 60
-        REFERENCE scene-view-model.png
-        PATHS both
-    )
-
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view

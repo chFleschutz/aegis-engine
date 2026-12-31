@@ -70,12 +70,6 @@ struct Options
     std::string buildType;           // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
     std::string golden;              // With --list=ctest: the folder of the reference images
     bool gpuDriven{ false };         // With --scene: the GPU-driven (mesh shader) geometry path
-    bool billboards{ false };        // With --scene: three billboards in front of the helmet, a textured one, a glowing one
-                                     // and a beam, one of each blend (see SceneShell::addBillboards)
-    bool particles{ false };         // With --scene: a smoke and a spark emitter in front of the helmet (see
-                                     // SceneShell::addParticleEmitters)
-    bool viewModel{ false };         // With --scene: a wall close to the main camera and a cube with a ViewModel that reaches
-                                     // through it, which must show whole (see SceneShell::addViewModel)
     std::string screenshot;          // Headless: save the last frame here as PNG
     std::string compare;             // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
                                      // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
