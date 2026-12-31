@@ -191,7 +191,7 @@ endif()
 
 if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # A scene run renders 30 frames unless its check or picture needs more: on lavapipe the frames take most of its time
-    # (#542).
+    # (#542). The scene checks (aegis-test --check) are registered by device/CMakeLists.txt.
 
     # The same harness rendering a loaded scene through the render graph (aegis.render_graph).
     aegis_add_device_test(
@@ -348,13 +348,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         PATHS both
     )
 
-    # An unlit, double-sided plane seen from behind: the last frame shows its colour.
-    aegis_add_device_test(
-        aegis-test-scene-double-sided
-        ARGS --headless --scene --double-sided --no-overlay --frames 30
-        PATHS both
-    )
-
     # The helmet mirrored (a scale of -1 on x): it must look like the plain one, not inside out (#171).
     aegis_add_device_test(
         aegis-test-scene-mirrored
@@ -412,24 +405,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-view-model
         ARGS --headless --scene --view-model --frames 60
         REFERENCE scene-view-model.png
-        PATHS both
-    )
-
-    # A cube with two decals: a painting that ends at the cube's edge, none of it on the face beside, over a turned metal
-    # plate, whose box the camera is in and whose studs catch the light.
-    aegis_add_device_test(
-        aegis-test-scene-decals
-        ARGS --headless --scene --decals --frames 60
-        REFERENCE scene-decals.png
-        PATHS both
-    )
-
-    # An opaque orange cube over the visor whose emissive is far brighter than white (#1093): its glow spreads past its
-    # edges.
-    aegis_add_device_test(
-        aegis-test-scene-emissive
-        ARGS --headless --scene --emissive --frames 60
-        REFERENCE scene-emissive.png
         PATHS both
     )
 

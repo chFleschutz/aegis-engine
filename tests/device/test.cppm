@@ -1,12 +1,16 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
-// it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp and
-// checks/movement.cpp and checks/shots.cpp run --gameplay, --movement and --shots through it with the Examples game, and
-// main.cpp parses the arguments.
+// it runs, one file per group, checks/scene.cpp runs --scene and --check through the app (aegis::Engine), checks/scene/*.cpp
+// hold the scene checks --check names, one per file (:scene_check), checks/gameplay.cpp and checks/movement.cpp and
+// checks/shots.cpp run --gameplay, --movement and --shots through the app with the Examples game, and main.cpp parses the
+// arguments.
 export module aegis.test;
+
+export import :scene_check;
 
 import std;
 import aegis.assets;
 import aegis.engine;
+import aegis.math;
 import aegis.platform;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -18,14 +22,14 @@ using SpirvBuffer = std::vector<std::uint32_t>;
 
 // Exit code and error text for a run the device can't do (CTest SKIP_RETURN_CODE in tests/CMakeLists.txt).
 export constexpr int skipExitCode{ 77 };
+// The seconds CTest gives a scene check's run (TIMEOUT in tests/CMakeLists.txt).
+export constexpr int deviceTestTimeout{ 300 };
 export constexpr std::string_view skipMeshShaders{ "Skipped: --gpu-driven needs mesh shaders, which this device lacks" };
 
 auto loadSPIRV(const std::filesystem::path& path) -> std::expected<SpirvBuffer, std::string>;
 
 export namespace aegis::test
 {
-// DamagedHelmet under the Kloppenheim sky, a camera and three lights, in the sample project: what --scene loads.
-inline constexpr std::string_view testSceneFile{ "scenes/tests/aegis_test.scene" };
 // The atrium, its arcades and its courtyard under the sun, in the sample project: what --auto-exposure loads.
 inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
@@ -44,6 +48,14 @@ inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
 // --controls plays.
 inline constexpr std::string_view controlsSceneFile{ "scenes/controls.scene" };
 
+// What --list prints instead of a run.
+enum class CheckList : std::uint8_t
+{
+    None,
+    Table, // --list: a line per scene check
+    CTest, // --list=ctest: their add_test and set_tests_properties calls
+};
+
 struct Options
 {
     bool headless{ false };
@@ -51,6 +63,11 @@ struct Options
     bool scene{ false };       // Render the test scene file through the app instead of the triangle (runScene)
     // With --scene: the scene file, relative to the sample project's content
     std::string sceneFile{ testSceneFile };
+    // The scene check to run (SceneCheckInfo::name). Sets scene, sceneFile, frames and noOverlay
+    std::optional<std::string> check;
+    CheckList list{ CheckList::None };
+    std::string buildType; // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
+    std::string golden;    // With --list=ctest: the folder of the reference images
     // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
     // (graphRevisionFrame), must rebuild the frame graph exactly once more
     bool graphRevision{ false };
@@ -69,12 +86,6 @@ struct Options
                                      // SceneShell::addParticleEmitters)
     bool viewModel{ false };         // With --scene: a wall close to the main camera and a cube with a ViewModel that reaches
                                      // through it, which must show whole (see SceneShell::addViewModel)
-    bool decals{ false };            // With --scene: a cube left of the helmet with two decals, one over its edge and a turned
-                                     // one whose box the camera is in (see SceneShell::addDecals)
-    bool emissive{ false };          // With --scene: a cube in front of the helmet whose emissive is far brighter than white, so
-                                     // that it blooms (see SceneShell::addEmissiveCube)
-    bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
-                                     // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG
     std::string compare;             // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
                                      // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
@@ -206,7 +217,11 @@ inline constexpr rhi::Extent2D controlsExtent{ 960, 540 };
 // reference resolution.
 inline constexpr rhi::Extent2D flowExtent{ 320, 180 };
 
-// checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options). Returns the exit code.
+// scene_check.cpp: --list, the scene checks as Options::list says, or an error if two have one name. 'program' is this
+// executable, as the tests start it. Creates no device. Returns the exit code.
+auto listSceneChecks(const Options& options, std::string_view program) -> int;
+// checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options), and --check, a scene
+// check run in it. Returns the exit code.
 auto runScene(const Options& options) -> int;
 // checks/scene.cpp: turns temporal AA off for every view of the engine's graphs, through the first pass's settings as the
 // renderer panel sets them (the engine's RenderSettings, which outlive the graph's rebuilds). For checks that compare a
@@ -478,6 +493,32 @@ struct SoundCounts
 // checks/gameplay.cpp: plays the scene with the shell 'makeShell' makes for the engine. What fails goes to 'errors'.
 auto playExamplesScene(const ScenePlay& play, const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors)
     -> SoundCounts;
+// checks/scene/helpers.cpp: 'root' and its descendants.
+auto subtree(world::Registry& registry, world::Entity root) -> std::vector<world::Entity>;
+// checks/scene/helpers.cpp: an instance of the model 'model', or of the model file 'path' in the sample project, as a root
+// entity, with its entities at once: the model is loaded first, so its scene loads at once instead of in the background
+// (serialize::PendingInstance), and a check can edit them in the frame it adds it.
+auto instantiateLoaded(AssetLibrary& library, world::World& world, assets::AssetId model) -> std::expected<world::Entity, AssetLibraryError>;
+auto instantiateModel(AssetLibrary& library, world::World& world, std::string_view path) -> std::expected<world::Entity, std::string>;
+// checks/scene/helpers.cpp: gives the main camera, unless it has a PostProcess, one that is darker than the sky needs, with
+// bloom from the brightest colors alone, so the bloom of a glow shows (verifyGlow).
+auto addSpriteSettings(world::World& world) -> void;
+// The color of the unlit things the checks add. Pure channels survive tone mapping and gamma exactly where they are 0, so
+// any light on them shows as red.
+inline constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
+// checks/scene/helpers.cpp: the main camera's PostProcess turns bloom off and tone maps with Reinhard at exposure 1, so
+// unlitColor reaches the last frame as unlitPixels expects.
+auto showUnlitColor(world::World& world) -> std::expected<void, std::string>;
+// checks/scene/helpers.cpp: how many of 'pixels' (RGBA8) show unlitColor as it is: Reinhard maps 1 to 0.5, which gamma 2.2
+// or an sRGB target encodes as about 186 to 188, and 0 stays exactly 0 in red.
+auto unlitPixels(std::span<const std::byte> pixels) -> std::size_t;
+// checks/scene/helpers.cpp: the bloom around 'what', an orange square (--billboards) or the front of a cube over the
+// helmet's visor, is a glow, not a flat veil: over the dark visor above it, red is much brighter right at its edge than a
+// few percent of the frame's height further up. Measured on the dev GPU: about 65 apart for the square, and 9 while bloom
+// kept only its smallest mip; 43 for the cube, and no brighter at the edge with an emissiveStrength of 1 or an "Emissive"
+// target of 8 bits.
+auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::string_view what) -> std::expected<void, std::string>;
+
 // loaders.cpp: the default assets (assets::DefaultAssets) from the engine content's material templates, for a check
 // that draws without an engine. The error says which step failed ("Engine content", "Material templates" or "Default
 // assets") and why.
