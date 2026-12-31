@@ -23,6 +23,7 @@
 //   :inspector      The components and scripts the inspector lists and offers, and edits through the registry.
 //   :hierarchy      HierarchyRow: the rows of the hierarchy panel, in sibling order, with the closed nodes' subtrees left out;
 //                   a Shift+click range over them, and the selected roots the actions act on.
+//   :image_zoom     ImageZoom: where the texture editor's image lies in its window, fitted or zoomed and panned.
 //   :editor_camera  EditorCamera: the viewport's camera (fly, orbit, pan, dolly, focus), never an entity.
 //   :frame_time_history FrameTimeHistory: the last frames' frame, CPU and GPU times and each GPU pass's, for the Profiler
 //                   panel and the status bar.
@@ -73,6 +74,7 @@ export import :frame_time_history;
 export import :graph_resources;
 export import :full_viewport;
 export import :hierarchy;
+export import :image_zoom;
 export import :inspector;
 export import :material_document;
 export import :palette;

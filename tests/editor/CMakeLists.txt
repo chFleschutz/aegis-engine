@@ -17,6 +17,7 @@ aegis_add_test(
         graph_resources.test.cpp
         full_viewport.test.cpp
         hierarchy.test.cpp
+        image_zoom.test.cpp
         inspector.test.cpp
         material_document.test.cpp
         overrides.test.cpp
