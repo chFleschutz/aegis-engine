@@ -55,6 +55,7 @@ void World::begin(UpdateMode mode)
 {
     m_registry.m_time.mode = mode;
     m_played = m_played || mode == UpdateMode::Play;
+    m_eventsReachSteps = canStep(mode);
     m_registry.m_time.beganIn = m_played ? UpdateMode::Play : UpdateMode::Edit;
     for (auto& attached : m_systems)
     {
@@ -72,7 +73,7 @@ void World::update(float deltaSeconds, UpdateMode mode)
 {
     aegis::ScopeProfiler profiler("Scene Update");
 
-    m_registry.m_events.swap();
+    m_registry.m_events.swap(m_eventsReachSteps);
     applyDeferred();
 
     const float scaledSeconds = deltaSeconds * m_timeScale;
@@ -84,8 +85,8 @@ void World::update(float deltaSeconds, UpdateMode mode)
     ++time.frame;
     time.fixedStepSeconds = m_fixedStep.step();
     time.mode = mode;
-    const bool stepping = mode == UpdateMode::Play && m_timeScale > 0.0f;
-    const auto steps = stepping ? m_fixedStep.advance(scaledSeconds) : 0;
+    m_eventsReachSteps = canStep(mode);
+    const auto steps = m_eventsReachSteps ? m_fixedStep.advance(scaledSeconds) : 0;
     time.alpha = m_fixedStep.alpha();
 
     for (const auto phase : { Phase::PreUpdate, Phase::FixedUpdate, Phase::Update, Phase::PostUpdate, Phase::LateUpdate })
@@ -100,6 +101,7 @@ void World::update(float deltaSeconds, UpdateMode mode)
                     if (runs(*attached.system, mode))
                         attached.system->onFixedUpdate(m_registry, time.fixedStepSeconds);
                 }
+                m_registry.m_events.endStep();
             }
         }
         for (auto& attached : m_systems)
@@ -122,6 +124,7 @@ void World::reset()
         attached.eraseContext(m_registry);
     m_systems.clear();
     m_timeScale = 1.0f; // A reset world (a scene reload, quitting to a menu) must not stay paused
+    m_eventsReachSteps = true;
     m_begun = false;
     m_begunInPlay = false;
 }

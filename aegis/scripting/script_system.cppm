@@ -14,7 +14,8 @@ export namespace aegis::scripting
 /// still has all its components. A script that was never created gets no onDestroy.
 /// onFixedUpdate reads the step input, which gathers the frames since the last fixed step, so a press reaches exactly
 /// one step whatever the frame rate; the other hooks read the frame's input. A frame with a time scale of 0 leaves
-/// nothing for the next step: what was pressed while the game is paused doesn't happen when it resumes.
+/// nothing for the next step: what was pressed while the game is paused doesn't happen when it resumes. Events
+/// reach one step each too (world::Events::readStep), but those emitted before a pause wait for the first step after it.
 /// What a hook logs is about its entity: each call runs in a log::SubjectScope of the entity's StableId.
 /// Add it before the systems that read what scripts write (the TransformSystem), so a script's change
 /// shows up in the same frame.
