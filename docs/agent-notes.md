@@ -77,6 +77,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   uses a variable in an assert can break the release build or change behaviour.
 - **Grep build output for `error:`, not `error`.** File names such as `error.cppm` match the bare
   word, so a clean build reads as failed; `error:|warning:|FAILED:` matches only diagnostics.
+- **Clang crashes on a file you didn't touch: build again first.** With builds running in several
+  worktrees, one stopped with `LLVM ERROR: out of memory`, and one with "clang frontend command failed
+  due to signal" on `asset_library.cppm`, which compiled on the retry (both 2026-12-30). A crash that
+  comes back on the same file is a real one.
 - **A background build that exits 0 is not proof.** Check that the artifact exists: one background
   build reported success, but its executables were never linked.
 - **Don't background builds with `( … ) &` in Bash.** The subshell is killed when the call returns. Use
