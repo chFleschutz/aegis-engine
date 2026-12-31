@@ -340,6 +340,10 @@ The editor's panels and open asset editors, and where each one sits: docked in t
 A window of the editor that shows one open asset, its settings and its preview; there is one per open asset.
 _Avoid_: asset panel, document window
 
+**Preview scene**:
+The world an asset editor shows its asset in, with a camera, a sky and a light of its own; it is in no scene file and no play world.
+_Avoid_: thumbnail, preview world
+
 **Editor action**:
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.
 _Avoid_: command, key binding
