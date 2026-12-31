@@ -183,7 +183,7 @@ private:
     {
         auto& registry = previewRegistry();
         if (m_entities)
-            registry.destroySubtree(std::exchange(m_entities, {}));
+            registry.destroy(std::exchange(m_entities, {}));
         m_placeError.clear();
         if (auto placed = place(frame); placed)
             m_entities = *placed;
