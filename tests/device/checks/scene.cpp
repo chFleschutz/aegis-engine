@@ -183,26 +183,26 @@ auto subtree(world::Registry& registry, world::Entity root) -> std::vector<world
 // --spawn: what CubeSpawner announces.
 struct CubeSpawned
 {
-    StableId holder;
+    world::Entity holder;
 };
 
 // --spawn: spawns the engine's cube as its entity's child in its first update and announces it; destroys it when the
 // shell asks.
 struct CubeSpawner : scripting::Script
 {
-    StableId holder;
+    world::Entity holder;
     bool destroyNow{ false };
 
     void onUpdate(scripting::ScriptContext& context, float) override
     {
-        if (holder == StableId{})
+        if (!holder)
         {
             holder = context.spawn(assets::engine::cube, context.entity(), Transform{ .location = { 0.9f, 0.0f, 0.0f }, .scale = math::Float3{ 0.3f } });
             context.emit(CubeSpawned{ holder });
         }
         if (destroyNow)
         {
-            context.destroy(context.find(holder));
+            context.destroy(holder);
             destroyNow = false;
         }
     }
@@ -1597,16 +1597,17 @@ private:
     }
 
     // --spawn: a script spawns the engine's cube and destroys it again while frames are in flight. Called once per
-    // frame at the safe point; the world updates after it (FrameContext::update), and changes a script asks for happen
-    // at the start of the update after the one that asks. Frame 1 attaches CubeSpawner to a new entity: update 1
-    // spawns the cube as the entity's child and announces it in an event, update 2 creates it. Frame 3 sees the
-    // cube's holder as the spawner's child, holding a drawn mesh, and the event naming it. Frame spawnDestroyFrame asks
-    // the script to destroy the cube; two frames later it and its children are gone. The frame after each check, the
-    // instance pass wrote the static instances the scene holds.
+    // frame at the safe point; the world updates after it (FrameContext::update). A script spawns at once, but what it
+    // destroys goes at the start of the update after the one that asks. Frame 1 attaches CubeSpawner to a new entity:
+    // update 1 spawns the cube as the entity's child and announces it in an event. Frame 2 sees the cube's holder as
+    // the spawner's child, holding a drawn mesh, and frame 3 the event naming it. Frame spawnDestroyFrame asks the
+    // script to destroy the cube; two frames later it and its children are gone. The frame after the cube came and the
+    // one after it went, the instance pass wrote the static instances the scene holds.
     auto checkSpawn(FrameContext& frame) -> std::expected<void, std::string>
     {
         constexpr std::uint32_t attachFrame{ 1 };
-        constexpr std::uint32_t spawnedFrame{ attachFrame + 2 };
+        constexpr std::uint32_t spawnedFrame{ attachFrame + 1 };
+        constexpr std::uint32_t announcedFrame{ spawnedFrame + 1 };
         constexpr std::uint32_t destroyedFrame{ spawnDestroyFrame + 2 };
         auto& registry = frame.world.registry();
         if (m_frame == attachFrame)
@@ -1620,32 +1621,34 @@ private:
         }
         else if (m_frame == spawnedFrame)
         {
-            const auto id = cubeSpawner(registry).holder;
-            const auto holder = registry.find(id);
-            if (id == StableId{} || !holder)
-                return std::unexpected{ "the spawned cube's holder does not exist the update after the spawn" };
+            const auto holder = cubeSpawner(registry).holder;
+            if (!registry.valid(holder))
+                return std::unexpected{ "the spawned cube's holder does not exist after the update that spawned it" };
             if (registry.get<Parent>(holder).entity != m_spawner)
                 return std::unexpected{ "the spawned cube is not the spawner's child" };
-            const auto events = registry.events().read<CubeSpawned>();
-            if (events.size() != 1 || events[0].holder != id)
-                return std::unexpected{ std::format("{} CubeSpawned events readable, expected the one naming the holder", events.size()) };
             const auto drawn = drawableStatic(registry);
             if (drawn <= m_spawnBaseline)
                 return std::unexpected{ std::format("spawning the cube left {} drawable static entities, {} before", drawn, m_spawnBaseline) };
-            std::println("Spawn verified: the script's cube exists the update after, announced, {} -> {} static instances", m_spawnBaseline, drawn);
+            std::println("Spawn verified: the script's cube exists after the update that spawned it, {} -> {} static instances", m_spawnBaseline, drawn);
         }
         else if (m_frame == spawnDestroyFrame)
             cubeSpawner(registry).destroyNow = true;
         else if (m_frame == destroyedFrame)
         {
-            if (registry.find(cubeSpawner(registry).holder))
+            if (registry.valid(cubeSpawner(registry).holder))
                 return std::unexpected{ "the spawned cube's holder survives the update after its destroy" };
             if (const auto drawn = drawableStatic(registry); drawn != m_spawnBaseline)
                 return std::unexpected{ std::format("destroying the cube left {} drawable static entities, {} before the spawn", drawn, m_spawnBaseline) };
             std::println("Spawn verified: the script destroyed its cube with its children");
         }
-        else if (m_frame == spawnedFrame + 1 || m_frame == destroyedFrame + 1)
+        else if (m_frame == announcedFrame || m_frame == destroyedFrame + 1)
         {
+            if (m_frame == announcedFrame)
+            {
+                const auto events = registry.events().read<CubeSpawned>();
+                if (events.size() != 1 || events[0].holder != cubeSpawner(registry).holder)
+                    return std::unexpected{ std::format("{} CubeSpawned events readable, expected the one naming the holder", events.size()) };
+            }
             const auto expected = drawableStatic(registry);
             if (const auto written = writtenStatic(frame.frameGraph); written && *written != expected)
                 return std::unexpected{ std::format("{} static instances written, the scene has {}", *written, expected) };
@@ -2056,7 +2059,7 @@ private:
             m_saveDestroyed = registry.get<StableId>(roots[0]);
             m_saveMoved = registry.get<StableId>(roots[1]);
             m_saveLocation = registry.get<Transform>(roots[1]).location;
-            registry.destroySubtree(roots[0]);
+            registry.destroy(roots[0]);
             registry.get<Transform>(roots[1]).location.x += 5.0f;
             registry.markStaticDirty(roots[1]);
             g_saveGameAsk = SaveGameAsk::Load;
@@ -2158,7 +2161,7 @@ private:
         }
         else if (m_frame == destroyFrame)
         {
-            registry.destroySubtree(m_helmet);
+            registry.destroy(m_helmet);
         }
         else if (m_frame == destroyFrame + 1)
         {
@@ -2462,7 +2465,7 @@ private:
             }
             // The scene's entities keep their IDs in every world it is instantiated into.
             auto& registry = second.registry();
-            registry.destroySubtree(registry.find(frame.world.registry().get<StableId>(m_helmet)));
+            registry.destroy(registry.find(frame.world.registry().get<StableId>(m_helmet)));
             frame.update(second, world::UpdateMode::Play);
             m_second = &second;
         }

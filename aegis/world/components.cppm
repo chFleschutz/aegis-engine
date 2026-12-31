@@ -73,6 +73,15 @@ private:
     }
 };
 
+/// @brief The Transform that the entity's GlobalTransform was last computed from, which the TransformSystem compares with
+///        the Transform to find the entities that moved
+/// @note Registry::create gives every entity one. Not registered, so no scene file or save game holds it.
+struct ComputedTransform
+{
+    Transform transform;
+    bool changed{ false }; // Only within a TransformSystem's update: the global transform is to be computed again
+};
+
 /// @brief Stores the parent entity
 /// @note Use Entity::setParent to set the parent of an entity
 struct Parent
@@ -97,20 +106,18 @@ struct Children
     world::Entity last{};
 };
 
-/// @brief Tags an entity as dynamic: its global transform is recomputed every frame, after its parent's.
+/// @brief Tags an entity that moves in most frames: the instance bridge keeps its instance in the dynamic set, which it
+///        reads in every sync.
 ///
-/// The static/dynamic rule: an entity without this tag is static and stays frozen after World::begin,
-/// so editing its Transform changes nothing on screen by itself.
-///  - Anything that moves its entity every frame (a script, an animation) must tag it.
-///  - The tag may come and go at any time, World::begin or not: an entity tagged later follows its Transform
-///    from the next update, and one that loses the tag gets its global transform (and its descendants') once
-///    more from where its Transform puts it, then freezes there.
-///  - A one-off edit of a static entity (the editor's gizmo and inspector) calls
-///    Registry::markStaticDirty(entity) after changing its Transform or its parent.
-///  - Creating or destroying entities and adding or removing MeshRenderer need nothing: the registry marks a new
-///    entity, so the next update places it, and the instance bridge follows the rest through the registry's signals.
-/// The tag does not pass down the hierarchy: tag each entity that moves on its own (descendants
-/// of a moving entity follow it only if they are tagged too).
+/// It doesn't decide whether an entity moves: writing the Transform of any entity moves it, with everything below it, from
+/// the TransformSystem's next update on (docs/adr/0023-global-transforms-follow-by-comparison.md).
+///  - Without the tag an entity is static: its instance is in the static set and read again only in the frames it moves.
+///    The changed static instances upload as one range from the first to the last, so what moves in most frames is better
+///    tagged, and what moves now and then (a door) better left untagged.
+///  - The tag may come and go at any time. It does not pass down the hierarchy: what hangs below a tagged entity follows
+///    it all the same, as a static entity unless it is tagged too.
+/// @note An entity with a static body (a physics::Collider and no physics::RigidBody) is drawn where it is moved, but its
+///       body stays.
 struct DynamicTag
 {
 };
@@ -123,8 +130,9 @@ struct PendingInstance
 {
 };
 
-/// @brief Marks an entity whose global transform must be recomputed (Registry::markStaticDirty), a new one too.
-///        The TransformSystem recomputes it with its descendants and removes the tag.
+/// @brief Marks an entity whose global transform must be recomputed though its Transform may be the same
+///        (Registry::markStaticDirty): a new one, one whose parent changed. The TransformSystem recomputes it with its
+///        descendants and removes the tag.
 struct StaticDirtyTag
 {
 };
@@ -238,8 +246,8 @@ struct HeightFog
 ///        editor may remove a registered component is its metadata's say instead (reflect::TypeMeta::required).
 template<typename T>
 concept EntityComponent = std::same_as<T, Name> || std::same_as<T, StableId> || std::same_as<T, Transform> ||
-                          std::same_as<T, GlobalTransform> || std::same_as<T, Parent> || std::same_as<T, Siblings> ||
-                          std::same_as<T, Children>;
+                          std::same_as<T, GlobalTransform> || std::same_as<T, ComputedTransform> || std::same_as<T, Parent> ||
+                          std::same_as<T, Siblings> || std::same_as<T, Children>;
 
 /// @brief A component with no data (a tag): it has no storage, only presence
 template<typename T>

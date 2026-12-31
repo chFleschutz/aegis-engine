@@ -186,10 +186,6 @@ public:
         if (!cube)
             return;
         auto& registry = context.scene.registry();
-        // The script turns the instance and with it the cube's mesh, a child: both move every frame
-        registry.add<aegis::DynamicTag>(*cube);
-        for (auto child = registry.get<aegis::Children>(*cube).first; child; child = registry.get<aegis::Siblings>(child).next)
-            registry.add<aegis::DynamicTag>(child);
         registry.get<aegis::Transform>(*cube).scale = aegis::math::Float3{ 5.0f };
         registry.add<Health>(*cube);
         [[maybe_unused]] auto spin = aegis::scripting::attachScript(registry, context.types, *cube, "Spin");

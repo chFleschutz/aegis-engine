@@ -242,11 +242,11 @@ A field that names an entity by its stable ID (`EntityRef`), written in a scene 
 _Avoid_: entity pointer, entity link, entity handle
 
 **Static entity**:
-An entity without a `DynamicTag`: frozen after `begin`, and part of the static set the renderer keeps.
+An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves.
 _Avoid_: fixed entity, immovable entity
 
 **Dynamic entity**:
-An entity with a `DynamicTag`, free to move in any frame.
+An entity with a `DynamicTag`: it moves in most frames, so the renderer reads it in every one.
 _Avoid_: movable entity
 
 **System**:
@@ -266,11 +266,11 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
-Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
+Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
 **Scene change**:
@@ -428,7 +428,7 @@ The component that gives an entity's body its shape (box, sphere, capsule, the t
 _Avoid_: collision shape, hitbox
 
 **RigidBody**:
-The component that sets a body's motion type, mass and surface: friction, restitution, damping and gravity factor.
+The component that sets a body's motion type, mass, surface (friction and restitution), damping, gravity factor and the velocity a dynamic one starts with (`initialVelocity`).
 _Avoid_: physics component
 
 **Static body**:
@@ -461,7 +461,7 @@ A question to a playing world's physics through its registry: `physics::raycast`
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
-How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
+How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then.
 _Avoid_: push, kick
 
 ### Animation

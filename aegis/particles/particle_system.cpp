@@ -69,7 +69,7 @@ void ParticleSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             // Unless it was started again, or edited, since the update that found it done
             if (deferred.valid(entity) && deferred.has<ParticleEmitter>(entity) && deferred.has<EmitterState>(entity) &&
                 endsEntity(deferred.get<ParticleEmitter>(entity), deferred.get<EmitterState>(entity)))
-                deferred.destroySubtree(entity);
+                deferred.destroy(entity);
         });
     }
 }

@@ -57,6 +57,7 @@ auto Registry::createWithId(std::uint64_t id, const std::string& name, const mat
     add<Name>(entity, name.empty() ? "Entity" : name);
     add<Transform>(entity, location, rotation, scale);
     add<GlobalTransform>(entity);
+    add<ComputedTransform>(entity);
     add<Parent>(entity);
     add<Siblings>(entity);
     add<Children>(entity);
@@ -66,26 +67,42 @@ auto Registry::createWithId(std::uint64_t id, const std::string& name, const mat
 
 void Registry::destroy(Entity entity)
 {
+    if (isDying(entity))
+        return;
+
+    // Collected first, so an entity that a listener adds below a dying one is not destroyed with it. An entity that is
+    // already dying is left to the call that destroys it, with what is below it.
+    std::vector<Entity> entities{ entity };
+    for (std::size_t i = 0; i < entities.size(); ++i)
+    {
+        for (const auto child : children(entities[i]))
+        {
+            if (!isDying(child))
+                entities.push_back(child);
+        }
+    }
+    for (const auto next : entities | std::views::reverse)
+    {
+        if (valid(next)) // Else a listener destroyed it
+            destroyKeepingChildren(next);
+    }
+}
+
+void Registry::destroyKeepingChildren(Entity entity)
+{
+    if (isDying(entity))
+        return;
+
+    m_dying.push_back(entity);
     for (const auto& listener : m_destroyListeners)
         listener.callback(*this, entity);
+    m_dying.pop_back();
 
     detach(entity);
     std::ignore = removeChildren(entity); // The entity is valid
 
     m_ids.erase(get<StableId>(entity).value);
     m_registry.destroy(entity.id());
-}
-
-void Registry::destroySubtree(Entity root)
-{
-    std::vector<Entity> entities{ root };
-    for (std::size_t i = 0; i < entities.size(); ++i)
-    {
-        for (const auto child : children(entities[i]))
-            entities.push_back(child);
-    }
-    for (const auto entity : entities | std::views::reverse)
-        destroy(entity);
 }
 
 void Registry::clear()
@@ -201,6 +218,7 @@ auto Registry::insertChild(Entity entity, Entity child, std::size_t index) -> st
     else
         children.last = child;
     children.count++;
+    markStaticDirty(child);
     invalidateHierarchy(); // Written in place: entt sends no signal
     return {};
 }
@@ -238,6 +256,7 @@ auto Registry::removeChildren(Entity entity) -> std::expected<void, HierarchyErr
     {
         get<Parent>(child) = Parent{};
         get<Siblings>(child) = Siblings{};
+        markStaticDirty(child);
     }
     if (!childrenToRemove.empty())
         invalidateHierarchy();
@@ -260,6 +279,11 @@ auto Registry::markStaticDirty(Entity entity) -> void
         return;
 
     m_registry.get_or_emplace<StaticDirtyTag>(entity.id());
+}
+
+auto Registry::isDying(Entity entity) const -> bool
+{
+    return std::ranges::contains(m_dying, entity);
 }
 
 void Registry::detach(Entity child)
@@ -288,6 +312,7 @@ void Registry::detach(Entity child)
 
     get<Parent>(child) = Parent{};
     get<Siblings>(child) = Siblings{};
+    markStaticDirty(child);
     invalidateHierarchy();
 }
 

@@ -215,7 +215,7 @@ auto applySubtree(const EditWorld& world, const SubtreeEdit& edit, EditSide side
         const auto root = findEntity(world.registry, edit.root);
         if (!root)
             return std::unexpected{ root.error() };
-        world.registry.destroySubtree(*root);
+        world.registry.destroy(*root);
         return {};
     }
 

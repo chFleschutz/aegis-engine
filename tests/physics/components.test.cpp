@@ -68,6 +68,7 @@ TEST_SUITE("physics::components")
                                            .linearDamping = 0.1f,
                                            .angularDamping = 0.2f,
                                            .gravityFactor = 0.5f,
+                                           .initialVelocity = { 1.0f, -2.0f, 3.0f },
                                        });
         original.add<Collider>(crate, Collider{ .shape = BoxShape{ .halfExtents = { 0.5f, 1.0f, 1.5f } }, .offset = { 0.0f, 0.0f, 0.25f }, .layer = "Debris" });
         const auto pill = original.create("Pill");
@@ -88,6 +89,7 @@ TEST_SUITE("physics::components")
         CHECK(body.linearDamping == 0.1f);
         CHECK(body.angularDamping == 0.2f);
         CHECK(body.gravityFactor == 0.5f);
+        CHECK(body.initialVelocity == math::Float3{ 1.0f, -2.0f, 3.0f });
 
         const auto& box = loaded.get<Collider>(named(loaded, "Crate"));
         REQUIRE(std::holds_alternative<BoxShape>(box.shape));

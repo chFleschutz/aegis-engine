@@ -88,6 +88,18 @@ void setMesh(Collider& collider, assets::AssetRef<assets::CollisionMesh> value)
 }
 
 static_assert(std::variant_size_v<ColliderShape> == 5, "name the new shape in ShapeType, setShapeType and the fields");
+
+// Registers a member of the component's saved motion as a state field of the component itself, where save games have it.
+template<class Component, class Motion, class Member>
+void savedMotionField(reflect::TypeBuilder<Component>& type, std::string_view name, Member Motion::* member, reflect::FieldMeta meta = {})
+{
+    type.property(
+            name,
+            [member](const Component& component) { return component.saved.*member; },
+            [member](Component& component, Member value) { component.saved.*member = value; },
+            std::move(meta))
+        .state();
+}
 }
 
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -104,16 +116,12 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("linearDamping", &RigidBody::linearDamping, { .min = 0.0, .step = 0.01 })
         .field("angularDamping", &RigidBody::angularDamping, { .min = 0.0, .step = 0.01 })
         .field("gravityFactor", &RigidBody::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })
-        .field("velocity", &RigidBody::velocity, { .unit = "m/s" })
-        .state()
-        .field("angularSpeed", &RigidBody::angularSpeed, { .unit = "rad/s" })
-        .state()
-        .field("stepLocation", &RigidBody::stepLocation, { .unit = "m" })
-        .state()
-        .field("stepRotation", &RigidBody::stepRotation)
-        .state()
-        .field("stepPoseSet", &RigidBody::stepPoseSet)
-        .state();
+        .field("initialVelocity", &RigidBody::initialVelocity, { .step = 0.1, .unit = "m/s", .tooltip = "What it starts with, in world space. Only a dynamic body uses it" });
+    savedMotionField(*body, "velocity", &SavedBodyMotion::velocity, { .unit = "m/s" });
+    savedMotionField(*body, "angularSpeed", &SavedBodyMotion::angularVelocity, { .unit = "rad/s" });
+    savedMotionField(*body, "stepLocation", &SavedBodyMotion::location, { .unit = "m" });
+    savedMotionField(*body, "stepRotation", &SavedBodyMotion::rotation);
+    savedMotionField(*body, "stepPoseSet", &SavedBodyMotion::set);
     if (auto status = body->status(); !status)
         return status;
 
@@ -153,14 +161,11 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("stepHeight", &CharacterController::stepHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "The highest step it climbs" })
         .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" })
         .field("gravityFactor", &CharacterController::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })
-        .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" })
-        .field("velocity", &CharacterController::velocity, { .unit = "m/s" })
-        .state()
-        .field("stepLocation", &CharacterController::stepLocation, { .unit = "m" })
-        .state()
-        .field("stepPoseSet", &CharacterController::stepPoseSet)
-        .state()
-        .field("physicsState", &CharacterController::physicsState, { .readOnly = true, .tooltip = "The character's saved physics state", .advanced = true })
+        .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });
+    savedMotionField(*character, "velocity", &SavedCharacterMotion::velocity, { .unit = "m/s" });
+    savedMotionField(*character, "stepLocation", &SavedCharacterMotion::location, { .unit = "m" });
+    savedMotionField(*character, "stepPoseSet", &SavedCharacterMotion::set);
+    character->field("physicsState", &CharacterController::physicsState, { .readOnly = true, .tooltip = "The character's saved physics state", .advanced = true })
         .state();
     return character->status();
 }

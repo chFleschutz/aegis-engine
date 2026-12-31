@@ -38,7 +38,6 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
-        finishImpacts(context);
         m_flashLeft -= deltaSeconds;
         m_untilAutoFire -= deltaSeconds;
         if (context.input().action(action).pressed() || (autoFire > 0.0f && m_untilAutoFire <= 0.0f))
@@ -51,14 +50,6 @@ public:
     }
 
 private:
-    // An impact asked for in the last update: its holder exists from the next one on
-    struct SpawnedImpact
-    {
-        aegis::StableId holder;
-        bool moves{ false }; // It is the child of an entity that moves
-        std::int32_t order{ 0 };
-    };
-
     void shoot(aegis::scripting::ScriptContext& context)
     {
         const auto& registry = context.registry();
@@ -76,18 +67,26 @@ private:
         spawnTracer(context, hit ? hit->point : eye.location() + eye.forward() * range);
     }
 
-    void spawnImpact(aegis::scripting::ScriptContext& context, const physics::RayHit& hit)
+    void spawnImpact(aegis::scripting::ScriptContext& context, const physics::RayHit& hit) const
     {
-        const auto& registry = context.registry();
+        auto& registry = context.registry();
         aegis::Transform placed{ .location = hit.point, .rotation = facing(-hit.normal) };
+        // The PhysicsSystem tags the entity of every body that moves. A static body stays where the ray hit it.
         const bool moves = registry.has<aegis::DynamicTag>(hit.entity);
         // A child is placed in its parent's space. Composed from the Transforms: the GlobalTransform is last frame's, and
         // the body the ray hit is where this frame's fixed steps put it.
         if (moves)
             placed = aegis::world::toLocal(aegis::world::globalFromTransforms(registry, hit.entity), placed.matrix());
         const auto holder = context.spawn(impact, moves ? hit.entity : aegis::world::Entity{}, placed);
-        if (holder != aegis::StableId{})
-            m_spawned.push_back({ .holder = holder, .moves = moves, .order = shots });
+        if (!holder)
+            return; // The log says why
+
+        // Where two marks overlap, the newer one is to cover the older
+        for (const auto entity : registry.subtree(holder))
+        {
+            if (registry.has<aegis::Decal>(entity))
+                registry.get<aegis::Decal>(entity).order = shots;
+        }
     }
 
     void spawnTracer(aegis::scripting::ScriptContext& context, const math::Float3& end) const
@@ -97,26 +96,6 @@ private:
         const float length = math::length(end - start);
         if (length > 0.0f)
             context.spawn(tracer, {}, { .location = (start + end) * 0.5f, .rotation = facing((end - start) / length), .scale = { 1.0f, length, 1.0f } });
-    }
-
-    // What the prefab can't bring along: the holder of an instance has no DynamicTag, without which it would stay where it
-    // was placed, and where two marks overlap, the newer one is to cover the older.
-    void finishImpacts(aegis::scripting::ScriptContext& context)
-    {
-        auto& registry = context.registry();
-        for (const auto& spawned : std::exchange(m_spawned, {}))
-        {
-            const auto holder = context.find(spawned.holder);
-            if (!holder)
-                continue; // The spawn failed, which the log says
-            if (spawned.moves)
-                registry.add<aegis::DynamicTag>(holder);
-            for (const auto entity : registry.subtree(holder))
-            {
-                if (registry.has<aegis::Decal>(entity))
-                    registry.get<aegis::Decal>(entity).order = spawned.order;
-            }
-        }
     }
 
     void showFlash(aegis::scripting::ScriptContext& context, bool shown) const
@@ -129,7 +108,6 @@ private:
 
     float m_flashLeft{ 0.0f };     // Seconds
     float m_untilAutoFire{ 0.0f }; // Seconds
-    std::vector<SpawnedImpact> m_spawned;
 };
 }
 
