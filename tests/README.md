@@ -46,8 +46,13 @@ Unit tests are not sufficient when a change touches live device code:
 cmake --build --preset windows-clang-debug --target aegis-test
 build\windows-clang-debug\tests\device\aegis-test.exe --headless       # offscreen, 600 frames
 build\windows-clang-debug\tests\device\aegis-test.exe --frames 600     # windowed, exits by itself
-build\windows-clang-debug\tests\device\aegis-test.exe --headless --gpu-driven --screenshot frame.png
+build\windows-clang-debug\tests\device\aegis-test.exe --headless --scene --gpu-driven --screenshot frame.png
+build\windows-clang-debug\tests\device\aegis-test.exe --list         # the scene checks
+build\windows-clang-debug\tests\device\aegis-test.exe --headless --check culling
 ```
+
+These are Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
+`build/linux-clang-debug/tests/device/aegis-test`.
 
 `device/` (`aegis-test`) is the only `main()` that checks a real `rhi::Device` for failures —
 the `games/` targets run the same stack, but open a window and nothing fails them on an RHI
@@ -55,41 +60,23 @@ regression. Debug builds enable core and synchronization validation; the harness
 a failed check or any validation error of severity *error* (messages go to stderr; warnings print
 but don't fail, and the count is process-wide). A run is verified only if it exits 0.
 `--headless` renders offscreen (no window, surface or swapchain) and stops after 600 frames or
-`--frames <n>`. `--scene` / `--gpu-driven` load the test scene file
-(`scenes/tests/aegis_test.scene` in the samples; `--scene-file <path>` picks another, such as
-`scenes/sponza.scene`) and run it through the app's `aegis::Engine` (CPU- / GPU-driven geometry)
-instead of the test triangle. `--headless --flow` (`checks/game_flow.cpp`) plays a game's flow between two
-sample scenes, asked for as scripts ask (`scripting::SceneChanges`): a case is a function of its shell
-that adds steps, one per frame, and game state is checked across them and through a save game. Player
-data is checked in new engines too, and so are the player's settings and input bindings; an engine whose launcher
-named no save folder must save nothing. It then plays the `Examples` game's
-menu and level (`checks/game_flow_sample.cpp`) by clicks and keys, each step polled once per frame until what it waits for
-is there: the goal, a restart, the best time, the settings, a rebinding and Quit. All these files are in a folder of their own,
-`.aegis/saved/aegis-test-flow/` in the samples, removed before and after. CTest runs the headless form (label `device`); the windowed
-form is the only check of surface, swapchain and present, so run it when those change. The commands
-above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
-`build/linux-clang-debug/tests/device/aegis-test`. The windowed run also checks `platform::Input`
-with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With `--frames <n>`
-(6 or more) it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails unless the window has the
-monitor's size there and its first size at the end. The same run asks its renderer for each present mode in turn
-(`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
+`--frames <n>`; CTest runs this form, with the label `device`.
 
-`--gameplay` and `--movement` play a samples scene with the `Examples` game's scripts from recorded input, at 30, 60 and
-144 frames per second. `--movement` (`device/checks/movement.cpp`) runs `scenes/movement.scene`: each run passes every
-checkpoint in order and ends at the same place on the finish platform, and a fall respawns at the checkpoint. It reads
-locations only, so it has no reference image; `--screenshot <png>` saves the last frame of its last run over the course.
-Its input is timed for the scene's layout and speeds, so a change to either may need new times.
+One option picks what a run does:
+- none: the triangle and the checks of the RHI, the frame graph and the passes, on a device of their own,
+- `--scene`: a scene of the sample project through the app's `aegis::Engine`, the test scene (`scenes/tests/aegis_test.scene`)
+  or the one of `--scene-file <path>`, on the CPU-driven geometry path or with `--gpu-driven` on the GPU-driven one,
+- `--check <name>`: that run with one scene check in it. `aegis-test --list` prints them,
+- a check with a shell or a device of its own, such as `--gameplay` or `--canvas`: `device/test.cppm` says what each does.
 
-`--shots` (`device/checks/shots.cpp`) plays `scenes/firing_range.scene` once, at 30 frames per second, and fires its weapon
-through the Fire action; with `--gpu-driven`, on that path. It checks what `docs/effects.md` describes: each press leaves one
-impact and one tracer from the drawn muzzle, an impact on the moving target moves with it and one on the wall stays, its
-sparks live and die, the muzzle flash shows and goes out, and after ten shots and a wait the world has as many entities as
-before. Its presses are timed for the moving target's `Oscillator`.
+**A run takes at most one of these**, and only the options it needs or takes: any other is a usage error that names the runs
+it goes with. A wrong command line prints every run with its options (the table `runs` in `device/main.cpp`).
 
-`--view-worlds` (`device/checks/view_worlds.cpp`) renders two worlds into two views of one frame, the test scene and
-`scenes/animation.scene`, on the CPU-driven path or with `--gpu-driven`, and reads both back: each view matches itself
-rendered alone pixel for pixel, and what changes in one (its view mode, its canvases, the world it names, that world's
-end) leaves the other alone.
+The windowed run is the only check of surface, swapchain and present, so run it when those change. It also checks
+`platform::Input` with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With
+`--frames <n>` (6 or more) it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails
+unless the window has the monitor's size there and its first size at the end. The same run asks its renderer for each present
+mode in turn (`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
 
 **Writing a check.** One that looks at a scene is a *scene check*: a class and its registration, in a file of its own,
 `device/checks/scene/<name>.cpp`, and that file's line in the sources of `device/CMakeLists.txt`. Nothing else names it.
@@ -129,7 +116,7 @@ const RegisterSceneCheck<SignpostCheck> registered{ {
 overrides those it needs, and an error one returns fails the run. `SceneCheckInfo` beside it is what the registration
 says: the frames (30 unless the check or its picture needs more, as they take most of a run's time on lavapipe), a
 reference image, one geometry path instead of both, CTest labels, another scene than the test scene. What several checks
-share is in `device/checks/scene/helpers.cpp`. Build it, then run it:
+share is in `device/checks/scene/helpers.cpp`, declared in `helpers.cppm`. Build it, then run it:
 
 ```
 cmake --build --preset windows-clang-debug --target aegis-test
@@ -139,8 +126,10 @@ ctest --preset windows-clang-debug -R "^aegis-test-signpost"
 The build registers the tests: linking `aegis-test` writes them into a file CTest includes, `aegis-test-<name>` and
 `aegis-test-<name>-gpu-driven`. A build folder that never linked it has one test in their place,
 `aegis-test-checks_NOT_BUILT`, which fails. `aegis-test --list` prints the checks, and `aegis-test --headless --check
-<name> [--gpu-driven] [--frames <n>] [--screenshot <png>]` runs one by hand. A run has one check and no other scene option;
-two things checked together are a check that says so.
+<name> [--gpu-driven] [--frames <n>] [--screenshot <png>]` runs one by hand. Two things checked together are a check that
+says so.
+
+A new check must be seen failing once: break what it looks at, and run it. One whose `verify` never runs passes.
 
 A check of the RHI or a pass, without the engine, is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
@@ -173,17 +162,15 @@ written next to `--screenshot`, or into the working directory.
 the tolerance (0 by default). It is for two runs of one build (below). `--image <png>` compares that file in place of a
 frame, with either.
 
-The references are in `tests/device/golden/`: the triangle, the test scene and its variants, Sponza, the point shadow room,
-the normal-tangent mirror test, the animation scene, the look scene, the canvas pass's draw list, the gameplay scene's last
-frame and its pause menu's (`gameplay-menu.png`), the controls scene and the firing range. They come from
-`windows-clang-debug` on the dev GPU. A scene check names its reference in its registration ("Writing a check"); every other
-run is registered once with `aegis_add_device_test` (`tests/CMakeLists.txt`):
+The references are in `tests/device/golden/` and come from `windows-clang-debug` on the dev GPU. A scene check names its
+reference in its registration ("Writing a check"); every other run is registered once with `aegis_add_device_test`
+(`tests/CMakeLists.txt`):
 
 ```cmake
 aegis_add_device_test(
-    aegis-test-scene-fog
-    ARGS --headless --scene --fog --frames 30
-    REFERENCE scene-fog.png
+    aegis-test-scene-look
+    ARGS --headless --scene-file scenes/look.scene --frames 30
+    REFERENCE scene-look.png
     PATHS both
 )
 ```
@@ -201,16 +188,15 @@ aegis_add_device_test(
 Another GPU may differ by more than the rule allows: don't commit its images. When a driver update on the dev GPU does,
 check that an untouched `main` fails the same way, then update the references it fails.
 
-The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
-`scenes/tests/aegis_test.scene` of the sample project through the app (`aegis::Engine`), or with `--scene-file`
-`scenes/sponza.scene` (or another of its scenes), `--gameplay` renders `scenes/gameplay.scene` with its HUD and pause menu (`ui/hud.ui`, `ui/pause.ui`), `--controls` `scenes/controls.scene` with `ui/controls.ui`, and `--shots` `scenes/firing_range.scene` with the prefabs, materials and textures its weapon uses, so editing those files
-changes their references too.
+A `--scene` run with a reference gets `--no-overlay`, since the stats window shows timings that change every run; a scene
+check draws none. The scenes are files of the sample project, so editing one, or a prefab, a UI document, a material or a
+texture it uses, changes its references too.
 
 **When a render change is intended, update the references** with a built `windows-clang-debug` and the names of the tests
 (a regex, as `ctest -R` takes it):
 
 ```
-python tools/update-golden.py "^aegis-test-scene"
+python tools/update-golden.py "^aegis-test-(scene|fog)"
 ```
 
 It renders each test's frame and leaves a reference that still matches as it is (`--force` replaces it too). It replaces
@@ -236,9 +222,8 @@ which writes it small. Only games in the engine's tree have references: `Example
 A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair
 (`FIXTURES_SETUP` / `FIXTURES_REQUIRED`) renders one way into a PNG in the build folder, then the other way against it.
 `aegis-test-scene-lights` checks clustered light culling against the loop over every light (`--no-clustered-lights`,
-`aegis-test-scene-lights-loop`) on the samples' stress scene this way, on both geometry paths, and
-`aegis-test-scene-color-lut-neutral` that the neutral color lookup table changes `aegis-test-scene-post-process`'s frame by
-rounding alone.
+`aegis-test-scene-lights-loop`) this way. A scene check names the check whose frame its own must match, but for rounding, in
+its registration (`sameFrameAs`): `color-lut-neutral` does, with `post-process`.
 
 ### Flaky tests
 
