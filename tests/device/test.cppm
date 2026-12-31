@@ -77,11 +77,6 @@ struct Options
     std::string image;               // Compare this PNG with --reference's or --compare's instead of a frame, with no device
                                      // (see compareImage): a game's screenshot against its reference
     bool noOverlay{ false };         // With --scene: leave the stats window out, its per-frame timings change every run
-    bool view{ false };              // With --scene: render through a second camera into a view of its own size, which
-                                     // --screenshot, --reference and --compare then read (see viewExtent)
-    bool views{ false };             // With --scene: render two views of different sizes in one frame, the main camera's and a
-                                     // second camera's, and check each against the view rendered alone (see SceneShell::checkViews);
-                                     // --screenshot then writes one PNG per view
     bool postProcess{ false };       // With --scene: give the main camera a PostProcess (postProcessSettings), and rebuild the
                                      // frame graph halfway (a view for the first half of the frames, none after it)
     bool postProcessVolume{ false }; // With --scene: --post-process's run, its settings on an unbounded PostProcessVolume
@@ -108,10 +103,6 @@ struct Options
     // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
     // channel of the G-buffer alone
     std::optional<std::string> viewMode;
-    bool cascades{ false };     // With --scene: remove the directional light, give it back with one cascade, then raise its
-                                // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
-    bool shadowAtlas{ false };  // With --scene: turn the spot light's castsShadows off, then the point light's on and off, and
-                                // check "ShadowAtlas" is full only while one casts (see SceneShell::checkShadowAtlas)
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
@@ -148,11 +139,10 @@ struct Options
     std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // --inspect-range: the values shown as black and as white
 };
 
-// --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
-// --views, --view-worlds: the main view has viewExtent, the second camera's or world's view sideViewExtent.
+// The target's size in --scene's run and the scene checks'. A view's size, unlike the target's, and the size of a second view
+// (a second camera's, a second world's).
 inline constexpr rhi::Extent2D sceneExtent{ 800, 600 };
 inline constexpr rhi::Extent2D viewExtent{ 480, 270 };
-inline constexpr rhi::Extent2D resizedViewExtent{ 400, 300 };
 inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 // --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
 inline constexpr std::uint32_t cameraCutFrame{ 40 };

@@ -34,6 +34,7 @@ target_sources(
         checks/scene/blend.cpp
         checks/scene/blend_additive.cpp
         checks/scene/blend_swap.cpp
+        checks/scene/cascades.cpp
         checks/scene/culling.cpp
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
@@ -46,10 +47,13 @@ target_sources(
         checks/scene/particles.cpp
         checks/scene/reset_during_load.cpp
         checks/scene/save_game.cpp
+        checks/scene/shadow_atlas.cpp
         checks/scene/spawn.cpp
         checks/scene/unlit.cpp
         checks/scene/unload.cpp
+        checks/scene/view.cpp
         checks/scene/view_model.cpp
+        checks/scene/views.cpp
         checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp

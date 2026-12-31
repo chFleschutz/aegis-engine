@@ -1,3 +1,7 @@
+module;
+
+#include <imgui.h>
+
 module aegis.test;
 
 import std;
@@ -287,6 +291,75 @@ auto BlendedCubesCheck::verifyBlended(const FrameContext& context) const -> std:
     if (hasGeometryPipeline(context.frameGraph, variant))
         return std::unexpected{ "the G-buffer pass has a pipeline for the blended cube" };
     std::println("Blended material verified: drawn by the forward pass, not into the G-buffer");
+    return {};
+}
+
+auto addViewCamera(world::World& world) -> world::Entity
+{
+    auto& registry = world.registry();
+    const auto camera = registry.create("View Camera", math::Float3{ 2.2f, -2.2f, 0.3f }, math::Quat::fromEuler(math::radians(math::Float3{ 0.0f, 0.0f, 45.0f })));
+    registry.add<Camera>(camera);
+    registry.markStaticDirty(camera); // Once the world has begun, a new static entity needs it for its global transform
+    return camera;
+}
+
+auto viewCamera(world::World* world, world::Entity camera, std::uint32_t frame) -> std::optional<RenderView::Camera>
+{
+    if (frame <= 1)
+        return std::nullopt;
+    auto& registry = world->registry();
+    const auto& view = registry.get<CameraMatrices>(camera);
+    return RenderView::Camera{
+        .view = view.view,
+        .projection = view.projection,
+        .position = registry.get<GlobalTransform>(camera).location(),
+    };
+}
+
+SecondViewCheck::SecondViewCheck() :
+    m_extent{ viewExtent }
+{
+}
+
+auto SecondViewCheck::setUp(world::World& world, AssetLibrary& /*assets*/) -> std::expected<void, std::string>
+{
+    m_world = &world;
+    m_camera = addViewCamera(world);
+    return {};
+}
+
+auto SecondViewCheck::afterUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string>
+{
+    constexpr rhi::Extent2D resizedExtent{ 400, 300 };
+    if (frame == run().frames / 2)
+        m_extent = resizedExtent;
+    context.world.registry().get<CameraMatrices>(m_camera).aspect = static_cast<float>(m_extent.x) / static_cast<float>(m_extent.y);
+
+    if (context.views.empty())
+        return {};
+    const auto& view = context.views.front();
+    const auto texture = context.presentation.uiTexture(context.frameGraph.pool().texture(view.final).view);
+    if (texture == 0)
+        return {};
+    ImGui::SetNextWindowPos(ImVec2{ static_cast<float>(sceneExtent.x) / 2.0f, 10.0f });
+    ImGui::Begin("View", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::Image(ImTextureRef{ texture }, ImVec2{ static_cast<float>(view.extent.x) / 2.0f, static_cast<float>(view.extent.y) / 2.0f });
+    ImGui::End();
+    ++m_shown;
+    return {};
+}
+
+auto SecondViewCheck::views(std::uint32_t frame) const -> std::vector<RenderView>
+{
+    return { RenderView{ .camera = viewCamera(m_world, m_camera, frame), .extent = m_extent } };
+}
+
+// The graph follows the view from the first frame on, so the UI can show it in every frame.
+auto SecondViewCheck::afterRun() -> std::expected<void, std::string>
+{
+    if (m_shown != run().frames)
+        return std::unexpected{ std::format("the UI showed the view in {} of {} frames", m_shown, run().frames) };
+    std::println("UI texture verified: the view shown in {} frames, across a resize", m_shown);
     return {};
 }
 }

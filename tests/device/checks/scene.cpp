@@ -41,13 +41,9 @@ struct SceneResult
     std::vector<std::string> errors;
     bool softwareDevice{ false };
     std::vector<ViewTarget> lastViews; // The views the last frame rendered; none: it rendered onto the target
-    rhi::Extent2D view{ viewExtent };  // --view: the view's size in the last frame
-    std::uint32_t viewShown{ 0 };      // --view: frames whose UI showed the view (Presentation::uiTexture)
 };
 
-// --views: the views, by name; the main one renders through the main camera.
 constexpr std::string_view mainView{ "Main" };
-constexpr std::string_view sideView{ "Side" };
 
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
@@ -139,9 +135,8 @@ auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
     return std::accumulate(kept.begin(), kept.end(), 0.0f) / static_cast<float>(kept.size());
 }
 
-// The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), renders it
-// through a second camera into a view of its own (--view) or next to the main camera's (--views), renders a second world for a while (--worlds), draws the
-// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. With --check it calls the
+// The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), draws the
+// stats window and checks the frame graph's timings. With --check it calls the
 // check's hooks instead. Failures go to the SceneResult; the run carries on.
 class SceneShell final : public Shell
 {
@@ -165,7 +160,6 @@ public:
 
     void onFrame(FrameContext& frame) override
     {
-        auto& registry = frame.world.registry();
         if (m_frame == 0)
         {
             m_result.softwareDevice = frame.frameGraph.pool().device().isSoftware();
@@ -174,13 +168,6 @@ public:
                 report(m_check->setUp(frame.world, frame.assets));
         }
         m_result.lastViews.assign(frame.views.begin(), frame.views.end());
-        // --views compares a view rendered alone, right after a graph rebuild, with it rendered together: without
-        // temporal AA, as a rebuilt view starts its history and jitter over.
-        if (m_options.views && m_frame == 0)
-        {
-            if (auto disabled = test::disableTemporalAa(frame.frameGraph); !disabled)
-                m_result.errors.push_back(std::format("Disabling temporal AA failed: {}", disabled.error()));
-        }
         if (m_options.noClusteredLights && m_frame == 0)
         {
             if (auto disabled = test::disableClusteredLights(frame.frameGraph); !disabled)
@@ -213,48 +200,13 @@ public:
             if (auto checked = checkCameraCut(); !checked)
                 m_result.errors.push_back(std::format("Camera cut check failed: {}", checked.error()));
         }
-        if (m_options.views && m_frame == 1)
-        {
-            if (auto added = addSideCube(frame); !added)
-                m_result.errors.push_back(std::format("Adding the side view's cube failed: {}", added.error()));
-        }
         if (m_check)
             report(m_check->beforeUpdate(frame, m_frame));
-        // --views compares frames rendered apart: the world stands still once it is set up.
-        if (!m_options.views || m_frame < viewsFreezeFrame)
-            frame.update(frame.world, world::UpdateMode::Play);
+        frame.update(frame.world, world::UpdateMode::Play);
         if (m_check)
             report(m_check->afterUpdate(frame, m_frame));
-        if (m_options.cascades)
-        {
-            if (auto checked = checkCascades(frame); !checked)
-                m_result.errors.push_back(std::format("Cascades check failed: {}", checked.error()));
-        }
-        if (m_options.shadowAtlas)
-        {
-            if (auto checked = checkShadowAtlas(frame); !checked)
-                m_result.errors.push_back(std::format("Shadow atlas check failed: {}", checked.error()));
-        }
-        if (m_options.views)
-        {
-            registry.get<CameraMatrices>(m_viewCamera).aspect = static_cast<float>(sideViewExtent.x) / static_cast<float>(sideViewExtent.y);
-            if (auto checked = checkViews(); !checked)
-                m_result.errors.push_back(std::format("Views check failed: {}", checked.error()));
-        }
-
-        if (m_options.view)
-        {
-            // Headless runs resize the view halfway, so the graph's resolution-dependent textures and the views
-            // passes derive from them are recreated under validation.
-            if (m_options.frames != 0 && m_frame == m_options.frames / 2)
-                m_result.view = resizedViewExtent;
-            const auto extent = m_result.view;
-            registry.get<CameraMatrices>(m_viewCamera).aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
-        }
 
         buildUi(frame.frameGraph);
-        if (m_options.view)
-            showView(frame);
         collectTimings(frame.frameGraph);
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
@@ -282,8 +234,7 @@ private:
             m_result.errors.push_back(std::format("The check failed at frame {}: {}", m_frame, hook.error()));
     }
 
-    // The views of the next frame's graph, from m_frame, m_viewsShown, m_movingCamera and viewCamera(). The view's
-    // camera replaces the main one once the update has given it its matrices (from the second frame).
+    // The views of the next frame's graph, from m_frame and m_movingCamera.
     [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
     {
         if (m_check)
@@ -298,19 +249,7 @@ private:
         }
         if (m_options.movingCamera || m_options.autoExposure)
             return { RenderView{ .name = std::string{ mainView }, .camera = m_movingCamera, .extent = sceneExtent } };
-        if (m_options.views)
-        {
-            // Both views, or one of them alone while checkViews renders it apart.
-            std::vector<RenderView> views;
-            if (m_viewsShown != ViewsShown::Side)
-                views.push_back({ .name = std::string{ mainView }, .extent = viewExtent });
-            if (m_viewsShown != ViewsShown::Main)
-                views.push_back({ .name = std::string{ sideView }, .camera = viewCamera(), .extent = sideViewExtent });
-            return views;
-        }
-        if (!m_options.view)
-            return {};
-        return { RenderView{ .camera = viewCamera(), .extent = m_result.view } };
+        return {};
     }
 
     // The first frame: the edits the options ask for on the scene as the file left it.
@@ -382,23 +321,7 @@ private:
             else
                 m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
         }
-
-        if (m_options.view || m_options.views)
-        {
-            // Ahead and to the right of the main camera, turned towards the helmet; CameraSystem keeps its matrices.
-            m_viewCamera = registry.create("View Camera", math::Float3{ 2.2f, -2.2f, 0.3f }, math::Quat::fromEuler(math::radians(math::Float3{ 0.0f, 0.0f, 45.0f })));
-            registry.add<Camera>(m_viewCamera);
-            registry.markStaticDirty(m_viewCamera); // Once the world has begun, a new static entity needs it for its global transform
-        }
     }
-
-    // --views: the views checkViews renders, together or one alone.
-    enum class ViewsShown
-    {
-        Both,
-        Main,
-        Side,
-    };
 
     // --moving-camera: this frame's camera. Until cameraCutFrame it looks at the helmet from in front while moving
     // sideways past it, so the history must follow the motion; from then on it stands still behind the scene facing
@@ -501,123 +424,6 @@ private:
         return {};
     }
 
-    // --views: the frame from which the world no longer updates, so each view renders the same scene together and alone.
-    static constexpr std::uint32_t viewsFreezeFrame{ 10 };
-
-    // --view, --views: the second camera, once the update has given it its matrices (from the second frame).
-    [[nodiscard]] auto viewCamera() const -> std::optional<RenderView::Camera>
-    {
-        if (m_frame <= 1)
-            return std::nullopt;
-        auto& registry = m_world->registry(); // Registry::get has no const overload
-        const auto& view = registry.get<CameraMatrices>(m_viewCamera);
-        return RenderView::Camera{
-            .view = view.view,
-            .projection = view.projection,
-            .position = registry.get<GlobalTransform>(m_viewCamera).location(),
-        };
-    }
-
-    // --views, in the second frame: an unlit cube just ahead of the second camera, outside the main camera's frustum,
-    // so culling must keep it in the side view and drop it from the main one. The main camera's PostProcess is
-    // --unlit's, so its colour reaches the image as unlitPixels expects.
-    auto addSideCube(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        auto& registry = frame.world.registry();
-        const auto& camera = registry.get<GlobalTransform>(m_viewCamera);
-        auto unlitCreated = frame.assets.createMaterial(frame.assets.templates().unlit);
-        if (!unlitCreated)
-            return std::unexpected{ describe(unlitCreated.error()) };
-        auto& unlit = *unlitCreated;
-        if (auto set = unlit->setParameter("color", unlitColor); !set)
-            return std::unexpected{ assets::describe(set.error()) };
-        auto cube = instantiateLoaded(frame.assets, frame.world, assets::engine::cube);
-        if (!cube)
-            return std::unexpected{ describe(cube.error()) };
-        auto& transform = registry.get<Transform>(*cube);
-        transform.location = camera.location() + camera.forward() * 0.5f;
-        transform.rotation = camera.rotation();
-        transform.scale = math::Float3{ 0.1f };
-        for (const auto entity : subtree(registry, *cube))
-        {
-            if (registry.has<MeshRenderer>(entity))
-                registry.get<MeshRenderer>(entity).material = unlit;
-            registry.markStaticDirty(entity);
-        }
-
-        return showUnlitColor(frame.world);
-    }
-
-    // --views, at the safe point. Frame 40 reads both views rendered together in the frame before (the world stood
-    // still since viewsFreezeFrame): the side cube shows in the side view only. Then each view renders alone (the frame
-    // graph rebuilt for it), and its image, read the frame after, must equal the one rendered together, pixel for
-    // pixel. From frame 45 on both render again, for the screenshots. The three rebuilds create no pipeline and compute
-    // no BRDF LUT: by frame 46 the engine's pipeline library holds what it held at frame 40.
-    auto checkViews() -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t togetherFrame{ 40 };
-        constexpr std::uint32_t rebuiltFrame{ togetherFrame + 6 };
-        if (m_frame == togetherFrame || m_frame == rebuiltFrame)
-        {
-            const auto& pipelines = m_engine->pipelines();
-            const auto& lut = pipelines.computedBrdfLut();
-            if (!lut)
-                return std::unexpected{ "the lighting passes took no BRDF LUT from the engine's pipeline library" };
-            if (m_frame == togetherFrame)
-                m_pipelinesTogether = { pipelines.size(), lut };
-            else if (m_pipelinesTogether.count != pipelines.size() || m_pipelinesTogether.brdfLut != lut)
-                return std::unexpected{ std::format("rebuilding the graph for the views changed the pipeline library: {} pipelines, {} before{}",
-                    pipelines.size(), m_pipelinesTogether.count, m_pipelinesTogether.brdfLut != lut ? ", and a new BRDF LUT" : "") };
-            else
-                std::println("Views verified: three graph rebuilds created none of the {} pipelines and no BRDF LUT", pipelines.size());
-        }
-        const auto read = [&](std::string_view view) -> std::expected<std::vector<std::byte>, std::string> {
-            auto pixels = m_engine->readView(view);
-            if (!pixels)
-                return std::unexpected{ std::format("reading the view '{}' back failed: {}", view, describe(pixels.error())) };
-            return std::move(*pixels);
-        };
-        const auto alone = [&](std::string_view view, ViewsShown next) -> std::expected<void, std::string> {
-            m_viewsShown = next;
-            const auto pixels = read(view);
-            if (!pixels)
-                return std::unexpected{ pixels.error() };
-            const auto& together = m_together.find(view)->second;
-            if (pixels->size() != together.size())
-                return std::unexpected{ std::format("the view '{}' alone has {} bytes, together {}", view, pixels->size(), together.size()) };
-            std::size_t differing{ 0 };
-            for (std::size_t i = 0; i < pixels->size(); i += 4)
-                differing += std::memcmp(pixels->data() + i, together.data() + i, 4) != 0 ? 1 : 0;
-            if (differing > 0)
-                return std::unexpected{ std::format("the view '{}' rendered alone differs from it rendered with the other in {} pixels", view, differing) };
-            std::println("Views verified: '{}' rendered alone matches it rendered with the other", view);
-            return {};
-        };
-
-        if (m_frame == togetherFrame)
-        {
-            for (const auto view : { mainView, sideView })
-            {
-                auto pixels = read(view);
-                if (!pixels)
-                    return std::unexpected{ pixels.error() };
-                m_together.insert_or_assign(std::string{ view }, std::move(*pixels));
-            }
-            constexpr std::size_t minimum{ 100 };
-            const auto inMain = unlitPixels(m_together.find(mainView)->second);
-            const auto inSide = unlitPixels(m_together.find(sideView)->second);
-            if (inMain != 0 || inSide < minimum)
-                return std::unexpected{ std::format("the side cube shows in {} pixels of the main view and {} of the side view; it belongs in at least {} of the side view only", inMain, inSide, minimum) };
-            std::println("Views verified: the side cube is drawn in {} pixels of the side view and culled from the main view", inSide);
-            m_viewsShown = ViewsShown::Main;
-        }
-        else if (m_frame == togetherFrame + 2)
-            return alone(mainView, ViewsShown::Side);
-        else if (m_frame == togetherFrame + 4)
-            return alone(sideView, ViewsShown::Both);
-        return {};
-    }
-
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
     void buildUi(const render_graph::FrameGraph& frameGraph) const
     {
@@ -629,23 +435,6 @@ private:
         for (const auto& timing : frameGraph.timings())
             ImGui::Text("%-20s %.3f ms", timing.name.c_str(), timing.gpuMs);
         ImGui::End();
-    }
-
-    // --view: the view in a window of the UI, as an editor's viewport shows it, across the halfway resize.
-    void showView(FrameContext& frame)
-    {
-        if (frame.views.empty())
-            return;
-        const auto& view = frame.views.front();
-        const auto texture = frame.presentation.uiTexture(frame.frameGraph.pool().texture(view.final).view);
-        if (texture == 0)
-            return;
-        const auto extent = view.extent;
-        ImGui::SetNextWindowPos(ImVec2{ static_cast<float>(sceneExtent.x) / 2.0f, 10.0f });
-        ImGui::Begin("View", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::Image(ImTextureRef{ texture }, ImVec2{ static_cast<float>(extent.x) / 2.0f, static_cast<float>(extent.y) / 2.0f });
-        ImGui::End();
-        ++m_result.viewShown;
     }
 
     // The frame graph's timings, once per frame: those of the frame it read back last (framesInFlight frames earlier),
@@ -687,182 +476,15 @@ private:
         }
     }
 
-    // --cascades: the extent and layers of the main view's "DirectionalShadowMap".
-    [[nodiscard]] static auto shadowMapSize(render_graph::FrameGraph& graph) -> std::expected<render_passes::ShadowMapSize, std::string>
-    {
-        const auto name = render_graph::scopedName(render_passes::names::mainView, render_passes::names::directionalShadowMap);
-        const auto map = graph.declarations().find(name);
-        if (!map)
-            return std::unexpected{ std::format("the frame graph has no \"{}\"", name) };
-        const auto& pool = graph.pool();
-        return render_passes::ShadowMapSize{ .extent = pool.extent(*map), .layers = pool.device().get(pool.texture(*map).image).arrayLayers() };
-    }
-
-    // --cascades: the main view's shadow map follows the directional light, each frame after an edit: the scene's light,
-    // no light (one 1x1 layer), the light back with one cascade, then with three. The graph and its passes stay the same.
-    auto checkCascades(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t removeFrame{ 1 }; // Frame 0 rendered the scene's light
-        constexpr std::uint32_t oneFrame{ 2 };
-        constexpr std::uint32_t threeFrame{ 3 };
-        constexpr std::uint32_t lastFrame{ 4 };
-        if (m_frame < removeFrame || m_frame > lastFrame)
-            return {};
-
-        auto& registry = frame.world.registry();
-        const auto describeSize = [](const render_passes::ShadowMapSize& size) {
-            return std::format("{}x{} with {} layers", size.extent.x, size.extent.y, size.layers);
-        };
-        // What the last frame rendered with: a layer at shadowMapExtent for each of 'full' cascades, or one 1x1 layer.
-        const auto check = [&](std::uint32_t full) -> std::expected<void, std::string> {
-            const auto size = shadowMapSize(frame.frameGraph);
-            if (!size)
-                return std::unexpected{ size.error() };
-            const auto expected = full == 0 ? render_passes::ShadowMapSize{ .extent = { 1, 1 }, .layers = 1 }
-                                            : render_passes::ShadowMapSize{ .extent = render_passes::shadowMapExtent, .layers = full };
-            if (*size != expected)
-                return std::unexpected{ std::format("frame {}: the shadow map is {}, expected {}", m_frame, describeSize(*size), describeSize(expected)) };
-            if (&frame.frameGraph != m_cascadeGraph || frame.frameGraph.passes() != m_cascadePasses)
-                return std::unexpected{ std::format("frame {}: the frame graph or its passes were recreated", m_frame) };
-            return {};
-        };
-
-        if (m_frame == removeFrame)
-        {
-            m_sun = frame.world.directionalLight();
-            if (!m_sun || !registry.has<DirectionalLight>(m_sun))
-                return std::unexpected{ std::format("{} has no directional light", m_options.sceneFile) };
-            m_cascadeGraph = &frame.frameGraph;
-            m_cascadePasses = frame.frameGraph.passes();
-            m_cascadeLight = registry.get<DirectionalLight>(m_sun);
-            if (auto checked = check(std::clamp(m_cascadeLight.shadowCascades, 1u, render_passes::maxShadowCascades)); !checked)
-                return checked;
-            registry.remove<DirectionalLight>(m_sun);
-        }
-        else if (m_frame == oneFrame)
-        {
-            if (auto checked = check(0); !checked)
-                return checked;
-            auto light = m_cascadeLight;
-            light.shadowCascades = 1;
-            registry.add<DirectionalLight>(m_sun, light);
-        }
-        else if (m_frame == threeFrame)
-        {
-            if (auto checked = check(1); !checked)
-                return checked;
-            registry.get<DirectionalLight>(m_sun).shadowCascades = 3;
-        }
-        else if (m_frame == lastFrame)
-        {
-            if (auto checked = check(3); !checked)
-                return checked;
-            std::println("Cascades verified: the shadow map's layers follow the light ({} cascades, none, 1, 3) in the same frame graph", m_cascadeLight.shadowCascades);
-        }
-        return {};
-    }
-
-    // --shadow-atlas: "ShadowAtlas" follows the spot and point lights' castsShadows, each frame after an edit: the test
-    // scene's casting spot light (full), its shadow off (1x1), the point light's on (full), off (1x1), the spot light's
-    // on again (full). The graph and its passes stay the same, and every frame renders validation-clean.
-    auto checkShadowAtlas(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t spotOffFrame{ 1 }; // Frame 0 rendered the scene's lights
-        constexpr std::uint32_t pointOnFrame{ 2 };
-        constexpr std::uint32_t pointOffFrame{ 3 };
-        constexpr std::uint32_t spotOnFrame{ 4 };
-        constexpr std::uint32_t lastFrame{ 5 };
-        if (m_frame < spotOffFrame || m_frame > lastFrame)
-            return {};
-
-        auto& registry = frame.world.registry();
-        // What the last frame rendered with: shadowAtlasExtent while a light casts, else 1x1.
-        const auto check = [&](bool used) -> std::expected<void, std::string> {
-            const auto atlas = frame.frameGraph.declarations().find(render_passes::names::shadowAtlas);
-            if (!atlas)
-                return std::unexpected{ std::format("the frame graph has no \"{}\"", render_passes::names::shadowAtlas) };
-            const auto extent = frame.frameGraph.pool().extent(*atlas);
-            const auto expected = used ? render_passes::shadowAtlasExtent : rhi::Extent2D{ 1, 1 };
-            if (extent != expected)
-                return std::unexpected{ std::format("frame {}: the atlas is {}x{}, expected {}x{}", m_frame, extent.x, extent.y, expected.x, expected.y) };
-            if (&frame.frameGraph != m_atlasGraph || frame.frameGraph.passes() != m_atlasPasses)
-                return std::unexpected{ std::format("frame {}: the frame graph or its passes were recreated", m_frame) };
-            return {};
-        };
-
-        if (m_frame == spotOffFrame)
-        {
-            for (auto&& [entity, light] : registry.view<SpotLight>().each())
-            {
-                if (light.castsShadows)
-                    m_atlasSpot = world::Entity{ entity };
-            }
-            for (auto&& [entity, light] : registry.view<PointLight>().each())
-            {
-                if (!light.castsShadows)
-                    m_atlasPoint = world::Entity{ entity };
-            }
-            if (!m_atlasSpot || !m_atlasPoint)
-                return std::unexpected{ std::format("{} needs a spot light that casts shadows and a point light that doesn't", m_options.sceneFile) };
-            m_atlasGraph = &frame.frameGraph;
-            m_atlasPasses = frame.frameGraph.passes();
-            if (auto checked = check(true); !checked)
-                return checked;
-            registry.get<SpotLight>(m_atlasSpot).castsShadows = false;
-        }
-        else if (m_frame == pointOnFrame)
-        {
-            if (auto checked = check(false); !checked)
-                return checked;
-            registry.get<PointLight>(m_atlasPoint).castsShadows = true;
-        }
-        else if (m_frame == pointOffFrame)
-        {
-            if (auto checked = check(true); !checked)
-                return checked;
-            registry.get<PointLight>(m_atlasPoint).castsShadows = false;
-        }
-        else if (m_frame == spotOnFrame)
-        {
-            if (auto checked = check(false); !checked)
-                return checked;
-            registry.get<SpotLight>(m_atlasSpot).castsShadows = true;
-        }
-        else if (m_frame == lastFrame)
-        {
-            if (auto checked = check(true); !checked)
-                return checked;
-            std::println("Shadow atlas verified: \"{}\" follows the casting lights (spot, none, point, none, spot) in the same frame graph", render_passes::names::shadowAtlas);
-        }
-        return {};
-    }
-
     const Options& m_options;
     SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
     world::World* m_world{ nullptr };
-    std::uint32_t m_frame{ 0 };                                            // Frames begun so far
-    world::Entity m_viewCamera;                                            // --view, --views: the camera the view renders through, not the main one
-    ViewsShown m_viewsShown{ ViewsShown::Both };                           // --views: the views rendered
-    std::map<std::string, std::vector<std::byte>, std::less<>> m_together; // --views: each view's image, rendered with the other
-    std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera, --auto-exposure: this frame's camera
-    std::vector<std::byte> m_afterCut;                                     // --moving-camera: the view's image of the cut's frame
-    world::Entity m_sun;                                                   // --cascades: the scene's directional light
-    DirectionalLight m_cascadeLight;                                       // --cascades: the light as the scene file left it
-    const render_graph::FrameGraph* m_cascadeGraph{ nullptr };             // --cascades: the graph of the first check
-    std::vector<render_graph::RenderPass*> m_cascadePasses;                // --cascades: its passes
-    world::Entity m_atlasSpot;                                             // --shadow-atlas: the scene's casting spot light
-    world::Entity m_atlasPoint;                                            // --shadow-atlas: the scene's point light, not casting
-    const render_graph::FrameGraph* m_atlasGraph{ nullptr };               // --shadow-atlas: the graph of the first check
-    std::vector<render_graph::RenderPass*> m_atlasPasses;                  // --shadow-atlas: its passes
-    std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
-    // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
-    struct
-    {
-        std::size_t count{ 0 };
-        std::shared_ptr<assets::Texture> brdfLut;
-    } m_pipelinesTogether;
+    std::uint32_t m_frame{ 0 };                                  // Frames begun so far
+    std::optional<RenderView::Camera> m_movingCamera;            // --moving-camera, --auto-exposure: this frame's camera
+    std::vector<std::byte> m_afterCut;                           // --moving-camera: the view's image of the cut's frame
+    std::deque<std::vector<render_graph::PassTiming>> m_timings; // The last frames' pass timings (collectTimings)
 };
 
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have, matches
@@ -1039,17 +661,6 @@ auto runScene(const Options& options) -> int
             std::println("The check failed after the run: {}", finished.error());
             exitCode = exitFailure;
         }
-    }
-    // The graph follows the view from the first frame on, so the UI can show it in every frame.
-    if (options.view && options.frames != 0)
-    {
-        if (result.viewShown != options.frames)
-        {
-            std::println("UI texture check failed: the UI showed the view in {} of {} frames", result.viewShown, options.frames);
-            exitCode = exitFailure;
-        }
-        else
-            std::println("UI texture verified: the view shown in {} frames, across a resize", result.viewShown);
     }
     if (options.headless && exitCode == exitSuccess)
     {

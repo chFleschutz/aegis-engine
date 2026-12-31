@@ -74,4 +74,30 @@ private:
     bool m_swapped;
     std::shared_ptr<assets::Material> m_blended; // The first cube's material
 };
+
+// A second camera in the test scene, ahead and to the right of the main one, turned towards the helmet.
+auto addViewCamera(world::World& world) -> world::Entity;
+// The matrices of addViewCamera's camera for 'frame', once the update has given it them (from the second frame on).
+auto viewCamera(world::World* world, world::Entity camera, std::uint32_t frame) -> std::optional<RenderView::Camera>;
+
+// "view", and what "cascades" and "shadow-atlas" start from: the scene through a second camera into a view of its own size,
+// shown in a window of the UI as an editor's viewport shows it. Halfway the view is resized, so the graph's
+// resolution-dependent textures and the views passes derive from them are recreated under validation. The UI shows the view
+// in every frame.
+class SecondViewCheck : public SceneCheck
+{
+public:
+    SecondViewCheck();
+
+    auto setUp(world::World& world, AssetLibrary& assets) -> std::expected<void, std::string> override;
+    auto afterUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string> override;
+    [[nodiscard]] auto views(std::uint32_t frame) const -> std::vector<RenderView> override;
+    auto afterRun() -> std::expected<void, std::string> override;
+
+private:
+    world::World* m_world{ nullptr };
+    world::Entity m_camera;
+    rhi::Extent2D m_extent;
+    std::uint32_t m_shown{ 0 }; // The frames whose UI showed the view (Presentation::uiTexture)
+};
 }

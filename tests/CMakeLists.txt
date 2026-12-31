@@ -268,36 +268,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         )
     endforeach()
 
-    # The shadow cascades follow the directional light's presence and count, in the same frame graph,
-    # while the UI shows a view: resizing them must leave its texture registered.
-    aegis_add_device_test(
-        aegis-test-scene-cascades
-        ARGS --headless --scene --view --cascades --frames 30
-        PATHS both
-    )
-
-    # "ShadowAtlas" is full only while a spot or point light casts a shadow, in the same frame graph, while
-    # the UI shows a view: resizing it must leave its texture registered.
-    aegis_add_device_test(
-        aegis-test-scene-shadow-atlas
-        ARGS --headless --scene --view --shadow-atlas --frames 30
-        PATHS both
-    )
-
-    # The scene through a second camera into a view of its own size, resized apart from the target.
-    aegis_add_device_test(
-        aegis-test-scene-view
-        ARGS --headless --scene --view --frames 30
-        PATHS both
-    )
-
-    # Two views of different sizes in one frame, each matching itself rendered alone; culling keeps a cube in one only.
-    aegis_add_device_test(
-        aegis-test-scene-views
-        ARGS --headless --scene --views --no-overlay --frames 60
-        PATHS both
-    )
-
     # The main camera's PostProcess, kept when the frame graph is rebuilt halfway: not the plain scene's image.
     set(post_process_png ${CMAKE_CURRENT_BINARY_DIR}/scene-post-process.png)
     aegis_add_device_test(
