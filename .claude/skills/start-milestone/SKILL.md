@@ -86,8 +86,11 @@ and nothing else: a card to start, a parked issue, a pause, and the milestone PR
   tools/init-submodules.sh --quiet`, so your worktree always shows the milestone as it stands. The
   only commits you make in it are the merges of main (2b); never edit files there.
 - Check the issues (`gh issue list --milestone "<title>" --state open --json number,title,labels,assignees,body`):
-  an `Outline · size` body or a `needs-design` label is parked from the start. Done when every
-  open issue is either ready or in the ledger's **Parked** list.
+  an `Outline · size` body or a `needs-design` label is parked from the start.
+- Match the milestone's "done when" to the issues: each bullet a command can check needs one issue
+  whose **Done when** asserts all of it, a bullet that takes several issues' work included. Where none
+  does, the brief of the issue that completes the bullet last asks for the missing check. Done when
+  every open issue is ready or in the ledger's **Parked** list, and every such bullet has its issue.
 
 ## 2. Each issue
 **a. Pick.** The next issue is open, unassigned, not parked, and every issue blocking it is closed
