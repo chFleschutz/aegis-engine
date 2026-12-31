@@ -388,6 +388,9 @@ TEST_SUITE("engine canvas input")
         // No game view of its own, or one the plan lacks: the plan's order
         CHECK(canvasLayoutOrder(plan, "") == std::vector<std::uint32_t>{ 0, 1, 2 });
         CHECK(canvasLayoutOrder(plan, "Gone") == std::vector<std::uint32_t>{ 0, 1, 2 });
+        // A view with a world of its own shows none of the shown world's canvases
+        const auto preview = ViewPlan::create({ .views = { { .name = "Play" }, { .name = "Preview", .ownWorld = true }, { .name = "Edit" } } });
+        CHECK(canvasLayoutOrder(preview, "Play") == std::vector<std::uint32_t>{ 2, 0 });
     }
 
     TEST_CASE("a click at a Button's place in the game view presses it beside a main view of another aspect ratio")

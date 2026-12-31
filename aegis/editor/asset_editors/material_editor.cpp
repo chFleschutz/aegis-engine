@@ -15,8 +15,10 @@ import aegis.math;
 import aegis.reflect;
 import aegis.rhi;
 import aegis.serialize;
+import aegis.world;
 import :edits;
 import :panels;
+import :preview_scene;
 import :theme;
 import :widgets;
 
@@ -24,7 +26,7 @@ namespace aegis::editor
 {
 namespace
 {
-// The parameters of 'materialTemplate' as the panel shows them, in the order of its parameter block.
+// The parameters of 'materialTemplate' as the editor shows them, in the order of its parameter block.
 auto templateParameters(const assets::MaterialTemplate& materialTemplate) -> std::vector<MaterialParameterInfo>
 {
     std::vector<std::pair<std::size_t, MaterialParameterInfo>> ordered;
@@ -98,35 +100,76 @@ constexpr auto cullModes = std::to_array<std::pair<const char*, rhi::CullMode>>(
 constexpr float labelMinShare{ 0.3f };
 constexpr float labelMaxShare{ 0.4f };
 
-// One material file (`.material`) at a time, opened by a double click in the content browser or New Material: a row
-// per parameter of its template, with the file's value or the template's default. A parameter the file sets has its
-// label in the accent colour and a reset button, which removes it from the file (as does a texture of None). Edits
-// change the loaded material at once, are undone with the scene's edits and are written by Save. Above them, the alpha
-// mode and cull mode pick the material's variant, in the accent colour when not the default.
-class MaterialPanel final : public Panel
+// The shapes the preview shows the material on, the first at first. The radius is of the sphere around the shape.
+struct PreviewShape
+{
+    const char* icon;
+    const char* name;
+    assets::AssetId model;
+    std::string_view mesh; // The key of the model's mesh
+    float radius;
+    float tilt; // About the X axis, in degrees: turns the plane, which faces up, toward the camera
+};
+constexpr auto previewShapes = std::to_array<PreviewShape>({
+    { theme::icons::previewSphere, "Sphere", assets::engine::sphere, "StaticMesh/sphere/0", 0.5f, 0.0f },
+    { theme::icons::previewCube, "Cube", assets::engine::cube, "StaticMesh/cube/0", 0.866f, 0.0f },
+    { theme::icons::previewPlane, "Plane", assets::engine::plane, "StaticMesh/plane/0", 0.707f, 60.0f },
+});
+
+// Requests the mesh of 'shape'; the engine content always has it.
+auto requestMesh(AssetLibrary& assets, const PreviewShape& shape) -> assets::AssetRef<assets::StaticMesh>
+{
+    const auto& database = projectDatabase(assets);
+    const auto* model = database.find(shape.model);
+    const auto mesh = model ? database.find(model->root, model->path, shape.mesh) : std::nullopt;
+    return mesh ? assets.request<assets::StaticMesh>(*mesh) : assets::AssetRef<assets::StaticMesh>{};
+}
+
+// The closest the camera dollies to the shape's center, as a share of its radius: from inside, a material that culls back
+// faces shows nothing.
+constexpr float closestShare{ 1.05f };
+
+// The editor of one material file (`.material`): a preview of it on a shape, and a row per parameter of its template, with the file's value or the
+// template's default. A parameter the file sets has its label in the accent colour and a reset button, which removes it
+// from the file (as does a texture of None). Edits change the loaded material at once, are undone with the scene's edits
+// and are written by Save. Above them, the alpha mode and cull mode pick the material's variant, in the accent colour
+// when not the default.
+class MaterialEditor final : public AssetEditor
 {
 public:
-    [[nodiscard]] auto name() const -> std::string_view override { return panels::material; }
+    // Requests what the preview shows, so it is there soon after the window opens
+    MaterialEditor(std::uint64_t asset, FrameContext& frame, PreviewViews& previews) :
+        AssetEditor{ asset },
+        m_material{ frame.assets.request<assets::Material>(AssetId{ asset }) },
+        m_preview{ previews, frame, {} }
+    {
+        for (std::size_t i = 0; i < previewShapes.size(); ++i)
+            m_meshes[i] = requestMesh(frame.assets, previewShapes[i]);
+        auto& registry = m_preview.world().registry();
+        m_entity = registry.create("Shape");
+        registry.add<MeshRenderer>(m_entity, MeshRenderer{ .mesh = m_meshes.front(), .material = m_material });
+        showShape(0);
+    }
+
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::material; }
-    [[nodiscard]] auto placement() const -> Placement override { return Placement::Float; }
+
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.materials().find(asset());
+        return document ? std::string{ document->fileName() } : std::string{};
+    }
+
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.materials().find(asset());
+        return document && document->dirty();
+    }
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
-        if (const auto request = editor.takeMaterialRequest())
-            open(editor, frame, *request);
-        if (!m_error.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
-            ImGui::TextWrapped("%s", m_error.c_str());
-            ImGui::PopStyleColor();
-        }
-        auto* document = m_material ? editor.materials().find(*m_material) : nullptr;
+        auto* document = editor.materials().find(asset());
         if (!document)
-        {
-            if (m_error.empty())
-                drawCenteredHint("Double-click a material file in Content to edit it here");
             return;
-        }
 
         const auto& database = projectDatabase(frame.assets);
         const auto* entry = database.find(assets::AssetId{ document->asset() });
@@ -138,62 +181,90 @@ public:
             ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
         ImGui::Separator();
 
-        if (AssetId{ document->file().templateId } != assets::engine::pbrTemplate)
-        {
-            ImGui::TextDisabled("%s is not a material template", std::format("{}", AssetId{ document->file().templateId }).c_str());
-            return;
-        }
         const bool readOnly = !entry || entry->root >= database.roots().size() || database.roots()[entry->root].readOnly;
         if (entry && readOnly)
             ImGui::TextDisabled("%s Engine content is read-only", theme::icons::locked);
-        drawParameters(editor, frame, *document, readOnly);
+
+        // The preview doesn't need the template: it also shows a material whose parameters the rows below can't
+        layOutPreview([&](float side) { drawPreview(frame, side); }, [&] { drawSettings(editor, frame, *document, readOnly); });
     }
+
+    void close(FrameContext& frame) override { m_preview.close(frame); }
 
 private:
     using AssetId = assets::AssetId;
 
-    // Shows the material file 'id', reading it unless it is open already (then it keeps its edits).
-    void open(EditorContext& editor, FrameContext& frame, std::uint64_t id)
+    // Puts the material on previewShapes[shape] and frames it.
+    void showShape(std::size_t shape)
     {
-        m_error.clear();
-        if (editor.materials().find(id))
+        m_shape = shape;
+        const auto& shown = previewShapes[shape];
+        auto& registry = m_preview.world().registry();
+        registry.get<MeshRenderer>(m_entity).mesh = m_meshes[shape];
+        registry.get<Transform>(m_entity).rotation = math::Quat::fromEuler(math::radians(math::Float3{ shown.tilt, 0.0f, 0.0f }));
+        registry.markStaticDirty(m_entity);
+        registry.invalidateStatic(); // The mesh: only new and moved instances are read again by themselves
+        m_preview.setBounds({ .center = {}, .radius = shown.radius });
+        m_preview.camera().closest = closestShare * shown.radius;
+    }
+
+    // The preview, a square of 'side' at the cursor, with the shapes' buttons on it; why there is none in its place.
+    void drawPreview(FrameContext& frame, float side)
+    {
+        // Read every frame: a material whose file is deleted fails while its window is open
+        const auto state = m_material.state();
+        if (state != assets::AssetState::Ready)
         {
-            m_material = id;
+            if (ImGui::BeginChild("##noPreview", ImVec2{ side, side }))
+                drawCenteredHint(state == assets::AssetState::Pending ? std::string{ "Loading the material" } : std::format("The material failed to load: {}", m_material.slot()->message));
+            ImGui::EndChild();
             return;
         }
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(AssetId{ id });
-        if (!entry || entry->type != assets::Material::assetType || !entry->key.empty())
+
+        ImGui::BeginGroup();
+        const ImVec2 corner = ImGui::GetCursorScreenPos();
+        if (m_preview.draw(frame, { side, side }))
+            markShown();
+        const ImVec2 inset = ImGui::GetStyle().FramePadding;
+        ImGui::SetCursorScreenPos(ImVec2{ corner.x + inset.x, corner.y + inset.y });
+        for (std::size_t i = 0; i < previewShapes.size(); ++i)
         {
-            m_error = std::format("{} is not a material file", AssetId{ id });
+            if (i > 0)
+                ImGui::SameLine();
+            if (theme::iconButton(previewShapes[i].icon, previewShapes[i].name, i == m_shape))
+                showShape(i);
+            ImGui::SetItemTooltip("%s", previewShapes[i].name);
+        }
+        ImGui::EndGroup();
+    }
+
+    // The rows of the file's template, or why there are none.
+    void drawSettings(EditorContext& editor, FrameContext& frame, MaterialDocument& document, bool readOnly)
+    {
+        const auto materialTemplate = frame.assets.templates().find(AssetId{ document.file().templateId });
+        if (!materialTemplate)
+        {
+            ImGui::TextDisabled("%s is not a material template", std::format("{}", AssetId{ document.file().templateId }).c_str());
             return;
         }
-        const auto text = core::readText(database.absolutePath(*entry));
-        if (!text)
-        {
-            m_error = std::format("Cannot read '{}'", entry->path);
+        showTemplate(materialTemplate);
+        drawParameters(editor, frame, document, readOnly);
+    }
+
+    // Makes the rows those of 'materialTemplate', which changes when the file on disk names another one (a reload).
+    void showTemplate(const std::shared_ptr<const assets::MaterialTemplate>& materialTemplate)
+    {
+        if (materialTemplate == m_template)
             return;
-        }
-        auto file = serialize::parseMaterial(*text);
-        if (!file)
-        {
-            m_error = std::format("Cannot open '{}': {}", entry->path, serialize::describe(file.error()));
-            return;
-        }
-        editor.materials().open(id, entry->path, std::move(*file));
-        m_material = id;
+        m_template = materialTemplate;
+        m_parameters = templateParameters(*m_template);
+        m_type = materialType(m_parameters);
+        m_rows = propertyRows(*m_type);
     }
 
     // The parameters as a property grid with a reset button per row the file sets.
     void drawParameters(EditorContext& editor, FrameContext& frame, MaterialDocument& document, bool readOnly)
     {
-        if (!m_type)
-        {
-            m_parameters = templateParameters(*frame.assets.templates().pbr);
-            m_type = materialType(m_parameters);
-            m_rows = propertyRows(*m_type);
-        }
-
         float widest = 0.0f;
         for (const auto& row : m_rows)
             widest = std::max(widest, ImGui::CalcTextSize(row.label.c_str()).x);
@@ -206,8 +277,10 @@ private:
         ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 
         const auto& file = document.file();
+        // Mask cuts out below the cutoff: without that parameter (the unlit template) it would do nothing
+        const auto unused = m_template->parameter(assets::pbr::alphaCutoff) ? std::nullopt : std::optional{ assets::AlphaMode::Mask };
         if (const auto alphaMode = drawModeRow("Alpha Mode", "How the material uses its alpha: ignored, cut out below the cutoff, or blended",
-                file.alphaMode, alphaModes, readOnly))
+                file.alphaMode, alphaModes, readOnly, unused))
             editModes(editor, frame, document, *alphaMode, file.cullMode);
         if (const auto cullMode = drawModeRow("Cull Mode", "Which faces are not drawn: None draws both sides (foliage, cloth)", file.cullMode,
                 cullModes, readOnly))
@@ -258,11 +331,12 @@ private:
         ImGui::EndTable();
     }
 
-    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first).
+    // A row with a combo of 'modes' showing 'current', and a reset button when it is not the default (the first). The
+    // combo leaves out 'unused', unless the file has it.
     // @return The mode picked, if one was.
     template<typename Mode, std::size_t N>
     static auto drawModeRow(const char* label, const char* tooltip, Mode current, const std::array<std::pair<const char*, Mode>, N>& modes,
-        bool readOnly) -> std::optional<Mode>
+        bool readOnly, std::optional<Mode> unused = std::nullopt) -> std::optional<Mode>
     {
         const bool set = current != modes.front().second;
         const auto found = std::ranges::find(modes, current, &std::pair<const char*, Mode>::second);
@@ -285,6 +359,8 @@ private:
         {
             for (const auto& [name, mode] : modes)
             {
+                if (mode == unused && mode != current)
+                    continue;
                 if (ImGui::Selectable(name, mode == current) && mode != current)
                     picked = mode;
                 if (mode == current)
@@ -315,16 +391,33 @@ private:
             log::warn("Cannot set {} of '{}': {}", parameter, document.fileName(), describe(edited.error()));
     }
 
-    std::optional<std::uint64_t> m_material; // The material file shown
-    std::string m_error;                     // Why the last one asked for could not be opened
+    assets::AssetRef<assets::Material> m_material;
+    std::array<assets::AssetRef<assets::StaticMesh>, previewShapes.size()> m_meshes; // Of previewShapes, all held so a pick shows at once
+    PreviewScene m_preview;
+    world::Entity m_entity;   // In the preview's world, with the shape and the material
+    std::size_t m_shape{ 0 }; // Of previewShapes
+
+    std::shared_ptr<const assets::MaterialTemplate> m_template; // The one the rows below are for
     std::vector<MaterialParameterInfo> m_parameters;
     std::optional<reflect::TypeInfo> m_type; // Of m_parameters, which m_rows point into
     std::vector<PropertyRow> m_rows;
 };
 }
 
-auto makeMaterialPanel() -> std::unique_ptr<Panel>
+auto makeMaterialEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame, PreviewViews& previews)
+    -> std::expected<std::unique_ptr<AssetEditor>, Error>
 {
-    return std::make_unique<MaterialPanel>();
+    const auto asset = entry.id.value;
+    if (!editor.materials().find(asset))
+    {
+        const auto text = core::readText(projectDatabase(frame.assets).absolutePath(entry));
+        if (!text)
+            return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}': {}", entry.path, text.error()));
+        auto file = serialize::parseMaterial(*text);
+        if (!file)
+            return makeError(file.error(), std::format("Cannot open '{}'", entry.path));
+        editor.materials().open(asset, entry.path, std::move(*file)).keepLoaded(frame.assets.request<assets::Material>(entry.id));
+    }
+    return std::make_unique<MaterialEditor>(asset, frame, previews);
 }
 }

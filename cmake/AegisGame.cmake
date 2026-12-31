@@ -6,7 +6,9 @@
 #       [SCENES <path> ...]     # scene files of the project to run as device tests (--scene)
 #       [EDITOR_SELECT <name>]  # an entity of the first scene the editor test selects (--editor-select)
 #       [EDITOR_UI <scene> <document> ...] # UI documents the editor edits in UI mode on that scene's canvases
-#       [EDITOR_SKELETON <scene> <asset id>]) # a skeleton the editor shows in its Skeleton panel on that scene
+#       [EDITOR_SKELETON <scene> <asset id>] # a skeleton the editor opens in its asset editor on that scene
+#       [EDITOR_ASSETS <scene> <asset> ...]) # assets the editor opens in their asset editors on that scene: each a path, or
+#                               # <name>=<asset ID> for a part of a file
 #
 # Creates
 # - <Name>-module: the game's sources, compiled once. An OBJECT library, because a static one would let the
@@ -46,7 +48,9 @@
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
 # <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out), and with
 # EDITOR_SKELETON once more (game-<name>-editor-skeleton: --scene <scene> --editor-edit-skeleton <asset id>, which fails
-# unless the Skeleton panel shows the skeleton with its joints). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# unless its asset editor shows the skeleton with its joints), and once per asset of EDITOR_ASSETS
+# (game-<name>-editor-asset-<file stem, or the name given>: --scene <scene> --editor-edit-asset <path or asset ID>, which
+# fails unless the asset's editor shows it). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
 # their last frame to <build>/screenshots/<test>.png; in a Debug build each has a golden test, <test>-golden, when the
 # engine has its reference image (tests/device/golden/game-<name>.png, game-<name>-editor.png; tests/README.md,
@@ -348,7 +352,7 @@ function(aegis_add_game name)
         G
         ""
         "PROJECT;EDITOR_SELECT"
-        "SOURCES;SCENES;EDITOR_UI;EDITOR_SKELETON"
+        "SOURCES;SCENES;EDITOR_UI;EDITOR_SKELETON;EDITOR_ASSETS"
         ${ARGN}
     )
     if(NOT G_SOURCES OR NOT G_PROJECT)
@@ -363,6 +367,13 @@ function(aegis_add_game name)
         message(
             FATAL_ERROR
             "aegis_add_game(${name}): EDITOR_SKELETON needs a scene, then a skeleton's asset ID"
+        )
+    endif()
+    list(LENGTH G_EDITOR_ASSETS editor_assets_count)
+    if(editor_assets_count EQUAL 1)
+        message(
+            FATAL_ERROR
+            "aegis_add_game(${name}): EDITOR_ASSETS needs a scene, then asset paths or <name>=<asset ID>"
         )
     endif()
     cmake_path(ABSOLUTE_PATH G_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
@@ -705,7 +716,7 @@ function(aegis_add_game name)
                 )
             endforeach()
         endif()
-        # The Skeleton panel, a floating window --editor-panels all leaves closed: it opens on the first frame with the
+        # A skeleton in its asset editor: it opens on the first frame, docked left of the viewport, and shows the
         # skeleton's sockets and joints once its model has loaded. Not `slow`, like the UI mode runs.
         if(G_EDITOR_SKELETON)
             list(GET G_EDITOR_SKELETON 0 skeleton_scene)
@@ -726,6 +737,36 @@ function(aegis_add_game name)
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load;Editor skeleton check failed"
             )
+        endif()
+        # Assets in their asset editors: each opens on the first frame, docked left of the viewport (the screenshot), which
+        # must resize the viewport's view and build the frame graph again only for the view of the editor's preview. Not `slow`, like the UI mode runs.
+        if(G_EDITOR_ASSETS)
+            list(POP_FRONT G_EDITOR_ASSETS asset_scene)
+            foreach(asset IN LISTS G_EDITOR_ASSETS)
+                if(asset MATCHES "^([^=]+)=([0-9a-f]+)$")
+                    set(stem ${CMAKE_MATCH_1})
+                    set(asset ${CMAKE_MATCH_2})
+                else()
+                    cmake_path(GET asset STEM stem)
+                endif()
+                string(TOLOWER "game-${lowered}-editor-asset-${stem}" asset_test)
+                add_test(
+                    NAME ${asset_test}
+                    COMMAND
+                        ${name}-Editor --headless --frames 60 --width 1280 --height 720 --scene
+                        ${asset_scene} --editor-edit-asset ${asset} --editor-check-graph
+                        --screenshot "${PROJECT_BINARY_DIR}/screenshots/${asset_test}.png"
+                )
+                set_tests_properties(
+                    ${asset_test}
+                    PROPERTIES
+                        LABELS "device;game;editor"
+                        RESOURCE_LOCK gpu
+                        TIMEOUT 300
+                        FAIL_REGULAR_EXPRESSION
+                            "Failed to load;Editor asset check failed;Editor graph check failed"
+                )
+            endforeach()
         endif()
     endif()
 endfunction()

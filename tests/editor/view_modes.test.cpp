@@ -18,11 +18,12 @@ using namespace aegis::render_passes;
 const FrameSceneSource scene; // Never bound: the passes are only constructed
 PipelineLibrary pipelines;    // Never asked for a pipeline: no pass creates its resources
 
-auto passPointers(const GraphBuilder& builder) -> std::vector<RenderPass*>
+// The passes of 'builder' as a frame graph describes them (FrameGraph::describePasses), all in 'scope'.
+auto describe(const GraphBuilder& builder, std::string_view scope) -> std::vector<PassDescription>
 {
-    std::vector<RenderPass*> passes;
+    std::vector<PassDescription> passes;
     for (const auto& pass : builder.addedPasses())
-        passes.push_back(pass.get());
+        passes.push_back({ .pass = pass.get(), .name = {}, .scope = scope, .reads = {}, .writes = {} });
     return passes;
 }
 }
@@ -60,7 +61,21 @@ TEST_SUITE("editor::lightingSettings")
         builder.add<ForwardPass>(scene, pipelines, 0u, std::nullopt, &settings.lighting);
         builder.add<TemporalAaPass>(scene, pipelines, settings.temporalAa);
         builder.add<LightingPass>(scene, pipelines, settings.lighting);
-        const auto passes = passPointers(builder);
+        const auto passes = describe(builder, names::mainView);
+        CHECK(lightingSettings(passes) == &settings.lighting);
+    }
+
+    TEST_CASE("finds the viewport's, not a preview's before it")
+    {
+        RenderSettings previewSettings;
+        GraphBuilder preview;
+        preview.add<LightingPass>(scene, pipelines, previewSettings.lighting);
+        RenderSettings settings;
+        GraphBuilder viewport;
+        viewport.add<LightingPass>(scene, pipelines, settings.lighting);
+        auto passes = describe(preview, "Preview");
+        CHECK(lightingSettings(passes) == nullptr);
+        passes.append_range(describe(viewport, names::mainView));
         CHECK(lightingSettings(passes) == &settings.lighting);
     }
 
@@ -69,7 +84,7 @@ TEST_SUITE("editor::lightingSettings")
         RenderSettings settings;
         GraphBuilder builder;
         builder.add<TemporalAaPass>(scene, pipelines, settings.temporalAa);
-        CHECK(lightingSettings(passPointers(builder)) == nullptr);
+        CHECK(lightingSettings(describe(builder, names::mainView)) == nullptr);
         CHECK(lightingSettings({}) == nullptr);
     }
 }

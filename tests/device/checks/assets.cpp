@@ -367,16 +367,27 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (!same(albedoOf(*shared), original) || same(albedoOf(*copy), original))
         return fail("Changing a material copy must change it and not the shared material");
 
-    // The engine cube's parts have the IDs its read-only sidecar records (a scan of the folder alone),
+    // The parts of the engine's shapes have the IDs their read-only sidecars record (a scan of the folder alone),
     // including the default material, so references to them survive a restart.
     const auto content = assets::AssetDatabase::scan({ .roots = { { paths::content(), true } } });
     if (!content)
         return fail(std::format("Scanning the engine content: {}", assets::describe(content.error())));
-    const auto cube = library->loadModel(assets::engine::cube);
-    const auto& cubePrimitive = cube->meshes.at(0).primitives.at(0);
-    if (cubePrimitive.mesh.id() != content->find(0, "cube.obj", "StaticMesh/cube/0") ||
-        cubePrimitive.material.id() != content->find(0, "cube.obj", assets::SubAssetKeys::defaultMaterial))
-        return fail("The engine cube's mesh and default material must have the IDs of its sidecar");
+    for (const auto& [id, name] : { std::pair{ assets::engine::cube, "cube" }, std::pair{ assets::engine::sphere, "sphere" }, std::pair{ assets::engine::plane, "plane" } })
+    {
+        const auto shape = library->loadModel(id);
+        if (shape.state() != assets::AssetState::Ready)
+            return fail(std::format("The engine's {} must load: {}", name, shape.slot()->message));
+        const auto file = std::format("{}.obj", name);
+        const auto& primitive = shape->meshes.at(0).primitives.at(0);
+        if (primitive.mesh.id() != content->find(0, file, std::format("StaticMesh/{}/0", name)) ||
+            primitive.material.id() != content->find(0, file, assets::SubAssetKeys::defaultMaterial))
+            return fail(std::format("The mesh and default material of the engine's {} must have the IDs of its sidecar", name));
+    }
+
+    // The editor's preview sky loads as an environment, not as the black fallback
+    const auto previewSky = library->loadEnvironment(assets::engine::previewSky);
+    if (previewSky.state() != assets::AssetState::Ready || !previewSky->skybox)
+        return fail(std::format("The engine's preview sky must load as an environment: {}", previewSky.slot()->message));
 
     // A model file's main ID is its scene. As a world's root scene its entities keep their local IDs: those its
     // sidecar records, so they survive a restart. The helmet is loaded already; the SciFiHelmet loads with its

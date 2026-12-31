@@ -146,6 +146,8 @@ struct Options
                                 // Examples game from its menu through its level (see runFlow)
     bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
                                 // back (see runDebugLines); with --gpu-driven, on that path
+    bool viewWorlds{ false };   // Headless: render a second world into a view of its own beside the test scene's and compare
+                                // each view with itself rendered alone (see runViewWorlds); with --gpu-driven, on that path
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
@@ -166,7 +168,7 @@ struct Options
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
-// --views: the main view has viewExtent, the second camera's view sideViewExtent.
+// --views, --view-worlds: the main view has viewExtent, the second camera's or world's view sideViewExtent.
 inline constexpr rhi::Extent2D sceneExtent{ 800, 600 };
 inline constexpr rhi::Extent2D viewExtent{ 480, 270 };
 inline constexpr rhi::Extent2D resizedViewExtent{ 400, 300 };
@@ -253,6 +255,11 @@ auto checkFlowSample(const std::filesystem::path& saves) -> std::vector<std::str
 // behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
 // exit code.
 auto runDebugLines(const Options& options) -> int;
+// checks/view_worlds.cpp: --view-worlds, the test scene in the view "Main" and the animation scene in "Second", a view with a
+// world of its own (RenderView::world), through the engine: each renders alone as it does beside the other, and the main
+// view's mode, the shown canvases, a third world in "Second" and the second world's end each change one view only.
+// --screenshot saves "Main" at the end. Returns the exit code.
+auto runViewWorlds(const Options& options) -> int;
 // checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell
 // adds for the named texture, whose "Main/Inspect" is read back after 60 frames (Engine::readTexture) and must not be one
 // colour; --screenshot saves it. Returns the exit code.
@@ -271,8 +278,9 @@ auto runMemory(const Options& options) -> int;
 // checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
 // next to it. Creates no device. Returns the exit code.
 auto compareImage(const Options& options) -> int;
-// checks/material_file.cpp: --material-file, a scene that names a material file rendered three times by fresh engines: the
-// file, the file changed, and an edited copy applied to the loaded material. Needs no sample project. Returns the exit code.
+// checks/material_file.cpp: --material-file, a scene that names a material file rendered four times by fresh engines: the
+// file, the file changed, an edited copy applied to the loaded material, and an unlit, additive file. Needs no sample
+// project. Returns the exit code.
 auto runMaterialFile(const Options& options) -> int;
 // checks/hot_reload.cpp: --hot-reload, a texture of a temporary project rewritten, deleted and written back while one engine
 // renders it, each change rescanned and reloaded (AssetLibrary::reload). Needs no sample project. Returns the exit code.

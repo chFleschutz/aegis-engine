@@ -71,10 +71,17 @@ auto resourceRows(const render_graph::ResourcePool& pool) -> std::vector<GraphRe
     return rows;
 }
 
-// The image the preview shows: the editor's one view's "Inspect" (TexturePreview declares it there)
+// The image the preview shows: the viewport's view's "Inspect" (TexturePreview declares it there)
 auto previewImage() -> std::string
 {
     return render_graph::scopedName(render_passes::names::mainView, render_passes::names::inspect);
+}
+
+// Whether 'resource' (its full name) is in the scope of a view with a world of its own, an asset editor's preview: the
+// inspection is declared in the viewport's scope and doesn't take it.
+auto ofPreview(std::string_view resource, std::span<const ViewTarget> views) -> bool
+{
+    return std::ranges::any_of(views, [resource](const ViewTarget& view) { return view.ownWorld && resource.starts_with(view.name + '/'); });
 }
 
 // The renderer's extent, then a tab of the frame graph's resources with their sizes, where a click on a texture previews
@@ -92,8 +99,9 @@ public:
     [[nodiscard]] auto placement() const -> Placement override { return Placement::Drawer; }
     [[nodiscard]] auto menu() const -> Menu override { return Menu::Debug; }
 
-    // A pass's settings, set on the object the pass reads (the engine's RenderSettings, shared by every view's passes and
-    // kept across graph rebuilds): runtime tunables, not scene data, so no undo entry.
+    // A pass's settings, set on the object the pass reads (the engine's RenderSettings: one that the shown world's
+    // views share, one that the asset editors' previews share, both kept across graph rebuilds): runtime tunables, not
+    // scene data, so no undo entry.
     static void drawSettings(const render_graph::PassSettings& settings, FrameContext& frame)
     {
         const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements, bool) {
@@ -181,7 +189,7 @@ private:
 
     // Each resource the graph creates or imports, once, sortable by any column (by size, largest first, at first), and
     // the total the graph holds as the last row. Numbers in tabular digits; "–" where a resource has no value. A click on
-    // a texture the graph creates previews it; the one previewed is highlighted.
+    // a texture the graph creates, but for those of an asset editor's preview, previews it; the one previewed is highlighted.
     void drawResources(FrameContext& frame)
     {
         const auto& pool = frame.frameGraph.pool();
@@ -230,7 +238,7 @@ private:
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             // A created texture, by its name: the rows are sorted anew every frame
-            if (row.extent && row.name != inspect)
+            if (row.extent && row.name != inspect && !ofPreview(row.name, frame.views))
             {
                 const bool selected = row.name == m_preview.inspection().name;
                 if (ImGui::Selectable(row.name.c_str(), selected, ImGuiSelectableFlags_SpanAllColumns))

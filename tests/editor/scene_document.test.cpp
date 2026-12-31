@@ -43,7 +43,7 @@ struct Editor
 
     // An edit: the scene has unsaved changes from here on.
     void edit() { context.undoStack().markUnsaved(); }
-    // An edit of a material file only, on the history as the Material panel records it: Save has something to write, but
+    // An edit of a material file only, on the history as the material editor records it: Save has something to write, but
     // the scene has no unsaved changes.
     void editMaterial()
     {

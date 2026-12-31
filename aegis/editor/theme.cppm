@@ -82,8 +82,12 @@ inline constexpr const char* empty = lucide::boxSelect;
 // An empty asset slot.
 inline constexpr const char* none = lucide::ban;
 
-// The Material panel's button that resets a parameter to the template's default.
+// The material editor's button that resets a parameter to the template's default.
 inline constexpr const char* resetValue = lucide::rotateCcw;
+// The shapes the material editor's preview shows the material on.
+inline constexpr const char* previewSphere = lucide::circle;
+inline constexpr const char* previewCube = lucide::box;
+inline constexpr const char* previewPlane = lucide::square;
 // The menu of a row of the inspector's Theme Overrides section (Remove).
 inline constexpr const char* rowMenu = lucide::ellipsisVertical;
 
@@ -104,7 +108,7 @@ inline constexpr const char* hideParts = lucide::chevronLeft;
 inline constexpr const char* newMaterial = lucide::filePlus;
 inline constexpr const char* newUiDocument = lucide::layoutPanelTop;
 
-// The UI Document panel's tab, and its rows' controls by their type; a control the editor has no icon for (a game's).
+// The UI document editor's tab, and its rows' controls by their type; a control the editor has no icon for (a game's).
 inline constexpr const char* uiDocument = lucide::layoutTemplate;
 inline constexpr const char* control = lucide::square;
 inline constexpr const char* rowControl = lucide::columns3;
@@ -123,11 +127,12 @@ inline constexpr const char* genericControl = lucide::puzzle;
 
 // The kinds of assets in the asset list (the mesh above is the static mesh).
 inline constexpr const char* material = lucide::palette;
-inline constexpr const char* skeleton = lucide::bone; // A skeleton part, the Skeleton panel and its joints
+inline constexpr const char* skeleton = lucide::bone; // A skeleton part, its editor and its joints
 inline constexpr const char* texture = lucide::image;
 inline constexpr const char* scene = lucide::clapperboard;
 inline constexpr const char* environment = lucide::cloudSun;
 inline constexpr const char* model = lucide::boxes;
+inline constexpr const char* animationClip = lucide::film; // In the model editor's list
 inline constexpr const char* file = lucide::file;
 
 // The status bar's drawer buttons, and the pin button of a drawer panel.

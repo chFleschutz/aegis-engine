@@ -144,10 +144,12 @@ my_game/
   it is ever named by path, paths get a mount prefix (Unreal's `/Game/` and `/Engine/`).
 - **Lowercase snake_case** is the convention for engine folders and files the editor creates; it is
   not enforced on imported files, whose names other files (a glTF's URIs) may depend on.
-- **Engine content** (default textures, the checker texture, the default cube, the PBR and unlit templates, the neutral color lookup table) is a
+- **Engine content** (default textures, the checker texture, the default cube, a sphere and a plane of its size, the PBR and unlit templates, the neutral color lookup table) is a
   content folder in the engine repository, with normal sidecars and native files, mounted read-only
   next to the project and cooked like project assets. Code names its assets through constants
-  (`assets::engine::white`); there are no reserved or special IDs.
+  (`assets::engine::white`); there are no reserved or special IDs. Its `editor/` folder holds what only the
+  editor needs (the sky of its previews, `assets::engine::previewSky`, which `tools/make-preview-assets.py` writes with the
+  sphere): the cook takes nothing from it unless an asset of the game names it.
 
 ### Sample project
 
@@ -341,7 +343,7 @@ JSON (see "Formats and libraries") with a common header:
   "type": "Material",
   "id": "5b0e17d2c94af3a1",
   "version": 1,
-  "template": "2e7a90c4d15b8f63",
+  "template": "d569ac68e5f612cb",
   "alphaMode": "mask",
   "cullMode": "none",
   "parameters": { "roughness": 0.4, "albedoMap": "08e3f5b6a1c47d29" }
@@ -352,8 +354,8 @@ A material's optional `alphaMode` (`opaque`, `mask`, `blend`, `additive`, `premu
 (`back`, `none`, `front`) pick its variant; each is written only when it is not the default (`opaque`,
 `back`). Three alpha modes blend: `blend` covers what is behind by its alpha, `additive` adds its color scaled by
 its alpha (a glow), and `premultiplied` expects a color already multiplied by its alpha, which the shader does
-not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's and which only code can
-give a material for now (a material file takes the PBR template). A glTF material's `BLEND` is `blend`.
+not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's. `template` names the PBR
+(`d569ac68e5f612cb`) or the unlit template (`5a02a4a93dfb6c8d`) of the engine content. A glTF material's `BLEND` is `blend`.
 
 A PBR material's `emissive` color stays between 0 and 1; `emissiveStrength` (1 when left out) multiplies it and its map,
 so 8 glows far brighter than white and blooms. The unlit template's `intensity` (1 when left out) does the same for its
@@ -952,7 +954,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Cook** (`<Name>-Cook <pak>`, #134, an executable of its own since #921): follow `AssetRef`s from every
   scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
-  take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
+  take the engine content except its `editor/` folder, what `project.aegis` lists under `cook.include` (assets only code
   loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), leave out the scenes and
   folders under its `cook.exclude` (`cookRoots`, #929: test and debug scenes), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack

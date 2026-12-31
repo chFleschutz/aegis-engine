@@ -65,6 +65,36 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
+// The view of 'views' that renders into the target 'name' (viewTargets names it); null without one
+auto viewNamed(const std::vector<RenderView>& views, std::string_view name) -> const RenderView*
+{
+    const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
+        return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == name;
+    });
+    return view != views.end() ? &*view : nullptr;
+}
+
+// Whether 'target' draws the shown world: neither the graph, which follows the last reply, nor this frame's 'views' give it
+// a world of its own
+auto drawsShownWorld(const ViewTarget& target, const std::vector<RenderView>& views) -> bool
+{
+    const auto* view = viewNamed(views, target.name);
+    return !target.ownWorld && !(view && view->world);
+}
+
+// A frame scene for as long as its source is bound to it. Neither moves: the source points at the scene.
+struct BoundScene
+{
+    BoundScene(render_passes::FrameScene drawn, render_passes::FrameSceneSource& source) :
+        scene{ std::move(drawn) },
+        scope{ source.bind(scene) }
+    {
+    }
+
+    render_passes::FrameScene scene;
+    render_passes::FrameSceneSource::Scope scope; // Ends before the scene
+};
+
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
 auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
@@ -423,11 +453,13 @@ void Engine::destroyWorld(world::World& world)
     for (auto* reply : { &m_reply, &m_lastReply })
     {
         std::erase_if(reply->updates, [&world](const ShellReply::WorldUpdate& update) { return update.world == &world; });
+        std::erase_if(reply->renderViews, [&world](const RenderView& view) { return view.world == &world; });
         if (reply->render == &world)
             reply->render = nullptr;
     }
-    if (m_lastRendered == &world)
-        m_lastRendered = nullptr; // A world created at its address later has other instances
+    // A world created at its address later has other instances, and another camera
+    std::erase_if(m_lastRendered, [&world](const auto& last) { return last.second == &world; });
+    std::erase_if(m_cameraSources, [&world](const auto& last) { return last.second.ownWorld && last.second.world == &world; });
     m_host->destroy(world);
 }
 
@@ -436,12 +468,15 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
 {
     render_passes::addDefaultPasses(graph, desc,
         [&game, &shell, canvases](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& viewDesc, const render_passes::ViewContext& view) {
-            if (game)
+            // The game's and the shell's passes draw things of the shown world, so another world's view gets neither
+            const bool ownWorld = viewDesc.views.view(view.index).ownWorld;
+            if (game && !ownWorld)
                 game(graph, viewDesc, view);
             else
                 render_passes::addScenePasses(graph, viewDesc, view);
             // The shell's overlays draw in the world (debug lines), so under the game's UI, which draws over both
-            shell.buildGraph(graph, viewDesc, view);
+            if (!ownWorld)
+                shell.buildGraph(graph, viewDesc, view);
             if (canvases)
                 graph.add<ui::CanvasPass>(canvases->source, canvases->atlases, viewDesc.pipelines,
                     ui::CanvasPass::Desc{ .view = view.index, .targetEncodes = viewDesc.targetEncodes() });
@@ -767,6 +802,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         m_input->capture(m_reply.capture);
     // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
     const auto& views = m_reply.renderViews;
+    assert(validViewWorlds(views) && "RenderView::world: one of the engine's worlds, neither the one that renders nor another view's");
     updateCameraAspect(views);
     // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
     // from those scripts in the same update (InputRouter::capture, through CanvasInput::routed).
@@ -788,17 +824,35 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     if (auto flushed = device.flushUploads(); !flushed)
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to flush uploads: {}", rhi::describe(flushed.error()))) };
     mark(timer, FrameTimer::Mark::Flush);
-    // The passes draw one world's instances, camera, lights and sky as its last update left them.
+    // The passes draw the instances, camera, lights and sky of the shown world, and those of each view's own, as each
+    // world's last update left them.
     auto& shown = shownWorld();
-    auto& instances = m_host->instances(shown);
-    // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
-    if (&shown != m_lastRendered)
+    RenderedWorlds rendered;
+    CameraSources cameraSources;
+    std::vector<render_passes::InstanceStore*> drawnStores{ &syncDrawn({}, shown, rendered) };
+    const auto scene = frameScene(shown, *drawnStores.front(), views, cameraSources);
+    std::deque<BoundScene> ownScenes; // Bound until the end of this frame's iteration, as 'scene' is below
+    const auto& targets = m_presentation->views();
+    for (std::uint32_t index = 0; index < targets.size(); ++index)
     {
-        instances.markAllDirty();
-        m_lastRendered = &shown;
+        if (!targets[index].ownWorld)
+            continue;
+        auto& source = m_presentation->ownFrameScene(index);
+        if (const auto* view = viewNamed(views, targets[index].name); view && view->world)
+        {
+            auto& instances = syncDrawn(targets[index].name, *view->world, rendered);
+            drawnStores.push_back(&instances);
+            ownScenes.emplace_back(ownWorldScene(index, *view, instances, cameraSources), source);
+        }
+        else
+        {
+            // The graph follows this frame's reply from the next one on: until then the view draws nothing. The passes
+            // index the plan's views unchecked.
+            ownScenes.emplace_back(render_passes::FrameScene{ .instances = m_noInstances, .views = m_presentation->viewPlan().sceneViews(), .deltaSeconds = m_clock.delta() }, source);
+        }
     }
-    m_host->sync(shown);
-    const auto scene = frameScene(shown, instances, views);
+    m_lastRendered = std::move(rendered);
+    m_cameraSources = std::move(cameraSources);
     // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
     if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
         return std::unexpected{ followed.error() };
@@ -807,13 +861,8 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ followed.error() };
     // The passes read it until the end of this frame's iteration.
     const auto boundScene = m_presentation->frameScene().bind(scene);
-    // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
-    // input reads its layout; the canvas passes draw them
-    const auto* gameView = gameViewTarget(views);
-    const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
-    const auto& canvases = m_canvasFrames->build(shown.registry(), m_reply.shownCanvases, m_presentation->viewPlan(), gameViewName, renderer.extent(),
-        contentScale());
-    const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
+    // The canvases the views show, which the canvas passes draw
+    const auto boundCanvases = m_presentation->canvasSource().bind(buildCanvases(shown, views));
     // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
     // lights) is created before it; failing that ends the run, as a failed frame does.
     // A new draw batch's pipeline is created on a job, and the batch draws from the frame it is done; after
@@ -827,19 +876,24 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
     mark(timer, FrameTimer::Mark::Prepare);
     std::expected<void, render_graph::Error> materials;
-    auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& info) {
+    auto drawn = renderer.renderFrame([this, &frameGraph, &drawnStores, &device, &materials](const aegis::renderer::Renderer::FrameInfo& info) {
         m_lastFrameIndex = info.frameIndex;
-        materials = instances.updateMaterials(device, info.frameIndex, FRAMES_IN_FLIGHT);
-        if (materials)
-            materials = instances.updateSkinning(device, info.frameIndex, FRAMES_IN_FLIGHT);
-        if (!materials)
-            return; // Nothing drawn: the frame fails below
+        // Each world's store keeps parameter blocks of its own, also for a material both worlds draw
+        for (auto* instances : drawnStores)
+        {
+            materials = instances->updateMaterials(device, info.frameIndex, FRAMES_IN_FLIGHT);
+            if (materials)
+                materials = instances->updateSkinning(device, info.frameIndex, FRAMES_IN_FLIGHT);
+            if (!materials)
+                return; // Nothing drawn: the frame fails below
+        }
         frameGraph.execute(info.cmd, info.frameIndex, info.target);
         // Recorded: the next frame needs only what changes after this one.
-        instances.endFrame();
+        for (auto* instances : drawnStores)
+            instances->endFrame();
     });
-    if (!rendered)
-        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()))) };
+    if (!drawn)
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to render a frame: {}", aegis::renderer::describe(drawn.error()))) };
     if (!materials)
     {
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed,
@@ -1071,33 +1125,121 @@ auto Engine::gameViewExtent(const std::vector<RenderView>& views) const -> rhi::
 auto Engine::gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*
 {
     // The main camera renders into the first view without a camera of its own, or onto the window.
-    const auto& targets = m_presentation->views();
-    if (targets.empty())
-        return nullptr;
-    const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
-        const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
-            return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
-        });
-        return view == views.end() || !view->camera;
-    });
-    return throughMain != targets.end() ? &*throughMain : &targets.front();
+    const ViewTarget* first{ nullptr };
+    for (const auto& target : m_presentation->views())
+    {
+        if (!drawsShownWorld(target, views))
+            continue;
+        const auto* view = viewNamed(views, target.name);
+        if (!view || !view->camera)
+            return &target;
+        first = first ? first : &target;
+    }
+    return first;
 }
 
 void Engine::updateCameraAspect(const std::vector<RenderView>& views)
 {
-    const auto extent = gameViewExtent(views);
-    if (extent.y == 0)
-        return;
-    const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
+    const auto setAspect = [](world::World& world, rhi::Extent2D extent) {
+        auto& registry = world.registry();
+        const auto mainCamera = world.mainCamera();
+        if (extent.y == 0 || !mainCamera || !registry.has<Camera, CameraMatrices>(mainCamera))
+            return;
+        auto& matrices = registry.get<CameraMatrices>(mainCamera);
+        const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
+        if (matrices.aspect == aspect)
+            return;
+        matrices.aspect = aspect;
+        // The projection too, as CameraSystem builds it: a world that stands still is drawn without an update. Not a new
+        // camera's, whose matrices stay the identity until its first LateUpdate, by which viewModelTransform knows it.
+        if (matrices.projection == math::Float4x4::identity())
+            return;
+        const auto& camera = registry.get<Camera>(mainCamera);
+        matrices.projection = math::perspective(camera.fov, aspect, camera.near, camera.far);
+    };
+    const auto gameExtent = gameViewExtent(views);
     for (auto* each : m_host->all())
     {
-        auto& registry = each->registry();
-        if (const auto mainCamera = each->mainCamera(); mainCamera && registry.has<CameraMatrices>(mainCamera))
-            registry.get<CameraMatrices>(mainCamera).aspect = aspect;
+        auto extent = gameExtent;
+        for (const auto& target : m_presentation->views())
+        {
+            if (const auto* view = viewNamed(views, target.name); target.ownWorld && view && view->world == each && !view->camera)
+                extent = target.extent;
+        }
+        setAspect(*each, extent);
     }
 }
 
-auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
+auto Engine::validViewWorlds(const std::vector<RenderView>& views) -> bool
+{
+    std::vector<const world::World*> drawn{ &shownWorld() };
+    for (const auto& view : views)
+    {
+        if (!view.world)
+            continue;
+        if (!m_host->contains(*view.world) || std::ranges::contains(drawn, view.world))
+            return false;
+        drawn.push_back(view.world);
+    }
+    return true;
+}
+
+auto Engine::syncDrawn(const std::string& view, world::World& world, RenderedWorlds& rendered) -> render_passes::InstanceStore&
+{
+    auto& instances = m_host->instances(world);
+    // Another world than last frame, or none: the passes' buffers don't hold these instances, so all of them are written
+    if (const auto last = m_lastRendered.find(view); last == m_lastRendered.end() || last->second != &world)
+        instances.markAllDirty();
+    rendered.emplace(view, &world);
+    m_host->sync(world);
+    return instances;
+}
+
+auto Engine::buildCanvases(world::World& shown, const std::vector<RenderView>& views) -> const ui::CanvasFrame&
+{
+    // Laid out at each main view's extent, the game view's last, as input reads its layout
+    const auto* gameView = gameViewTarget(views);
+    const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
+    std::vector<CanvasFrameBuilder::OtherView> others;
+    const auto& targets = m_presentation->views();
+    for (std::uint32_t index = 0; index < targets.size(); ++index)
+    {
+        if (drawsShownWorld(targets[index], views))
+            continue;
+        // A view that gets or loses its world this frame shows no canvas until the graph follows
+        const auto* view = viewNamed(views, targets[index].name);
+        others.push_back({ .view = index, .registry = targets[index].ownWorld && view && view->world ? &view->world->registry() : nullptr });
+    }
+    return m_canvasFrames->build(shown.registry(), m_reply.shownCanvases, m_presentation->viewPlan(), gameViewName, m_gpu->renderer->extent(),
+        contentScale(), others);
+}
+
+void Engine::followCamera(render_passes::FrameScene::View& view, const CameraSource& source, CameraSources& sources) const
+{
+    const auto last = m_cameraSources.find(view.name);
+    if (last == m_cameraSources.end() || last->second != source)
+        view.camera->cut = true;
+    sources.emplace(view.name, source);
+}
+
+auto Engine::ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances, CameraSources& sources)
+    -> render_passes::FrameScene
+{
+    auto& world = *view.world;
+    const auto defaultEnvironment = m_assets->defaultEnvironment(); // As in frameScene
+    auto scene = aegis::extractFrameScene(world, instances, m_clock.delta(), defaultEnvironment.get());
+    const auto mainCamera = scene.camera(0);
+    scene.views = m_presentation->viewPlan().sceneViews();
+    auto& target = scene.views[index];
+    target.camera = view.camera ? view.camera : mainCamera;
+    // The world beside the shell's camera too: showing another world is a cut, moving that camera is not
+    if (target.camera)
+        followCamera(target, { .world = &world, .mainCamera = view.camera ? world::Entity{} : world.mainCamera(), .ownWorld = true }, sources);
+    aegis::resolvePostProcess(world, scene);
+    return scene;
+}
+
+auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views, CameraSources& sources)
     -> render_passes::FrameScene
 {
     // A Sky that names no environment is drawn with the default one, and so is one whose environment is still pending
@@ -1106,37 +1248,33 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
     auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta(), defaultEnvironment.get());
     // The views the graph renders, from the plan it was built with. A main view renders through the camera of the
     // shell's view of its name asked for this frame, else the world's main camera; without views of its own (the graph
-    // follows the shell's from the next frame) always the main camera, onto the target.
+    // follows the shell's from the next frame) always the main camera, onto the target. One that draws another world has
+    // none in this scene.
     const auto mainCamera = scene.camera(0);
     const auto& targets = m_presentation->views();
     scene.views = m_presentation->viewPlan().sceneViews();
     const CameraSource mainSource{ .world = &shown, .mainCamera = shown.mainCamera() };
-    std::unordered_map<std::string, CameraSource> sources;
-    for (auto& target : scene.views)
+    for (std::size_t index = 0; index < scene.views.size(); ++index)
     {
+        auto& target = scene.views[index];
         if (target.kind != render_passes::ViewKind::Main)
+            continue;
+        if (!targets.empty() && !drawsShownWorld(targets[index], views)) // The plan's main views are the targets, in order
             continue;
         auto source = mainSource;
         if (targets.empty())
             target.camera = mainCamera;
         else
         {
-            const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
-                return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
-            });
-            const bool throughShell = view != views.end() && view->camera;
+            const auto* view = viewNamed(views, target.name);
+            const bool throughShell = view && view->camera;
             target.camera = throughShell ? view->camera : mainCamera;
             if (throughShell)
                 source = CameraSource{};
         }
-        if (!target.camera)
-            continue;
-        const auto last = m_cameraSources.find(target.name);
-        if (last == m_cameraSources.end() || last->second != source)
-            target.camera->cut = true;
-        sources.emplace(target.name, source);
+        if (target.camera)
+            followCamera(target, source, sources);
     }
-    m_cameraSources = std::move(sources);
     aegis::resolvePostProcess(shown, scene);
     render_passes::fitShadowViews(scene);
     return scene;

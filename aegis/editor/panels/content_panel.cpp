@@ -37,15 +37,6 @@ auto buildTree(const assets::AssetDatabase& database) -> AssetTree
     return AssetTree::build(std::move(items), std::move(roots));
 }
 
-// A part's name in the list: its key without the type prefix ("Helmet/0" for "StaticMesh/Helmet/0").
-auto partName(const AssetItem& item) -> std::string_view
-{
-    std::string_view key = item.key;
-    if (key.starts_with(item.type) && key.size() > item.type.size() && key[item.type.size()] == '/')
-        key.remove_prefix(item.type.size() + 1);
-    return key;
-}
-
 // The ImGui ID of an asset's line: its asset ID, which survives a rescan.
 auto assetId(const AssetItem& item) -> const void*
 {
@@ -239,8 +230,8 @@ enum class AssetView
 
 // The content browser over the asset files of the project and the engine content: a folder tree, and the open folder's
 // subfolders and files with their parts as a grid of tiles or a list, under a breadcrumb of the folder's path. A click
-// selects a line, a double click enters a folder, opens a scene file or shows a model's parts, a right click opens the
-// line's menu (see drawAssetMenu). Assets drag onto asset slots, the hierarchy and the viewport. An asset revealed
+// selects a line, a double click enters a folder or opens the asset (see activate), a right click opens the line's menu
+// (see drawAssetMenu). Assets drag onto asset slots, the hierarchy and the viewport. An asset revealed
 // (EditorContext::requestReveal) is selected in its folder.
 class ContentPanel final : public Panel
 {
@@ -316,14 +307,12 @@ private:
         bool hasParts{ false };            // A file's line that lists parts
     };
 
-    // What opening a line does: a scene file opens in the editor, a material file in the Material panel.
+    // What opening a line does: a scene file opens in the editor, an asset with an asset editor in its window.
     enum class Opens
     {
         Nothing,
         Scene,
-        Material,
-        UiDocument,
-        Skeleton,
+        Editor, // Its asset editor (assetEditorKind)
     };
 
     // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
@@ -423,13 +412,13 @@ private:
         if (theme::iconButton(theme::icons::newMaterial, "newMaterial"))
             createMaterial(editor, frame);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("%s", projectFolder ? "New Material: a material file in this folder, opened in the Material panel" : "New Material: open a folder of the project first");
+        ImGui::SetItemTooltip("%s", projectFolder ? "New Material: a material file in this folder, opened in its editor" : "New Material: open a folder of the project first");
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::BeginDisabled(!projectFolder);
         if (theme::iconButton(theme::icons::newUiDocument, "newUiDocument"))
             createUiDocument(editor, frame);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("%s", projectFolder ? "New UI Document: a UI document in this folder, opened in the UI Document panel" : "New UI Document: open a folder of the project first");
+        ImGui::SetItemTooltip("%s", projectFolder ? "New UI Document: a UI document in this folder, opened in its editor" : "New UI Document: open a folder of the project first");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f * theme::scale());
@@ -613,7 +602,7 @@ private:
                 .key = std::format("a{}", item.id),
                 .icon = assetIcon(kind),
                 .iconColor = assetIconColor(kind),
-                .name = std::string{ partName(item) },
+                .name = std::string{ assetPartName(item.key, item.type) },
                 .readOnly = readOnly,
                 .file = &file,
                 .item = &item,
@@ -636,7 +625,7 @@ private:
     }
 
     // Writes "New Material.material" (numbered while taken) into the open folder of the project: the PBR template with no
-    // parameters set. Selects it and opens it in the Material panel.
+    // parameters set. Selects it and opens it in its editor.
     void createMaterial(EditorContext& editor, FrameContext& frame)
     {
         const auto& database = projectDatabase(frame.assets);
@@ -661,11 +650,11 @@ private:
         }
         rebuild(database);
         m_selected = std::format("f0/{}", path);
-        editor.requestOpenMaterial(created->value);
+        editor.requestOpenAsset(created->value);
     }
 
     // Writes "New UI Document.ui" (numbered while taken) into the open folder of the project, atomically: a root Control
-    // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in the UI Document panel.
+    // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in its asset editor.
     void createUiDocument(EditorContext& editor, FrameContext& frame)
     {
         const auto& database = projectDatabase(frame.assets);
@@ -689,10 +678,10 @@ private:
         }
         rebuild(database);
         m_selected = std::format("f0/{}", path);
-        editor.requestOpenUiDocument(created->value);
+        editor.requestOpenAsset(created->value);
     }
 
-    // Whether the line is a material that is part of a model, which the Material panel cannot open.
+    // Whether the line is a material that is part of a model, which the material editor cannot open.
     [[nodiscard]] static auto modelMaterial(const LineView& view) -> bool
     {
         return view.item && view.item->type == assets::Material::assetType && !view.item->key.empty();
@@ -702,14 +691,12 @@ private:
     {
         if (view.folder || !view.item)
             return Opens::Nothing;
+        if (assetEditorKind(view.item->type, view.item->key, view.item->path))
+            return Opens::Editor;
         if (view.part)
-            return view.item->type == assets::Skeleton::assetType ? Opens::Skeleton : Opens::Nothing;
+            return Opens::Nothing;
         if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
             return Opens::Scene;
-        if (view.item->type == assets::Material::assetType && view.item->key.empty())
-            return Opens::Material;
-        if (view.item->type == serialize::UiDocument::assetType)
-            return Opens::UiDocument;
         return Opens::Nothing;
     }
 
@@ -717,16 +704,12 @@ private:
     {
         if (what == Opens::Scene)
             editor.requestOpenScene(asset);
-        else if (what == Opens::Material)
-            editor.requestOpenMaterial(asset);
-        else if (what == Opens::UiDocument)
-            editor.requestOpenUiDocument(asset);
-        else if (what == Opens::Skeleton)
-            editor.requestOpenSkeleton(asset);
+        else if (what == Opens::Editor)
+            editor.requestOpenAsset(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file in the Material panel, a
-    // UI document in the UI Document panel, a skeleton part in the Skeleton panel, a model shows or hides its parts.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a UI document, a
+    // model file and a model's mesh or skeleton in their asset editors.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)
@@ -734,12 +717,8 @@ private:
             entered = view.folder;
             return;
         }
-        if (!view.item)
-            return;
-        if (const auto what = opens(view); what != Opens::Nothing)
-            open(editor, what, view.item->id);
-        else if (view.hasParts)
-            setFileOpen(*view.file, !fileOpen(*view.file));
+        if (view.item)
+            open(editor, opens(view), view.item->id);
     }
 
     // A right click on a line of the file list (released over it): selects it and asks for its menu.
@@ -767,8 +746,8 @@ private:
         m_openMenu = true;
     }
 
-    // The menu of the line right-clicked in this child window (requestMenu), or still open there: Open (a scene or a
-    // material file, as a double click), Instantiate (a model or a scene, under the active entity or as a root entity, as
+    // The menu of the line right-clicked in this child window (requestMenu), or still open there: Open (what a
+    // double click opens), Instantiate (a model or a scene, under the active entity or as a root entity, as
     // a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled. A folder's has only Copy Path.
     void drawAssetMenu(EditorContext& editor, FrameContext& frame)
     {
@@ -860,7 +839,7 @@ private:
         if (view.item)
             dragSource(*view.item, view.name);
         if (modelMaterial(view))
-            ImGui::SetItemTooltip("A model's material: only material files open in the Material panel");
+            ImGui::SetItemTooltip("A model's material: only material files open in an editor");
         const bool onLabel = ImGui::GetMousePos().x >= ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing();
         if (onLabel && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
             activate(editor, view, entered);
@@ -918,7 +897,7 @@ private:
         if (view.item)
             dragSource(*view.item, view.name);
         if (modelMaterial(view))
-            ImGui::SetItemTooltip("%s\nA model's material: only material files open in the Material panel", view.name.c_str());
+            ImGui::SetItemTooltip("%s\nA model's material: only material files open in an editor", view.name.c_str());
         else if (!view.item)
             ImGui::SetItemTooltip("%s", view.name.c_str());
         if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))

@@ -125,15 +125,16 @@ auto pyramidTexels(const ScreenBounds& bounds, rhi::Extent2D depth) -> std::opti
 
 // Instance update ------------------------------------------------------------------------------------
 
-InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
+InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
+    std::uint32_t staticCapacity, std::uint32_t dynamicCapacity) :
     m_scene{ scene },
     m_static{
         .buffer = declarations.addBuffer(names::staticInstances, render_graph::access::hostWrite,
-            { .size = sizeof(InstanceData) * initialStaticCapacity, .perFrame = true }),
+            { .size = sizeof(InstanceData) * staticCapacity, .perFrame = true }),
     },
     m_dynamic{
         .buffer = declarations.addBuffer(names::dynamicInstances, render_graph::access::hostWrite,
-            { .size = sizeof(InstanceData) * initialDynamicCapacity, .perFrame = true }),
+            { .size = sizeof(InstanceData) * dynamicCapacity, .perFrame = true }),
     },
     m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::access::hostWrite,
         { .size = sizeof(DrawBatchData) * InstanceStore::maxDrawBatches, .perFrame = true }) }

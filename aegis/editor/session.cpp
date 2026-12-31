@@ -72,7 +72,7 @@ auto createAssetFile(AssetLibrary& library, std::string_view path, std::string_v
 EditorSession::EditorSession(Hooks hooks) :
     m_hooks{ std::move(hooks) }
 {
-    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && "EditorSession needs all four hooks");
+    assert(m_hooks.playStarted && m_hooks.playStopped && m_hooks.sceneClosing && m_hooks.sceneOpened && m_hooks.previewSceneWorlds && "EditorSession needs all its hooks");
     // The console sees every message from here on, and the log still writes to stderr.
     m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
 }
@@ -266,7 +266,10 @@ void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<co
     if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
-        for (auto* world : { m_context.editWorld(), playWorld() })
+        auto worlds = m_hooks.previewSceneWorlds();
+        worlds.push_back(m_context.editWorld());
+        worlds.push_back(playWorld());
+        for (auto* world : worlds)
         {
             if (world)
                 world->registry().invalidateStatic();
@@ -279,6 +282,22 @@ void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<co
     reloadUiDocuments(frame, reloaded);
 }
 
+namespace
+{
+// The file of 'material' as it is on disk now, or why the editor cannot show it.
+auto readMaterialFile(const assets::AssetDatabase& database, assets::AssetId material) -> std::expected<serialize::MaterialFile, std::string>
+{
+    const auto* entry = database.find(material);
+    const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
+    if (!text)
+        return std::unexpected{ std::string{ "cannot be read again" } };
+    auto file = serialize::parseMaterial(*text);
+    if (!file)
+        return std::unexpected{ std::format("does not parse ({})", serialize::describe(file.error())) };
+    return std::move(*file);
+}
+}
+
 void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
 {
     const auto& database = projectDatabase(frame.assets);
@@ -287,29 +306,27 @@ void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const
         auto* document = m_context.materials().find(material.value);
         if (!document)
             continue;
-        if (document->dirty())
+        auto file = readMaterialFile(database, material);
+        if (!file && !document->dirty())
         {
+            log::warn("'{}' changed on disk and {}; the material editor shows it as it was", document->path(), file.error());
+            continue;
+        }
+        // A file that cannot be read names no other template: the edits stay
+        switch (file ? document->reload(std::move(*file)) : MaterialReload::EditsKept)
+        {
+        case MaterialReload::Read: break;
+        case MaterialReload::EditsDropped:
+            log::warn("'{}' changed on disk and names another template; its unsaved edits are dropped", document->path());
+            break;
+        case MaterialReload::EditsKept:
             // The loaded material is the file's now: the edits go back on it
             if (auto applied = frame.assets.applyMaterialFile(material, document->file()); !applied)
                 log::warn("'{}' changed on disk, and its unsaved edits cannot be applied again: {}", document->path(), describe(applied.error()));
             else
-                log::warn("'{}' changed on disk; the Material panel keeps its unsaved edits, which Save writes over the change", document->path());
-            continue;
+                log::warn("'{}' changed on disk; the material editor keeps its unsaved edits, which Save writes over the change", document->path());
+            break;
         }
-        const auto* entry = database.find(material);
-        const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
-        if (!text)
-        {
-            log::warn("'{}' changed on disk and cannot be read again; the Material panel shows it as it was", document->path());
-            continue;
-        }
-        auto file = serialize::parseMaterial(*text);
-        if (!file)
-        {
-            log::warn("'{}' changed on disk and does not parse ({}); the Material panel shows it as it was", document->path(), serialize::describe(file.error()));
-            continue;
-        }
-        document->reload(std::move(*file));
     }
 }
 
@@ -382,7 +399,7 @@ void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const
                       "choose Don't Save",
                 document->sidecarName(), document->readOnlyReason(), document->key());
         else
-            log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
+            log::warn("'{}' changed on disk; the skeleton editor keeps the unsaved socket edits of {}, which Save writes over the change",
                 document->sidecarName(), document->key());
     }
 }
@@ -439,40 +456,29 @@ void EditorSession::revertSkeletons(FrameContext& frame)
     }
 }
 
-auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool
+auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>
 {
     auto& documents = m_context.uiDocuments();
-    if (!documents.find(asset))
+    if (documents.find(asset))
+        return {};
+    const auto& database = projectDatabase(frame.assets);
+    const auto* entry = database.find(assets::AssetId{ asset });
+    if (!entry || entry->type != serialize::UiDocument::assetType)
+        return makeError(ErrorCode::AssetFailed, std::format("The project has no UI document {}", assets::AssetId{ asset }));
+    const auto text = core::readText(database.absolutePath(*entry));
+    if (!text)
+        return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}': {}", entry->path, text.error()));
+    // Against the game's types, which its controls may be of
+    const auto parsed = serialize::parseUiDocument(*text, frame.types);
+    if (!parsed)
+        return makeError(parsed.error(), std::format("Cannot open '{}'", entry->path));
+    if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
     {
-        const log::SubjectScope subject{ log::Subject::asset(asset) };
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(assets::AssetId{ asset });
-        if (!entry || entry->type != serialize::UiDocument::assetType)
-        {
-            log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
-            return false;
-        }
-        const auto text = core::readText(database.absolutePath(*entry));
-        if (!text)
-        {
-            log::warn("Cannot open '{}': the file cannot be read", entry->path);
-            return false;
-        }
-        // Against the game's types, which its controls may be of
-        const auto parsed = serialize::parseUiDocument(*text, frame.types);
-        if (!parsed)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
-            return false;
-        }
-        if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
-            return false;
-        }
+        auto error = std::move(opened.error()); // Keeps its cause
+        error.message = std::format("Cannot open '{}': {}", entry->path, error.message);
+        return std::unexpected{ std::move(error) };
     }
-    m_context.showUiDocument(asset);
-    return true;
+    return {};
 }
 
 void EditorSession::publishUiDocuments(FrameContext& frame)
@@ -504,17 +510,17 @@ void EditorSession::reloadUiDocuments(FrameContext& frame, std::span<const asset
         {
             // The slot holds the file's document now: the edits go back over it
             document->markChanged();
-            log::warn("'{}' changed on disk; the UI Document panel keeps its unsaved edits, which Save writes over the change", document->path());
+            log::warn("'{}' changed on disk; the UI document editor keeps its unsaved edits, which Save writes over the change", document->path());
             continue;
         }
         const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
         if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
         {
-            log::warn("'{}' changed on disk and cannot be read again; the UI Document panel shows it as it was", document->path());
+            log::warn("'{}' changed on disk and cannot be read again; the UI document editor shows it as it was", document->path());
             continue;
         }
         if (auto done = document->reload(*reloaded.get(), frame.types); !done)
-            log::warn("'{}' changed on disk and cannot be shown ({}); the UI Document panel shows it as it was", document->path(), describe(done.error()));
+            log::warn("'{}' changed on disk and cannot be shown ({}); the UI document editor shows it as it was", document->path(), describe(done.error()));
     }
     pruneControlSelection();
 }

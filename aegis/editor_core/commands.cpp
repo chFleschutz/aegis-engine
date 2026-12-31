@@ -859,6 +859,7 @@ auto editMaterial(const EditWorld& world, UndoStack& history, std::uint64_t mate
     return perform(world, history,
         MaterialEdit{
             .material = material,
+            .templateId = document->file().templateId,
             .file = std::string{ document->fileName() },
             .parameter = std::string{ parameter },
             .oldValue = current ? std::optional{ *current } : std::nullopt,
@@ -876,6 +877,7 @@ auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t
     return perform(world, history,
         MaterialModeEdit{
             .material = material,
+            .templateId = document->file().templateId,
             .file = std::string{ document->fileName() },
             .oldAlphaMode = document->file().alphaMode,
             .newAlphaMode = alphaMode,

@@ -75,13 +75,13 @@ Said of a persistent texture or history pair that holds nothing of the previous 
 _Avoid_: invalidated, reset
 
 **Pass settings**:
-A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
+A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read; the views with a world of their own read a second one, at the defaults, so what is set for the viewport leaves them alone. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
 _Avoid_: pass options, debug UI
 
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the decals, the sky's environment and the height fog.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the decals, the sky's environment and the height fog. The shown world has one, and so has the world of each view with a world of its own, in which only that view has a camera.
 
 **Height fog**:
 Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane and the sprites at their own depth, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
@@ -116,7 +116,7 @@ An entity with a `PostProcessVolume`, which sets the post-processing of an area 
 _Avoid_: post-process zone, post-process area, override volume
 
 **View**:
-One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
+One rendering of a world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own. They draw the shown world and share its instances, lights and skinning, but for a **view with a world of its own** (`RenderView::world`), which draws another world with its own of each, unshadowed and without the game's and the shell's passes.
 _Avoid_: render view (the shell's request for one, `RenderView`), viewport (the editor's panel), camera
 
 **View plan**:
@@ -334,7 +334,15 @@ What the editor is editing and playing, apart from its UI: the open scene and th
 _Avoid_: editor state
 
 **Workspace**:
-The editor's panels and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
+The editor's panels and open asset editors, and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
+
+**Asset editor**:
+A window of the editor that shows one open asset, its settings and its preview; there is one per open asset.
+_Avoid_: asset panel, document window
+
+**Preview scene**:
+The world an asset editor shows its asset in, with a camera of its own and, but for a UI document's, a sky and a light; it is in no scene file and no play world.
+_Avoid_: thumbnail, preview world
 
 **Editor action**:
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.

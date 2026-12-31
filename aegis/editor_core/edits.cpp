@@ -1,6 +1,7 @@
 module aegis.editor.core;
 import std;
 import aegis.assets.data;
+import aegis.core;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
@@ -524,12 +525,24 @@ auto sameValues(const FieldValues& a, const FieldValues& b) -> bool
 
 namespace
 {
+// Whether the file of 'edit' names another template than the edit was made for, which warns: the edit is stepped over. It
+// is no failure, which would drop the history before it, unrelated edits included.
+auto stepsOver(const MaterialDocument& document, const auto& edit, std::string_view what) -> bool
+{
+    if (document.file().templateId == edit.templateId)
+        return false;
+    log::warn("Skipped the edit of {} in '{}': the file names another template now", what, edit.file);
+    return true;
+}
+
 // Writes one side of a material edit to its file, then to its loaded material; a failure leaves the file as it was.
 auto applyMaterialEdit(const EditWorld& world, const MaterialEdit& edit, EditSide side) -> std::expected<void, Error>
 {
     auto* document = world.materials ? world.materials->find(edit.material) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingMaterial, std::format("'{}' is not open in the editor", edit.file));
+    if (stepsOver(*document, edit, edit.parameter))
+        return {};
     const auto* current = document->parameter(edit.parameter);
     const std::optional<reflect::Node> before = current ? std::optional{ *current } : std::nullopt;
     if (!document->setParameter(edit.parameter, side == EditSide::Old ? edit.oldValue : edit.newValue) || !world.applyMaterial)
@@ -548,6 +561,8 @@ auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit,
     auto* document = world.materials ? world.materials->find(edit.material) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingMaterial, std::format("'{}' is not open in the editor", edit.file));
+    if (stepsOver(*document, edit, materialModeName(edit)))
+        return {};
     const auto beforeAlpha = document->file().alphaMode;
     const auto beforeCull = document->file().cullMode;
     const bool old = side == EditSide::Old;

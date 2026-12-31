@@ -81,7 +81,7 @@ void EditorCamera::update(const CameraInput& input, float deltaSeconds)
     if (input.wheel != 0.0f)
     {
         const math::Float3 center = pivot();
-        m_distance = std::max(m_distance * std::pow(1.0f - wheelStep, input.wheel), minDistance);
+        m_distance = std::max(m_distance * std::pow(1.0f - wheelStep, input.wheel), std::max(closest, minDistance));
         m_position = center - forward() * m_distance;
     }
 }

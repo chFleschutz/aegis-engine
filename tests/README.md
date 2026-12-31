@@ -86,6 +86,11 @@ impact and one tracer from the drawn muzzle, an impact on the moving target move
 sparks live and die, the muzzle flash shows and goes out, and after ten shots and a wait the world has as many entities as
 before. Its presses are timed for the moving target's `Oscillator`.
 
+`--view-worlds` (`device/checks/view_worlds.cpp`) renders two worlds into two views of one frame, the test scene and
+`scenes/animation.scene`, on the CPU-driven path or with `--gpu-driven`, and reads both back: each view matches itself
+rendered alone pixel for pixel, and what changes in one (its view mode, its canvases, the world it names, that world's
+end) leaves the other alone.
+
 **Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,

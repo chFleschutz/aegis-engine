@@ -188,15 +188,13 @@ EditorShell::EditorShell() :
             m_workspace.stop(); },
         .sceneClosing = [this] { m_viewport.leaveUiMode(m_session.context()); }, // Its canvas is in the scene being replaced
         .sceneOpened = [this] { m_viewport.resetCamera(); },
+        .previewSceneWorlds = [this] { return m_previewViews.worlds(); },
     } }
 {
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
-    m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
-    m_workspace.add(makeMaterialPanel());
-    m_workspace.add(makeSkeletonPanel());
     m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
     m_workspace.add(makeProfilerPanel());
@@ -204,6 +202,22 @@ EditorShell::EditorShell() :
     m_workspace.add(makePreferencesPanel()); // The dialogs: Edit > Preferences... and the Help menu open them
     m_workspace.add(makeShortcutsPanel(m_actions));
     m_workspace.add(makeAboutPanel());
+    m_workspace.addAssetEditor(AssetEditorKind::Material, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMaterialEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Model, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeModelEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::Mesh, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMeshEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::UiDocument,
+        [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error> {
+            if (auto opened = m_session.openUiDocument(entry.id.value, frame); !opened)
+                return std::unexpected{ std::move(opened.error()) };
+            return makeUiDocumentEditor(entry.id.value, editor, frame, m_actions, m_previewViews);
+        });
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
@@ -247,6 +261,8 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
         m_graphBuilds = 0;
     m_editUi = options->editUi;
     m_editSkeleton = options->editSkeleton;
+    m_editAsset = options->editAsset;
+    m_editAssetGivenId = options->editAssetId;
     if (!options->inspect.empty())
     {
         m_preview.inspect(options->inspect);
@@ -295,12 +311,14 @@ void EditorShell::onShutdown()
     if (m_editSkeletonRequested && !m_editSkeletonFailed)
     {
         const auto* document = m_session.context().skeletons().find(*m_editSkeleton);
-        if (m_session.context().shownSkeleton() != *m_editSkeleton || !document)
-            log::error("Editor skeleton check failed: the Skeleton panel never showed {}", assets::AssetId{ *m_editSkeleton });
+        if (!assetShown(*m_editSkeleton) || !document)
+            log::error("Editor skeleton check failed: the editor of the skeleton {} never showed it", assets::AssetId{ *m_editSkeleton });
         else
-            log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
+            log::info("Editor skeleton check passed: '{}' {} was shown in its editor with {} socket(s)", document->path(), document->key(),
                 document->sockets().size());
     }
+    if (!m_editAsset.empty())
+        logEditAssetCheck();
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
     if (m_inspectCheck)
@@ -314,10 +332,16 @@ void EditorShell::onShutdown()
                 : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
                                                                 : "the panel never showed it");
     }
-    if (m_graphBuilds == 1u)
-        log::info("Editor graph check passed: the frame graph was built once, before the first frame");
-    else if (m_graphBuilds)
-        log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
+    if (m_graphBuilds)
+    {
+        // The view of an asset editor's preview joins the graph once
+        const bool preview = m_previewViews.gaveView();
+        const std::string_view expected = preview ? "once before the first frame and once for a preview's view" : "once before the first frame";
+        if (*m_graphBuilds == (preview ? 2u : 1u))
+            log::info("Editor graph check passed: the frame graph was built {}", expected);
+        else
+            log::error("Editor graph check failed: the frame graph was built {} times, not {}", *m_graphBuilds, expected);
+    }
     m_session.savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -363,6 +387,7 @@ void EditorShell::reply(ShellReply& reply) const
 
     if (auto view = m_viewport.renderView())
         reply.renderViews.push_back(std::move(*view));
+    reply.renderViews.append_range(m_previewViews.renderViews()); // After the viewport's, which everything else takes as the first
     // Every reply: one left at 0 after a step would rebuild the graph again
     reply.graphRevision = m_preview.revision();
 }
@@ -375,10 +400,15 @@ void EditorShell::onFrame(FrameContext& frame)
 
     // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
     const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
-    // --editor-edit-skeleton: the first frame asks the Skeleton panel to show it, which it does once it has loaded
+    // --editor-edit-skeleton: the first frame opens it in its editor, which shows it once it has loaded
     if (m_editSkeleton && !std::exchange(m_editSkeletonRequested, true))
         m_editSkeletonFailed = !requestEditSkeleton(frame);
+    // --editor-edit-asset: the first frame opens it
+    if (!m_editAsset.empty() && !m_editAssetId && m_editAssetError.empty())
+        openEditAsset(frame);
     drawUi(frame);
+    if (m_editAssetId && !m_editAssetShown)
+        m_editAssetShown = assetShown(*m_editAssetId);
     if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
     {
         log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
@@ -402,6 +432,7 @@ void EditorShell::onFrame(FrameContext& frame)
         m_session.savePreferencesIfChanged();
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
     m_viewport.drawShapes(m_session.context(), m_debugLines);
+    m_previewViews.endFrame(frame.engine, m_workspace.fullViewport()); // Every window is drawn, and Play and F11 have run
     reply(frame.reply);
 }
 
@@ -435,23 +466,21 @@ void EditorShell::drawUi(FrameContext& frame)
     if (m_session.context().renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
     if (m_session.context().controlRenameRequested())
-        m_workspace.reveal(panels::uiDocument); // The control's row is there
-    if (m_session.context().materialRequested())
+        showControlRename(frame);
+    if (const auto asset = m_session.context().takeAssetRequest())
     {
-        m_workspace.reveal(panels::material); // It takes the request when it draws
-        ImGui::SetWindowFocus(windowName(panels::material).c_str());
+        const log::SubjectScope subject{ log::Subject::asset(*asset) };
+        if (auto opened = m_workspace.openAsset(*asset, frame); !opened)
+            log::warn("Cannot open the asset: {}", describe(opened.error()));
     }
-    if (m_session.context().skeletonRequested())
+    if (const auto document = m_session.context().takeUiModeRequest())
     {
-        m_workspace.reveal(panels::skeleton); // It takes the request when it draws
-        ImGui::SetWindowFocus(windowName(panels::skeleton).c_str());
-    }
-    if (const auto document = m_session.context().takeUiDocumentRequest(); document && m_session.openUiDocument(*document, frame))
-    {
+        const log::SubjectScope subject{ log::Subject::asset(*document) };
         // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
-        m_viewport.enterUiMode(m_session.context(), *document);
-        m_workspace.reveal(panels::uiDocument);
-        ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
+        if (auto opened = m_workspace.openAsset(*document, frame); !opened)
+            log::warn("Cannot open the asset: {}", describe(opened.error()));
+        else if (m_session.context().uiDocuments().find(*document))
+            m_viewport.enterUiMode(m_session.context(), *document);
     }
     if (m_session.context().revealRequested())
     {
@@ -462,6 +491,7 @@ void EditorShell::drawUi(FrameContext& frame)
     const bool full = m_workspace.fullViewport();
     if (!full)
         drawMenuBar(frame);
+    m_previewViews.setCovered(m_workspace.fullViewport()); // The menu bar's button may have entered it
     m_workspace.drawLayout(frame);
     std::function<void()> bar;
     if (m_session.document().recovery())
@@ -489,6 +519,18 @@ void EditorShell::drawUi(FrameContext& frame)
     m_session.runSceneActions(frame);
     ImGui::End();
     ImGui::PopStyleColor(tint);
+}
+
+void EditorShell::showControlRename(FrameContext& frame)
+{
+    auto& context = m_session.context();
+    const auto document = context.controlSelection().document();
+    const log::SubjectScope subject{ log::Subject::asset(document) };
+    if (auto opened = m_workspace.openAsset(document, frame); !opened)
+    {
+        (void)context.takeControlRenameRequest(); // No window will take it, and it would be tried again every frame
+        log::warn("Cannot rename the control: {}", describe(opened.error()));
+    }
 }
 
 void EditorShell::updateTitle()
@@ -666,7 +708,7 @@ auto EditorShell::requestEditUi(FrameContext& frame) -> bool
         return false;
     }
     m_editUiAsset = id->value;
-    m_session.context().requestOpenUiDocument(id->value);
+    m_session.context().requestUiMode(id->value);
     return true;
 }
 
@@ -678,8 +720,41 @@ auto EditorShell::requestEditSkeleton(FrameContext& frame) -> bool
         log::error("Editor skeleton check failed: {} is not a skeleton of the project", assets::AssetId{ *m_editSkeleton });
         return false;
     }
-    m_session.context().requestOpenSkeleton(*m_editSkeleton);
+    if (auto opened = m_workspace.openAsset(*m_editSkeleton, frame); !opened)
+    {
+        log::error("Editor skeleton check failed: {} was not opened: {}", assets::AssetId{ *m_editSkeleton }, describe(opened.error()));
+        return false;
+    }
     return true;
+}
+
+auto EditorShell::assetShown(std::uint64_t asset) const -> bool
+{
+    return std::ranges::any_of(m_workspace.assetEditors(), [asset](const auto& editor) { return editor->asset() == asset && editor->wasShown(); });
+}
+
+void EditorShell::openEditAsset(FrameContext& frame)
+{
+    const auto id = m_editAssetGivenId ? std::optional{ assets::AssetId{ *m_editAssetGivenId } } : frame.assets.find(m_editAsset);
+    if (!id)
+        m_editAssetError = "it is not an asset of the project";
+    else if (auto opened = m_workspace.openAsset(id->value, frame); !opened)
+        m_editAssetError = describe(opened.error());
+    else
+    {
+        m_editAssetId = id->value;
+        frame.engine.waitForAssets(); // Nothing else waits for assets requested after the start
+    }
+}
+
+void EditorShell::logEditAssetCheck() const
+{
+    if (!m_editAssetError.empty())
+        log::error("Editor asset check failed: '{}' was not opened: {}", m_editAsset, m_editAssetError);
+    else if (!m_editAssetShown)
+        log::error("Editor asset check failed: the editor of '{}' never showed it", m_editAsset);
+    else
+        log::info("Editor asset check passed: '{}' was shown in its editor", m_editAsset);
 }
 
 auto EditorShell::uiModeCanvasLaidOut() const -> bool
@@ -687,8 +762,7 @@ auto EditorShell::uiModeCanvasLaidOut() const -> bool
     const auto entity = m_viewport.uiModeCanvas(m_session.context());
     if (!entity)
         return false;
-    const auto* tree = m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree();
-    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+    return laidOut(m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree());
 }
 
 void EditorShell::drawRecoveryBar()
@@ -861,7 +935,7 @@ auto EditorShell::keyHints() const -> std::vector<KeyHint>
     }
     if (m_workspace.hovers(panels::scene))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
-    if (m_workspace.hovers(panels::uiDocument))
+    if (const auto asset = m_workspace.hoveredAsset(); asset && m_session.context().uiDocuments().find(*asset))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
     return {};
 }
@@ -912,7 +986,7 @@ void EditorShell::buildActions()
     // Duplicate would reach entities out of view
     const auto hasSelection = [this] { return m_session.context().inspected() == Inspected::Entities && static_cast<bool>(m_session.context().selectedEntity()); };
     // Delete, Duplicate and Rename act on the selected controls while the inspector shows them: one action per chord, so
-    // neither the Hierarchy nor the UI Document panel takes the other's shortcuts
+    // neither the Hierarchy nor a UI document editor takes the other's shortcuts
     const auto controlsInspected = [this] { return m_session.context().inspected() == Inspected::Controls; };
     const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_session.context()).empty(); };
 

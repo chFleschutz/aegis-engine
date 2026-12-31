@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         asset_browser.test.cpp
         autosave.test.cpp
+        canvas_size.test.cpp
         chord.test.cpp
         color.test.cpp
         commands.test.cpp
@@ -24,6 +25,7 @@ aegis_add_test(
         picking.test.cpp
         play.test.cpp
         preferences.test.cpp
+        preview_view_pool.test.cpp
         property_model.test.cpp
         recent_picks.test.cpp
         recent_scenes.test.cpp
@@ -58,6 +60,6 @@ aegis_forbid_links(aegis-tests-editor FORBID vulkan-module GPUOpen::VulkanMemory
 # The editor's ImGui layer (aegis.editor): only its pure parts, no ImGui context or device.
 aegis_add_test(
     editor-ui
-    SOURCES options.test.cpp texture_preview.test.cpp view_modes.test.cpp
+    SOURCES asset_editor.test.cpp options.test.cpp texture_preview.test.cpp view_modes.test.cpp
     LIBS aegis-editor aegis-engine aegis-reflect aegis-render-graph aegis-render-passes aegis-rhi
 )

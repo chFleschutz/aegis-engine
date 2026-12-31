@@ -44,7 +44,7 @@ auto ViewPlan::create(const Desc& desc) -> ViewPlan
 {
     std::vector<View> views;
     for (const auto& main : desc.views)
-        views.push_back({ .name = main.name, .extent = main.extent });
+        views.push_back({ .name = main.name, .extent = main.extent, .ownWorld = main.ownWorld });
     if (views.empty())
         views.push_back({ .name = std::string{ names::mainView } });
     if (!desc.shadows)
@@ -53,6 +53,8 @@ auto ViewPlan::create(const Desc& desc) -> ViewPlan
     const auto mainViews = static_cast<std::uint32_t>(views.size());
     for (std::uint32_t main = 0; main < mainViews; ++main)
     {
+        if (views[main].ownWorld)
+            continue;
         views[main].shadow = static_cast<std::uint32_t>(views.size());
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
             views.push_back({ .name = shadowViewName(views[main].name, cascade), .extent = shadowMapExtent, .kind = ViewKind::Shadow });

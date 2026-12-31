@@ -7,12 +7,28 @@ import aegis.rhi.types;
 import aegis.serialize;
 import :error;
 
+export namespace aegis
+{
+/// @brief The engine's material templates (content/pbr.template and content/unlit.template): what the GPU assets
+///        (registerGpuAssets, aegis.asset_library.gpu) give the library. Null in a library without them.
+struct MaterialTemplates
+{
+    /// @brief The parameters named in the pbr namespace: what createMaterial defaults to.
+    std::shared_ptr<assets::MaterialTemplate> pbr;
+    /// @brief A colour the lighting pass passes through, unlit.
+    std::shared_ptr<assets::MaterialTemplate> unlit;
+
+    /// @brief The template with the asset ID 'id' (assets::engine::pbrTemplate or unlitTemplate); null for any other.
+    [[nodiscard]] auto find(assets::AssetId id) const -> std::shared_ptr<const assets::MaterialTemplate>;
+};
+}
+
 export namespace aegis::detail
 {
-/// @brief The template a material file names. Only one exists until custom shaders: the engine content's PBR
-///        template ('pbrTemplate', built in code), named by assets::engine::pbrTemplate.
+/// @brief The template of 'templates' a material file names by its asset ID. Only the engine content's exist until
+///        custom shaders.
 /// @return InvalidValue if 'file' names no template, naming its template ID.
-[[nodiscard]] auto materialFileTemplate(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+[[nodiscard]] auto materialFileTemplate(const serialize::MaterialFile& file, const MaterialTemplates& templates)
     -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, AssetLibraryError>;
 
 /// @brief A material file's value of one parameter, before its textures load: the value, or for a texture parameter
@@ -58,6 +74,6 @@ struct PreparedMaterialFile
 ///        (materialFileParameter), collecting the IDs of the textures it names.
 /// @return Why the file cannot load: its template's error, or a parameter's, its message prefixed with its line
 ///         ("line 7: ...").
-[[nodiscard]] auto prepareMaterialFile(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+[[nodiscard]] auto prepareMaterialFile(const serialize::MaterialFile& file, const MaterialTemplates& templates)
     -> std::expected<PreparedMaterialFile, AssetLibraryError>;
 }

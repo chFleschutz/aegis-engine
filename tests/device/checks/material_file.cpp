@@ -12,13 +12,16 @@ import aegis.rhi;
 import aegis.serialize;
 
 // --material-file: a scene that names a material file renders with it, a changed file renders differently, and so does
-// an edited copy of the file given to the loaded material (AssetLibrary::applyMaterialFile, the editor's Material panel).
+// an edited copy of the file given to the loaded material (AssetLibrary::applyMaterialFile, the editor's material editor).
 // The project is written to a temporary folder, so the run needs no sample project: a camera looks at the engine's
 // cube, whose material is the file's. The material is black and lit by nothing (no lights, and a Sky that names no
 // environment, which is drawn with the default black one: the lighting pass needs it to run), so the cube shows only its emissive colour; rewriting the file swaps that colour and a second engine renders it again. A
 // third engine loads that file and applies a copy with a third colour before it renders, which the frame must show.
 // The changed file is also masked and double-sided ("alphaMode", "cullMode"): the third engine checks that its loaded
 // material has that variant, and that the applied copy, which names neither, gives it the default variant again.
+// A fourth engine renders the file as one of the unlit template with an additive alpha mode, a pure glow: over the black
+// sky the cube shows its colour as it is. It checks the loaded material's template and alpha mode, which look the same
+// as an opaque one over black.
 namespace aegis::test
 {
 namespace
@@ -26,7 +29,8 @@ namespace
 constexpr std::string_view materialFile{ "materials/emissive.material" };
 constexpr std::string_view sceneFile{ "scenes/material_file.scene" };
 
-// The emissive colours of the three runs: one channel off in each, so a pixel shows which one was rendered.
+// The colours of the runs, emissive in the first three and unlit in the fourth (cyan again): one channel off in each, so a pixel
+// shows which one was rendered.
 constexpr std::array<int, 3> cyan{ 0, 1, 1 };
 constexpr std::array<int, 3> yellow{ 1, 1, 0 };
 constexpr std::array<int, 3> magenta{ 1, 0, 1 };
@@ -53,6 +57,21 @@ auto materialText(const std::array<int, 3>& emissive, bool masked = false) -> st
 )",
         assets::engine::pbrTemplate, masked ? "\n  \"alphaMode\": \"mask\",\n  \"cullMode\": \"none\"," : "", emissive[0], emissive[1],
         emissive[2]);
+}
+
+// The file as an unlit, additive one whose colour is 'color'.
+auto glowText(const std::array<int, 3>& color) -> std::string
+{
+    return std::format(R"({{
+  "type": "Material",
+  "id": "4d8e1f0a7b3c9265",
+  "version": 1,
+  "template": "{}",
+  "alphaMode": "additive",
+  "parameters": {{ "color": [{}, {}, {}] }}
+}}
+)",
+        assets::engine::unlitTemplate, color[0], color[1], color[2]);
 }
 
 auto sceneText() -> std::string
@@ -224,6 +243,20 @@ auto applyMagenta(AssetLibrary& assets) -> std::expected<void, std::string>
         return std::unexpected{ "the applied copy did not give the material the default alpha and cull mode again" };
     return {};
 }
+
+// The fourth run: the loaded material is an additive one of the unlit template.
+auto checkGlow(AssetLibrary& assets) -> std::expected<void, std::string>
+{
+    const auto material = assets.find(materialFile);
+    if (!material)
+        return std::unexpected{ std::format("'{}' is not in the temporary project", materialFile) };
+    const auto loaded = assets.load<assets::Material>(*material);
+    if (!loaded)
+        return std::unexpected{ std::format("'{}' did not load", materialFile) };
+    if (loaded->materialTemplate() != assets.templates().unlit || loaded->alphaMode() != assets::AlphaMode::Additive)
+        return std::unexpected{ std::format("'{}' loaded without its file's unlit template and alpha mode Additive", materialFile) };
+    return {};
+}
 }
 
 auto runMaterialFile(const Options& options) -> int
@@ -246,7 +279,8 @@ auto runMaterialFile(const Options& options) -> int
     // A pixel count, not a reference image: software rendering differs in the last bits, and the cube covers about
     // 40000 pixels of the 800x600 frame.
     constexpr std::size_t minimum{ 10000 };
-    std::array<Counts, 3> counts{};
+    std::array<Counts, 4> counts{};
+    const std::array<Prepare, 4> prepares{ Prepare{}, Prepare{}, Prepare{ applyMagenta }, Prepare{ checkGlow } };
     for (std::size_t run = 0; run < counts.size(); ++run)
     {
         if (run == 1)
@@ -254,7 +288,12 @@ auto runMaterialFile(const Options& options) -> int
             if (auto written = writeText(content / materialFile, materialText(yellow, true)); !written)
                 return fail(written.error());
         }
-        auto rendered = render(options, project.path, frameFile, run == 2 ? Prepare{ applyMagenta } : Prepare{});
+        if (run == 3)
+        {
+            if (auto written = writeText(content / materialFile, glowText(cyan)); !written)
+                return fail(written.error());
+        }
+        auto rendered = render(options, project.path, frameFile, prepares[run]);
         if (!rendered)
         {
             if (rendered.error() == skipMeshShaders)
@@ -273,8 +312,10 @@ auto runMaterialFile(const Options& options) -> int
         return fail(std::format("the changed file's cube shows {} yellow and {} cyan pixels, expected at least {} and none", counts[1].yellow, counts[1].cyan, minimum));
     if (counts[2].magenta < minimum || counts[2].yellow != 0)
         return fail(std::format("the applied copy's cube shows {} magenta and {} yellow pixels, expected at least {} and none", counts[2].magenta, counts[2].yellow, minimum));
-    std::println("Material file verified: the cube showed the file's emissive colour ({} pixels), the changed file's ({} pixels) and the applied copy's ({} pixels)",
-        counts[0].cyan, counts[1].yellow, counts[2].magenta);
+    if (counts[3].cyan < minimum || counts[3].yellow != 0)
+        return fail(std::format("the unlit file's cube shows {} cyan and {} yellow pixels, expected at least {} and none", counts[3].cyan, counts[3].yellow, minimum));
+    std::println("Material file verified: the cube showed the file's emissive colour ({} pixels), the changed file's ({} pixels), the applied copy's ({} pixels) and the unlit file's ({} pixels)",
+        counts[0].cyan, counts[1].yellow, counts[2].magenta, counts[3].cyan);
     return exitSuccess;
 }
 }

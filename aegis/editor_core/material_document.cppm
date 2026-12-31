@@ -8,7 +8,7 @@ import :error;
 
 export namespace aegis::editor
 {
-/// @brief A parameter of a material's template as the Material panel shows it: the kind of its value (Int, UInt, Float,
+/// @brief A parameter of a material's template as the material editor shows it: the kind of its value (Int, UInt, Float,
 ///        Vec2, Vec3, Vec4, or AssetRef for a texture) and the default a material file without it takes. A texture's
 ///        default is 0: the template's solid colour, which no asset ID names. 'min' and 'max' are the template's range
 ///        for a number or each element of a vector, which the panel's drag keeps the value in (none: no limit).
@@ -19,6 +19,14 @@ struct MaterialParameterInfo
     reflect::Value defaultValue;
     std::optional<double> min;
     std::optional<double> max;
+};
+
+/// @brief What MaterialDocument::reload did with the file read again.
+enum class MaterialReload
+{
+    Read,         ///< The document had no unsaved edits: it is the file now
+    EditsKept,    ///< It keeps its unsaved edits and stays as it was
+    EditsDropped, ///< The file names another template: the document is the file now, its unsaved edits lost
 };
 
 /// @brief A material file (`.material`) the editor edits: the file as it is now, and as it was last read or saved.
@@ -48,18 +56,25 @@ public:
     [[nodiscard]] auto dirty() const -> bool;
     /// @brief The file was written: it is the saved one from now on.
     void markSaved();
-    /// @brief The file changed on disk and was read again as 'file' (a hot reload): it is the file and the saved one
-    ///        from now on. Edits not saved are lost, so the editor keeps a dirty document as it is instead.
-    void reload(serialize::MaterialFile file);
+    /// @brief The file changed on disk and was read again as 'file' (a hot reload). Without unsaved edits it is the file
+    ///        and the saved one from now on. With them the document stays as it was, and Save writes them over the change,
+    ///        unless 'file' names another template, whose parameters are others: then the version on disk wins.
+    auto reload(serialize::MaterialFile file) -> MaterialReload;
     /// @brief Back to the file last read or saved (the unsaved-changes prompt's Don't Save).
     /// @return Whether the file changed.
     auto revert() -> bool;
+
+    /// @brief Holds the loaded material for as long as the document lives, also while no scene uses it: the asset library
+    ///        reloads only assets in use, so a file changed on disk reaches the document (reload), and unsaved edits stay
+    ///        on the material.
+    void keepLoaded(assets::AssetRef<assets::Material> material) { m_loaded = std::move(material); }
 
 private:
     std::uint64_t m_asset;
     std::string m_path;
     serialize::MaterialFile m_file;
     serialize::MaterialFile m_saved;
+    assets::AssetRef<assets::Material> m_loaded;
 };
 
 /// @brief The material files the editor has opened in this session, each with its edits, by asset ID. They outlive the
@@ -85,7 +100,7 @@ private:
     std::map<std::uint64_t, MaterialDocument> m_documents;
 };
 
-/// @brief The value the Material panel shows for 'parameter': the file's, or the default without one (or for a value
+/// @brief The value the material editor shows for 'parameter': the file's, or the default without one (or for a value
 ///        that does not read as the parameter's kind).
 [[nodiscard]] auto parameterValue(const MaterialDocument& document, const MaterialParameterInfo& parameter) -> reflect::Value;
 
@@ -98,7 +113,7 @@ private:
 ///        "0.50" is the editor's 0.5.
 [[nodiscard]] auto sameParameter(const std::optional<reflect::Node>& a, const std::optional<reflect::Node>& b) -> bool;
 
-/// @brief The registered type the Material panel draws the parameters with (the inspector's property grid): a field
+/// @brief The registered type the material editor draws the parameters with (the inspector's property grid): a field
 ///        per parameter in their order, read from a MaterialDocument (parameterValue). A Vec3 is a colour, a number
 ///        drags by 0.01 and a texture is an asset slot of "Texture". It has no setter: edits go through editMaterial.
 [[nodiscard]] auto materialType(std::span<const MaterialParameterInfo> parameters) -> reflect::TypeInfo;

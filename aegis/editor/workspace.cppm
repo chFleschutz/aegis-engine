@@ -2,6 +2,7 @@ export module aegis.editor:workspace;
 import std;
 import aegis.editor.core;
 import aegis.engine;
+import :asset_editor;
 import :panel;
 import :viewport;
 
@@ -13,10 +14,12 @@ inline constexpr const char* statusBarWindow = "##StatusBar";
 
 export namespace aegis::editor
 {
-/// @brief The editor's panels and where they sit: the dockspace between the menu bar and the status bar with the
+/// @brief The editor's panels, its open asset editors and where they sit: the dockspace between the menu bar and the status bar with the
 ///        default layout of docs/editor.md (Reset Layout restores it), the right column and the side rail it folds into
 ///        with its flyout, the drawer over the bottom of the viewport and the drawer panels pinned below it, and full
 ///        viewport. It begins and ends every panel's window by the panel's Placement; a panel draws only its contents.
+///        An asset editor's window appears where the layout file keeps it, else as a tab beside the other asset editors,
+///        in a node left of the viewport; the user docks it elsewhere or floats it.
 ///        The layout file keeps the docked windows (ImGui's own sections), the pinned panels, the folded column and the
 ///        viewport's render size (the "[Aegis]" sections of addSettingsHandler). Panels are named by name(), the rail and the flyout by their window
 ///        titles.
@@ -47,6 +50,16 @@ public:
     ///        shows, so it draws every frame. Each name must be a drawer panel's (the shell checks them).
     void pinPanels(std::span<const std::string> names);
 
+    /// @brief Opens the assets of 'kind' with 'factory'; the later one of a kind counts.
+    void addAssetEditor(AssetEditorKind kind, AssetEditorFactory factory);
+    /// @brief Opens the asset 'asset' (an asset ID) in an asset editor of its own, or gives the one open for it the focus;
+    ///        full viewport ends, and the right column unfolds if the window is docked there.
+    /// @return Why it can't be opened, with nothing opened: the project has no such asset, no editor opens it
+    ///         (ErrorCode::AssetFailed) or its factory failed.
+    auto openAsset(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>;
+    /// @brief The open asset editors, in the order they were opened.
+    [[nodiscard]] auto assetEditors() const -> std::span<const std::unique_ptr<AssetEditor>> { return m_assetEditors; }
+
     /// @brief Keeps the pinned panels, the folded column and the viewport's render size in the layout file:
     ///        "[Aegis][Drawers]" with the line Drawers::settingsLine writes, "[Aegis][Rail]" with SideRail::settingsLine's,
     ///        "[Aegis][Viewport]" with Viewport::settingsLine's. Call it before ImGui reads the layout file (EditorShell's
@@ -73,6 +86,8 @@ public:
     void reveal(std::string_view name);
     /// @brief Whether the cursor is over the window of the panel 'name', or over the flyout that shows it.
     [[nodiscard]] auto hovers(std::string_view name) const -> bool;
+    /// @brief The asset whose asset editor's window the cursor is over; none over none.
+    [[nodiscard]] auto hoveredAsset() const -> std::optional<std::uint64_t>;
 
     /// @brief Whether the viewport has the whole window: the menu bar, the status bar and the floating windows are not drawn.
     [[nodiscard]] auto fullViewport() const -> bool { return m_fullViewport.active(); }
@@ -82,13 +97,14 @@ public:
     void play(bool onPlay);
     void stop();
 
-    /// @brief The default layout again, with the panels open at startup (View > Reset Layout).
+    /// @brief The default layout again, with the panels open at startup (View > Reset Layout). The asset editors stay
+    ///        open, docked left of the viewport.
     void resetLayout();
 
     /// @brief The asset still being dragged after the drawer it came from closed, as the drag's tooltip. First in the
     ///        frame, so a drop target's own tooltip replaces it.
     void drawDragTooltip(FrameContext& frame);
-    /// @brief The dockspace and the open panels' windows, after the menu bar and before the viewport. In full viewport
+    /// @brief The dockspace, the open panels' windows and the asset editors', after the menu bar and before the viewport. In full viewport
     ///        the docked panels are still drawn, below the viewport's window: a docked window that isn't submitted
     ///        leaves its node, and a node that loses its last window is deleted, so the layout would not come back.
     void drawLayout(FrameContext& frame);
@@ -135,6 +151,15 @@ private:
     [[nodiscard]] auto pinNode(std::string_view name) -> std::uint32_t;
     /// @brief Docks the panels queued by pin (and pinned ones found undocked) before the dockspace updates.
     void dockPinned();
+    /// @brief The asset editors' windows; one whose close button was pressed is closed (AssetEditor::close) and removed.
+    void drawAssetEditors(FrameContext& frame);
+    /// @brief The node an asset editor without a place docks into: the one of the asset editor focused last that is open
+    ///        and docked, else the empty one left of the viewport that closed asset editors were in, else a new one split
+    ///        off there.
+    [[nodiscard]] auto assetNode(std::uint64_t asset) -> std::uint32_t;
+    /// @brief Docks the asset editors queued by openAsset and Reset Layout that have no place yet, before the dockspace
+    ///        updates.
+    void dockAssetEditors();
     /// @brief The dockspace between the menu bar and the status bar; builds the default layout when there is none.
     void drawDockspace();
 
@@ -142,6 +167,11 @@ private:
     Viewport& m_viewport;
     std::vector<std::unique_ptr<Panel>> m_panels;
     std::vector<Panel*> m_defaultOpen; // The panels open at startup; Reset Layout opens them again
+    std::map<AssetEditorKind, AssetEditorFactory> m_assetFactories;
+    std::vector<std::unique_ptr<AssetEditor>> m_assetEditors;
+    std::vector<std::uint64_t> m_assetFocus;        // The open asset editors' assets, the one focused last at the end
+    std::vector<std::uint64_t> m_assetDockRequests; // Asset editors to give a place before the next dockspace update
+    std::optional<std::uint64_t> m_focusAsset;      // The asset whose window takes the focus next frame
     bool m_resetLayout{ false };
     std::uint32_t m_dockspace{ 0 }; // The dockspace's ImGui ID, once drawn
     Drawers m_drawers;

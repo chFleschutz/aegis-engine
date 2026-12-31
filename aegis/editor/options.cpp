@@ -20,7 +20,7 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
     {
         const auto& name = option.name;
         if (name == "--editor-panels" || name == "--editor-select" || name == "--editor-stop" || name == "--editor-edit-ui" ||
-            name == "--editor-edit-skeleton" || name == "--editor-inspect")
+            name == "--editor-edit-skeleton" || name == "--editor-edit-asset" || name == "--editor-inspect")
         {
             if (!option.value)
                 return invalid(std::format("{} needs a value", name));
@@ -34,6 +34,14 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
                 if (!id)
                     return invalid(std::format("--editor-edit-skeleton takes a skeleton's asset ID (16 hex digits), got '{}'", *option.value));
                 parsed.editSkeleton = id->value;
+            }
+            else if (name == "--editor-edit-asset")
+            {
+                if (option.value->empty())
+                    return invalid("--editor-edit-asset takes an asset path, such as materials/brushed_metal.material, or an asset ID (16 hex digits)");
+                parsed.editAsset = *option.value;
+                const auto id = assets::AssetId::parse(*option.value);
+                parsed.editAssetId = id ? std::optional{ id->value } : std::nullopt;
             }
             else if (name == "--editor-inspect")
             {

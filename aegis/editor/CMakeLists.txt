@@ -43,6 +43,8 @@ target_sources(
         FILE_SET CXX_MODULES
             FILES
                 actions.cppm
+                asset_editor.cppm
+                control_image.cppm
                 edits.cppm
                 editor.cppm
                 editor_shell.cppm
@@ -52,6 +54,7 @@ target_sources(
                 palette.cppm
                 panel.cppm
                 panels.cppm
+                preview_scene.cppm
                 session.cppm
                 statistics.cppm
                 texture_preview.cppm
@@ -62,6 +65,11 @@ target_sources(
                 workspace.cppm
     PRIVATE
         actions.cpp
+        asset_editors/material_editor.cpp
+        asset_editors/model_editor.cpp
+        asset_editors/skeleton_editor.cpp
+        asset_editors/ui_document_editor.cpp
+        control_image.cpp
         create_menu.cpp
         edits.cpp
         editor_shell.cpp
@@ -75,14 +83,12 @@ target_sources(
         panels/console_panel.cpp
         panels/preferences_panel.cpp
         panels/inspector_panel.cpp
-        panels/material_panel.cpp
-        panels/skeleton_panel.cpp
         panels/profiler_panel.cpp
         panels/renderer_panel.cpp
         panels/scene_panel.cpp
         panels/shortcuts_panel.cpp
         panels/statistics_panel.cpp
-        panels/ui_document_panel.cpp
+        preview_scene.cpp
         property_grid.cpp
         session.cpp
         statistics.cpp

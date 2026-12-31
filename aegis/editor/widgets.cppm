@@ -29,7 +29,7 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 /// @brief The icon of the component or script 'type' (the inspector's sections, the Add menu).
 [[nodiscard]] auto componentIcon(const reflect::TypeInfo& type) -> const char*;
 
-/// @brief The icon of a control of the registered control type 'type' (the UI Document panel's rows, the inspector's
+/// @brief The icon of a control of the registered control type 'type' (the UI document editor's rows, the inspector's
 ///        header): aegis.ui's types by name, a game's control type the generic one.
 [[nodiscard]] auto controlIcon(std::string_view type) -> const char*;
 
@@ -48,7 +48,7 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        Entity slots name, pick and take dropped hierarchy rows of the entities of 'registry' (the edited world), and
 ///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
 ///        An asset slot of a UI document has an Edit button while it names one, which calls 'openDocument' with it
-///        (EditorContext::requestOpenUiDocument); none without it.
+///        (EditorContext::requestUiMode); none without it.
 ///        'groupHeader', if set, is called with each group's name below its sub-header, before its rows: what a caller
 ///        draws there (the Layout group's Anchors button) goes above them.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
@@ -58,7 +58,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     const std::function<void(std::uint64_t document)>& openDocument = {}, const std::function<void(const std::string& group)>& groupHeader = {});
 
 /// @brief The widget of the property grid's row 'row' (of a field of 'type') showing 'value': for a grid of the panel's own
-///        (the Material panel's). The new value when it was edited this frame; ImGui's last item is the widget.
+///        (the material editor's). The new value when it was edited this frame; ImGui's last item is the widget.
 [[nodiscard]] auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value,
     const assets::AssetDatabase& database, bool editable) -> std::optional<reflect::Value>;
 
@@ -84,9 +84,21 @@ void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext
 ///        once dropped. Call between BeginDragDropTarget and EndDragDropTarget.
 [[nodiscard]] auto acceptEntityPayload() -> std::optional<StableId>;
 
-/// @brief The drag and drop payload type of a control type dragged from the UI Document panel's Add list onto the
-///        viewport in UI mode: the registered type's name, ending in a null character.
+/// @brief The drag and drop payload type of a control type dragged from a UI document editor's Add list onto the
+///        viewport in UI mode (setControlTypePayload).
 inline constexpr const char* controlTypePayloadType = "AEGIS_CONTROL_TYPE";
+
+/// @brief A control type dragged from the Add list of the window of the UI document 'document' (an asset ID).
+struct ControlTypePayload
+{
+    std::uint64_t document;
+    std::string type; ///< The registered type's name
+};
+
+/// @brief Sets the payload of the open drag and drop source.
+void setControlTypePayload(const ControlTypePayload& payload);
+/// @brief The control type being dragged; none while nothing or something else is.
+[[nodiscard]] auto draggedControlType() -> std::optional<ControlTypePayload>;
 
 /// @brief The anchor presets (anchorPresets) as a grid of buttons, five to a row, each a small diagram of where it
 ///        anchors a control in its parent, for a popup; the one clicked, if any. The preset 'current' equals (the active

@@ -8,11 +8,18 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.asset_library;
+import aegis.assets;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.ui;
+import aegis.world;
+import :control_image;
 import :edits;
 import :panels;
+import :preview_scene;
 import :theme;
 import :widgets;
 
@@ -20,7 +27,7 @@ namespace aegis::editor
 {
 namespace
 {
-// The drag and drop payload of a row: the control dragged, of the document the panel shows.
+// The drag and drop payload of a row: the control dragged, of the document whose window it is in.
 constexpr const char* controlPayloadType = "AEGIS_CONTROL";
 
 struct ControlPayload
@@ -68,12 +75,6 @@ auto rangeOf(std::span<const ControlRow> rows, ui::ControlId from, ui::ControlId
     return range;
 }
 
-// The document's file name, with a '*' while it has unsaved changes.
-auto documentLabel(const EditedUiDocument& document, const reflect::TypeRegistry& types) -> std::string
-{
-    return std::format("{}{}", document.fileName(), document.dirty(types) ? "*" : "");
-}
-
 // The controls a drag of the row of 'dragged' moves: the selected roots when it is selected, else it alone.
 auto draggedControls(const EditedUiDocument& document, const ControlSelection& selection, ui::ControlId dragged) -> std::vector<ui::ControlId>
 {
@@ -90,76 +91,234 @@ struct Drop
     ControlDrop zone{ ControlDrop::Into };
 };
 
-// The open UI documents: a picker of them, each with a '*' while it has unsaved changes, an Add button, and the controls
-// of the one it shows as rows, indented by their depth, with an icon by their type, their name and an eye that hides or
-// shows them. A click selects a control, Ctrl+click toggles it and Shift+click selects the rows from the active one to it
-// (EditorContext::controlSelection), which the inspector then shows. The rows edit the document's structure, each change
-// one undo entry: Add (the button, a row's Add Child, or the Add list's types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the
-// actions, which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly:
-// the panel runs at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
-class UiDocumentPanel final : public Panel
+// The editor of one UI document file (`.ui`): an Add button, and its controls as rows, indented by their depth, with an
+// icon by their type, their name and an eye that hides or shows them. A click selects a control, Ctrl+click toggles it and
+// Shift+click selects the rows from the active one to it (EditorContext::controlSelection), which the inspector then shows.
+// The rows edit the document's structure, each change one undo entry: Add (the button, a row's Add Child, or the Add list's
+// types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the actions,
+// which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly: the window
+// draws at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
+//
+// Beside the rows, or below them in a window higher than wide, the document as a canvas draws it: in a preview scene with
+// nothing but the canvas, over black, at the size picked above it. It follows the edits, and a click on it selects.
+class UiDocumentEditor final : public AssetEditor
 {
 public:
-    explicit UiDocumentPanel(ActionRegistry& actions) :
-        m_actions{ actions }
+    UiDocumentEditor(std::uint64_t asset, EditorContext& editor, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) :
+        AssetEditor{ asset },
+        m_editor{ editor },
+        m_actions{ actions },
+        m_preview{ previews, frame, { .lit = false, .cameraInput = false, .extent = canvasSizes.front() } }
     {
+        auto& registry = m_preview.world().registry();
+        m_canvas = registry.create("Canvas");
+        registry.add<UiCanvas>(m_canvas).document = frame.assets.request<serialize::UiDocument>(assets::AssetId{ asset });
+        m_editor.setWindowCanvas(asset, [this]() -> const ui::ControlTree* {
+            return m_drawn ? std::as_const(m_preview.world().registry()).get<UiCanvas>(m_canvas).tree() : nullptr;
+        });
+    }
+    ~UiDocumentEditor() override { m_editor.setWindowCanvas(asset(), {}); }
+    UiDocumentEditor(const UiDocumentEditor&) = delete;
+    UiDocumentEditor(UiDocumentEditor&&) = delete;
+    auto operator=(const UiDocumentEditor&) -> UiDocumentEditor& = delete;
+    auto operator=(UiDocumentEditor&&) -> UiDocumentEditor& = delete;
+
+    [[nodiscard]] auto icon() const -> const char* override { return theme::icons::uiDocument; }
+
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.uiDocuments().find(asset());
+        return document ? std::string{ document->fileName() } : std::string{};
     }
 
-    [[nodiscard]] auto name() const -> std::string_view override { return panels::uiDocument; }
-    [[nodiscard]] auto icon() const -> const char* override { return theme::icons::uiDocument; }
-    [[nodiscard]] auto placement() const -> Placement override { return Placement::Column; }
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.uiDocuments().find(asset());
+        return document && editor.types() && document->dirty(*editor.types());
+    }
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
-        auto& documents = editor.uiDocuments();
-        const auto open = documents.all();
-        if (open.empty())
-        {
-            (void)editor.takeControlRenameRequest(); // No row to rename
-            drawCenteredHint("Double-click a UI document (.ui) in Content to open it here");
+        auto* document = editor.uiDocuments().find(asset());
+        if (!document)
             return;
-        }
-        // F2 renames the active control in its row: its document is the one shown
-        const bool renameRequested = editor.takeControlRenameRequest();
-        if (renameRequested && documents.find(editor.controlSelection().document()))
-            editor.showUiDocument(editor.controlSelection().document());
-        auto* shown = documents.find(editor.shownUiDocument());
-        if (!shown)
-        {
-            shown = open.front();
-            editor.showUiDocument(shown->asset());
-        }
-        if (renameRequested && editor.controlSelection().document() == shown->asset())
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+            editor.showUiDocument(asset());
+        // F2 renames the active control in its row, in the window of its document
+        if (editor.controlSelection().document() == asset() && editor.takeControlRenameRequest())
         {
             if (const auto active = editor.controlSelection().active())
-                startRename(*shown, *active);
+                startRename(*document, *active);
         }
 
-        // The documents opened in this session, by file name, and the button that adds a control
-        const float button = ImGui::GetFrameHeight();
-        ImGui::SetNextItemWidth(fillWidth() - (button + ImGui::GetStyle().ItemSpacing.x));
-        if (ImGui::BeginCombo("##document", documentLabel(*shown, frame.types).c_str()))
+        if (!projectDatabase(frame.assets).find(assets::AssetId{ asset() }))
         {
-            for (auto* document : open)
-            {
-                ImGui::PushID(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(document->asset())));
-                if (ImGui::Selectable(documentLabel(*document, frame.types).c_str(), document == shown))
-                    editor.showUiDocument(document->asset());
-                ImGui::SetItemTooltip("%s", document->path().c_str());
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
+            ImGui::PopTextWrapPos();
         }
-        ImGui::SetItemTooltip("%s", shown->path().c_str());
-        ImGui::SameLine();
-        drawAddButton(*shown, editor, frame);
+        const ImVec2 window = ImGui::GetWindowSize();
+        drawSplit(
+            window.x >= window.y,
+            [&] {
+                drawAddButton(*document, editor, frame);
+                if (ImGui::BeginChild("##rows"))
+                    drawRows(*document, editor, frame);
+                ImGui::EndChild();
+            },
+            [&] {
+                drawSizePicker();
+                drawDocument(*document, editor, frame);
+            });
+    }
 
-        if (ImGui::BeginChild("##controls", ImVec2{ 0.0f, 0.0f }, ImGuiChildFlags_None))
-            drawRows(*shown, editor, frame);
-        ImGui::EndChild();
+    // The name still being typed renames its control, as a click elsewhere does: a middle click on the tab closes the
+    // window, and Ctrl+Tab hides it, with the field active. So does a size still being typed
+    void finishEdits(EditorContext& editor, FrameContext&) override
+    {
+        m_drawn = false;
+        if (m_freeSize)
+            applyTypedSize();
+        const auto* document = editor.uiDocuments().find(asset());
+        const auto* control = document && m_renaming ? document->tree().find(*m_renaming) : nullptr;
+        if (control && !rename(*document, *control, editor))
+            log::warn("Cannot rename '{}': {}", control->name(), m_renameError);
+        m_renaming.reset();
+    }
+
+    void close(FrameContext& frame) override
+    {
+        m_drawn = false;
+        m_preview.close(frame);
     }
 
 private:
+    // Draws 'rows' and 'image' into the window's free space, side by side or, unless 'beside', one above the other, with a
+    // line between them that a drag moves; each orientation keeps its own share.
+    void drawSplit(bool beside, const std::function<void()>& rows, const std::function<void()>& image)
+    {
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+        const float line = std::max(1.0f, std::round(theme::scale()));
+        const float length = std::max((beside ? area.x : area.y) - 2.0f * gap - line, 2.0f);
+        const float least = std::min(4.0f * ImGui::GetFrameHeight(), length * 0.5f);
+        float& share = beside ? m_besideShare : m_aboveShare;
+        float first = std::clamp(std::floor(share * length), least, length - least);
+        float second = length - first;
+
+        const ImVec2 lineMin = beside ? ImVec2{ origin.x + first + gap, origin.y } : ImVec2{ origin.x, origin.y + first + gap };
+        const ImVec2 lineMax = beside ? ImVec2{ lineMin.x + line, origin.y + area.y } : ImVec2{ origin.x + area.x, lineMin.y + line };
+        if (ImGui::SplitterBehavior(ImRect{ lineMin, lineMax }, ImGui::GetID("##splitter"), beside ? ImGuiAxis_X : ImGuiAxis_Y, &first, &second, least, least, gap))
+            share = first / length;
+
+        ImGui::SetCursorScreenPos(origin);
+        if (ImGui::BeginChild("##controls", beside ? ImVec2{ first, area.y } : ImVec2{ area.x, first }))
+            rows();
+        ImGui::EndChild();
+        const float start = first + 2.0f * gap + line;
+        ImGui::SetCursorScreenPos(beside ? ImVec2{ origin.x + start, origin.y } : ImVec2{ origin.x, origin.y + start });
+        if (ImGui::BeginChild("##document", beside ? ImVec2{ second, area.y } : ImVec2{ area.x, second }, ImGuiChildFlags_NavFlattened,
+                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+            image();
+        ImGui::EndChild();
+    }
+
+    // The size the document is drawn at: one of canvasSizes, or a free one with a field per side, applied once a field is
+    // left.
+    void drawSizePicker()
+    {
+        const auto label = [](PixelSize size) { return std::format("{} × {}", size.width, size.height); };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::BeginCombo("##size", m_freeSize ? "Free" : label(m_size).c_str()))
+        {
+            for (const auto size : canvasSizes)
+            {
+                if (ImGui::Selectable(label(size).c_str(), !m_freeSize && size == m_size))
+                {
+                    m_freeSize = false;
+                    setSize(size);
+                }
+            }
+            if (ImGui::Selectable("Free", m_freeSize))
+            {
+                m_freeSize = true; // From the size shown
+                setSize(m_size);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("The size in pixels the document is drawn at, as a game's window of that size shows it");
+        if (!m_freeSize)
+            return;
+        const auto field = [this](const char* id, const char* tooltip, int& side) {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
+            ImGui::InputInt(id, &side, 0);
+            if (ImGui::IsItemDeactivated())
+                applyTypedSize();
+            ImGui::SetItemTooltip("%s, %d to %d pixels", tooltip, minCanvasSide, maxCanvasSide);
+        };
+        field("##width", "Width", m_typedSize[0]);
+        field("##height", "Height", m_typedSize[1]);
+    }
+
+    void applyTypedSize() { setSize(typedCanvasSize(m_typedSize[0], m_typedSize[1])); }
+
+    void setSize(PixelSize size)
+    {
+        m_size = size;
+        m_typedSize = { static_cast<int>(size.width), static_cast<int>(size.height) };
+        m_preview.setExtent(size);
+    }
+
+    // The document as its canvas draws it, fitted into the free space, with the outlines of the hovered and the selected
+    // controls; why there is none in its place. A click selects as in UI mode.
+    void drawDocument(const EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
+    {
+        m_drawn = false;
+        const auto& canvas = m_preview.world().registry().get<UiCanvas>(m_canvas);
+        const auto state = canvas.document.state();
+        if (state != assets::AssetState::Ready)
+        {
+            drawCenteredHint(state == assets::AssetState::Failed ? std::format("The document failed to load: {}", canvas.document.slot()->message) : std::string{ "Loading the document" });
+            return;
+        }
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        const auto size = fitInside(m_size, { area.x, area.y });
+        const math::Float2 corner{ origin.x + std::max(std::floor((area.x - size.x) * 0.5f), 0.0f), origin.y + std::max(std::floor((area.y - size.y) * 0.5f), 0.0f) };
+        ImGui::SetCursorScreenPos(ImVec2{ corner.x, corner.y });
+        m_preview.draw(frame, size);
+        const auto extent = m_preview.shownExtent();
+        if (!extent)
+            return;
+        m_drawn = true;
+        const auto* tree = canvas.tree();
+        if (!tree)
+        {
+            ImGui::SetCursorScreenPos(origin);
+            drawCenteredHint("The canvas cannot show the document (see the Console)");
+            return;
+        }
+        if (!laidOut(tree))
+            return;
+        markShown();
+
+        const ControlImage image{
+            .tree = tree,
+            .rect = { .position = corner, .size = size },
+            .viewSize = { static_cast<float>(extent->width), static_cast<float>(extent->height) },
+        };
+        const auto point = ImGui::IsItemHovered() ? cursorOnImage(image) : std::nullopt;
+        auto picked = point ? pickControl(*tree, *point) : std::nullopt;
+        if (picked && !document.tree().find(*picked))
+            picked.reset(); // Deleted, and not published to the canvas yet
+        const ImGuiIO& io = ImGui::GetIO();
+        if (point && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            clickControl(editor.controlSelection(), asset(), picked, io.KeyCtrl, io.KeyShift);
+        drawSelectionOutlines(image, editor.controlSelection(), asset(), ImGui::IsAnyMouseDown() ? std::nullopt : picked);
+    }
+
     // Adds a control under the active control, or under the root when none of the document is selected.
     void drawAddButton(EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
     {
@@ -214,7 +373,7 @@ private:
                 picked = type;
             if (dragSource && ImGui::BeginDragDropSource())
             {
-                ImGui::SetDragDropPayload(controlTypePayloadType, type->name.c_str(), type->name.size() + 1);
+                setControlTypePayload({ .document = asset(), .type = type->name });
                 ImGui::TextUnformatted(label.c_str());
                 ImGui::EndDragDropSource();
                 m_typeDragged = true;
@@ -255,7 +414,7 @@ private:
         std::vector<ControlRow> rows;
         addRows(document.tree().root(), 0, rows);
         if (m_renaming && !document.tree().find(*m_renaming))
-            m_renaming.reset(); // Gone (an undo), or another document is shown
+            m_renaming.reset(); // Gone (an undo)
 
         std::optional<Drop> drop;
         std::optional<ui::ControlId> menuRow; // The row right-clicked this frame
@@ -326,7 +485,7 @@ private:
         }
 
         // The eye at the row's end hides or shows the control
-        ImGui::SameLine(rowMax.x - rowMin.x + left - eye);
+        ImGui::SameLine(rowMax.x - eye - ImGui::GetWindowPos().x + ImGui::GetScrollX());
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f });
         ImGui::PushStyleColor(ImGuiCol_Text, hidden ? theme::textMuted : theme::textDim);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 0.0f, 0.0f });
@@ -452,8 +611,13 @@ private:
             m_renameGrace = 0;
         if (!ImGui::IsItemDeactivated())
         {
-            // Never got the keyboard (the row out of view), or lost it without a deactivation
-            if (!focus && !ImGui::IsItemActive() && m_renameGrace-- <= 0)
+            if (focus || ImGui::IsItemActive())
+                return;
+            // Without the keyboard: asked again while the grace lasts, since focusing the window after it drew (opened for
+            // the rename) drops the request; then it never got it, or lost it without a deactivation
+            if (m_renameGrace-- > 0)
+                m_renameFocus = true;
+            else
                 m_renaming.reset();
             return;
         }
@@ -463,14 +627,8 @@ private:
             return;
         }
         const bool entered = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-        if (m_renameText == control.name())
+        if (!rename(document, control, editor))
         {
-            m_renaming.reset(); // The same name records nothing
-            return;
-        }
-        if (auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
-        {
-            m_renameError = describe(renamed.error());
             if (entered)
             {
                 m_renameFocus = true; // Typing goes on
@@ -482,6 +640,18 @@ private:
         m_renaming.reset();
     }
 
+    // Gives 'control' the name typed; the same name records nothing. False for a refused one, with the reason in
+    // m_renameError.
+    auto rename(const EditedUiDocument& document, const ui::Control& control, EditorContext& editor) -> bool
+    {
+        if (m_renameText == control.name())
+            return true;
+        const auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText);
+        if (!renamed)
+            m_renameError = describe(renamed.error());
+        return renamed.has_value();
+    }
+
     // The menu of the row that was right-clicked: the click selected it, so the actions act on it and on the other
     // selected rows. Add Child adds to the row's control; the root's row has no Duplicate or Delete.
     void drawRowMenu(EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
@@ -491,7 +661,7 @@ private:
         const auto* control = m_menuRow ? document.tree().find(*m_menuRow) : nullptr;
         if (!control)
         {
-            ImGui::CloseCurrentPopup(); // It is gone (an undo, another document)
+            ImGui::CloseCurrentPopup(); // It is gone (an undo)
             ImGui::EndPopup();
             return;
         }
@@ -514,7 +684,17 @@ private:
         ImGui::EndPopup();
     }
 
+    EditorContext& m_editor;
     ActionRegistry& m_actions;
+    PreviewScene m_preview;
+    world::Entity m_canvas;             // In the preview's world, with the canvas that shows the document
+    bool m_drawn{ false };              // The last frame drew the canvas; hidden, its tree falls behind the document
+    PixelSize m_size{ canvasSizes[0] }; // The preview's extent
+    bool m_freeSize{ false };           // m_size is typed, not picked from canvasSizes
+    std::array<int, 2> m_typedSize{};   // The free size's fields
+    // The rows' share of the window: beside the document's image, and above it
+    float m_besideShare{ 0.35f };
+    float m_aboveShare{ 0.55f };
     std::string m_typeFilter;                       // The search of the open control type picker
     bool m_typeDragged{ false };                    // A type of the Add list is being dragged out of it
     std::optional<ui::ControlId> m_renaming;        // The control whose name its row edits
@@ -528,8 +708,9 @@ private:
 };
 }
 
-auto makeUiDocumentPanel(ActionRegistry& actions) -> std::unique_ptr<Panel>
+auto makeUiDocumentEditor(std::uint64_t asset, EditorContext& editor, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews)
+    -> std::unique_ptr<AssetEditor>
 {
-    return std::make_unique<UiDocumentPanel>(actions);
+    return std::make_unique<UiDocumentEditor>(asset, editor, frame, actions, previews);
 }
 }
