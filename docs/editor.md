@@ -576,7 +576,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Edits show in it in the same frame. A click on it picks as in UI mode (`pickControl`, `clickControl`) and the hovered
   and the selected controls have UI mode's outlines (`:control_image`); there are no handles, and the document gets no
   input. The size and the line's place belong to the open window and are not saved. When the file is deleted the rows and
-  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn.
+  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn until
+  the next edit, which publishes the tree and draws it again.
   `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
