@@ -63,7 +63,7 @@ auto compareToReference(const Options& options, std::span<const std::byte> pixel
     {
         const auto compared = test_support::compareImages(reference, pixels, extent.x, extent.y);
         matches = compared.matches;
-        numbers = std::format("{} pixels off by more than {} (at most {}), root mean square {:.3f} (at most {}), largest difference {}",
+        numbers = std::format("{} pixels off by more than {} (at most {}), root mean square {:.5f} (at most {}), largest difference {}",
             compared.visiblePixels, test_support::visibleDifference, test_support::maxVisiblePixels, compared.rootMeanSquare, test_support::maxRootMeanSquare, compared.largest);
     }
     if (matches)
