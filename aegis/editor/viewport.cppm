@@ -212,7 +212,7 @@ private:
     // anchors (small triangles on its parent's rectangle), on 'image', the canvas in the viewport's.
     void drawControlOutlines(const EditorContext& editor, const ControlImage& image) const;
     // Inside the image's open drop target in UI mode: a control type dragged from a UI document editor's Add list
-    // outlines the control under the cursor it would go under (or the root), and once dropped is added there with its
+    // (of the document it edits; another's is refused with a tooltip) outlines the control under the cursor it would go under (or the root), and once dropped is added there with its
     // top left corner at the cursor (dropControl), selected, and its row in the document's window renamed.
     void acceptControlDrop(EditorContext& editor, FrameContext& frame, const ui::Rect& rect);
     // A left press picks a control or starts a drag; the drag goes on while the button is held.

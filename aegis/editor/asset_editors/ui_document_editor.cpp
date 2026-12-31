@@ -369,7 +369,7 @@ private:
                 picked = type;
             if (dragSource && ImGui::BeginDragDropSource())
             {
-                ImGui::SetDragDropPayload(controlTypePayloadType, type->name.c_str(), type->name.size() + 1);
+                setControlTypePayload({ .document = asset(), .type = type->name });
                 ImGui::TextUnformatted(label.c_str());
                 ImGui::EndDragDropSource();
                 m_typeDragged = true;

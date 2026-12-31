@@ -385,14 +385,19 @@ void Viewport::drawAnchorsButton(EditorContext& editor, FrameContext& frame)
 
 void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, const ui::Rect& rect)
 {
-    const ImGuiPayload* payload = ImGui::GetDragDropPayload();
-    if (!payload || !payload->IsDataType(controlTypePayloadType) || payload->DataSize < 1 || frame.views.empty())
+    const auto dragged = draggedControlType();
+    if (!dragged || frame.views.empty())
         return;
-    const std::string typeName{ static_cast<const char*>(payload->Data), static_cast<std::size_t>(payload->DataSize - 1) };
+    const auto& typeName = dragged->type;
     const auto document = m_uiMode->document;
     const auto* canvas = uiCanvas(editor); // Leaves UI mode when the canvas is gone
     const auto* tree = canvas ? canvas->tree() : nullptr;
     auto* edited = editor.uiDocuments().find(document);
+    if (m_uiMode && edited && dragged->document != document)
+    {
+        ImGui::SetTooltip("UI mode edits '%s': drag from its own window", std::string{ edited->fileName() }.c_str());
+        return;
+    }
     if (!m_uiMode || !edited || !laidOut(tree))
     {
         ImGui::SetTooltip("The canvas is not laid out: add the control in the document's window");

@@ -85,8 +85,20 @@ void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext
 [[nodiscard]] auto acceptEntityPayload() -> std::optional<StableId>;
 
 /// @brief The drag and drop payload type of a control type dragged from a UI document editor's Add list onto the
-///        viewport in UI mode: the registered type's name, ending in a null character.
+///        viewport in UI mode (setControlTypePayload).
 inline constexpr const char* controlTypePayloadType = "AEGIS_CONTROL_TYPE";
+
+/// @brief A control type dragged from the Add list of the window of the UI document 'document' (an asset ID).
+struct ControlTypePayload
+{
+    std::uint64_t document;
+    std::string type; ///< The registered type's name
+};
+
+/// @brief Sets the payload of the open drag and drop source.
+void setControlTypePayload(const ControlTypePayload& payload);
+/// @brief The control type being dragged; none while nothing or something else is.
+[[nodiscard]] auto draggedControlType() -> std::optional<ControlTypePayload>;
 
 /// @brief The anchor presets (anchorPresets) as a grid of buttons, five to a row, each a small diagram of where it
 ///        anchors a control in its parent, for a popup; the one clicked, if any. The preset 'current' equals (the active
