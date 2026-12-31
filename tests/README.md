@@ -91,7 +91,58 @@ before. Its presses are timed for the moving target's `Oscillator`.
 rendered alone pixel for pixel, and what changes in one (its view mode, its canvases, the world it names, that world's
 end) leaves the other alone.
 
-**Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
+**Writing a check.** One that looks at a scene is a *scene check*: a class and its registration, in a file of its own,
+`device/checks/scene/<name>.cpp`, and that file's line in the sources of `device/CMakeLists.txt`. Nothing else names it.
+
+```cpp
+module aegis.test;
+// its imports, import std first
+
+namespace aegis::test
+{
+namespace
+{
+// What it adds to the scene and what the last frame must then show
+class SignpostCheck final : public SceneCheck
+{
+public:
+    // The first frame is 0; from the second on the camera and the scene have their global transforms
+    auto beforeUpdate(FrameContext& context, std::uint32_t frame) -> std::expected<void, std::string> override
+    {
+        return frame == 1 ? addSignpost(context) : std::expected<void, std::string>{};
+    }
+
+    // The last frame's pixels, RGBA8
+    auto verify(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string> override;
+};
+
+const RegisterSceneCheck<SignpostCheck> registered{ {
+    .name = "signpost",
+    .summary = "a signpost turns to the camera",
+    .reference = "signpost.png",
+} };
+}
+}
+```
+
+`SceneCheck` (`device/scene_check.cppm`) has a hook for each point of a run, from `onStartup` to `afterRun`; a check
+overrides those it needs, and an error one returns fails the run. `SceneCheckInfo` beside it is what the registration
+says: the frames (30 unless the check or its picture needs more, as they take most of a run's time on lavapipe), a
+reference image, one geometry path instead of both, CTest labels, another scene than the test scene. What several checks
+share is in `device/checks/scene/helpers.cpp`. Build it, then run it:
+
+```
+cmake --build --preset windows-clang-debug --target aegis-test
+ctest --preset windows-clang-debug -R "^aegis-test-signpost"
+```
+
+The build registers the tests: linking `aegis-test` writes them into a file CTest includes, `aegis-test-<name>` and
+`aegis-test-<name>-gpu-driven`. A build folder that never linked it has one test in their place,
+`aegis-test-checks_NOT_BUILT`, which fails. `aegis-test --list` prints the checks, and `aegis-test --headless --check
+<name> [--gpu-driven] [--frames <n>] [--screenshot <png>]` runs one by hand. A run has one check and no other scene option;
+two things checked together are a check that says so.
+
+A check of the RHI or a pass, without the engine, is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
@@ -125,7 +176,8 @@ frame, with either.
 The references are in `tests/device/golden/`: the triangle, the test scene and its variants, Sponza, the point shadow room,
 the normal-tangent mirror test, the animation scene, the look scene, the canvas pass's draw list, the gameplay scene's last
 frame and its pause menu's (`gameplay-menu.png`), the controls scene and the firing range. They come from
-`windows-clang-debug` on the dev GPU. `aegis_add_device_test` (`tests/CMakeLists.txt`) registers each check once:
+`windows-clang-debug` on the dev GPU. A scene check names its reference in its registration ("Writing a check"); every other
+run is registered once with `aegis_add_device_test` (`tests/CMakeLists.txt`):
 
 ```cmake
 aegis_add_device_test(
@@ -140,7 +192,7 @@ aegis_add_device_test(
   tests with a reference. Only Debug builds compare: a `dev` or `release` build runs the test without, so a red comparison
   is the change's and not the build type's.
 - `PATHS both` registers the test on both geometry paths, `<name>` and `<name>-gpu-driven`, which compare with the same
-  image. A check that must differ between the paths calls twice, with a reference each.
+  image, as a scene check's two tests do. A check that must differ between the paths calls twice, with a reference each.
 - On a software driver (`rhi::Device::isSoftware`) the run renders and is validated, but compares nothing and says so: its
   frames differ from the dev GPU's by more than the rule allows. So CI's lavapipe jobs run these tests too, and list the
   comparisons they skipped at the end of their log.

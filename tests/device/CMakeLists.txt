@@ -30,6 +30,9 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/decals.cpp
+        checks/scene/double_sided.cpp
+        checks/scene/emissive.cpp
         checks/scene/helpers.cpp
         checks/shots.cpp
         checks/skinning.cpp
