@@ -84,7 +84,8 @@ public:
     /// @brief Writes each dynamic body's velocities and pose at the last step into its RigidBody's saved motion, and
     ///        each character's velocity and feet into its CharacterController's; writes each
     ///        body's and character's physics state (its Jolt body ID and Jolt's state of it) into its Collider's or
-    ///        CharacterController's physicsState
+    ///        CharacterController's physicsState. A dynamic body the next step makes in place of one that went with its
+    ///        Collider is saved at rest, as that step makes it.
     /// @note The next fixed step clears the saved motions and physics states again: this world's bodies keep moving, so one
     ///       made for them later starts from its Transform.
     void onSnapshot(world::Registry& registry) override;

@@ -536,6 +536,28 @@ TEST_SUITE("physics::PhysicsSystem")
         }
     }
 
+    TEST_CASE("restores a body whose Collider was changed just before the save at rest, as the saved world makes it")
+    {
+        const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = { 0.0f, 20.0f, 0.0f } };
+        Fixture original;
+        const auto box = original.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, thrown);
+        original.world.begin();
+        original.run(10);
+        original.registry().remove<Collider>(box);
+        original.registry().add<Collider>(box, Collider{ .shape = SphereShape{} });
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+        REQUIRE(copy);
+        restored.world.begin();
+        original.run(10);
+        restored.run(10);
+        CHECK(physics::linearVelocity(original.registry(), box) == math::Float3{ 0.0f });
+        CHECK(physics::linearVelocity(restored.registry(), copy) == math::Float3{ 0.0f });
+        CHECK(near(restored.location(copy), original.location(box), 1.0e-4f));
+    }
+
     TEST_CASE("steps a restored world exactly as the saved one, its boxes toppling")
     {
         Fixture original;

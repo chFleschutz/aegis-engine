@@ -1927,6 +1927,16 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         rigidBody.saved.rotation = body.rotation;
         rigidBody.saved.set = true;
     }
+    // A body the next step makes in place of a lost one starts at rest where its Transform is: a restored one does too
+    for (const auto id : m_impl->lost)
+    {
+        const world::Entity entity{ id };
+        if (m_impl->awaited(registry, entity) != Impl::Awaited::DynamicBody)
+            continue;
+        const auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
+        registry.get<RigidBody>(entity).saved = { .location = pose.location, .rotation = pose.rotation, .set = true };
+        m_impl->saved.push_back(id);
+    }
     for (const auto& [id, character] : m_impl->characters)
     {
         auto& controller = registry.get<CharacterController>(world::Entity{ id });
