@@ -1142,16 +1142,28 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
 {
     const auto setAspect = [](world::World& world, rhi::Extent2D extent) {
         auto& registry = world.registry();
-        if (const auto mainCamera = world.mainCamera(); extent.y != 0 && mainCamera && registry.has<CameraMatrices>(mainCamera))
-            registry.get<CameraMatrices>(mainCamera).aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
+        const auto mainCamera = world.mainCamera();
+        if (extent.y == 0 || !mainCamera || !registry.has<Camera, CameraMatrices>(mainCamera))
+            return;
+        auto& matrices = registry.get<CameraMatrices>(mainCamera);
+        const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
+        if (matrices.aspect == aspect)
+            return;
+        // The projection too, as CameraSystem builds it: a world that stands still is drawn without an update
+        const auto& camera = registry.get<Camera>(mainCamera);
+        matrices.aspect = aspect;
+        matrices.projection = math::perspective(camera.fov, aspect, camera.near, camera.far);
     };
-    const auto extent = gameViewExtent(views);
+    const auto gameExtent = gameViewExtent(views);
     for (auto* each : m_host->all())
-        setAspect(*each, extent);
-    for (const auto& target : m_presentation->views())
     {
-        if (const auto* view = viewNamed(views, target.name); target.ownWorld && view && view->world && !view->camera)
-            setAspect(*view->world, target.extent);
+        auto extent = gameExtent;
+        for (const auto& target : m_presentation->views())
+        {
+            if (const auto* view = viewNamed(views, target.name); target.ownWorld && view && view->world == each && !view->camera)
+                extent = target.extent;
+        }
+        setAspect(*each, extent);
     }
 }
 

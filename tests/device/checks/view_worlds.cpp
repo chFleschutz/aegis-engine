@@ -159,7 +159,7 @@ private:
         if (m_showMain)
             views.push_back({ .name = std::string{ mainViewName }, .extent = viewExtent });
         if (m_drawn)
-            views.push_back({ .name = std::string{ secondViewName }, .camera = m_camera, .extent = sideViewExtent, .world = m_drawn });
+            views.push_back({ .name = std::string{ secondViewName }, .camera = m_camera, .extent = m_secondExtent, .world = m_drawn });
         return views;
     }
 
@@ -244,8 +244,11 @@ private:
             return {};
         switch ((m_frame - freezeFrame) / stepFrames)
         {
-        case 0: return throughMainCamera(frame);
-        case 1:
+        case 0:
+            m_secondExtent = sideViewExtent; // The worlds stand still by now: the camera follows without an update
+            return {};
+        case 1: return throughMainCamera(frame);
+        case 2:
         {
             auto main = read(frame, mainViewName);
             auto second = read(frame, secondViewName);
@@ -258,31 +261,31 @@ private:
             m_drawn = nullptr;
             return {};
         }
-        case 2:
+        case 3:
             m_showMain = false;
             m_drawn = m_second;
             return check(frame, mainViewName, m_main, false, "alone");
-        case 3:
+        case 4:
             m_showMain = true;
             return check(frame, secondViewName, m_secondImage, false, "alone");
-        case 4:
-            return checkBoth(frame, false, false, "both again").and_then([&] { return setMainViewMode(frame.frameGraph, "Albedo"); });
         case 5:
+            return checkBoth(frame, false, false, "both again").and_then([&] { return setMainViewMode(frame.frameGraph, "Albedo"); });
+        case 6:
             m_canvases.kind = CanvasFilter::Kind::None;
             return checkBoth(frame, true, false, "the main view's mode at Albedo").and_then([&] { return setMainViewMode(frame.frameGraph, "SceneColor"); });
-        case 6:
+        case 7:
             m_canvases.kind = CanvasFilter::Kind::All;
             m_second->registry().get<UiCanvas>(m_secondCanvas).visible = false;
             return checkBoth(frame, true, false, "no canvas of the shown world");
-        case 7:
+        case 8:
             m_second->registry().get<UiCanvas>(m_secondCanvas).visible = true;
             m_drawn = m_third;
             m_builds = frame.presentation.graphBuilds();
             return checkBoth(frame, false, true, "the second world's canvas hidden");
-        case 8:
+        case 9:
             m_drawn = m_second;
             return checkBoth(frame, false, true, "a third world").and_then([&] { return checkBuilds(frame, "naming a third world"); });
-        case 9:
+        case 10:
         {
             auto checked = checkBoth(frame, false, false, "the second world again").and_then([&] { return checkBuilds(frame, "naming the second world again"); });
             // The last frame drew it, and the frame graph still has its view this frame
@@ -291,7 +294,7 @@ private:
             m_drawn = nullptr;
             return checked;
         }
-        case 10:
+        case 11:
             m_checked = true;
             return check(frame, mainViewName, m_main, false, "the second world destroyed");
         default: return {};
@@ -306,8 +309,9 @@ private:
         registry.markStaticDirty(m_cube);
     }
 
-    // The second view has rendered through its world's main camera so far: that camera has the view's aspect. From here on
-    // the shell's copy of it replaces it, for the third world too.
+    // The second view has rendered through its world's main camera so far: that camera has the view's aspect,
+    // though the view got its extent after the world's last update. From here on the shell's copy of it replaces it, for
+    // the third world too.
     auto throughMainCamera(FrameContext& frame) -> std::expected<void, std::string>
     {
         auto pixels = read(frame, secondViewName);
@@ -322,10 +326,14 @@ private:
             const auto camera = world->mainCamera();
             if (!camera || !world->registry().has<CameraMatrices, GlobalTransform>(camera))
                 return std::unexpected{ "a world has no main camera" };
-            const auto aspect = world->registry().get<CameraMatrices>(camera).aspect;
+            const auto& matrices = world->registry().get<CameraMatrices>(camera);
+            const auto aspect = matrices.aspect;
             const auto wanted = static_cast<float>(extent.x) / static_cast<float>(extent.y);
             if (aspect != wanted)
                 return std::unexpected{ std::format("a main camera has the aspect {}, its view {}", aspect, wanted) };
+            // The vertical scale over the horizontal one is the aspect the projection was built with
+            if (const auto projected = std::abs(matrices.projection[1, 1] / matrices.projection[0, 0]); std::abs(projected - wanted) > 0.001f)
+                return std::unexpected{ std::format("a main camera projects at the aspect {}, its view has {}", projected, wanted) };
         }
         m_camera = secondCamera();
         return {};
@@ -350,7 +358,8 @@ private:
     world::Entity m_cube; // In the third world
     // What the next frame shows
     bool m_showMain{ true };
-    world::World* m_drawn{ nullptr }; // By "Second"; none: no such view
+    world::World* m_drawn{ nullptr };           // By "Second"; none: no such view
+    rhi::Extent2D m_secondExtent{ viewExtent }; // Another aspect than its own until the worlds stand still
     std::optional<RenderView::Camera> m_camera;
     CanvasFilter m_canvases;
     std::uint32_t m_builds{ 0 }; // The frame graphs built before the third world showed
@@ -370,7 +379,7 @@ auto runViewWorlds(const Options& options) -> int
             .width = viewExtent.x,
             .height = viewExtent.y,
             .headless = true,
-            .frames = freezeFrame + 11 * stepFrames,
+            .frames = freezeFrame + 12 * stepFrames,
             .screenshot = options.screenshot,
             .waitForStartupAssets = true,
             .screenshotView = true, // The main view alone, the only one left at the end
