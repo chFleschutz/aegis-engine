@@ -29,7 +29,7 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 /// @brief The icon of the component or script 'type' (the inspector's sections, the Add menu).
 [[nodiscard]] auto componentIcon(const reflect::TypeInfo& type) -> const char*;
 
-/// @brief The icon of a control of the registered control type 'type' (the UI Document panel's rows, the inspector's
+/// @brief The icon of a control of the registered control type 'type' (the UI document editor's rows, the inspector's
 ///        header): aegis.ui's types by name, a game's control type the generic one.
 [[nodiscard]] auto controlIcon(std::string_view type) -> const char*;
 
@@ -48,7 +48,7 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        Entity slots name, pick and take dropped hierarchy rows of the entities of 'registry' (the edited world), and
 ///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
 ///        An asset slot of a UI document has an Edit button while it names one, which calls 'openDocument' with it
-///        (EditorContext::requestOpenUiDocument); none without it.
+///        (EditorContext::requestUiMode); none without it.
 ///        'groupHeader', if set, is called with each group's name below its sub-header, before its rows: what a caller
 ///        draws there (the Layout group's Anchors button) goes above them.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
@@ -84,7 +84,7 @@ void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext
 ///        once dropped. Call between BeginDragDropTarget and EndDragDropTarget.
 [[nodiscard]] auto acceptEntityPayload() -> std::optional<StableId>;
 
-/// @brief The drag and drop payload type of a control type dragged from the UI Document panel's Add list onto the
+/// @brief The drag and drop payload type of a control type dragged from a UI document editor's Add list onto the
 ///        viewport in UI mode: the registered type's name, ending in a null character.
 inline constexpr const char* controlTypePayloadType = "AEGIS_CONTROL_TYPE";
 

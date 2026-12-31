@@ -195,7 +195,7 @@ void Viewport::drawUiModeButton(EditorContext& editor)
         ImGui::SetItemTooltip("UI mode: a click picks the UI document's controls, dragging moves or resizes them. Click or press Esc to leave it.");
         return;
     }
-    // The UI Document panel's document, on the canvas that shows it
+    // The document whose window had the focus last, on the canvas that shows it
     const auto document = editor.shownUiDocument();
     const auto* edited = editor.uiDocuments().find(document);
     auto* world = editor.editWorld();
@@ -207,7 +207,7 @@ void Viewport::drawUiModeButton(EditorContext& editor)
     if (canvas)
         ImGui::SetItemTooltip("UI mode: edit the controls of '%s' on its canvas", std::string{ edited->fileName() }.c_str());
     else if (edited)
-        ImGui::SetItemTooltip("UI mode: no canvas of the scene shows '%s'; edit it in the UI Document panel and the Inspector", std::string{ edited->fileName() }.c_str());
+        ImGui::SetItemTooltip("UI mode: no canvas of the scene shows '%s'; edit it in its window and the Inspector", std::string{ edited->fileName() }.c_str());
     else
         ImGui::SetItemTooltip("UI mode: open a UI document (double-click a .ui file in Content) to edit its controls here");
 }
@@ -232,7 +232,7 @@ void Viewport::drawUiModeLabel(EditorContext& editor)
     else if (!laidOut(tree))
     {
         label = std::format("{}: not laid out", name);
-        tooltip = "The canvas is not laid out (not drawn yet), so its controls have no outlines; edit them in the UI Document panel and the Inspector";
+        tooltip = "The canvas is not laid out (not drawn yet), so its controls have no outlines; edit them in the document's window and the Inspector";
         warn = true;
     }
     else
@@ -470,7 +470,7 @@ void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, con
     auto* edited = editor.uiDocuments().find(document);
     if (!m_uiMode || !edited || !laidOut(tree))
     {
-        ImGui::SetTooltip("The canvas is not laid out: add the control in the UI Document panel");
+        ImGui::SetTooltip("The canvas is not laid out: add the control in the document's window");
         return;
     }
     const auto extent = frame.views.front().extent;
@@ -512,6 +512,6 @@ void Viewport::acceptControlDrop(EditorContext& editor, FrameContext& frame, con
         return;
     }
     editor.controlSelection().select(document, *added);
-    editor.requestControlRename(); // Its row in the UI Document panel takes its name
+    editor.requestControlRename(); // Its row in the document's window takes its name
 }
 }

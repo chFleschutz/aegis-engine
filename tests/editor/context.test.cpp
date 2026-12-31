@@ -323,13 +323,13 @@ TEST_SUITE("editor::EditorContext inspected")
         CHECK(context.inspected() == Inspected::Entities);
     }
 
-    TEST_CASE("hands out a UI document request once, the last one of the frame")
+    TEST_CASE("hands out a UI mode request once, the last one of the frame")
     {
         EditorContext context;
-        CHECK_FALSE(context.takeUiDocumentRequest());
-        context.requestOpenUiDocument(7);
-        context.requestOpenUiDocument(hud);
-        CHECK(context.takeUiDocumentRequest() == hud);
-        CHECK_FALSE(context.takeUiDocumentRequest());
+        CHECK_FALSE(context.takeUiModeRequest());
+        context.requestUiMode(7);
+        context.requestUiMode(hud);
+        CHECK(context.takeUiModeRequest() == hud);
+        CHECK_FALSE(context.takeUiModeRequest());
     }
 }

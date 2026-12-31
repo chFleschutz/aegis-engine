@@ -46,7 +46,7 @@ public:
     [[nodiscard]] auto selection() -> Selection& { return m_selection; }
     [[nodiscard]] auto selection() const -> const Selection& { return m_selection; }
 
-    /// @brief The selected controls of the open UI documents (the UI Document panel's rows).
+    /// @brief The selected controls of the open UI documents (the UI document editors' rows).
     [[nodiscard]] auto controlSelection() -> ControlSelection& { return m_controlSelection; }
     [[nodiscard]] auto controlSelection() const -> const ControlSelection& { return m_controlSelection; }
     /// @brief Which selection the inspector shows: the one changed last (Selection::stamp, ControlSelection::stamp), the
@@ -84,7 +84,8 @@ public:
     /// @brief The UI document files opened in the editor, with their edits.
     [[nodiscard]] auto uiDocuments() -> EditedUiDocuments& { return m_uiDocuments; }
     [[nodiscard]] auto uiDocuments() const -> const EditedUiDocuments& { return m_uiDocuments; }
-    /// @brief The asset ID of the UI document the UI Document panel shows; 0 for none.
+    /// @brief The asset ID of the UI document whose window had the focus last, which the viewport's UI tool button edits;
+    ///        0 for none. The windows set it.
     [[nodiscard]] auto shownUiDocument() const -> std::uint64_t { return m_shownUiDocument; }
     void showUiDocument(std::uint64_t document) { m_shownUiDocument = document; }
 
@@ -141,12 +142,12 @@ public:
     /// @brief The requested asset, once; none if nothing was requested since.
     [[nodiscard]] auto takeAssetRequest() -> std::optional<std::uint64_t> { return std::exchange(m_assetRequest, std::nullopt); }
 
-    /// @brief Asks the shell to open the UI document file 'document' (an asset ID) and show it in the UI Document panel:
-    ///        a double click in the content browser, a canvas's Edit button, or a new document. A later request this
-    ///        frame replaces it.
-    void requestOpenUiDocument(std::uint64_t document) { m_uiDocumentRequest = document; }
-    /// @brief The requested UI document, once; none if nothing was requested since.
-    [[nodiscard]] auto takeUiDocumentRequest() -> std::optional<std::uint64_t> { return std::exchange(m_uiDocumentRequest, std::nullopt); }
+    /// @brief Asks the shell to open the UI document 'document' (an asset ID) in its asset editor and to enter the
+    ///        viewport's UI mode on the canvas that shows it, if one does (a canvas's Edit button). requestOpenAsset only
+    ///        opens the window. A later request this frame replaces it.
+    void requestUiMode(std::uint64_t document) { m_uiModeRequest = document; }
+    /// @brief The document UI mode was requested on, once; none if nothing was requested since.
+    [[nodiscard]] auto takeUiModeRequest() -> std::optional<std::uint64_t> { return std::exchange(m_uiModeRequest, std::nullopt); }
 
     /// @brief Asks the Content panel to show the asset 'asset' (an asset ID) at its next draw: the shell opens its drawer,
     ///        and the panel goes to the asset's folder, selects its line and scrolls to it (the command palette's '#'). A
@@ -175,8 +176,9 @@ public:
     /// @brief Whether a rename was requested since; once.
     [[nodiscard]] auto takeRenameRequest() -> bool { return std::exchange(m_renameRequest, false); }
 
-    /// @brief Asks the UI Document panel to put the active control's row into its in-place rename (F2 while the inspector
-    ///        shows controls) at its next draw.
+    /// @brief Asks the window of the control selection's document to put the active control's row into its in-place rename
+    ///        (F2 while the inspector shows controls) at its next draw: the shell opens or focuses it, and no other
+    ///        document's window takes the request.
     void requestControlRename() { m_controlRenameRequest = true; }
     /// @brief Whether a control rename was requested and not taken yet.
     [[nodiscard]] auto controlRenameRequested() const -> bool { return m_controlRenameRequest; }
@@ -218,7 +220,7 @@ private:
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
     std::optional<std::uint64_t> m_assetRequest;
-    std::optional<std::uint64_t> m_uiDocumentRequest;
+    std::optional<std::uint64_t> m_uiModeRequest;
     std::optional<std::uint64_t> m_revealRequest;
     bool m_renameRequest{ false };
     bool m_controlRenameRequest{ false };

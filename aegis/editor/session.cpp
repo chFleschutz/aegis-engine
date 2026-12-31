@@ -456,40 +456,25 @@ void EditorSession::revertSkeletons(FrameContext& frame)
     }
 }
 
-auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> bool
+auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>
 {
     auto& documents = m_context.uiDocuments();
-    if (!documents.find(asset))
-    {
-        const log::SubjectScope subject{ log::Subject::asset(asset) };
-        const auto& database = projectDatabase(frame.assets);
-        const auto* entry = database.find(assets::AssetId{ asset });
-        if (!entry || entry->type != serialize::UiDocument::assetType)
-        {
-            log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
-            return false;
-        }
-        const auto text = core::readText(database.absolutePath(*entry));
-        if (!text)
-        {
-            log::warn("Cannot open '{}': the file cannot be read", entry->path);
-            return false;
-        }
-        // Against the game's types, which its controls may be of
-        const auto parsed = serialize::parseUiDocument(*text, frame.types);
-        if (!parsed)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
-            return false;
-        }
-        if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
-        {
-            log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
-            return false;
-        }
-    }
-    m_context.showUiDocument(asset);
-    return true;
+    if (documents.find(asset))
+        return {};
+    const auto& database = projectDatabase(frame.assets);
+    const auto* entry = database.find(assets::AssetId{ asset });
+    if (!entry || entry->type != serialize::UiDocument::assetType)
+        return makeError(ErrorCode::AssetFailed, std::format("The project has no UI document {}", assets::AssetId{ asset }));
+    const auto text = core::readText(database.absolutePath(*entry));
+    if (!text)
+        return makeError(ErrorCode::FileFailed, std::format("Cannot read '{}': {}", entry->path, text.error()));
+    // Against the game's types, which its controls may be of
+    const auto parsed = serialize::parseUiDocument(*text, frame.types);
+    if (!parsed)
+        return makeError(parsed.error(), std::format("Cannot open '{}'", entry->path));
+    if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
+        return std::unexpected{ std::move(opened.error()) };
+    return {};
 }
 
 void EditorSession::publishUiDocuments(FrameContext& frame)
@@ -521,17 +506,17 @@ void EditorSession::reloadUiDocuments(FrameContext& frame, std::span<const asset
         {
             // The slot holds the file's document now: the edits go back over it
             document->markChanged();
-            log::warn("'{}' changed on disk; the UI Document panel keeps its unsaved edits, which Save writes over the change", document->path());
+            log::warn("'{}' changed on disk; the UI document editor keeps its unsaved edits, which Save writes over the change", document->path());
             continue;
         }
         const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
         if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
         {
-            log::warn("'{}' changed on disk and cannot be read again; the UI Document panel shows it as it was", document->path());
+            log::warn("'{}' changed on disk and cannot be read again; the UI document editor shows it as it was", document->path());
             continue;
         }
         if (auto done = document->reload(*reloaded.get(), frame.types); !done)
-            log::warn("'{}' changed on disk and cannot be shown ({}); the UI Document panel shows it as it was", document->path(), describe(done.error()));
+            log::warn("'{}' changed on disk and cannot be shown ({}); the UI document editor shows it as it was", document->path(), describe(done.error()));
     }
     pruneControlSelection();
 }

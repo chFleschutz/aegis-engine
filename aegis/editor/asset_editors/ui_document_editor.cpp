@@ -8,6 +8,8 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.asset_library;
+import aegis.assets;
 import aegis.core;
 import aegis.reflect;
 import aegis.ui;
@@ -20,7 +22,7 @@ namespace aegis::editor
 {
 namespace
 {
-// The drag and drop payload of a row: the control dragged, of the document the panel shows.
+// The drag and drop payload of a row: the control dragged, of the document whose window it is in.
 constexpr const char* controlPayloadType = "AEGIS_CONTROL";
 
 struct ControlPayload
@@ -68,12 +70,6 @@ auto rangeOf(std::span<const ControlRow> rows, ui::ControlId from, ui::ControlId
     return range;
 }
 
-// The document's file name, with a '*' while it has unsaved changes.
-auto documentLabel(const EditedUiDocument& document, const reflect::TypeRegistry& types) -> std::string
-{
-    return std::format("{}{}", document.fileName(), document.dirty(types) ? "*" : "");
-}
-
 // The controls a drag of the row of 'dragged' moves: the selected roots when it is selected, else it alone.
 auto draggedControls(const EditedUiDocument& document, const ControlSelection& selection, ui::ControlId dragged) -> std::vector<ui::ControlId>
 {
@@ -90,73 +86,68 @@ struct Drop
     ControlDrop zone{ ControlDrop::Into };
 };
 
-// The open UI documents: a picker of them, each with a '*' while it has unsaved changes, an Add button, and the controls
-// of the one it shows as rows, indented by their depth, with an icon by their type, their name and an eye that hides or
-// shows them. A click selects a control, Ctrl+click toggles it and Shift+click selects the rows from the active one to it
-// (EditorContext::controlSelection), which the inspector then shows. The rows edit the document's structure, each change
-// one undo entry: Add (the button, a row's Add Child, or the Add list's types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the
-// actions, which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly:
-// the panel runs at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
-class UiDocumentPanel final : public Panel
+// The editor of one UI document file (`.ui`): an Add button, and its controls as rows, indented by their depth, with an
+// icon by their type, their name and an eye that hides or shows them. A click selects a control, Ctrl+click toggles it and
+// Shift+click selects the rows from the active one to it (EditorContext::controlSelection), which the inspector then shows.
+// The rows edit the document's structure, each change one undo entry: Add (the button, a row's Add Child, or the Add list's
+// types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the actions,
+// which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly: the window
+// draws at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
+class UiDocumentEditor final : public AssetEditor
 {
 public:
-    explicit UiDocumentPanel(ActionRegistry& actions) :
+    UiDocumentEditor(std::uint64_t asset, ActionRegistry& actions) :
+        AssetEditor{ asset },
         m_actions{ actions }
     {
     }
 
-    [[nodiscard]] auto name() const -> std::string_view override { return panels::uiDocument; }
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::uiDocument; }
-    [[nodiscard]] auto placement() const -> Placement override { return Placement::Column; }
+
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.uiDocuments().find(asset());
+        return document ? std::string{ document->fileName() } : std::string{};
+    }
+
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.uiDocuments().find(asset());
+        return document && editor.types() && document->dirty(*editor.types());
+    }
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
-        auto& documents = editor.uiDocuments();
-        const auto open = documents.all();
-        if (open.empty())
-        {
-            (void)editor.takeControlRenameRequest(); // No row to rename
-            drawCenteredHint("Double-click a UI document (.ui) in Content to open it here");
+        auto* document = editor.uiDocuments().find(asset());
+        if (!document)
             return;
-        }
-        // F2 renames the active control in its row: its document is the one shown
-        const bool renameRequested = editor.takeControlRenameRequest();
-        if (renameRequested && documents.find(editor.controlSelection().document()))
-            editor.showUiDocument(editor.controlSelection().document());
-        auto* shown = documents.find(editor.shownUiDocument());
-        if (!shown)
-        {
-            shown = open.front();
-            editor.showUiDocument(shown->asset());
-        }
-        if (renameRequested && editor.controlSelection().document() == shown->asset())
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+            editor.showUiDocument(asset());
+        // F2 renames the active control in its row, in the window of its document
+        if (editor.controlSelection().document() == asset() && editor.takeControlRenameRequest())
         {
             if (const auto active = editor.controlSelection().active())
-                startRename(*shown, *active);
+                startRename(*document, *active);
         }
 
-        // The documents opened in this session, by file name, and the button that adds a control
-        const float button = ImGui::GetFrameHeight();
-        ImGui::SetNextItemWidth(fillWidth() - (button + ImGui::GetStyle().ItemSpacing.x));
-        if (ImGui::BeginCombo("##document", documentLabel(*shown, frame.types).c_str()))
-        {
-            for (auto* document : open)
-            {
-                ImGui::PushID(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(document->asset())));
-                if (ImGui::Selectable(documentLabel(*document, frame.types).c_str(), document == shown))
-                    editor.showUiDocument(document->asset());
-                ImGui::SetItemTooltip("%s", document->path().c_str());
-                ImGui::PopID();
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::SetItemTooltip("%s", shown->path().c_str());
-        ImGui::SameLine();
-        drawAddButton(*shown, editor, frame);
-
+        if (!projectDatabase(frame.assets).find(assets::AssetId{ asset() }))
+            ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
+        drawAddButton(*document, editor, frame);
         if (ImGui::BeginChild("##controls", ImVec2{ 0.0f, 0.0f }, ImGuiChildFlags_None))
-            drawRows(*shown, editor, frame);
+            drawRows(*document, editor, frame);
         ImGui::EndChild();
+        markShown();
+    }
+
+    // The name still being typed renames its control, as a click elsewhere does: a middle click on the tab closes the
+    // window, and Ctrl+Tab hides it, with the field active
+    void finishEdits(EditorContext& editor, FrameContext&) override
+    {
+        const auto* document = editor.uiDocuments().find(asset());
+        const auto* control = document && m_renaming ? document->tree().find(*m_renaming) : nullptr;
+        if (control && !rename(*document, *control, editor))
+            log::warn("Cannot rename '{}': {}", control->name(), m_renameError);
+        m_renaming.reset();
     }
 
 private:
@@ -255,7 +246,7 @@ private:
         std::vector<ControlRow> rows;
         addRows(document.tree().root(), 0, rows);
         if (m_renaming && !document.tree().find(*m_renaming))
-            m_renaming.reset(); // Gone (an undo), or another document is shown
+            m_renaming.reset(); // Gone (an undo)
 
         std::optional<Drop> drop;
         std::optional<ui::ControlId> menuRow; // The row right-clicked this frame
@@ -463,14 +454,8 @@ private:
             return;
         }
         const bool entered = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-        if (m_renameText == control.name())
+        if (!rename(document, control, editor))
         {
-            m_renaming.reset(); // The same name records nothing
-            return;
-        }
-        if (auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText); !renamed)
-        {
-            m_renameError = describe(renamed.error());
             if (entered)
             {
                 m_renameFocus = true; // Typing goes on
@@ -482,6 +467,18 @@ private:
         m_renaming.reset();
     }
 
+    // Gives 'control' the name typed; the same name records nothing. False for a refused one, with the reason in
+    // m_renameError.
+    auto rename(const EditedUiDocument& document, const ui::Control& control, EditorContext& editor) -> bool
+    {
+        if (m_renameText == control.name())
+            return true;
+        const auto renamed = renameControl(editor.edits(), editor.undoStack(), document.asset(), control.id(), m_renameText);
+        if (!renamed)
+            m_renameError = describe(renamed.error());
+        return renamed.has_value();
+    }
+
     // The menu of the row that was right-clicked: the click selected it, so the actions act on it and on the other
     // selected rows. Add Child adds to the row's control; the root's row has no Duplicate or Delete.
     void drawRowMenu(EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
@@ -491,7 +488,7 @@ private:
         const auto* control = m_menuRow ? document.tree().find(*m_menuRow) : nullptr;
         if (!control)
         {
-            ImGui::CloseCurrentPopup(); // It is gone (an undo, another document)
+            ImGui::CloseCurrentPopup(); // It is gone (an undo)
             ImGui::EndPopup();
             return;
         }
@@ -528,8 +525,8 @@ private:
 };
 }
 
-auto makeUiDocumentPanel(ActionRegistry& actions) -> std::unique_ptr<Panel>
+auto makeUiDocumentEditor(std::uint64_t asset, ActionRegistry& actions) -> std::unique_ptr<AssetEditor>
 {
-    return std::make_unique<UiDocumentPanel>(actions);
+    return std::make_unique<UiDocumentEditor>(asset, actions);
 }
 }

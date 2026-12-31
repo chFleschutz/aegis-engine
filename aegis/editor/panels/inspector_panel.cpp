@@ -58,8 +58,8 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         editor.select(entity);
         editor.requestFocus();
     };
-    // A canvas's document opens in the UI Document panel
-    const auto openDocument = [&editor](std::uint64_t document) { editor.requestOpenUiDocument(document); };
+    // A canvas's document opens in its asset editor and, on that canvas, in UI mode
+    const auto openDocument = [&editor](std::uint64_t document) { editor.requestUiMode(document); };
     drawPropertyGrid(type, object, readOnly, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select, openDocument);
 }
 
@@ -311,7 +311,7 @@ private:
         if (!activeControl)
         {
             (void)editor.takeRenameRequest(); // No name to edit
-            drawCenteredHint("Select a control in the UI Document panel or, in UI mode, the viewport");
+            drawCenteredHint("Select a control in a UI document's editor or, in UI mode, the viewport");
             return;
         }
         // The selected controls that exist, the active one first: the reference for the values shown
