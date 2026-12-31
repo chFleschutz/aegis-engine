@@ -4,6 +4,8 @@ import std;
 import aegis.assets;
 import aegis.engine;
 import aegis.math;
+import aegis.render_graph;
+import aegis.render_passes;
 import aegis.rhi;
 import aegis.world;
 
@@ -112,5 +114,88 @@ auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::st
         return std::unexpected{ std::format("the glow of the {} doesn't fall off: red is {:.0f} at its edge and {:.0f} further up", what, atEdge, further) };
     std::println("Glow verified: red falls from {:.0f} at the edge of the {} to {:.0f} further up", atEdge, what, further);
     return {};
+}
+
+auto drawableStatic(world::Registry& registry) -> std::uint32_t
+{
+    std::uint32_t count{ 0 };
+    for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
+    {
+        if (renderer.mesh && renderer.material && !registry.has<DynamicTag>(world::Entity{ entity }))
+            ++count;
+    }
+    return count;
+}
+
+auto writtenStatic(const render_graph::FrameGraph& frameGraph) -> std::optional<std::uint32_t>
+{
+    for (const auto* pass : frameGraph.passes())
+    {
+        if (const auto* instances = dynamic_cast<const render_passes::InstanceUpdatePass*>(pass))
+            return instances->staticCount();
+    }
+    return std::nullopt;
+}
+
+auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
+{
+    using render_passes::GeometryPath;
+    using render_passes::Technique;
+    for (const auto* pass : frameGraph.passes())
+    {
+        // A shadow view's geometry pass draws depth only. A main view's two passes prepare the same pipelines; the
+        // first creates the G-buffer.
+        const auto* gpuDriven = dynamic_cast<const render_passes::GpuDrivenGeometryPass*>(pass);
+        if (gpuDriven && gpuDriven->technique() == Technique::GBuffer && gpuDriven->phase() != render_passes::OcclusionPhase::Second)
+            return gpuDriven->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::GpuDriven });
+        const auto* geometry = dynamic_cast<const render_passes::GeometryPass*>(pass);
+        if (geometry && geometry->technique() == Technique::GBuffer)
+        {
+            for (const auto& system : geometry->renderSystems())
+            {
+                if (const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get()))
+                    return meshes->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::CpuDriven });
+            }
+        }
+    }
+    return false;
+}
+
+auto hasForwardPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
+{
+    using render_passes::GeometryPath;
+    using render_passes::Technique;
+    for (const auto* pass : frameGraph.passes())
+    {
+        const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
+        if (!forward)
+            continue;
+        for (const auto& system : forward->renderSystems())
+        {
+            const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get());
+            if (!meshes || meshes->technique() != Technique::Forward)
+                continue;
+            return std::ranges::all_of(std::array{ rhi::FrontFace::CounterClockwise, rhi::FrontFace::Clockwise }, [&](rhi::FrontFace frontFace) {
+                return meshes->pipelines().contains({ .technique = Technique::Forward, .variant = variant, .path = GeometryPath::CpuDriven, .frontFace = frontFace });
+            });
+        }
+    }
+    return false;
+}
+
+auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<std::span<const render_passes::SpriteData>, std::string>
+{
+    for (const auto* pass : frameGraph.passes())
+    {
+        const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
+        if (!forward)
+            continue;
+        for (const auto& system : forward->renderSystems())
+        {
+            if (const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get()))
+                return sprites->sprites();
+        }
+    }
+    return std::unexpected{ "no forward pass draws sprites" };
 }
 }

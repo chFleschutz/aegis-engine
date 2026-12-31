@@ -2,7 +2,7 @@ add_executable(aegis-test)
 
 target_sources(
     aegis-test
-    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm
+    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm checks/scene/helpers.cppm
     PRIVATE
         main.cpp
         harness.cpp

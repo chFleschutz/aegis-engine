@@ -55,79 +55,6 @@ constexpr assets::AssetId missingMaterial{ 0x7e5a1c3b9d2f4068 };
 constexpr std::string_view mainView{ "Main" };
 constexpr std::string_view sideView{ "Side" };
 
-// The static entities of 'registry' a geometry pass draws: those with a mesh and a material.
-auto drawableStatic(world::Registry& registry) -> std::uint32_t
-{
-    std::uint32_t count{ 0 };
-    for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
-    {
-        if (renderer.mesh && renderer.material && !registry.has<DynamicTag>(world::Entity{ entity }))
-            ++count;
-    }
-    return count;
-}
-
-// The static instances the instance pass wrote in the last frame; none on the CPU-driven path, which has no such pass.
-auto writtenStatic(const render_graph::FrameGraph& frameGraph) -> std::optional<std::uint32_t>
-{
-    for (const auto* pass : frameGraph.passes())
-    {
-        if (const auto* instances = dynamic_cast<const render_passes::InstanceUpdatePass*>(pass))
-            return instances->staticCount();
-    }
-    return std::nullopt;
-}
-
-// Whether the G-buffer pass of 'frameGraph' holds the G-buffer pipeline of 'variant': GpuDrivenGeometryPass on the
-// GPU-driven path, GeometryPass's StaticMeshRenderSystem (counter-clockwise front faces) on the CPU-driven one.
-auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
-{
-    using render_passes::GeometryPath;
-    using render_passes::Technique;
-    for (const auto* pass : frameGraph.passes())
-    {
-        // A shadow view's geometry pass draws depth only. A main view's two passes prepare the same pipelines; the
-        // first creates the G-buffer.
-        const auto* gpuDriven = dynamic_cast<const render_passes::GpuDrivenGeometryPass*>(pass);
-        if (gpuDriven && gpuDriven->technique() == Technique::GBuffer && gpuDriven->phase() != render_passes::OcclusionPhase::Second)
-            return gpuDriven->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::GpuDriven });
-        const auto* geometry = dynamic_cast<const render_passes::GeometryPass*>(pass);
-        if (geometry && geometry->technique() == Technique::GBuffer)
-        {
-            for (const auto& system : geometry->renderSystems())
-            {
-                if (const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get()))
-                    return meshes->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::CpuDriven });
-            }
-        }
-    }
-    return false;
-}
-
-// Whether the forward pass of 'frameGraph' holds the forward pipelines of 'variant', for both front faces (mirrored
-// instances draw with the clockwise one): ForwardPass's StaticMeshRenderSystem, on both geometry paths.
-auto hasForwardPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
-{
-    using render_passes::GeometryPath;
-    using render_passes::Technique;
-    for (const auto* pass : frameGraph.passes())
-    {
-        const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
-        if (!forward)
-            continue;
-        for (const auto& system : forward->renderSystems())
-        {
-            const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get());
-            if (!meshes || meshes->technique() != Technique::Forward)
-                continue;
-            return std::ranges::all_of(std::array{ rhi::FrontFace::CounterClockwise, rhi::FrontFace::Clockwise }, [&](rhi::FrontFace frontFace) {
-                return meshes->pipelines().contains({ .technique = Technique::Forward, .variant = variant, .path = GeometryPath::CpuDriven, .frontFace = frontFace });
-            });
-        }
-    }
-    return false;
-}
-
 // --culling: every view's draw counts on either geometry path (render_passes::viewDrawCounts), checked to list each view
 // of the plan in its order: the default graph gives every view a geometry pass. The main view's come first.
 auto planViewCounts(const FrameContext& frame) -> std::expected<std::vector<render_passes::ViewDrawCounts>, std::string>
@@ -1051,23 +978,6 @@ private:
                 .blend = SpriteBlend::Premultiplied,
             });
         return {};
-    }
-
-    // The sprites the forward pass drew in the frame before.
-    static auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<std::span<const render_passes::SpriteData>, std::string>
-    {
-        for (const auto* pass : frameGraph.passes())
-        {
-            const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
-            if (!forward)
-                continue;
-            for (const auto& system : forward->renderSystems())
-            {
-                if (const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get()))
-                    return sprites->sprites();
-            }
-        }
-        return std::unexpected{ "no forward pass draws sprites" };
     }
 
     // --billboards, in the last frame: the forward pass drew all three, the icon with its texture.
