@@ -305,6 +305,7 @@ public:
     [[nodiscard]] auto time() const noexcept -> const Time& { return m_time; }
 
     /// @brief The event queues of the world that owns the registry: emit an event during a frame, read it in the next
+    ///        (a fixed step with Events::readStep)
     /// @note World::update swaps them and World::reset clears them; a registry without a world never swaps.
     [[nodiscard]] auto events() noexcept -> Events& { return m_events; }
     [[nodiscard]] auto events() const noexcept -> const Events& { return m_events; }

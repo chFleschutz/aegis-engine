@@ -43,11 +43,14 @@ public:
     /// @param input What input() gives: the frame's input, or the step input in onFixedUpdate; build it with nothing
     ///        down for a world without a window
     /// @param cursor Changes the cursor mode, or null for a world without a window (setCursorMode then does nothing)
-    ScriptContext(world::Registry& registry, world::Entity entity, const platform::InputState& input, platform::Input* cursor = nullptr) :
+    /// @param inFixedStep Whether events() gives the fixed step's events, as in onFixedUpdate, instead of the frame's
+    ScriptContext(world::Registry& registry, world::Entity entity, const platform::InputState& input, platform::Input* cursor = nullptr,
+        bool inFixedStep = false) :
         m_registry(registry),
         m_entity(entity),
         m_input(input),
-        m_cursor(cursor)
+        m_cursor(cursor),
+        m_inFixedStep(inFixedStep)
     {
     }
 
@@ -241,18 +244,25 @@ public:
     ///        the player's `input.json`, which a run that keeps no bindings (the editor's) leaves alone
     auto resetInputBindings() const -> void;
 
-    /// @brief Sends 'event' to every script and system of the world: they read it during the next update
+    /// @brief Sends 'event' to every script and system of the world: they read it during the next update, and in the
+    ///        first fixed step from then on. An event emitted in an update that could run no step (time().timeScale is 0, or
+    ///        an editor paused the play) reaches no fixed step.
     template<world::Event T>
     auto emit(T event) const -> void
     {
         m_registry.events().emit(std::move(event));
     }
 
-    /// @brief The events of type T emitted during the previous update, in the order they were emitted
+    /// @brief The events of type T emitted during the previous update, in the order they were emitted. In onFixedUpdate
+    ///        it is those that became readable since the last fixed step instead, so each event reaches exactly one step,
+    ///        whether the frame ran no step or several. What was emitted before a pause waits for the first step after it;
+    ///        what is emitted in a paused update reaches none.
+    /// @note A script that reads the same type in onFixedUpdate and in onUpdate gets each event in both.
     template<world::Event T>
     [[nodiscard]] auto events() const -> std::span<const T>
     {
-        return m_registry.events().read<T>();
+        const auto& events = std::as_const(m_registry).events();
+        return m_inFixedStep ? events.template readStep<T>() : events.template read<T>();
     }
 
     /// @brief Returns true if the entity has all components of type T...
@@ -281,6 +291,7 @@ private:
     world::Entity m_entity;
     const platform::InputState& m_input;
     platform::Input* m_cursor;
+    bool m_inFixedStep;
 };
 
 /// @brief Behavior attached to an entity, with the fixed hooks onCreate, onFixedUpdate, onUpdate and onDestroy
@@ -305,7 +316,8 @@ public:
     /// @brief Called once per fixed step of the world, zero or more times per frame and before onUpdate, with the
     ///        step's length in seconds: for physics and gameplay that must not depend on the frame rate
     /// @note context.time() holds the world's time, alpha included. context.input() is the step input: a press is seen
-    ///       by the first step after it, and by no other, whether the frame ran no step or several.
+    ///       by the first step after it, and by no other, whether the frame ran no step or several. context.events()
+    ///       gives each event to one step in the same way.
     virtual void onFixedUpdate(ScriptContext& context, float stepSeconds) {}
     /// @brief Called every frame with the time of the last frame in seconds
     virtual void onUpdate(ScriptContext& context, float deltaSeconds) {}

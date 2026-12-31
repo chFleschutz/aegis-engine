@@ -111,8 +111,9 @@ brief in c, with "merge origin/main into the milestone branch, resolve, build an
 its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>`,
 and which the app removes when it archives the session), titled after the issue, with this brief:
 
-> Run `/implement <n> auto --base milestone/<slug>`. You are one issue of milestone `<title>`,
-> run unattended by a coordinator session; the owner reviews only the milestone PR. Read
+> Read `.claude/skills/implement/SKILL.md` and follow it with the arguments `<n> auto --base
+> milestone/<slug>` (the Skill tool runs it only for the owner). You are one issue of milestone
+> `<title>`, run unattended by a coordinator session; the owner reviews only the milestone PR. Read
 > AGENTS.md ("Milestone branches") first. Notes from earlier issues: <carry-over, or "none">.
 > End with a report: the PR number, its checks, the provisional decisions you took, issues you
 > filed, and a note for later issues of this milestone if one needs it. If you stop without a
@@ -131,19 +132,13 @@ e for each that finished, then pick again (a). With no session running and an is
 for an area another milestone is working, wait for the area in the foreground (the chain): repeat
 2a's area query in a `timeout 540 bash -c 'until <the area is free>; do sleep 120; done'`.
 
-**e. Gate and merge.** Merge only when every point holds, each checked on GitHub, not taken from
-the report:
-- the PR's base is `milestone/<slug>` and it is not a draft (`gh pr view <pr> --json baseRefName,isDraft,mergeStateStatus`);
-- its checks are green for its head commit (`gh pr checks <pr>`); while they are pending, wait in
-  the foreground (the chain);
-- its branch contains the milestone branch's head (`gh api
-  repos/{owner}/{repo}/compare/milestone/<slug>...<branch> --jq .behind_by` is 0), so its checks
-  built what the merge produces. When another issue merged first or main was synced since, run `gh
-  pr update-branch <pr>` and gate again once its checks rerun; a conflict goes back to the session;
-- its body's **Notes** name the spec check's and `/code-review`'s findings as fixed or left with a
-  reason (`tools/merge-into-milestone.sh` refuses a body without its **Real GPU:** and **Spec
-  check:** lines);
-- the issue has no `needs-design` label.
+**e. Gate and merge.** Merge only when both hold, checked on GitHub, not taken from the report:
+- `tools/merge-into-milestone.sh --check <pr> <n>` passes; it names each point that fails. Pending
+  checks: wait in the foreground (the chain). Behind, because another issue merged first or main was
+  synced since: run `gh pr update-branch <pr>` and gate again once its checks rerun; a conflict goes
+  back to the session;
+- the PR body's **Notes** name the spec check's and `/code-review`'s findings as fixed or left with a
+  reason.
 
 Then `tools/merge-into-milestone.sh <pr> <n>` (it merges with a merge commit and closes the issue),
 follow the branch (1), archive the issue session (`archive_session`; the app does it itself on
@@ -170,11 +165,17 @@ device tests, write the result into the ledger's **Real GPU** line, write the le
 list, and report. **Try it** is copied from the merged PRs' **Try it** sections in merge order, each
 entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`
 (a PR without the section gets its entry from the issue's **Verification**); the session adds only
-what the issues' work shows together. Then `gh pr ready <pr>` (the full CI with
-the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
-passed` while the new jobs are pending, so wait on the list instead, in the foreground (the chain):
-`timeout 540 bash -c 'until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q
-pending <<<"$out"; do sleep 60; done'`. A red check goes back to the last session (follow up with
+what the issues' work shows together. Then mark the PR ready, which starts the full CI with the
+lavapipe shards, and print that new run's id:
+
+```
+run() { gh run list --workflow Build --branch milestone/<slug> --limit 1 --json databaseId --jq '.[0].databaseId'; }
+old=$(run); gh pr ready <pr>; until new=$(run); [[ "$new" != "$old" ]]; do sleep 5; done; echo "$new"
+```
+
+Follow that run in the foreground (the chain): `timeout 540 gh run watch <id> --exit-status
+--interval 30`, green when it exits 0. `gh pr checks` still lists the draft's old results, a green
+`CI passed` among them. A red job goes back to the last session (follow up with
 it). Once its CI is green, notify the owner and end the turn's message with the **summary**:
 "M<n> ready for review: <PR link>", then one line per issue in merge order (its number, merge sha
 and what changed, in plain words), the provisional decisions most worth confirming, and the **Try

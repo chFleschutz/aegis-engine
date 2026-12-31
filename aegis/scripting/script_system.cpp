@@ -66,7 +66,7 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
             }
             if (hook == Hook::FixedUpdate)
             {
-                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor };
+                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor, true };
                 script->onFixedUpdate(stepContext, seconds);
             }
             else if (hook == Hook::Update)
