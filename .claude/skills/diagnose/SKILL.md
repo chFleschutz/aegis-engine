@@ -53,7 +53,8 @@ above is the one limit on that.
    stderr, in a debug build. Add `--scene` (CPU-driven), `--gpu-driven` or `--check <name>` (such as
    `mutation`, which changes the scene as it runs; `--list` prints them) to reach the path, and lower
    `--frames` to just past the failure (a check runs its own number at least). Headless skips surface, swapchain, present
-   and input: for those, `aegis-test --frames 600` runs windowed and exits by itself.
+   and input: for those, `aegis-test --frames 600` runs windowed and exits by itself, as does
+   `ctest --preset windows-clang-debug -C windowed -L windowed`, which runs it as a test.
 3. **Differential.** The same run CPU- vs GPU-driven (`--scene` vs `--gpu-driven`), or two commits in
    two worktrees. A bug on one side only cuts the suspects at once.
 4. **`--screenshot` against the reference images.** For a wrong image that validation doesn't report:

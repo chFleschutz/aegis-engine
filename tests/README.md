@@ -46,6 +46,7 @@ Unit tests are not sufficient when a change touches live device code:
 cmake --build --preset windows-clang-debug --target aegis-test
 build\windows-clang-debug\tests\device\aegis-test.exe --headless       # offscreen, 600 frames
 build\windows-clang-debug\tests\device\aegis-test.exe --frames 600     # windowed, exits by itself
+ctest --preset windows-clang-debug -C windowed -L windowed             # the same windowed run as a CTest test
 build\windows-clang-debug\tests\device\aegis-test.exe --headless --scene --gpu-driven --screenshot frame.png
 build\windows-clang-debug\tests\device\aegis-test.exe --list         # the scene checks
 build\windows-clang-debug\tests\device\aegis-test.exe --headless --check culling
@@ -72,7 +73,10 @@ One option picks what a run does:
 **A run takes at most one of these**, and only the options it needs or takes: any other is a usage error that names the runs
 it goes with. A wrong command line prints every run with its options (the table `runs` in `device/main.cpp`).
 
-The windowed run is the only check of surface, swapchain and present, so run it when those change. It also checks
+The windowed run is the only check of surface, swapchain and present, so run it when those change:
+`ctest --preset windows-clang-debug -C windowed -L windowed` runs it as `aegis-test-windowed`. It opens a window, takes the
+focus and goes fullscreen, so the test belongs to the CTest configuration `windowed`, and a `ctest` without `-C windowed`
+neither runs nor lists it. It also checks
 `platform::Input` with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With
 `--frames <n>` (6 or more) it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails
 unless the window has the monitor's size there and its first size at the end. The same run asks its renderer for each present
@@ -335,7 +339,8 @@ run these on a real GPU before pushing:
   pak pair (`-cook`, `-pak`), whose Template twins run in CI, so only the Inspector flyout of a selected
   entity (`game-examples-editor-folded`) and the samples' assets read from a pak go unchecked there. A local `ctest` runs them; `ctest -L slow`
   runs only them,
-- windowed runs: surface, swapchain, acquire, present and `platform::Input` (`aegis-test --frames 600`),
+- windowed runs: surface, swapchain, acquire, present and `platform::Input`
+  (`ctest --preset windows-clang-debug -C windowed -L windowed`),
 - Windows drivers, and anything timing- or performance-related.
 
 ## What we test

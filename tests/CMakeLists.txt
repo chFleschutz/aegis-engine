@@ -57,7 +57,8 @@ add_subdirectory(ui)
 add_subdirectory(ui_render)
 add_subdirectory(world)
 
-# aegis_add_device_test(<name> ARGS <aegis-test args> ... [REFERENCE <png>] [PATHS both] [LABELS <label> ...])
+# aegis_add_device_test(<name> ARGS <aegis-test args> ... [REFERENCE <png>] [PATHS both] [LABELS <label> ...]
+#                       [CONFIGURATIONS <configuration> ...])
 # Registers an aegis-test run that needs a GPU with a Vulkan driver (`ctest -LE device` skips it). It
 # exits non-zero on any failed check or validation error. aegis-test returns 77 when the device lacks a
 # feature the run needs, which CTest reports as skipped.
@@ -73,10 +74,12 @@ add_subdirectory(world)
 # LABELS: `long` for a run that takes 40 s or more on lavapipe, which CI runs in a shard of their own
 # (tests/README.md), or `smoke` for the few that reach the most code for their time: the only device tests in CI's
 # `smoke` scope.
+# CONFIGURATIONS: the test exists only for a ctest run that names one of them (`ctest -C <configuration>`); any other run
+# neither runs nor lists it.
 # The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel. Callable from any
 # directory (aegis_add_game's golden tests), so it reads no variable of this one.
 function(aegis_add_device_test name)
-    cmake_parse_arguments(T "" "REFERENCE;PATHS" "ARGS;LABELS" ${ARGN})
+    cmake_parse_arguments(T "" "REFERENCE;PATHS" "ARGS;LABELS;CONFIGURATIONS" ${ARGN})
     if(T_UNPARSED_ARGUMENTS OR T_KEYWORDS_MISSING_VALUES)
         message(
             FATAL_ERROR
@@ -101,6 +104,10 @@ function(aegis_add_device_test name)
     endif()
 
     set(skip_return_code 77) # Keep in step with tests/device/test.cppm
+    set(configurations)
+    if(DEFINED T_CONFIGURATIONS)
+        set(configurations CONFIGURATIONS ${T_CONFIGURATIONS})
+    endif()
     set(tests ${name})
     if(DEFINED T_PATHS)
         list(APPEND tests ${name}-gpu-driven)
@@ -112,7 +119,7 @@ function(aegis_add_device_test name)
             list(APPEND args --gpu-driven)
             list(APPEND labels mesh-shaders)
         endif()
-        add_test(NAME ${test} COMMAND aegis-test ${args})
+        add_test(NAME ${test} COMMAND aegis-test ${args} ${configurations})
         set_tests_properties(
             ${test}
             PROPERTIES
@@ -163,6 +170,14 @@ if(TARGET compile_shaders)
         ARGS --headless --frames 600 ${samples_args}
         REFERENCE triangle.png
         LABELS smoke
+    )
+    # The harness in a window: the only check of the surface, the swapchain, present and platform::Input. It takes the
+    # focus and goes fullscreen, so it runs only when asked for: `ctest -C windowed -L windowed`.
+    aegis_add_device_test(
+        aegis-test-windowed
+        ARGS --frames 600 ${samples_args}
+        LABELS windowed
+        CONFIGURATIONS windowed
     )
 
     # A scene in a temporary project renders with the material file it names, and again after the file changed
