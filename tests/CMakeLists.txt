@@ -58,7 +58,7 @@ add_subdirectory(world)
 # exits non-zero on any failed check or validation error. aegis-test returns 77 when the device lacks a
 # feature the run needs, which CTest reports as skipped. Extra LABELS name that feature (`mesh-shaders`), or
 # `long` for a run that takes 40 s or more on lavapipe: CI runs those in their own shard (tests/README.md), or
-# `smoke` for the few that reach the most code for their time: the only device tests CI runs on a PR into main.
+# `smoke` for the few that reach the most code for their time: the only device tests in CI's `smoke` scope.
 # The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel. Callable from any
 # directory (aegis_add_game's golden tests), so it reads no variable of this one.
 function(aegis_add_device_test name)
