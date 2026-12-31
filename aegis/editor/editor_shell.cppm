@@ -77,7 +77,7 @@ public:
     void onFrame(FrameContext& frame) override;
     /// @brief A quit from the play world stops play; the editor stays open.
     void onQuitRequested(FrameContext& frame, world::World& world) override;
-    /// @brief On the editor's one view: the viewport's shapes in the world (Viewport::drawShapes), one DebugLinePass,
+    /// @brief On the viewport's view: its shapes in the world (Viewport::drawShapes), one DebugLinePass,
     ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
     ///        passes leave it.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;

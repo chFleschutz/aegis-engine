@@ -71,7 +71,7 @@ auto resourceRows(const render_graph::ResourcePool& pool) -> std::vector<GraphRe
     return rows;
 }
 
-// The image the preview shows: the editor's one view's "Inspect" (TexturePreview declares it there)
+// The image the preview shows: the viewport's view's "Inspect" (TexturePreview declares it there)
 auto previewImage() -> std::string
 {
     return render_graph::scopedName(render_passes::names::mainView, render_passes::names::inspect);
@@ -99,8 +99,9 @@ public:
     [[nodiscard]] auto placement() const -> Placement override { return Placement::Drawer; }
     [[nodiscard]] auto menu() const -> Menu override { return Menu::Debug; }
 
-    // A pass's settings, set on the object the pass reads (the engine's RenderSettings, shared by every view's passes and
-    // kept across graph rebuilds): runtime tunables, not scene data, so no undo entry.
+    // A pass's settings, set on the object the pass reads (the engine's RenderSettings: one that the shown world's
+    // views share, one that the asset editors' previews share, both kept across graph rebuilds): runtime tunables, not
+    // scene data, so no undo entry.
     static void drawSettings(const render_graph::PassSettings& settings, FrameContext& frame)
     {
         const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements, bool) {

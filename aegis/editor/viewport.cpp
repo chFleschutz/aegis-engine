@@ -229,8 +229,8 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
         m_hovered = ImGui::IsWindowHovered() && cursor.x >= rect.x && cursor.y >= rect.y && cursor.x < rect.x + rect.width && cursor.y < rect.y + rect.height;
         m_focused = ImGui::IsWindowFocused();
 
-        // The graph renders into the view the viewport asked for last frame (the editor's only one); until then the
-        // scene renders onto the window. While a new size settles, the image stretches to the panel.
+        // The graph renders into the view the viewport asked for last frame, always the first (EditorShell::reply);
+        // until then the scene renders onto the window. While a new size settles, the image stretches to the panel.
         if (!frame.views.empty())
         {
             if (const auto texture = frame.presentation.uiTexture(frame.frameGraph.pool().texture(frame.views.front().final).view))
