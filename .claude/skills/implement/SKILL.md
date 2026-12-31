@@ -27,9 +27,8 @@ then that branch everywhere `origin/main` or `main` stands for the base: the wor
   its findings, and name in **Notes** any you left and why.
 - **Hand-over:** the coordinator merges; section 6 ends with your report to it (PR number, checks,
   provisional decisions, issues filed, a note for later issues if one is needed). Report once the
-  checks are green for the pushed commit, waiting in the foreground (`timeout 540 gh pr checks <pr>
-  --watch --interval 30`, again while it exits 124): a turn Auto-fix wakes sends the coordinator
-  no report.
+  checks are green for the pushed commit, waiting in the foreground (`tools/wait-checks.sh <pr>`,
+  again while it exits 124): a turn Auto-fix wakes sends the coordinator no report.
 
 `<preset>` below is `windows-clang-debug` on Windows and `linux-clang-debug` on Linux. Run the
 `tools/*.sh` scripts with the Bash tool (Git Bash on Windows), not PowerShell.
@@ -207,11 +206,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 ## 6. CI, then hand over
 - **In the Claude desktop app** (its PR tools are loaded): bind the PR with them, read its CI there
   and offer Auto-fix; the app watches CI and wakes you on a failure, so skip the `gh` watch.
-- Elsewhere, watch CI in the background: run `gh pr checks <pr> --watch --interval 30` as a
-  background command and wait for its notification (a foreground watch outlasts the command
-  timeout). Right after a push the new runs may not be registered yet: if it ends at once, with no
-  checks or another commit's, start it again. Confirm the result is for the pushed commit
-  (`gh pr view <pr> --json headRefOid`).
+- Elsewhere, wait for the pushed commit's CI with `tools/wait-checks.sh <pr>`, again while it exits 124.
 - On failure, fix with a new commit and push; after 3 failed attempts, stop and report.
 - `main` is protected: the one required check is `CI passed` (green when no other job failed), and
   the branch must be up to date. If the PR goes `BEHIND` (`gh pr view <pr> --json mergeStateStatus`), run

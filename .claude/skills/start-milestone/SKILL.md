@@ -56,9 +56,8 @@ and so is every turn after it until the owner writes again. The run is unattende
 stays on the chain, so:
 
 - **Wait in the foreground.** Every command runs in the foreground and ends by itself inside the
-  10-minute command limit: `timeout 540 <command>`, run again while it exits 124. For a PR's checks:
-  `timeout 540 gh pr checks <pr> --watch --interval 30`; when it ends at once after a push, it read
-  the previous commit's checks (compare `gh pr view <pr> --json headRefOid`): run it again.
+  10-minute command limit, with room for what else its call does: `tools/wait-checks.sh <pr>` for a
+  PR's checks, `timeout 480 <command>` for anything else, each run again while it exits 124.
 - **End the turn only to wait for a session of yours or for the owner:** a session's report
   continues you on the chain; a wakeup or a background command would continue you off it.
 - **The milestone PR stays unwatched:** leave its Auto-fix off (`set_monitor`) and read its state
@@ -130,7 +129,7 @@ you, look at every session you started (`list_sessions`, linked) and its PR (`gh
 open --search "<n>"`), not only the one that reported: the app can hold a report back. Carry on with
 e for each that finished, then pick again (a). With no session running and an issue waiting only
 for an area another milestone is working, wait for the area in the foreground (the chain): repeat
-2a's area query in a `timeout 540 bash -c 'until <the area is free>; do sleep 120; done'`.
+2a's area query in a `timeout 480 bash -c 'until <the area is free>; do sleep 120; done'`.
 
 **e. Gate and merge.** Merge only when both hold, checked on GitHub, not taken from the report:
 - `tools/merge-into-milestone.sh --check <pr> <n>` passes; it names each point that fails. Pending
@@ -166,21 +165,19 @@ list, and report. **Try it** is copied from the merged PRs' **Try it** sections 
 entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`
 (a PR without the section gets its entry from the issue's **Verification**); the session adds only
 what the issues' work shows together. Then mark the PR ready, which starts the full CI with the
-lavapipe shards, and print that new run's id:
+lavapipe shards as a second run beside the draft's green one, and print the draft's run id:
 
 ```
-run() { gh run list --workflow Build --branch milestone/<slug> --limit 1 --json databaseId --jq '.[0].databaseId'; }
-old=$(run); gh pr ready <pr>; until new=$(run); [[ "$new" != "$old" ]]; do sleep 5; done; echo "$new"
+gh run list --workflow Build --branch milestone/<slug> --limit 1 --json databaseId --jq '.[0].databaseId'; gh pr ready <pr>
 ```
 
-Follow that run in the foreground (the chain): `timeout 540 gh run watch <id> --exit-status
---interval 30`, green when it exits 0. `gh pr checks` still lists the draft's old results, a green
-`CI passed` among them. A red job goes back to the last session (follow up with
-it). Once its CI is green, notify the owner and end the turn's message with the **summary**:
-"M<n> ready for review: <PR link>", then one line per issue in merge order (its number, merge sha
-and what changed, in plain words), the provisional decisions most worth confirming, and the **Try
-it** entries as commands the owner can paste, each in its own code block. Done when the PR is
-ready, its CI green, and the summary covers every merged issue.
+Wait for the new run in the foreground (the chain): `tools/wait-checks.sh --after <that id> <pr>`,
+again while it exits 124. A red job goes back to the last session (follow up with it). Once its CI
+is green, notify the owner and end the turn's message with the **summary**: "M<n> ready for review:
+<PR link>", then one line per issue in merge order (its number, merge sha and what changed, in plain
+words), the provisional decisions most worth confirming, and the **Try it** entries as commands the
+owner can paste, each in its own code block. Done when the PR is ready, its CI green, and the
+summary covers every merged issue.
 
 **Review changes:** when the owner says the milestone PR has comments, start one session
 (`use_worktree: false`, in your worktree) to address them with commits pushed straight onto
