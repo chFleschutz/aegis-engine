@@ -43,8 +43,6 @@ struct SceneResult
     std::vector<ViewTarget> lastViews; // The views the last frame rendered; none: it rendered onto the target
     rhi::Extent2D view{ viewExtent };  // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };      // --view: frames whose UI showed the view (Presentation::uiTexture)
-    // --graph-revision: for each Shell::buildGraph call, the frame it ran before
-    std::vector<std::uint32_t> graphBuilds;
 };
 
 // --views: the views, by name; the main one renders through the main camera.
@@ -91,34 +89,6 @@ auto describe(const render_passes::DrawCounts& counts) -> std::string
 {
     return std::format("{} drawn, {} culled, {} occluded", counts.drawn, counts.culled, counts.occluded);
 }
-
-// --spawn: what CubeSpawner announces.
-struct CubeSpawned
-{
-    world::Entity holder;
-};
-
-// --spawn: spawns the engine's cube as its entity's child in its first update and announces it; destroys it when the
-// shell asks.
-struct CubeSpawner : scripting::Script
-{
-    world::Entity holder;
-    bool destroyNow{ false };
-
-    void onUpdate(scripting::ScriptContext& context, float) override
-    {
-        if (!holder)
-        {
-            holder = context.spawn(assets::engine::cube, context.entity(), Transform{ .location = { 0.9f, 0.0f, 0.0f }, .scale = math::Float3{ 0.3f } });
-            context.emit(CubeSpawned{ holder });
-        }
-        if (destroyNow)
-        {
-            context.destroy(holder);
-            destroyNow = false;
-        }
-    }
-};
 
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
@@ -235,14 +205,6 @@ public:
         if (m_check)
             report(m_check->onStartup(engine, first));
         first.renderViews = currentViews(); // The graph follows the view from the first frame on
-        // --graph-revision: not 0 from the start, so the first frame rebuilds unless the graph was built for this one
-        if (m_options.graphRevision)
-            first.graphRevision = m_graphRevision = 1;
-        if (m_options.spawn)
-        {
-            if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
-                m_result.errors.push_back(std::format("Registering CubeSpawner failed: {}", reflect::describe(registered.error())));
-        }
         return {};
     }
 
@@ -360,32 +322,11 @@ public:
             if (auto checked = checkShadowAtlas(frame); !checked)
                 m_result.errors.push_back(std::format("Shadow atlas check failed: {}", checked.error()));
         }
-        if (m_options.lateReady)
-        {
-            if (auto checked = checkLateReady(frame); !checked)
-                m_result.errors.push_back(std::format("Late-ready check failed: {}", checked.error()));
-        }
-        if (m_options.spawn)
-        {
-            if (auto checked = checkSpawn(frame); !checked)
-                m_result.errors.push_back(std::format("Spawn check failed: {}", checked.error()));
-        }
         if (m_options.views)
         {
             registry.get<CameraMatrices>(m_viewCamera).aspect = static_cast<float>(sideViewExtent.x) / static_cast<float>(sideViewExtent.y);
             if (auto checked = checkViews(); !checked)
                 m_result.errors.push_back(std::format("Views check failed: {}", checked.error()));
-        }
-
-        if (m_options.mutateScene)
-        {
-            if (auto mutated = mutateScene(frame); !mutated)
-                m_result.errors.push_back(std::format("Scene change failed: {}", mutated.error()));
-        }
-        if (m_options.worlds)
-        {
-            if (auto switched = switchWorlds(frame); !switched)
-                m_result.errors.push_back(std::format("World switch failed: {}", switched.error()));
         }
 
         if (m_options.view)
@@ -404,19 +345,12 @@ public:
         collectTimings(frame.frameGraph);
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
-        // --graph-revision: the same revision every frame, stepped once, rebuilds the frame graph once.
-        if (m_options.graphRevision && m_frame == graphRevisionFrame)
-            ++m_graphRevision;
         ++m_frame;
         frame.reply.renderViews = currentViews();
-        if (m_options.graphRevision)
-            frame.reply.graphRevision = m_graphRevision;
     }
 
-    // Declares nothing of its own: counts the builds (--graph-revision), once per main view.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override
     {
-        m_result.graphBuilds.push_back(m_frame);
         if (m_check)
             report(m_check->buildGraph(graph, desc, view, m_frame));
     }
@@ -1193,105 +1127,6 @@ private:
         }
     }
 
-    // --spawn: a script spawns the engine's cube and destroys it again while frames are in flight. Called once per
-    // frame at the safe point; the world updates after it (FrameContext::update). A script spawns at once, but what it
-    // destroys goes at the start of the update after the one that asks. Frame 1 attaches CubeSpawner to a new entity:
-    // update 1 spawns the cube as the entity's child and announces it in an event. Frame 2 sees the cube's holder as
-    // the spawner's child, holding a drawn mesh, and frame 3 the event naming it. Frame spawnDestroyFrame asks the
-    // script to destroy the cube; two frames later it and its children are gone. The frame after the cube came and the
-    // one after it went, the instance pass wrote the static instances the scene holds.
-    auto checkSpawn(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t attachFrame{ 1 };
-        constexpr std::uint32_t spawnedFrame{ attachFrame + 1 };
-        constexpr std::uint32_t announcedFrame{ spawnedFrame + 1 };
-        constexpr std::uint32_t destroyedFrame{ spawnDestroyFrame + 2 };
-        auto& registry = frame.world.registry();
-        if (m_frame == attachFrame)
-        {
-            m_spawnBaseline = drawableStatic(registry);
-            // Loaded now, so the script's spawn has the cube's entities at once
-            (void)frame.assets.loadModel(assets::engine::cube);
-            m_spawner = registry.create("Spawner");
-            if (auto attached = scripting::attachScript(registry, frame.types, m_spawner, "CubeSpawner"); !attached)
-                return std::unexpected{ std::format("attaching CubeSpawner: {}", reflect::describe(attached.error())) };
-        }
-        else if (m_frame == spawnedFrame)
-        {
-            const auto holder = cubeSpawner(registry).holder;
-            if (!registry.valid(holder))
-                return std::unexpected{ "the spawned cube's holder does not exist after the update that spawned it" };
-            if (registry.get<Parent>(holder).entity != m_spawner)
-                return std::unexpected{ "the spawned cube is not the spawner's child" };
-            const auto drawn = drawableStatic(registry);
-            if (drawn <= m_spawnBaseline)
-                return std::unexpected{ std::format("spawning the cube left {} drawable static entities, {} before", drawn, m_spawnBaseline) };
-            std::println("Spawn verified: the script's cube exists after the update that spawned it, {} -> {} static instances", m_spawnBaseline, drawn);
-        }
-        else if (m_frame == spawnDestroyFrame)
-            cubeSpawner(registry).destroyNow = true;
-        else if (m_frame == destroyedFrame)
-        {
-            if (registry.valid(cubeSpawner(registry).holder))
-                return std::unexpected{ "the spawned cube's holder survives the update after its destroy" };
-            if (const auto drawn = drawableStatic(registry); drawn != m_spawnBaseline)
-                return std::unexpected{ std::format("destroying the cube left {} drawable static entities, {} before the spawn", drawn, m_spawnBaseline) };
-            std::println("Spawn verified: the script destroyed its cube with its children");
-        }
-        else if (m_frame == announcedFrame || m_frame == destroyedFrame + 1)
-        {
-            if (m_frame == announcedFrame)
-            {
-                const auto events = registry.events().read<CubeSpawned>();
-                if (events.size() != 1 || events[0].holder != cubeSpawner(registry).holder)
-                    return std::unexpected{ std::format("{} CubeSpawned events readable, expected the one naming the holder", events.size()) };
-            }
-            const auto expected = drawableStatic(registry);
-            if (const auto written = writtenStatic(frame.frameGraph); written && *written != expected)
-                return std::unexpected{ std::format("{} static instances written, the scene has {}", *written, expected) };
-        }
-        return {};
-    }
-
-    // --late-ready, before the update: frame 1 adds a static entity whose MeshRenderer names a reserved mesh slot, still
-    // pending, and a scene mesh's material. Frame lateFillFrame checks that it was skipped meanwhile and fills the slot
-    // with a scene mesh, as a load that finishes later would; the engine resyncs the static set before this frame's
-    // update (AssetLibrary::takeReadied), so the next frame finds it in the instance store.
-    auto checkLateReady(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t addFrame{ 1 };
-        constexpr std::uint32_t lateFillFrame{ 5 };
-        constexpr assets::AssetId lateMesh{ 0x4c41544552454459 };
-        auto& registry = frame.world.registry();
-        const auto staticCount = frame.instances(frame.world).staticInstanceCount();
-        if (m_frame == addFrame)
-        {
-            for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
-            {
-                if (renderer.mesh && renderer.material)
-                    m_lateSource = renderer;
-            }
-            if (!m_lateSource.mesh)
-                return std::unexpected{ "the scene has no drawn mesh renderer" };
-            m_lateBaseline = staticCount;
-            const auto entity = registry.create("Late Mesh", math::Float3{ 0.0f, 0.0f, -50.0f });
-            registry.add<MeshRenderer>(entity, MeshRenderer{ .mesh = frame.assets.reserve<assets::StaticMesh>(lateMesh), .material = m_lateSource.material });
-        }
-        else if (m_frame == lateFillFrame)
-        {
-            if (staticCount != m_lateBaseline)
-                return std::unexpected{ std::format("{} static instances with the mesh pending, {} before", staticCount, m_lateBaseline) };
-            (void)frame.assets.fill<assets::StaticMesh>(lateMesh, m_lateSource.mesh.shared());
-        }
-        else if (m_frame == lateFillFrame + 1)
-        {
-            if (staticCount != m_lateBaseline + 1)
-                return std::unexpected{ std::format("{} static instances the frame after the mesh filled, expected {}", staticCount, m_lateBaseline + 1) };
-            std::println("Late-ready verified: a pending static mesh is drawn the frame its slot fills, {} -> {} static instances", m_lateBaseline, staticCount);
-        }
-        return {};
-    }
-
     // --culling, before the update: frame addFrame adds the engine's cube 5 m behind the main camera, as a static
     // entity; frame storeFrame finds it in the instance store. From then on the main view's counts (planViewCounts)
     // must follow it: the first counts that differ from those before the cube must count its instances culled and draw
@@ -1612,247 +1447,18 @@ private:
         return {};
     }
 
-    [[nodiscard]] auto cubeSpawner(world::Registry& registry) const -> CubeSpawner&
-    {
-        return *dynamic_cast<CubeSpawner*>(registry.get<scripting::Scripts>(m_spawner).entries[0].script.get());
-    }
-
-    // --spawn: the frame that asks CubeSpawner to destroy its cube.
-    static constexpr std::uint32_t spawnDestroyFrame{ 20 };
-
-    // --mutate-scene: changes the scene the way an editor or gameplay code would, while frames are in
-    // flight, and checks that the GPU-driven path follows. Called once per frame at the safe point.
-    // Frame 30 loads a second model, 60 destroys the first one, 90 edits the second one's materials and
-    // 120 sets them to cull nothing, adding a dynamic copy of one of its parts in the same frame. The frame
-    // after each of the first two, the instance pass must have written as many static instances as the scene
-    // holds; after the third, every instance of those materials, static and dynamic, must be in their new
-    // variant's batch, with a pipeline for it. 130 moves the copy and makes it static in one go, and 140 makes
-    // it dynamic again and moves it back: the frame after each, its instance must be in the set it joined, where
-    // its Transform puts it. The last frame (--screenshot) shows the second model, in red, and the copy at the
-    // model's origin.
-    auto mutateScene(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        constexpr std::uint32_t loadFrame{ 30 };
-        constexpr std::uint32_t destroyFrame{ 60 };
-        constexpr std::uint32_t editFrame{ 90 };
-        constexpr std::uint32_t cullFrame{ 120 };
-        constexpr std::uint32_t staticFrame{ 130 };
-        constexpr std::uint32_t dynamicFrame{ 140 };
-        auto& registry = frame.world.registry();
-
-        // The frame after a change: the instances written for it match the scene.
-        const auto verifyWritten = [&](std::string_view what, bool grew) -> std::expected<void, std::string> {
-            const auto expected = drawableStatic(registry);
-            if (grew ? expected <= m_staticDrawn : expected >= m_staticDrawn)
-                return std::unexpected{ std::format("{} did not change the scene's static instances ({} before, {} after)", what, m_staticDrawn, expected) };
-            if (const auto written = writtenStatic(frame.frameGraph); written && *written != expected)
-                return std::unexpected{ std::format("after {}: {} static instances written, the scene has {}", what, *written, expected) };
-            std::println("Scene change verified: {} -> {} static instances after {}", m_staticDrawn, expected, what);
-            m_staticDrawn = expected;
-            return {};
-        };
-
-        if (m_frame == loadFrame)
-        {
-            m_staticDrawn = drawableStatic(registry);
-            auto model = instantiateModel(frame.assets, frame.world, "models/sci_fi_helmet/SciFiHelmet.gltf");
-            if (!model)
-                return std::unexpected{ std::format("Loading the second model: {}", model.error()) };
-            m_addedModel = *model;
-            registry.get<Transform>(m_addedModel).location = math::Float3{ 0.9f, 0.0f, 0.0f };
-            registry.markStaticDirty(m_addedModel);
-        }
-        else if (m_frame == loadFrame + 1)
-        {
-            return verifyWritten("loading a model", true);
-        }
-        else if (m_frame == destroyFrame)
-        {
-            registry.destroy(m_helmet);
-        }
-        else if (m_frame == destroyFrame + 1)
-        {
-            return verifyWritten("destroying a model", false);
-        }
-        else if (m_frame == editFrame)
-        {
-            std::uint32_t edited{ 0 };
-            for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
-            {
-                if (renderer.material && renderer.material->setParameter("albedo", math::Float3{ 1.0f, 0.1f, 0.1f }))
-                    ++edited;
-            }
-            if (edited == 0)
-                return std::unexpected{ "no material to edit" };
-        }
-        else if (m_frame == cullFrame)
-        {
-            m_culled.clear();
-            std::optional<MeshRenderer> part;
-            for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
-            {
-                if (!renderer.mesh || !renderer.material || std::ranges::contains(m_culled, renderer.material.shared()))
-                    continue;
-                renderer.material->setCullMode(rhi::CullMode::None);
-                m_culled.push_back(renderer.material.shared());
-                part = renderer;
-            }
-            if (!part)
-                return std::unexpected{ "no material to set to cull nothing" };
-            // A new instance of a material whose variant changed is added in the new batch at once; the static
-            // instances of that material must follow it there.
-            m_copy = registry.create("Culled Copy", math::Float3{ 0.9f, 0.0f, 0.0f });
-            registry.add<MeshRenderer>(m_copy, *part);
-            registry.add<DynamicTag>(m_copy);
-        }
-        else if (m_frame == cullFrame + 1)
-        {
-            return verifyCulled(frame);
-        }
-        else if (m_frame == staticFrame)
-        {
-            // Moved in the frame it turns static: it must still show up where it went, not where it was.
-            registry.get<Transform>(m_copy).location = math::Float3{ 0.9f, 0.5f, 0.0f };
-            registry.remove<DynamicTag>(m_copy);
-        }
-        else if (m_frame == dynamicFrame)
-        {
-            registry.add<DynamicTag>(m_copy);
-            registry.get<Transform>(m_copy).location = math::Float3{ 0.9f, 0.0f, 0.0f };
-        }
-        else if (m_frame == staticFrame + 1 || m_frame == dynamicFrame + 1)
-        {
-            return verifyCopyDrawn(frame, m_frame == dynamicFrame + 1);
-        }
-        return {};
-    }
-
-    // The frame after the copy's DynamicTag came or went: its instance is in the set it joined, drawn where its
-    // Transform puts it.
-    auto verifyCopyDrawn(FrameContext& frame, bool dynamic) -> std::expected<void, std::string>
-    {
-        const auto& registry = frame.world.registry();
-        const auto* name = dynamic ? "dynamic" : "static";
-        if (!registry.valid(m_copy) || !registry.has<RenderInstance>(m_copy))
-            return std::unexpected{ std::format("the copy made {} has no render instance", name) };
-        const auto& id = registry.get<RenderInstance>(m_copy).id;
-        const auto& instances = frame.instances(frame.world);
-        if (!id || !instances.contains(*id))
-            return std::unexpected{ std::format("the copy made {} is not drawn", name) };
-        if (instances.isDynamic(*id) != dynamic)
-            return std::unexpected{ std::format("the copy made {} is drawn as {}", name, instances.isDynamic(*id) ? "dynamic" : "static") };
-        const auto expected = render_passes::detail::toModelRows(registry.get<Transform>(m_copy).matrix());
-        if (!render_passes::detail::sameModel(instances.get(*id).model, expected))
-        {
-            const auto& model = instances.get(*id).model;
-            return std::unexpected{ std::format("the copy made {} is drawn at ({}, {}, {}), its Transform puts it at ({}, {}, {})", name,
-                model[0, 3], model[1, 3], model[2, 3], expected[0, 3], expected[1, 3], expected[2, 3]) };
-        }
-        std::println("DynamicTag change verified: the copy made {} is drawn as {}, where its Transform puts it", name, name);
-        return {};
-    }
-
-    // The frame after the materials were set to cull nothing: every instance of each is in the batch of its new
-    // variant, and the geometry pass created that variant's pipeline.
-    auto verifyCulled(const FrameContext& frame) const -> std::expected<void, std::string>
-    {
-        std::array<std::uint32_t, 2> moved{}; // Static, dynamic
-        const auto& instances = frame.instances(frame.world);
-        for (const auto& material : m_culled)
-        {
-            const auto variant = material->variant();
-            const auto batch = instances.batchId(variant);
-            if (!batch)
-                return std::unexpected{ "a material set to cull nothing has no batch for its variant" };
-            for (const bool dynamic : { false, true })
-            {
-                for (const auto& instance : dynamic ? instances.dynamicInstances() : instances.staticInstances())
-                {
-                    if (instance.material != material)
-                        continue;
-                    if (instance.drawBatch != *batch)
-                        return std::unexpected{ std::format("a {} instance of a material set to cull nothing is in batch {}, its variant's is {}", dynamic ? "dynamic" : "static", instance.drawBatch, *batch) };
-                    ++moved[dynamic ? 1 : 0];
-                }
-            }
-            if (!hasGeometryPipeline(frame.frameGraph, variant))
-                return std::unexpected{ "the geometry pass has no pipeline for a material set to cull nothing" };
-        }
-        if (moved[0] == 0 || moved[1] == 0)
-            return std::unexpected{ std::format("materials set to cull nothing have {} static and {} dynamic instances, expected some of each", moved[0], moved[1]) };
-        std::println("Variant change verified: {} material(s) set to cull nothing, {} static and {} dynamic instance(s) in their new batches, drawn with their pipelines",
-            m_culled.size(), moved[0], moved[1]);
-        return {};
-    }
-
-    // --worlds: a second world from the scene file, with the helmet left out so it draws fewer instances. It updates
-    // once, in the first frame (it begins: its transforms and camera matrices are set), and then renders in the middle
-    // third of the frames without updating. The main world updates in every frame and renders in the others, the
-    // last one among them (--reference checks it against the plain scene's image). The frame after each switch, the
-    // instance pass must have written the static instances of the world it rendered. Called once per frame at the
-    // safe point; without a frame count (a windowed run until closed) the second world never renders.
-    auto switchWorlds(FrameContext& frame) -> std::expected<void, std::string>
-    {
-        const auto shownFrom = m_options.frames / 3;
-        const auto shownUntil = 2 * m_options.frames / 3;
-        if (m_frame == 0)
-        {
-            const auto scene = m_engine->assets().find(m_options.sceneFile);
-            if (!scene || !m_helmet)
-                return std::unexpected{ std::format("{} is not in the sample project, or has no helmet", m_options.sceneFile) };
-            auto& second = frame.engine.createWorld();
-            if (auto created = m_engine->assets().instantiateScene(second, *scene); !created)
-            {
-                frame.engine.destroyWorld(second);
-                return std::unexpected{ std::format("Loading the second world: {}", describe(created.error())) };
-            }
-            // The scene's entities keep their IDs in every world it is instantiated into.
-            auto& registry = second.registry();
-            registry.destroy(registry.find(frame.world.registry().get<StableId>(m_helmet)));
-            frame.update(second, world::UpdateMode::Play);
-            m_second = &second;
-        }
-        if (!m_second || m_options.frames == 0)
-            return {};
-
-        if (m_frame >= shownFrom && m_frame < shownUntil)
-            frame.render(*m_second);
-        if (m_frame == shownFrom + 1 || m_frame == shownUntil + 1)
-        {
-            const bool second = m_frame == shownFrom + 1;
-            const auto expected = drawableStatic(second ? m_second->registry() : frame.world.registry());
-            const auto* name = second ? "second" : "main";
-            if (const auto written = writtenStatic(frame.frameGraph); written && *written != expected)
-                return std::unexpected{ std::format("{} static instances written, the {} world has {}", *written, name, expected) };
-            std::println("World switch verified: the {} world rendered, {} static instances", name, expected);
-        }
-        if (m_frame + 1 == m_options.frames)
-        {
-            const auto secondUpdates = m_second->clock().frame();
-            const auto mainUpdates = frame.world.clock().frame();
-            if (secondUpdates != 1 || mainUpdates != m_frame)
-                return std::unexpected{ std::format("in {} frames the second world updated {} times, the main world {}", m_frame, secondUpdates, mainUpdates) };
-            std::println("Worlds verified: in {} frames the second world updated once, the main world in each", m_frame);
-        }
-        return {};
-    }
-
     const Options& m_options;
     SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
-    std::uint64_t m_graphRevision{ 0 };                                    // --graph-revision: the reply's graph revision
     world::Entity m_helmet;                                                // The holder of the model instance the scene file holds
-    world::Entity m_copy;                                                  // --mutate-scene: the dynamic copy added with cull nothing
-    world::Entity m_addedModel;                                            // --mutate-scene: the holder of the model instance loaded later
     world::Entity m_viewCamera;                                            // --view, --views: the camera the view renders through, not the main one
     ViewsShown m_viewsShown{ ViewsShown::Both };                           // --views: the views rendered
     std::map<std::string, std::vector<std::byte>, std::less<>> m_together; // --views: each view's image, rendered with the other
     std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera, --auto-exposure: this frame's camera
     std::vector<std::byte> m_afterCut;                                     // --moving-camera: the view's image of the cut's frame
-    std::uint32_t m_staticDrawn{ 0 };                                      // --mutate-scene: drawable static entities before the last change
     world::Entity m_sun;                                                   // --cascades: the scene's directional light
     DirectionalLight m_cascadeLight;                                       // --cascades: the light as the scene file left it
     const render_graph::FrameGraph* m_cascadeGraph{ nullptr };             // --cascades: the graph of the first check
@@ -1861,8 +1467,6 @@ private:
     world::Entity m_atlasPoint;                                            // --shadow-atlas: the scene's point light, not casting
     const render_graph::FrameGraph* m_atlasGraph{ nullptr };               // --shadow-atlas: the graph of the first check
     std::vector<render_graph::RenderPass*> m_atlasPasses;                  // --shadow-atlas: its passes
-    MeshRenderer m_lateSource;                                             // --late-ready: a drawn renderer of the scene
-    std::size_t m_lateBaseline{ 0 };                                       // --late-ready: the static instances before
     render_passes::DrawCounts m_cullingBefore;                             // --culling: the main view's counts before the cube
     std::size_t m_cullingStaticBefore{ 0 };                                // --culling: the static instances before the cube
     std::uint32_t m_cullingAdded{ 0 };                                     // --culling: the cube's mesh renderers
@@ -1870,12 +1474,8 @@ private:
     render_passes::DrawCounts m_occluderCounts;                            // --culling: the main view's counts with the box alone
     std::uint32_t m_hiddenAdded{ 0 };                                      // --culling: the hidden cube's mesh renderers
     bool m_occlusionVerified{ false };                                     // --culling: the hidden cube was counted occluded
-    world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
-    std::uint32_t m_spawnBaseline{ 0 };                                    // --spawn: drawable static entities before the spawn
-    std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
     world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
-    world::World* m_second{ nullptr };                                     // --worlds: the second world, from the same scene file
     std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
     struct
@@ -2107,23 +1707,6 @@ auto runScene(const Options& options) -> int
         else
             std::println("UI texture verified: the view shown in {} frames, across a resize", result.viewShown);
     }
-    // --graph-revision: built before the first frame, as many times again (once per main view) in the frame after the
-    // revision stepped, and never else: not for onStartup's revision, nor for the same one again.
-    if (options.graphRevision && options.frames != 0)
-    {
-        const auto& builds = result.graphBuilds;
-        const auto first = std::ranges::count(builds, 0u);
-        const auto rebuilt = std::ranges::count(builds, graphRevisionFrame + 1);
-        if (first == 0 || rebuilt != first || std::cmp_not_equal(builds.size(), first + rebuilt))
-        {
-            std::println("Graph revision check failed: Shell::buildGraph ran {} times before frame 0's onFrame (the build before the loop and any rebuild of frame 0), {} in frame {} after the revision stepped, {} in all",
-                first, rebuilt, graphRevisionFrame + 1, builds.size());
-            exitCode = exitFailure;
-        }
-        else
-            std::println("Graph revision verified: the frame graph was rebuilt once, in frame {}, for {} main view(s)", graphRevisionFrame + 1, first);
-    }
-
     if (options.headless && exitCode == exitSuccess)
     {
         const auto& views = result.lastViews;

@@ -67,13 +67,9 @@ struct Options
     // The scene check to run (SceneCheckInfo::name). Sets scene, sceneFile, frames and noOverlay
     std::optional<std::string> check;
     CheckList list{ CheckList::None };
-    std::string buildType; // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
-    std::string golden;    // With --list=ctest: the folder of the reference images
-    // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
-    // (graphRevisionFrame), must rebuild the frame graph exactly once more
-    bool graphRevision{ false };
+    std::string buildType;           // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
+    std::string golden;              // With --list=ctest: the folder of the reference images
     bool gpuDriven{ false };         // With --scene: the GPU-driven (mesh shader) geometry path
-    bool mutateScene{ false };       // With --scene: change the loaded scene while frames are in flight (see SceneShell::mutateScene)
     bool mirror{ false };            // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
     bool unlit{ false };             // With --scene: an unlit cube next to a PBR one, whose colour the last frame must show
                                      // unlit (see SceneShell::addUnlitCubes)
@@ -99,8 +95,6 @@ struct Options
     bool views{ false };             // With --scene: render two views of different sizes in one frame, the main camera's and a
                                      // second camera's, and check each against the view rendered alone (see SceneShell::checkViews);
                                      // --screenshot then writes one PNG per view
-    bool worlds{ false };            // With --scene: render a second world from the scene file in the middle third of the
-                                     // frames (see SceneShell::switchWorlds)
     bool postProcess{ false };       // With --scene: give the main camera a PostProcess (postProcessSettings), and rebuild the
                                      // frame graph halfway (a view for the first half of the frames, none after it)
     bool postProcessVolume{ false }; // With --scene: --post-process's run, its settings on an unbounded PostProcessVolume
@@ -127,9 +121,6 @@ struct Options
     // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
     // channel of the G-buffer alone
     std::optional<std::string> viewMode;
-    bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
-    bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
-                                // fills, frames later (see SceneShell::checkLateReady)
     bool culling{ false };      // With --scene: a cube added behind the main camera is counted culled in the main view, not
                                 // drawn, on either geometry path, and on the GPU-driven one a cube behind a box occluded
                                 // (see SceneShell::checkCulling and checkOcclusion; that needs 45 frames)
@@ -182,8 +173,6 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 // --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
 inline constexpr std::uint32_t cameraCutFrame{ 40 };
 inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
-// --graph-revision: the frame whose reply steps the shell's graph revision; the frame graph is rebuilt at the next one.
-inline constexpr std::uint32_t graphRevisionFrame{ 10 };
 // --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
 // headless): a quarter second each, as Sponza costs 0.3-0.4 s a frame on lavapipe. autoExposureSettings adapts fast
 // enough to converge within a hold.

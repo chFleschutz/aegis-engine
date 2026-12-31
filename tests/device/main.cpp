@@ -81,21 +81,6 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.gpuDriven = true;
         }
-        else if (arg == "--mutate-scene")
-        {
-            options.scene = true;
-            options.mutateScene = true;
-        }
-        else if (arg == "--spawn")
-        {
-            options.scene = true;
-            options.spawn = true;
-        }
-        else if (arg == "--late-ready")
-        {
-            options.scene = true;
-            options.lateReady = true;
-        }
         else if (arg == "--culling")
         {
             options.scene = true;
@@ -167,16 +152,6 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         {
             options.scene = true;
             options.viewModel = true;
-        }
-        else if (arg == "--worlds")
-        {
-            options.scene = true;
-            options.worlds = true;
-        }
-        else if (arg == "--graph-revision")
-        {
-            options.scene = true;
-            options.graphRevision = true;
         }
         else if (arg == "--post-process")
         {
@@ -475,26 +450,16 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ std::format("--moving-camera needs at least {} frames to cut and settle", cameraCutFrame + cameraCutSettleFrames + 2) };
     if (options.view && options.views)
         return std::unexpected{ "--view and --views each pick the views to render, so they can't run together" };
-    if (options.graphRevision && (options.views || options.postProcess))
-        return std::unexpected{ "--graph-revision counts the frame graph's rebuilds, which --views and --post-process add to, so it can't run with either" };
-    if (options.graphRevision && options.frames != 0 && options.frames < graphRevisionFrame + 2)
-        return std::unexpected{ std::format("--graph-revision needs at least {} frames to rebuild the frame graph", graphRevisionFrame + 2) };
     if (options.views && options.frames != 0 && options.frames < 50)
         return std::unexpected{ "--views needs at least 50 frames to render the views together and alone" };
     if (options.views && options.unlit)
         return std::unexpected{ "--views adds an unlit cube of its own, so it can't run with --unlit" };
-    if (options.sceneFile != testSceneFile && (options.mirror || options.mutateScene || options.worlds || options.unlit || options.blend || options.billboards || options.particles || options.viewModel || options.view || options.views || options.shadowAtlas))
-        return std::unexpected{ "--mirror, --mutate-scene, --worlds, --unlit, --blend, --blend-swap, --blend-additive, --billboards, --particles, --view-model, --view, --views and --shadow-atlas are written for the test scene, so they can't run with --scene-file" };
-    if (options.spawn && options.mutateScene)
-        return std::unexpected{ "--spawn and --mutate-scene both count the static instances, so they can't run together" };
-    if (options.lateReady && (options.spawn || options.mutateScene))
-        return std::unexpected{ "--late-ready counts the static instances, as --spawn and --mutate-scene do, so it can't run with either" };
+    if (options.sceneFile != testSceneFile && (options.mirror || options.unlit || options.blend || options.billboards || options.particles || options.viewModel || options.view || options.views || options.shadowAtlas))
+        return std::unexpected{ "--mirror, --unlit, --blend, --blend-swap, --blend-additive, --billboards, --particles, --view-model, --view, --views and --shadow-atlas are written for the test scene, so they can't run with --scene-file" };
     if (options.billboards && options.particles)
         return std::unexpected{ "--billboards counts every sprite, which --particles adds to, so they can't run together" };
-    if (options.viewModel && (options.spawn || options.mutateScene || options.worlds))
-        return std::unexpected{ "--view-model draws a renderer without a DynamicTag as a dynamic instance, which --spawn, --mutate-scene and --worlds count as a static one, so it can't run with them" };
-    if (options.viewModel && (options.lateReady || options.unlit))
-        return std::unexpected{ "--view-model adds a static wall close in front of the camera, which --late-ready would count and which hides what --unlit looks for, so it can't run with them" };
+    if (options.viewModel && (options.unlit))
+        return std::unexpected{ "--view-model adds a static wall close in front of the camera, which hides what --unlit looks for, so it can't run with them" };
     if (options.viewModel && options.frames != 0 && options.frames < 3)
         return std::unexpected{ "--view-model needs at least 3 frames to add the cube and see it drawn" };
     if (options.culling && options.frames != 0 && options.frames < 20)
@@ -503,17 +468,13 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--cascades needs at least 5 frames to remove the light, give it back and raise its cascade count" };
     if (options.shadowAtlas && options.frames != 0 && options.frames < 6)
         return std::unexpected{ "--shadow-atlas needs at least 6 frames to turn the lights' shadows off, on, off and on again" };
-    if (options.lateReady && options.frames != 0 && options.frames < 10)
-        return std::unexpected{ "--late-ready needs at least 10 frames to fill the mesh slot and see it drawn" };
-    if (options.spawn && options.frames != 0 && options.frames < 30)
-        return std::unexpected{ "--spawn needs at least 30 frames to spawn the cube and destroy it again" };
     if (options.materialFile && options.hotReload)
         return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
     // --gpu-driven picks the geometry path of --material-file, --hot-reload, --debug-lines, --view-worlds and --shots too; every other scene
     // option is written for --scene's run.
-    const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
-                              options.blend || options.billboards || options.particles || options.viewModel || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
-                              options.lateReady || options.cascades || options.shadowAtlas || options.culling || (options.scene && !options.gpuDriven);
+    const bool sceneOptions = options.sceneFile != testSceneFile || options.mirror || options.unlit ||
+                              options.blend || options.billboards || options.particles || options.viewModel || options.view || options.views || options.postProcess || options.movingCamera || options.autoExposure ||
+                              options.cascades || options.shadowAtlas || options.culling || (options.scene && !options.gpuDriven);
     if (options.materialFile || options.hotReload)
     {
         if (!options.headless || !options.compare.empty() || sceneOptions)
@@ -588,7 +549,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--mirror] [--unlit] [--blend] [--blend-swap] [--blend-additive] [--billboards] [--particles] [--view-model] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--culling] [--cascades] [--shadow-atlas] [--mirror] [--unlit] [--blend] [--blend-swap] [--blend-additive] [--billboards] [--particles] [--view-model] [--view] [--views] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--shots] [--ui] [--controls] [--flow] [--debug-lines] [--view-worlds] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --check <name> [--headless] [--gpu-driven] [--frames <n>] [--screenshot <png>] [--reference <png> | --compare <png> [--tolerance <0-255>]] | --image <png> (--reference <png> | --compare <png> [--tolerance <0-255>]) | --list | --list=ctest --build-type <type> --golden <folder> [--no-samples]", options.error());
         return 2;
     }
 

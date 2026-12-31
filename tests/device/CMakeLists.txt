@@ -33,10 +33,15 @@ target_sources(
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
+        checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
+        checks/scene/late_ready.cpp
+        checks/scene/mutation.cpp
         checks/scene/reset_during_load.cpp
         checks/scene/save_game.cpp
+        checks/scene/spawn.cpp
         checks/scene/unload.cpp
+        checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp

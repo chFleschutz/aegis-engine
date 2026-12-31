@@ -268,23 +268,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         )
     endforeach()
 
-    # The scene changes while frames are in flight: a model loaded, one destroyed, materials edited, DynamicTag changed.
-    # The last change comes at frame 140.
-    aegis_add_device_test(
-        aegis-test-scene-mutation
-        ARGS --headless --scene --mutate-scene --frames 150
-        PATHS both
-    )
-    # The GPU-driven run alone takes over 40 s on lavapipe
-    set_property(TEST aegis-test-scene-mutation-gpu-driven APPEND PROPERTY LABELS long)
-
-    # A static renderer whose mesh slot is pending is drawn once the slot fills (#596).
-    aegis_add_device_test(
-        aegis-test-scene-late-ready
-        ARGS --headless --scene --late-ready --frames 10
-        PATHS both
-    )
-
     # A cube behind the main camera is counted culled in the main view, and --blend's blended cubes in neither count
     # (#517, #631). On the GPU-driven path a cube behind a box is counted occluded too (#519), which takes more frames, so
     # each path has a call of its own.
@@ -311,13 +294,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-scene-shadow-atlas
         ARGS --headless --scene --view --shadow-atlas --frames 30
-        PATHS both
-    )
-
-    # A script spawns the engine's cube while frames are in flight and destroys it again.
-    aegis_add_device_test(
-        aegis-test-scene-spawn
-        ARGS --headless --scene --spawn --frames 30
         PATHS both
     )
 
@@ -399,23 +375,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-scene-views
         ARGS --headless --scene --views --no-overlay --frames 60
-        PATHS both
-    )
-
-    # The shell steps its graph revision once: the frame graph is rebuilt once, not for the revision onStartup set.
-    aegis_add_device_test(
-        aegis-test-scene-graph-revision
-        ARGS --headless --scene --graph-revision --frames 30
-        PATHS both
-    )
-
-    # A second world from the scene file, without the helmet, renders in the middle third of the frames. Back on the main
-    # world, the last frame is the plain scene's. 102 frames: temporal AA has 34 after the switch back (a camera cut) to
-    # converge, and the last frame has the plain run's place in the jitter sequence of 8 frames.
-    aegis_add_device_test(
-        aegis-test-scene-worlds
-        ARGS --headless --scene --worlds --frames 102
-        REFERENCE scene.png
         PATHS both
     )
 
