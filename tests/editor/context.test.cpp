@@ -161,6 +161,7 @@ TEST_SUITE("editor::EditorContext play")
         CHECK(bare.materials == &context.materials());
         CHECK(bare.uiDocuments == &context.uiDocuments());
         CHECK(bare.skeletons == &context.skeletons());
+        CHECK(bare.importSettings == &context.importSettings());
         CHECK(bare.scene == 0);
 
         int prepared = 0;

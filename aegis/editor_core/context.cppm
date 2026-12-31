@@ -6,6 +6,7 @@ import aegis.world;
 import :console;
 import :edits;
 import :frame_time_history;
+import :import_settings_document;
 import :inspector;
 import :material_document;
 import :preferences;
@@ -82,6 +83,11 @@ public:
     [[nodiscard]] auto skeletons() -> SkeletonDocuments& { return m_skeletons; }
     [[nodiscard]] auto skeletons() const -> const SkeletonDocuments& { return m_skeletons; }
 
+    /// @brief The files whose import settings were opened in the texture or the model editor, with their edits; closing the
+    ///        window keeps them.
+    [[nodiscard]] auto importSettings() -> ImportSettingsDocuments& { return m_importSettings; }
+    [[nodiscard]] auto importSettings() const -> const ImportSettingsDocuments& { return m_importSettings; }
+
     /// @brief The UI document files opened in the editor, with their edits.
     [[nodiscard]] auto uiDocuments() -> EditedUiDocuments& { return m_uiDocuments; }
     [[nodiscard]] auto uiDocuments() const -> const EditedUiDocuments& { return m_uiDocuments; }
@@ -123,15 +129,16 @@ public:
     ///        tests) leave EditWorld's defaults.
     void setAssetHooks(PrepareField prepare, ApplyMaterial applyMaterial, ApplySockets applySockets);
     /// @brief The world the panels show (world(): the play world while playing) as the edits see it, with the asset
-    ///        hooks, the material files, skeletons and UI documents opened here and the scene the edit world is saved
+    ///        hooks, the material files, skeletons, import settings and UI documents opened here and the scene the edit world is saved
     ///        as. Built at each call, as Play, Stop, New and Open swap the world during a frame: never keep it across them.
     /// @note The types (setTypes) and the world (setWorld) must be set.
     [[nodiscard]] auto edits() -> EditWorld;
 
     /// @brief Whether there are changes that are not saved: the edit world's (the edit history's saved marker, also while
-    ///        playing), a material file's (MaterialDocuments::dirty), a skeleton's sockets (SkeletonDocuments::dirty) or a
-    ///        UI document's (uiDocumentsUnsaved), which Save writes too.
-    [[nodiscard]] auto unsaved() const -> bool { return historyUnsaved() || m_materials.dirty() || m_skeletons.dirty() || uiDocumentsUnsaved(); }
+    ///        playing), a material file's (MaterialDocuments::dirty), a skeleton's sockets (SkeletonDocuments::dirty), a
+    ///        file's import settings (ImportSettingsDocuments::dirty) or a UI document's (uiDocumentsUnsaved), which Save
+    ///        writes too.
+    [[nodiscard]] auto unsaved() const -> bool { return historyUnsaved() || m_materials.dirty() || m_skeletons.dirty() || m_importSettings.dirty() || uiDocumentsUnsaved(); }
     /// @brief Whether a UI document has unsaved changes (EditedUiDocuments::dirty); false before setTypes.
     [[nodiscard]] auto uiDocumentsUnsaved() const -> bool { return m_types && m_uiDocuments.dirty(*m_types); }
     /// @brief Whether the edit history is away from its saved marker (also while playing): the world's edits, and the
@@ -230,6 +237,7 @@ private:
     EditorPreferences m_preferences;
     MaterialDocuments m_materials;
     SkeletonDocuments m_skeletons;
+    ImportSettingsDocuments m_importSettings;
     EditedUiDocuments m_uiDocuments;
     ControlSelection m_controlSelection;
     std::uint64_t m_shownUiDocument{ 0 };

@@ -112,6 +112,8 @@ auto changesNothing(const Edit& edit) -> bool
         return controlTheme->oldOverrides == controlTheme->newOverrides;
     if (const auto* sockets = std::get_if<SocketEdit>(&edit))
         return sockets->oldSockets == sockets->newSockets;
+    if (const auto* settings = std::get_if<ImportSettingsEdit>(&edit))
+        return settings->oldValue == settings->newValue;
     if (const auto* move = std::get_if<MoveEdit>(&edit))
         return move->oldPlace.parent == move->newPlace.parent && (!move->newPlace.parent || move->oldPlace.index == move->newPlace.index);
     return false;
@@ -119,7 +121,7 @@ auto changesNothing(const Edit& edit) -> bool
 
 // Whether an edit of type T changes a document with a file of its own, not the world the scene file saves.
 template<class T>
-constexpr bool editsDocument = std::same_as<T, MaterialEdit> || std::same_as<T, MaterialModeEdit> || std::same_as<T, SocketEdit> || std::same_as<T, ControlFieldEdit> || std::same_as<T, ControlRenameEdit> || std::same_as<T, ControlSubtreeEdit> || std::same_as<T, ControlMoveEdit> || std::same_as<T, ControlThemeEdit>;
+constexpr bool editsDocument = std::same_as<T, MaterialEdit> || std::same_as<T, MaterialModeEdit> || std::same_as<T, SocketEdit> || std::same_as<T, ImportSettingsEdit> || std::same_as<T, ControlFieldEdit> || std::same_as<T, ControlRenameEdit> || std::same_as<T, ControlSubtreeEdit> || std::same_as<T, ControlMoveEdit> || std::same_as<T, ControlThemeEdit>;
 
 auto changesWorld(const Edit& edit) -> bool
 {

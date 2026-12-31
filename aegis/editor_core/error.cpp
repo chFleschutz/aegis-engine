@@ -38,6 +38,7 @@ auto errorCodeName(ErrorCode code) noexcept -> std::string_view
     case ErrorCode::TakenControlId: return "TakenControlId";
     case ErrorCode::UiFailed: return "UiFailed";
     case ErrorCode::MissingSkeleton: return "MissingSkeleton";
+    case ErrorCode::MissingSettings: return "MissingSettings";
     case ErrorCode::MissingSocket: return "MissingSocket";
     }
     return "Unknown";

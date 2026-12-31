@@ -19,6 +19,7 @@ aegis_add_test(
         full_viewport.test.cpp
         hierarchy.test.cpp
         image_zoom.test.cpp
+        import_settings_document.test.cpp
         inspector.test.cpp
         material_document.test.cpp
         overrides.test.cpp

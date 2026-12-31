@@ -380,6 +380,13 @@ auto socketTitle(const SocketEdit& edit) -> std::string
     return "Edit Sockets";
 }
 
+// The setting an import settings edit changes, for titles: "sRGB", "Texture/Label sRGB".
+auto importSettingName(const ImportSettingsEdit& edit) -> std::string
+{
+    const std::string_view setting = edit.setting == ImportSetting::Srgb ? "sRGB" : "Strict Names";
+    return edit.part.empty() ? std::string{ setting } : std::format("{} {}", edit.part, setting);
+}
+
 // What a material mode edit changes, for titles: the alpha mode, the cull mode, or both.
 auto materialModeName(const MaterialModeEdit& edit) -> std::string_view
 {
@@ -428,6 +435,8 @@ auto describe(const Edit& edit) -> std::string
                 return std::format("the edit of the theme overrides of '{}' in '{}'", entry.name, entry.file);
             else if constexpr (std::same_as<T, SocketEdit>)
                 return std::format("{} the socket '{}' of '{}'", socketVerb(entry.change), entry.socket, entry.file);
+            else if constexpr (std::same_as<T, ImportSettingsEdit>)
+                return std::format("the edit of the import setting {} of '{}'", importSettingName(entry), entry.file);
             else
                 return std::format("unpacking the instance {:016x}", entry.holder.value);
         },
@@ -498,6 +507,8 @@ auto editTitle(const Edit& edit, const world::Registry& registry) -> std::string
                 return std::format("Edit '{}' Theme Overrides", entry.name);
             else if constexpr (std::same_as<T, SocketEdit>)
                 return socketTitle(entry);
+            else if constexpr (std::same_as<T, ImportSettingsEdit>)
+                return std::format("Change{} {}", nameSuffix(entry.file), importSettingName(entry));
             else
                 return std::format("Unpack{}", nameSuffix(registry, entry.holder));
         },
@@ -596,6 +607,18 @@ auto applySocketEdit(const EditWorld& world, const SocketEdit& edit, EditSide si
         document->setSockets(std::move(before));
         return applied;
     }
+    return {};
+}
+
+// Writes one side of an import settings edit to its file's document. A file that is gone takes no edit.
+auto applyImportSettingsEdit(const EditWorld& world, const ImportSettingsEdit& edit, EditSide side) -> std::expected<void, Error>
+{
+    auto* document = world.importSettings ? world.importSettings->find(edit.asset) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingSettings, std::format("the import settings of '{}' are not open in the editor", edit.file));
+    if (document->removed())
+        return makeError(ErrorCode::MissingSettings, std::format("'{}' is gone", edit.file));
+    document->set(edit.part, edit.setting, side == EditSide::Old ? edit.oldValue : edit.newValue);
     return {};
 }
 
@@ -776,6 +799,8 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
                 return applyControlTheme(world, entry, side);
             else if constexpr (std::same_as<T, SocketEdit>)
                 return applySocketEdit(world, entry, side);
+            else if constexpr (std::same_as<T, ImportSettingsEdit>)
+                return applyImportSettingsEdit(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },
