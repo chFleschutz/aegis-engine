@@ -180,7 +180,14 @@ auto Presentation::create(const Desc& desc) -> std::expected<std::unique_ptr<Pre
         .maxAnisotropy = 1.0f,
     });
     if (!linear || !nearest)
+    {
+        for (const auto& sampler : { linear, nearest })
+        {
+            if (sampler)
+                desc.device.free(*sampler);
+        }
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, "Failed to create the UI textures' samplers") };
+    }
     presentation->m_backend = std::move(*backend);
     presentation->m_textures = std::make_unique<Textures>(desc.device, *presentation->m_backend, *linear, *nearest, desc.framesInFlight);
     return presentation;
