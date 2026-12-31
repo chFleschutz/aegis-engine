@@ -230,8 +230,8 @@ enum class AssetView
 
 // The content browser over the asset files of the project and the engine content: a folder tree, and the open folder's
 // subfolders and files with their parts as a grid of tiles or a list, under a breadcrumb of the folder's path. A click
-// selects a line, a double click enters a folder, opens a scene file or shows a model's parts, a right click opens the
-// line's menu (see drawAssetMenu). Assets drag onto asset slots, the hierarchy and the viewport. An asset revealed
+// selects a line, a double click enters a folder or opens the asset (see activate), a right click opens the line's menu
+// (see drawAssetMenu). Assets drag onto asset slots, the hierarchy and the viewport. An asset revealed
 // (EditorContext::requestReveal) is selected in its folder.
 class ContentPanel final : public Panel
 {

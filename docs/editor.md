@@ -358,7 +358,7 @@ unless the shell renders another.
   Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
   active one's stronger), dim around the one under the cursor, which is picked again when the cursor moves with
-  no button held. A selected skinned mesh gets them too, around its bind pose's sphere, though a click doesn't pick
+  no button held. A selected skinned mesh gets them too, around the sphere of its current pose, though a click doesn't pick
   it. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
   to have).
 - **Input routing:** the editor camera gets input while the viewport is hovered or RMB is held. The
