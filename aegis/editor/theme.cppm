@@ -132,6 +132,7 @@ inline constexpr const char* texture = lucide::image;
 inline constexpr const char* scene = lucide::clapperboard;
 inline constexpr const char* environment = lucide::cloudSun;
 inline constexpr const char* model = lucide::boxes;
+inline constexpr const char* animationClip = lucide::film; // In the model editor's list
 inline constexpr const char* file = lucide::file;
 
 // The status bar's drawer buttons, and the pin button of a drawer panel.

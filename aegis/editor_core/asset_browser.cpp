@@ -36,13 +36,24 @@ auto assetKind(std::string_view type, std::string_view path) -> AssetKind
     return AssetKind::Other;
 }
 
-auto assetEditorKind(std::string_view type, std::string_view key) -> std::optional<AssetEditorKind>
+auto assetEditorKind(std::string_view type, std::string_view key, std::string_view path) -> std::optional<AssetEditorKind>
 {
     if (type == "Material" && key.empty())
         return AssetEditorKind::Material;
     if (type == "Skeleton" && !key.empty())
         return AssetEditorKind::Skeleton;
+    if (type == "StaticMesh" && !key.empty())
+        return AssetEditorKind::Mesh;
+    if (key.empty() && assetKind(type, path) == AssetKind::Model)
+        return AssetEditorKind::Model;
     return std::nullopt;
+}
+
+auto assetPartName(std::string_view key, std::string_view type) -> std::string_view
+{
+    if (key.starts_with(type) && key.size() > type.size() && key[type.size()] == '/')
+        key.remove_prefix(type.size() + 1);
+    return key;
 }
 
 auto assetDisplayName(std::string_view path, std::string_view key, std::string_view type) -> std::string
@@ -52,8 +63,7 @@ auto assetDisplayName(std::string_view path, std::string_view key, std::string_v
         stem = stem.substr(0, dot);
     if (key.empty())
         return std::string{ stem };
-    if (key.starts_with(type) && key.size() > type.size() && key[type.size()] == '/')
-        key.remove_prefix(type.size() + 1);
+    key = assetPartName(key, type);
     return key.starts_with('#') ? std::format("{} {}", stem, key) : std::string{ key };
 }
 

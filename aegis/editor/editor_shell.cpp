@@ -207,6 +207,12 @@ EditorShell::EditorShell() :
         return makeMaterialEditor(entry, editor, frame, m_previewViews);
     });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Model, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeModelEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::Mesh, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMeshEditor(entry, editor, frame, m_previewViews);
+    });
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
@@ -251,13 +257,13 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     m_editUi = options->editUi;
     m_editSkeleton = options->editSkeleton;
     m_editAsset = options->editAsset;
+    m_editAssetGivenId = options->editAssetId;
     if (!options->inspect.empty())
     {
         m_preview.inspect(options->inspect);
         m_inspectCheck = true;
         m_workspace.pinPanels(std::array{ std::string{ "Renderer" } });
     }
-    m_editAssetGivenId = options->editAssetId;
     first.graphRevision = m_preview.revision();
     m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.

@@ -280,7 +280,7 @@ auto Workspace::openAsset(std::uint64_t asset, FrameContext& frame) -> std::expe
         const auto* entry = projectDatabase(frame.assets).find(assets::AssetId{ asset });
         if (!entry)
             return makeError(ErrorCode::AssetFailed, std::format("The project has no asset {}", assets::AssetId{ asset }));
-        const auto kind = assetEditorKind(entry->type, entry->key);
+        const auto kind = assetEditorKind(entry->type, entry->key, entry->path);
         const auto factory = kind ? m_assetFactories.find(*kind) : m_assetFactories.end();
         if (factory == m_assetFactories.end())
             return makeError(ErrorCode::AssetFailed, std::format("No editor opens '{}' ({})", entry->path, entry->type));

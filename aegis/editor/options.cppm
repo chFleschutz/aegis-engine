@@ -36,9 +36,9 @@ struct EditorOptions
     ///        asset editor from the first frame; the run fails unless the editor showed it with its joints. None for none.
     std::optional<std::uint64_t> editSkeleton;
     /// @brief --editor-edit-asset <path or asset id>: open the asset at this asset path, or with this 16-digit ID (a part of
-    ///        a file), in its asset editor on the first frame; the run fails if it is no asset of the project, nothing opens it or its editor never showed it (a material's, a
-    ///        model's or a mesh's: its preview, with something drawn). That frame waits for the assets the editor asks for.
-    ///        As typed; empty for none.
+    ///        a file), in its asset editor on the first frame; the run fails if it is no asset of the project, nothing opens
+    ///        it or its editor never showed it (one with a preview: the preview, with something drawn). That frame waits for
+    ///        the assets the editor asks for. As typed; empty for none.
     std::string editAsset;
     /// @brief The asset ID editAsset is; none for a path.
     std::optional<std::uint64_t> editAssetId;

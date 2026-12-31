@@ -65,6 +65,7 @@ target_sources(
     PRIVATE
         actions.cpp
         asset_editors/material_editor.cpp
+        asset_editors/model_editor.cpp
         asset_editors/skeleton_editor.cpp
         create_menu.cpp
         edits.cpp
