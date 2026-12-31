@@ -18,8 +18,9 @@ namespace aegis::test
 // compared by test_support::compareImages's rule, or of --compare, where no channel of any pixel, alpha included, may
 // be off by more than --tolerance. On a mismatch, writes a diff image (the differing pixels in red, the brighter the
 // more they differ, the rest dimmed; within --tolerance a pixel doesn't differ) next to --screenshot, or into the
-// working directory, and fails.
-auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
+// working directory, and fails. --reference compares nothing when a software driver drew the frame ('softwareDevice'):
+// that differs from the dev GPU's by more than the rule allows.
+auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>
 {
     int width{ 0 };
     int height{ 0 };
@@ -34,6 +35,11 @@ auto compareToReference(const Options& options, std::span<const std::byte> pixel
     const auto reference = std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 });
     if (pixels.size() != reference.size())
         return std::unexpected{ std::format("the frame has {} bytes, not the {} of {}x{} RGBA8 pixels", pixels.size(), reference.size(), extent.x, extent.y) };
+    if (softwareDevice && !options.tolerance)
+    {
+        std::println("Comparison skipped: a software driver drew the frame, and the reference {} is the dev GPU's", options.compare);
+        return {};
+    }
 
     const int tolerance = options.tolerance.value_or(0);
     const std::size_t comparedChannels = options.tolerance ? 4 : 3;
@@ -97,7 +103,7 @@ auto compareImage(const Options& options) -> int
     Options compared = options;
     compared.screenshot = options.image;
     const auto pixels = std::as_bytes(std::span{ image.get(), static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4 });
-    if (auto matched = compareToReference(compared, pixels, rhi::Extent2D{ static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height) }); !matched)
+    if (auto matched = compareToReference(compared, pixels, rhi::Extent2D{ static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height) }, false); !matched)
     {
         std::println("{}: {}", options.image, matched.error());
         return 1;
@@ -168,7 +174,7 @@ auto Harness::verifyOffscreenFrame() -> std::expected<void, std::string>
 
     if (!m_options.compare.empty())
     {
-        if (auto matched = compareToReference(m_options, pixels, extent); !matched)
+        if (auto matched = compareToReference(m_options, pixels, extent, m_device->isSoftware()); !matched)
             return matched;
     }
 

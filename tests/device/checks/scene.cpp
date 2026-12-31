@@ -39,6 +39,7 @@ namespace
 struct SceneResult
 {
     std::vector<std::string> errors;
+    bool softwareDevice{ false };
     rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
     std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
@@ -401,7 +402,10 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
+        {
+            m_result.softwareDevice = frame.frameGraph.pool().device().isSoftware();
             setUp(frame.world, frame.assets);
+        }
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -2622,7 +2626,7 @@ auto verifyGlow(std::span<const std::byte> pixels, rhi::Extent2D extent, std::st
 
 // Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
 // with --reference or --compare, matches that image.
-auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent) -> std::expected<void, std::string>
+auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>
 {
     int width{ 0 };
     int height{ 0 };
@@ -2638,7 +2642,7 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
 
     if (!options.compare.empty())
     {
-        if (auto matched = compareToReference(options, pixels, extent); !matched)
+        if (auto matched = compareToReference(options, pixels, extent, softwareDevice); !matched)
             return matched;
     }
 
@@ -2829,7 +2833,7 @@ auto runScene(const Options& options) -> int
             for (const auto& [view, extent] : { std::pair{ mainView, viewExtent }, std::pair{ sideView, sideViewExtent } })
             {
                 const auto file = frameFile.parent_path() / std::format("{}-{}{}", frameFile.stem().string(), view, frameFile.extension().string());
-                if (auto verified = verifyFrame(options, file, extent); !verified)
+                if (auto verified = verifyFrame(options, file, extent, result.softwareDevice); !verified)
                 {
                     std::println("Offscreen frame check failed for the view '{}': {}", view, verified.error());
                     exitCode = exitFailure;
@@ -2841,7 +2845,7 @@ auto runScene(const Options& options) -> int
                 }
             }
         }
-        else if (auto verified = verifyFrame(options, frameFile, options.view ? result.view : sceneExtent); !verified)
+        else if (auto verified = verifyFrame(options, frameFile, options.view ? result.view : sceneExtent, result.softwareDevice); !verified)
         {
             std::println("Offscreen frame check failed: {}", verified.error());
             exitCode = exitFailure;
