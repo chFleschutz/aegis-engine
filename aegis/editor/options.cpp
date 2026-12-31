@@ -38,8 +38,10 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
             else if (name == "--editor-edit-asset")
             {
                 if (option.value->empty())
-                    return invalid("--editor-edit-asset takes an asset path, such as materials/brushed_metal.material");
+                    return invalid("--editor-edit-asset takes an asset path, such as materials/brushed_metal.material, or an asset ID (16 hex digits)");
                 parsed.editAsset = *option.value;
+                const auto id = assets::AssetId::parse(*option.value);
+                parsed.editAssetId = id ? std::optional{ id->value } : std::nullopt;
             }
             else if (name == "--editor-inspect")
             {

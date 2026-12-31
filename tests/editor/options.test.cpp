@@ -44,6 +44,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->editUi.empty());
         CHECK_FALSE(options->editSkeleton);
         CHECK(options->editAsset.empty());
+        CHECK_FALSE(options->editAssetId);
         CHECK(options->inspect.empty());
         CHECK_FALSE(options->noTimings);
     }
@@ -66,8 +67,22 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->editUi == "ui/hud.ui");
         CHECK(options->editSkeleton == std::optional<std::uint64_t>{ 0x35e129819b99264f });
         CHECK(options->editAsset == "materials/brushed_metal.material");
+        CHECK_FALSE(options->editAssetId);
         CHECK(options->inspect == "Main/Normal");
         CHECK(options->noTimings);
+    }
+
+    TEST_CASE("--editor-edit-asset takes a path or an asset ID, the last one given")
+    {
+        const auto byId = parse({ valued("--editor-edit-asset", "materials/textures/painting.png"), valued("--editor-edit-asset", "35e129819b99264f") });
+        REQUIRE(byId.has_value());
+        CHECK(byId->editAsset == "35e129819b99264f");
+        CHECK(byId->editAssetId == std::optional<std::uint64_t>{ 0x35e129819b99264f });
+
+        const auto byPath = parse({ valued("--editor-edit-asset", "35e129819b99264f"), valued("--editor-edit-asset", "materials/textures/painting.png") });
+        REQUIRE(byPath.has_value());
+        CHECK(byPath->editAsset == "materials/textures/painting.png");
+        CHECK_FALSE(byPath->editAssetId);
     }
 
     TEST_CASE("reads the panels --editor-panels names")
