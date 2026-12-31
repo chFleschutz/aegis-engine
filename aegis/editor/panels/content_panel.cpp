@@ -764,8 +764,8 @@ private:
         m_openMenu = true;
     }
 
-    // The menu of the line right-clicked in this child window (requestMenu), or still open there: Open (a scene or a
-    // material file, as a double click), Instantiate (a model or a scene, under the active entity or as a root entity, as
+    // The menu of the line right-clicked in this child window (requestMenu), or still open there: Open (a scene,
+    // material, texture or UI document file, or a model's embedded texture or skeleton, as a double click), Instantiate (a model or a scene, under the active entity or as a root entity, as
     // a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled. A folder's has only Copy Path.
     void drawAssetMenu(EditorContext& editor, FrameContext& frame)
     {
