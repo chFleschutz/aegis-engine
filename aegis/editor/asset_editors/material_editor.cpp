@@ -125,9 +125,6 @@ auto requestMesh(AssetLibrary& assets, const PreviewShape& shape) -> assets::Ass
     return mesh ? assets.request<assets::StaticMesh>(*mesh) : assets::AssetRef<assets::StaticMesh>{};
 }
 
-// The preview's share of the window at most: of its height above the parameters, of its width beside them.
-constexpr float previewShare{ 0.45f };
-
 // The closest the camera dollies to the shape's center, as a share of its radius: from inside, a material that culls back
 // faces shows nothing.
 constexpr float closestShare{ 1.05f };
@@ -189,19 +186,7 @@ public:
             ImGui::TextDisabled("%s Engine content is read-only", theme::icons::locked);
 
         // The preview doesn't need the template: it also shows a material whose parameters the rows below can't
-        const ImVec2 window = ImGui::GetWindowSize();
-        const ImVec2 available = ImGui::GetContentRegionAvail();
-        const bool beside = window.x > window.y;
-        const float side = std::max(std::floor(beside ? std::min(available.y, previewShare * window.x) : std::min(available.x, previewShare * window.y)), 1.0f);
-        if (!beside)
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((available.x - side) * 0.5f));
-        drawPreview(frame, side);
-        if (beside)
-            ImGui::SameLine();
-        // Scrolls by itself, so the preview stays in sight; flattened, so Tab goes from the window to the parameters
-        if (ImGui::BeginChild("##settings", ImVec2{}, ImGuiChildFlags_NavFlattened))
-            drawSettings(editor, frame, *document, readOnly);
-        ImGui::EndChild();
+        layOutPreview([&](float side) { drawPreview(frame, side); }, [&] { drawSettings(editor, frame, *document, readOnly); });
     }
 
     void close(FrameContext& frame) override { m_preview.close(frame); }

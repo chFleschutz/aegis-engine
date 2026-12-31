@@ -80,18 +80,6 @@ constexpr float selectedBoundsAlpha{ 0.6f };
 constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
 constexpr float blendShellAlpha{ 0.4f };
 
-// The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform); none without a loaded mesh.
-auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
-{
-    if (!registry.has<MeshRenderer, GlobalTransform>(entity))
-        return std::nullopt;
-    const auto* mesh = registry.get<MeshRenderer>(entity).mesh.get();
-    if (!mesh)
-        return std::nullopt;
-    const auto& bounds = mesh->bounds();
-    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, viewModelTransform(registry, entity).matrix);
-}
-
 // Where an entity without a mesh of its own shows: as a ViewModel draws it if it or something below it is drawn through
 // one, else its global transform, where lights, cameras and particles stay.
 auto shownLocation(const world::Registry& registry, world::Entity entity) -> math::Float3
@@ -151,6 +139,26 @@ auto toNdc(const ImVec2& cursor, float x, float y, float width, float height) ->
 {
     return { (cursor.x - x) / width * 2.0f - 1.0f, 1.0f - (cursor.y - y) / height * 2.0f };
 }
+}
+
+auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
+{
+    const auto placed = [](const auto* mesh, const GlobalTransform& transform) -> std::optional<Sphere> {
+        if (!mesh)
+            return std::nullopt;
+        const auto& bounds = mesh->bounds();
+        return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, transform.matrix);
+    };
+    if (registry.has<MeshRenderer, GlobalTransform>(entity))
+        return placed(registry.get<MeshRenderer>(entity).mesh.get(), viewModelTransform(registry, entity));
+    if (!registry.has<animation::SkinnedMeshRenderer>(entity))
+        return std::nullopt;
+    // Drawn in the Pose entity's space, as the render bridge places it
+    const auto& renderer = registry.get<animation::SkinnedMeshRenderer>(entity);
+    const auto pose = registry.find(renderer.pose);
+    if (!pose || !registry.has<GlobalTransform>(pose))
+        return std::nullopt;
+    return placed(renderer.mesh.get(), viewModelTransform(registry, entity, registry.get<GlobalTransform>(pose)));
 }
 
 auto Viewport::aspect() const -> float
@@ -753,7 +761,8 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
         for (const auto id : selection.ids())
         {
             const auto entity = registry.find(id);
-            const auto bounds = entity ? meshBounds(registry, entity) : std::nullopt;
+            // Not a skinned mesh's: culling tests the sphere around its joints
+            const auto bounds = entity && registry.has<MeshRenderer>(entity) ? meshBounds(registry, entity) : std::nullopt;
             if (!bounds)
                 continue;
             // The world sphere culling tests, drawn in the entity's own axes

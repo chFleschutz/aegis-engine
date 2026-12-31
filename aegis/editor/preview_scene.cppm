@@ -85,6 +85,8 @@ public:
     [[nodiscard]] auto camera() -> EditorCamera& { return m_camera; }
     /// @brief Where the contents are: frames them, keeping the camera's direction, as a double click on the image does.
     void setBounds(const Sphere& bounds);
+    /// @brief Where the contents are now that they changed: the camera stays, its planes and the double click follow.
+    void updateBounds(const Sphere& bounds);
 
     /// @brief Draws the image, 'size' large on screen, as an ImGui item at the cursor, and moves the camera: a left drag
     ///        orbits, a middle drag pans, the wheel dollies, a double click frames the contents. In a window that shows, it
@@ -114,4 +116,9 @@ private:
     EditorCamera m_camera;
     Sphere m_bounds;
 };
+
+/// @brief Lays out an asset editor's window with a preview: 'preview' draws it, a square of the side it is given at the
+///        cursor, above the contents, or beside them in a window wider than high, with up to 45% of that length. 'contents'
+///        draws the rest in a child window that scrolls by itself, so the preview stays in sight.
+void layOutPreview(const std::function<void(float side)>& preview, const std::function<void()>& contents);
 }
