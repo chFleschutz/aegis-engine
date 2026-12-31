@@ -146,14 +146,15 @@ A refused start means you are off **the chain**: propose the card and notify the
 count: its session is idle until something goes back to it. Two is the cap until a third is measured:
 each session builds its own worktree, and each build already uses all of the PC's 12 threads.
 
-**d. Wait.** With no issue in CI, end the turn while a session of yours runs. When a report (or the
-owner) continues you, look at every session you started (`list_sessions`, linked) and its PR
-(`gh pr list --state open --search "<n>"`), not only the one that reported: the app can hold a report
-back. Then, in that same turn:
+**d. Wait.** With no PR in CI left to wait for, end the turn while a session of yours runs. When a
+report (or the owner) continues you, look at every session you started (`list_sessions`, linked) and
+its PR (`gh pr list --state open --search "<n>"`), not only the one that reported: the app can hold a
+report back. Then, in that same turn:
 1. **Start first:** pick the next issue (a) and start its session (c), before any wait. The report
    put you on the chain, and the new session works while you wait.
 2. **Then wait for the PRs in CI,** the lower one of a stack first: `tools/wait-checks.sh <pr>`,
-   again while it exits 124, then e, red or green.
+   again while it exits 124, then e, red or green. When the lower one goes back to its session, leave
+   the stacked one until it has merged: the session's report comes only after this turn ends.
 3. Pick again (a): each merge frees issues.
 
 With no session running, no issue in CI and an issue waiting only for an area another milestone is
