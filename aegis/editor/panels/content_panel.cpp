@@ -722,8 +722,8 @@ private:
             editor.requestOpenUiDocument(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file and a model's
-    // skeleton in their asset editors, a UI document in the UI Document panel, a model shows or hides its parts.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file, a texture and
+    // a model's skeleton in their asset editors, a UI document in the UI Document panel, a model shows or hides its parts.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)

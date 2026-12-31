@@ -326,9 +326,15 @@ TEST_SUITE("editor::assetEditorKind")
         CHECK_FALSE(assetEditorKind("Skeleton", "").has_value());
     }
 
+    TEST_CASE("a texture file and a model's embedded texture open in the texture editor")
+    {
+        CHECK(assetEditorKind("Texture", "") == AssetEditorKind::Texture);
+        CHECK(assetEditorKind("Texture", "Texture/Helmet_albedo") == AssetEditorKind::Texture);
+    }
+
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "Scene", "StaticMesh", "UiDocument", "material", "" })
+        for (const char* type : { "Scene", "StaticMesh", "UiDocument", "material", "" })
         {
             CHECK_FALSE(assetEditorKind(type, "").has_value());
             CHECK_FALSE(assetEditorKind(type, "Part/#0").has_value());

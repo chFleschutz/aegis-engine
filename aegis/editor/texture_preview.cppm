@@ -10,6 +10,10 @@ export namespace aegis::editor
 ///        two-channel one, the three colors for one without alpha, and alpha too where it has it. None for Unknown.
 [[nodiscard]] auto formatChannels(rhi::Format format) -> render_passes::InspectChannels;
 
+/// @brief The swizzle of a view that shows the channels 'shown' of a texture: one alone, alpha too, as opaque grey;
+///        several as their colors, the others 0, with the texture's alpha if it is shown and opaque if not; none as black.
+[[nodiscard]] auto channelSwizzle(render_passes::InspectChannels shown) -> rhi::Swizzle;
+
 /// @brief Sets what a texture of 'format' shows at first: its colors (formatChannels without alpha, so a one-channel
 ///        format shows as grey) of mip 0 and layer 0 in [0, 1], or for a depth format in [0, 0.1], where most of a
 ///        perspective camera's depth lies. Leaves the name.

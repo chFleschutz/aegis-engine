@@ -65,6 +65,7 @@ target_sources(
         actions.cpp
         asset_editors/material_editor.cpp
         asset_editors/skeleton_editor.cpp
+        asset_editors/texture_editor.cpp
         create_menu.cpp
         edits.cpp
         editor_shell.cpp

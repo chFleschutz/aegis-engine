@@ -472,9 +472,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file or a model's skeleton (each in its asset editor) or a UI document (in the UI
-  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
-  document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, a material file, a texture (a file or one embedded in a model) or a model's skeleton (each in its
+  asset editor) or a UI document (in the UI
+  Document panel), or shows a model's parts. A right click opens a menu: Open (a scene, material, texture or UI
+  document file, or a model's embedded texture or skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
   New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
@@ -492,8 +493,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
-  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset;
-  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`).
+  "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame and waits until it has loaded, a headless
+  check that its editor showed the asset; the ID (16 hex digits) names a part of a file. `aegis_add_game`'s
+  `EDITOR_ASSETS <scene> <asset>...` runs it per asset, a path or `<name>=<asset ID>`
+  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-embedded_texture`).
 - **Material editor** ([#141]): the asset editor of a material file (`.material`): a row per parameter of
   its template (PBR or unlit) in block order, showing the file's value or the template's default. A number drags only inside its
   template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
@@ -530,6 +533,19 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
   `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
   joints (`game-examples-editor-skeleton`).
+- **Texture editor** ([#1182]): the asset editor of a texture, a file or one embedded in a model. It shows the image,
+  fitted to the window at first: the mouse wheel zooms around the cursor, a drag with the left or the middle button pans,
+  and Fit and 1:1 reset it (`ImageZoom`, editor core). The zoom counts mip 0's texels, so another mip keeps the image's
+  place; a texel larger than a pixel is drawn unfiltered. The mip combo picks Auto (the whole chain, filtered as in a
+  scene) or one mip. R, G, B and A pick the channels: one alone, alpha too, shows as opaque grey, several as their
+  colors, and with A among them the image is blended over a checkerboard. Below them are its size, format, mips and
+  memory, and for a file whether it is sRGB; the texel under the cursor is in a tooltip. The values are those a shader
+  samples, so a texture whose `srgb` is off looks brighter than in an image viewer. It edits nothing, and its zoom, mip and
+  channels are not saved. The window draws the loaded texture's image through a view of its own (`rhi::ImageView::Desc`'s
+  mip range and swizzle, `Presentation::uiTexture`), so no frame-graph pass takes part and nothing rebuilds the graph.
+  The view is made again when the mip, the channels or the image change (a hot reload brings a new image) and freed while
+  the window is hidden. A texture that failed to load shows why instead of the fallback's checker, and one that is gone
+  from the project a note.
 - **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
   opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
   icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
@@ -1076,6 +1092,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
+[#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

@@ -37,6 +37,7 @@ enum class AssetEditorKind
 {
     Material, ///< A material file
     Skeleton, ///< A skeleton, a part of a model file
+    Texture,  ///< A texture file, or a texture embedded in a model file
 };
 
 /// @brief The asset editor that opens the asset of type 'type' (AssetItem::type) with the sub-asset key 'key'; none for an

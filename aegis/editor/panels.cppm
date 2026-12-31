@@ -48,4 +48,7 @@ inline constexpr std::string_view about = "About";
 // The editor of the skeleton 'entry', a part of a model file: requests it, and says that it loads until it has.
 [[nodiscard]] auto makeSkeletonEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)
     -> std::expected<std::unique_ptr<AssetEditor>, Error>;
+// The viewer of the texture 'entry', a file or a part of a model file: requests it, and says that it loads until it has.
+[[nodiscard]] auto makeTextureEditor(const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame)
+    -> std::expected<std::unique_ptr<AssetEditor>, Error>;
 }

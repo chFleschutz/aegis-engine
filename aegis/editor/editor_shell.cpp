@@ -204,6 +204,7 @@ EditorShell::EditorShell() :
     m_workspace.add(makeAboutPanel());
     m_workspace.addAssetEditor(AssetEditorKind::Material, makeMaterialEditor);
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Texture, makeTextureEditor);
     buildActions();
     m_viewport.setReleaseHint(std::format("{} releases the input", m_actions.shortcut("play.release")));
 }
