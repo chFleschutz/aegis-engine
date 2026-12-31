@@ -486,7 +486,7 @@ function(aegis_add_game name)
             set_tests_properties(
                 ${smoke_test}
                 PROPERTIES
-                    LABELS "device;game"
+                    LABELS "device;game;smoke"
                     RESOURCE_LOCK gpu
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load"
@@ -547,6 +547,7 @@ function(aegis_add_game name)
         # takes ~50 s on lavapipe, against ~10 s without a scene. They run the same editor state as the twins of a
         # game without SCENES (Template), so they get the label `slow` and CI's lavapipe games shard skips them
         # (-LE slow); a local ctest runs them all. The all-panels and -stats runs stay: they select an entity and need the scene.
+        # Without SCENES, the game and its editor's -default run are in the smoke set CI runs on a PR (label `smoke`).
         set(scene_duplicate_variants
             "-default"
             "-play"
@@ -589,6 +590,8 @@ function(aegis_add_game name)
             set(editor_labels "device;game;editor")
             if(G_SCENES AND variant IN_LIST scene_duplicate_variants)
                 list(APPEND editor_labels slow)
+            elseif(variant STREQUAL "-default")
+                list(APPEND editor_labels smoke)
             endif()
             set_tests_properties(
                 ${editor_test}
