@@ -74,10 +74,10 @@ auto takeDrag() -> ImVec2
 class TextureEditor final : public AssetEditor
 {
 public:
-    TextureEditor(const assets::AssetEntry& entry, assets::AssetRef<assets::Texture> ref) :
-        AssetEditor{ entry.id.value },
-        m_path{ entry.path },
-        m_key{ entry.key },
+    TextureEditor(std::string path, std::string key, assets::AssetRef<assets::Texture> ref) :
+        AssetEditor{ ref.id().value },
+        m_path{ std::move(path) },
+        m_key{ std::move(key) },
         m_ref{ std::move(ref) }
     {
     }
@@ -336,6 +336,9 @@ private:
 
 auto makeTextureEditor(const assets::AssetEntry& entry, EditorContext&, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error>
 {
-    return std::make_unique<TextureEditor>(entry, frame.assets.request<assets::Texture>(entry.id));
+    // Copied first: the request may load a model, which moves the database's entries
+    auto path = entry.path;
+    auto key = entry.key;
+    return std::make_unique<TextureEditor>(std::move(path), std::move(key), frame.assets.request<assets::Texture>(entry.id));
 }
 }
