@@ -362,4 +362,45 @@ auto SecondViewCheck::afterRun() -> std::expected<void, std::string>
     std::println("UI texture verified: the view shown in {} frames, across a resize", m_shown);
     return {};
 }
+
+auto postProcessSettings() -> PostProcess
+{
+    return {
+        .toneMapping = ToneMapping::Reinhard,
+        .exposure = 1.8f,
+        .bloomIntensity = 0.5f,
+        .bloomThreshold = 0.5f,
+    };
+}
+
+PostProcessCheck::PostProcessCheck(PostProcess settings, std::string_view colorLut) :
+    m_settings{ std::move(settings) },
+    m_colorLut{ colorLut }
+{
+}
+
+auto PostProcessCheck::setUp(world::World& world, AssetLibrary& assets) -> std::expected<void, std::string>
+{
+    const auto camera = world.mainCamera();
+    if (!camera)
+        return std::unexpected{ std::format("{} has no main camera", run().scene) };
+    auto& settings = world.registry().add<PostProcess>(camera, m_settings);
+    if (m_colorLut.empty())
+        return {};
+    const auto& store = assets.store();
+    auto id = store.find(assets::AssetStore::projectRoot, m_colorLut);
+    if (!id)
+        id = store.find(assets::AssetStore::engineRoot, m_colorLut);
+    if (!id)
+        return std::unexpected{ std::format("no asset at {} in the project's or the engine's content", m_colorLut) };
+    settings.colorLut = assets.load<assets::Texture>(*id);
+    return {};
+}
+
+auto PostProcessCheck::views(std::uint32_t frame) const -> std::vector<RenderView>
+{
+    if (frame < run().frames / 2)
+        return { RenderView{ .extent = sceneExtent } };
+    return {};
+}
 }

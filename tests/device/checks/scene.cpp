@@ -6,17 +6,10 @@ module;
 module aegis.test;
 
 import std;
-import aegis.assets;
 import aegis.engine;
-import aegis.math;
-import aegis.particles;
-import aegis.paths;
-import aegis.render_bridge;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.rhi;
-import aegis.scripting;
-import aegis.serialize;
 import aegis.world;
 
 #ifdef AEGIS_TEST_EXAMPLES
@@ -46,38 +39,9 @@ struct SceneResult
 // The frames whose pass timings verifyTimings averages: the last ones read back.
 constexpr std::size_t timingAverageFrames{ 100 };
 
-// --post-process: settings far enough from the defaults that a frame rendered with the defaults fails the reference.
-const PostProcess postProcessSettings{
-    .toneMapping = ToneMapping::Reinhard,
-    .exposure = 1.8f,
-    .bloomIntensity = 0.5f,
-    .bloomThreshold = 0.5f,
-};
-
-// --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
-const PostProcess colorGradingSettings = [] {
-    auto settings = postProcessSettings;
-    settings.temperature = 4000.0f;
-    settings.tint = 0.15f;
-    settings.contrast = 1.2f;
-    settings.saturation = 0.6f;
-    settings.vignetteIntensity = 0.85f;
-    return settings;
-}();
-
-// --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
-// distance (postProcessBoxOffset).
-const PostProcess postProcessBoxSettings{
-    .bloomIntensity = 2.0f,
-};
-
-// --post-process-volume: where the box volume (1 m on each side, blending in over the default 1 m) sits from the main
-// camera: 2.5 m from its face, beyond the blend distance.
-constexpr math::Float3 postProcessBoxOffset{ 0.0f, 0.0f, 3.0f };
-
-// The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), draws the
-// stats window and checks the frame graph's timings. With --check it calls the
-// check's hooks instead. Failures go to the SceneResult; the run carries on.
+// The test's side of the app, for --scene and for a scene check: sets what the --no-... switches and --view-mode ask for in
+// the first frame, calls the check's hooks, draws the stats window and checks the frame graph's timings. Failures go to the
+// SceneResult; the run carries on.
 class SceneShell final : public Shell
 {
 public:
@@ -91,7 +55,6 @@ public:
 
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
-        m_engine = &engine;
         if (m_check)
             report(m_check->onStartup(engine, first));
         first.renderViews = currentViews(); // The graph follows the view from the first frame on
@@ -103,7 +66,6 @@ public:
         if (m_frame == 0)
         {
             m_result.softwareDevice = frame.frameGraph.pool().device().isSoftware();
-            setUp(frame.world, frame.assets);
             if (m_check)
                 report(m_check->setUp(frame.world, frame.assets));
         }
@@ -167,56 +129,7 @@ private:
     {
         if (m_check)
             return m_check->views(m_frame);
-        // --post-process: through the main camera into a view, then onto the target, so the frame graph is rebuilt
-        // halfway and the last frame shows whether the settings survived it.
-        if (m_options.postProcess)
-        {
-            if (m_options.frames != 0 && m_frame < m_options.frames / 2)
-                return { RenderView{ .extent = sceneExtent } };
-            return {};
-        }
         return {};
-    }
-
-    // The first frame: the edits the options ask for on the scene as the file left it.
-    void setUp(world::World& world, AssetLibrary& library)
-    {
-        m_world = &world;
-        auto& registry = world.registry();
-
-        if (m_options.postProcess)
-        {
-            if (const auto camera = world.mainCamera(); !camera)
-                m_result.errors.push_back(std::format("{} has no main camera", m_options.sceneFile));
-            else if (m_options.postProcessVolume)
-            {
-                // The settings everywhere from a volume instead of the camera, and a box of a higher priority the
-                // camera is out of: the frame matches --post-process's
-                const auto everywhere = registry.create("Post Process Volume");
-                registry.add<PostProcessVolume>(everywhere, PostProcessVolume{ .unbounded = true });
-                registry.add<PostProcess>(everywhere, m_options.colorGrading ? colorGradingSettings : postProcessSettings);
-                const auto box = registry.create("Post Process Box", registry.get<Transform>(camera).location + postProcessBoxOffset);
-                registry.add<PostProcessVolume>(box, PostProcessVolume{ .priority = 1.0f });
-                registry.add<PostProcess>(box, postProcessBoxSettings);
-                registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
-            }
-            else
-            {
-                auto& settings = registry.add<PostProcess>(camera, m_options.colorGrading ? colorGradingSettings : postProcessSettings);
-                if (!m_options.colorLut.empty())
-                {
-                    // By its path in the project's content, else in the engine's
-                    const auto& store = library.store();
-                    auto id = store.find(assets::AssetStore::projectRoot, m_options.colorLut);
-                    if (!id)
-                        id = store.find(assets::AssetStore::engineRoot, m_options.colorLut);
-                    if (!id)
-                        m_result.errors.push_back(std::format("--color-lut: no asset at {} in the project's or the engine's content", m_options.colorLut));
-                    else
-                        settings.colorLut = library.load<assets::Texture>(*id);
-                }
-            }
-        }
     }
 
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
@@ -274,8 +187,6 @@ private:
     const Options& m_options;
     SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
-    Engine* m_engine{ nullptr };
-    world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                  // Frames begun so far
     std::deque<std::vector<render_graph::PassTiming>> m_timings; // The last frames' pass timings (collectTimings)
 };

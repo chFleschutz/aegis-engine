@@ -65,26 +65,17 @@ struct Options
     // The scene check to run (SceneCheckInfo::name). Sets scene, sceneFile, frames and noOverlay
     std::optional<std::string> check;
     CheckList list{ CheckList::None };
-    std::string buildType;           // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
-    std::string golden;              // With --list=ctest: the folder of the reference images
-    bool gpuDriven{ false };         // With --scene: the GPU-driven (mesh shader) geometry path
-    std::string screenshot;          // Headless: save the last frame here as PNG
-    std::string compare;             // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
-                                     // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
-    std::optional<int> tolerance;    // The largest per-channel difference (0-255) a pixel may have; none with --reference
-    std::string image;               // Compare this PNG with --reference's or --compare's instead of a frame, with no device
-                                     // (see compareImage): a game's screenshot against its reference
-    bool noOverlay{ false };         // With --scene: leave the stats window out, its per-frame timings change every run
-    bool postProcess{ false };       // With --scene: give the main camera a PostProcess (postProcessSettings), and rebuild the
-                                     // frame graph halfway (a view for the first half of the frames, none after it)
-    bool postProcessVolume{ false }; // With --scene: --post-process's run, its settings on an unbounded PostProcessVolume
-                                     // instead of the main camera, beside a box volume of other settings the camera is
-                                     // out of (postProcessBoxSettings); sets postProcess too
-    bool colorGrading{ false };      // With --post-process: its settings graded (colorGradingSettings): a white balance,
-                                     // contrast, saturation and a vignette
-    std::string colorLut;            // With --post-process: the main camera's PostProcess::colorLut, by its path in the
-                                     // project's content or else the engine's (neutral_lut.png)
-    bool noSamples{ false };         // Skip the checks that load the sample project (games/examples/project/ not checked out)
+    std::string buildType;        // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
+    std::string golden;           // With --list=ctest: the folder of the reference images
+    bool gpuDriven{ false };      // With --scene: the GPU-driven (mesh shader) geometry path
+    std::string screenshot;       // Headless: save the last frame here as PNG
+    std::string compare;          // Headless: fail unless the last frame matches this PNG (see compareToReference()), a
+                                  // reference image by its rule (--reference) or another run's frame within a tolerance (--compare)
+    std::optional<int> tolerance; // The largest per-channel difference (0-255) a pixel may have; none with --reference
+    std::string image;            // Compare this PNG with --reference's or --compare's instead of a frame, with no device
+                                  // (see compareImage): a game's screenshot against its reference
+    bool noOverlay{ false };      // With --scene: leave the stats window out, its per-frame timings change every run
+    bool noSamples{ false };      // Skip the checks that load the sample project (games/examples/project/ not checked out)
     // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
     // With --scene: render without screen-space ambient occlusion, its settings' enabled off (disableAmbientOcclusion)

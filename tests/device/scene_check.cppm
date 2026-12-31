@@ -30,6 +30,7 @@ struct SceneCheckInfo
     std::uint32_t frames{ 30 };         // How many it renders, and the fewest --frames may ask for
     std::uint32_t framesGpuDriven{ 0 }; // On the GPU-driven path, where that needs another count; 0: 'frames'
     std::string_view reference{};       // The image in tests/device/golden/ its last frame must match; empty: none
+    std::string_view sameFrameAs{};     // The check whose last frame, on the same path, its own must match but for rounding
     CheckPaths paths{ CheckPaths::Both };
     std::vector<std::string_view> labels{};          // CTest labels beside those every device test has, such as "long"
     std::vector<std::string_view> labelsGpuDriven{}; // More of them, for the run on the GPU-driven path alone

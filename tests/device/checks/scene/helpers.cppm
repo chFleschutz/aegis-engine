@@ -100,4 +100,23 @@ private:
     rhi::Extent2D m_extent;
     std::uint32_t m_shown{ 0 }; // The frames whose UI showed the view (Presentation::uiTexture)
 };
+
+// Settings far enough from the defaults that a frame rendered with the defaults fails the reference.
+auto postProcessSettings() -> PostProcess;
+
+// "post-process", and what its variants start from: the main camera's PostProcess, in a view for the first half of the frames
+// and then on the target, so the frame graph is rebuilt halfway and the last frame shows whether the settings survived it.
+class PostProcessCheck : public SceneCheck
+{
+public:
+    // 'colorLut': the settings' lookup table, by its path in the project's content or else the engine's; empty: none
+    explicit PostProcessCheck(PostProcess settings = postProcessSettings(), std::string_view colorLut = {});
+
+    auto setUp(world::World& world, AssetLibrary& assets) -> std::expected<void, std::string> override;
+    [[nodiscard]] auto views(std::uint32_t frame) const -> std::vector<RenderView> override;
+
+private:
+    PostProcess m_settings;
+    std::string_view m_colorLut;
+};
 }

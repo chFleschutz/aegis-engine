@@ -268,64 +268,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         )
     endforeach()
 
-    # The main camera's PostProcess, kept when the frame graph is rebuilt halfway: not the plain scene's image.
-    set(post_process_png ${CMAKE_CURRENT_BINARY_DIR}/scene-post-process.png)
-    aegis_add_device_test(
-        aegis-test-scene-post-process
-        ARGS --headless --scene --post-process --frames 30 --screenshot ${post_process_png}
-        REFERENCE scene-post-process.png
-    )
-    # That frame through the engine's neutral color lookup table: unchanged but for rounding, which may move more pixels by 1
-    # than --reference's root mean square allows, so it is compared with the frame the test above saved (its fixture).
-    aegis_add_device_test(
-        aegis-test-scene-color-lut-neutral
-        ARGS
-            --headless
-            --scene
-            --post-process
-            --color-lut
-            neutral_lut.png
-            --no-overlay
-            --frames
-            30
-            --compare
-            ${post_process_png}
-            --tolerance
-            1
-    )
-    set_tests_properties(aegis-test-scene-post-process PROPERTIES FIXTURES_SETUP post-process-frame)
-    set_tests_properties(
-        aegis-test-scene-color-lut-neutral
-        PROPERTIES FIXTURES_REQUIRED post-process-frame
-    )
-    # The same settings from an unbounded post-process volume (#377) instead of the camera, beside a box volume it is out
-    # of: exactly the main camera's frame.
-    aegis_add_device_test(
-        aegis-test-scene-post-process-volume
-        ARGS --headless --scene --post-process-volume --frames 30
-        REFERENCE scene-post-process.png
-    )
-    # The same settings color graded (#989), with a white balance, contrast, saturation and a vignette: warmer, flatter in
-    # color and darker at the corners than scene-post-process.png.
-    aegis_add_device_test(
-        aegis-test-scene-color-grading
-        ARGS --headless --scene --post-process --color-grading --frames 30
-        REFERENCE scene-color-grading.png
-    )
-    # The same settings through the samples' warm color lookup table (#990), after tone mapping: warmer, with crushed blacks.
-    aegis_add_device_test(
-        aegis-test-scene-color-lut
-        ARGS
-            --headless
-            --scene
-            --post-process
-            --color-lut
-            materials/textures/warm_lut.png
-            --frames
-            30
-        REFERENCE scene-color-lut.png
-    )
-
     # The gameplay scene (#466) with scripted input, for 6 s of simulation at frame times of 1/30, 1/60 and 1/144 s: the
     # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, which falls onto the floor
     # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
