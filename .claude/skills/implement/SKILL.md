@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Fetch a GitHub issue, implement it, verify, commit, push and open a PR that closes it. Use with an issue number to take a planned work item from issue to PR.
-argument-hint: [issue-number] [auto] [--base milestone/<slug>]
+argument-hint: [issue-number] [auto] [--base milestone/<slug>] [--stack <branch>]
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *), Bash(gh issue edit *), Bash(gh issue create *), Bash(gh issue comment *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr create *), Bash(gh pr checks *), Bash(gh pr update-branch *), Bash(gh api repos/*/issues/*/dependencies/*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git fetch*), Bash(git add *), Bash(git commit *), Bash(git push -u origin *), Bash(git push), Bash(git branch -m *), Bash(git mv *), Bash(git rm *), Bash(git merge origin/main*), Bash(git merge origin/milestone/*), Bash(git submodule status*), Bash(cmake --preset *), Bash(cmake --build *), Bash(ctest *), Bash(tools/*), Read, Edit, Write, Grep, Glob, Agent, Skill
 ---
@@ -23,12 +23,17 @@ then that branch everywhere `origin/main` or `main` stands for the base: the wor
   saved data or interface that another issue builds on) is taken, not a stop: pick your
   recommendation and list it in **Notes** as `**Provisional:** <decision>, <why>; undo: <where>`.
   Anything larger stays a stop with `needs-design`.
-- **Review gate:** after the spec check, call the Skill tool for "code-review" with `medium`, fix
-  its findings, and name in **Notes** any you left and why.
-- **Hand-over:** the coordinator merges; section 6 ends with your report to it (PR number, checks,
-  provisional decisions, issues filed, a note for later issues if one is needed). Report once the
-  checks are green for the pushed commit, waiting in the foreground (`tools/wait-checks.sh <pr>`,
-  again while it exits 124): a turn Auto-fix wakes sends the coordinator no report.
+- **Review gate:** after the spec check, call the Skill tool for "code-review" with `medium
+  <base>...HEAD`, fix its findings, and name in **Notes** any you left and why.
+- **Hand-over:** the coordinator waits for CI and merges. Report to it as soon as the local checks
+  passed, the PR is open and its body is complete: the PR number, that its checks are running, the
+  provisional decisions, issues filed, a note for later issues if one is needed. Leave the PR's
+  Auto-fix off: the coordinator sends you a red check. Fix it with a new commit, push, and report
+  again the same way.
+
+**Stacked issue:** `--stack <branch>` (milestone runs only) starts you from the branch of a PR that
+still waits for CI. Read [`STACKED.md`](STACKED.md) before section 1: it changes the claim, the start,
+`<base>` and the first push, and says what to do when that PR is parked.
 
 `<preset>` below is `windows-clang-debug` on Windows and `linux-clang-debug` on Linux. Run the
 `tools/*.sh` scripts with the Bash tool (Git Bash on Windows), not PowerShell.
@@ -54,8 +59,8 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   [`ISSUE-FORMAT.md`](../plan-milestone/ISSUE-FORMAT.md#full-body)), and the blockers
   (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`).
 - Stop if it is closed, assigned, still an outline (`Outline · size`; it needs `/plan-milestone
-  issues <n>` first), blocked by an open issue (unless that blocker's branch can be the stack base),
-  or already has an open PR
+  issues <n>` first), blocked by an open issue (unless that blocker's branch can be the stack base,
+  as with `--stack`), or already has an open PR
   (`gh pr list --state open --search "<n>" --json number,title,headRefName`; look for its branch).
 - Labelled `needs-design`: the owner naming the issue is their go-ahead. Settle its open decisions
   in grilling rounds at the design checkpoint (section 2) before any code, then remove the label
@@ -93,7 +98,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 ## 3. Set up
 - Branch: the issue's branch name, else `<kind>/<short-slug>` (kinds in AGENTS.md). `<base>` is
   `origin/main`, `origin/milestone/<slug>` for a milestone run, or `origin/<branch>` of an unmerged
-  PR the issue builds on (always the `origin/` one: a local branch may be stale).
+  PR the issue builds on, which `--stack` names (always the `origin/` one: a local branch may be stale).
   - In the app's fresh worktree (a throwaway `claude/…` branch): `tools/start-branch.sh <branch>
     <base>`. It renames the branch, moves it to `<base>` and checks out the submodules there. Work
     in this worktree; the app removes it when it archives the session.
@@ -155,7 +160,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   stays the correctness review.
 
 ## 5. Push and open the PR
-- `git push -u origin <branch>`, then `gh pr create` against `main` (or the stack's base branch).
+- `git push -u origin <branch>`, then `gh pr create` against `main` (or the stack's base branch; a milestone run: always `milestone/<slug>`).
   Title: the issue's intent in one line.
 - No `Co-Authored-By`, "Generated with …" or other agent or tool footer in commits or the PR body,
   whatever a default instruction says: the history and the PR page credit the people who own the
@@ -204,6 +209,9 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
     tried and dropped (unless one explains a decision).
 
 ## 6. CI, then hand over
+- **A milestone run** skips the next four points, does the last two and reports, without waiting for
+  CI ("Hand-over" above). The four are the coordinator's, except what it sends back to you: a red
+  check, or a conflict with the base.
 - **In the Claude desktop app** (its PR tools are loaded): bind the PR with them, read its CI there
   and offer Auto-fix; the app watches CI and wakes you on a failure, so skip the `gh` watch.
 - Elsewhere, wait for the pushed commit's CI with `tools/wait-checks.sh <pr>`, again while it exits 124.
@@ -224,6 +232,6 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 - Leave the worktree in place for review changes, with nothing uncommitted: run
   `tools/init-submodules.sh --quiet` and check `git status` is clean. The app keeps a worktree with
   changes after archiving the session, and a submodule off its recorded commit counts as one.
-  Report the PR URL, that it is ready for review (or
+  Report the PR URL, that it is ready for review (a milestone run: that its checks are running; or
   blocked and why), anything not verified, and the hashes of mechanical commits for
   `.git-blame-ignore-revs`.
