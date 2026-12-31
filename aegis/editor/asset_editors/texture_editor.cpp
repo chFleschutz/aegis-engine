@@ -248,7 +248,9 @@ private:
         const auto rect = m_zoom.rect();
         // On whole pixels, so 1:1 is sharp
         const ImVec2 imageMin{ std::round(min.x + rect.min.x), std::round(min.y + rect.min.y) };
-        const ImVec2 imageMax{ imageMin.x + rect.size.x, imageMin.y + rect.size.y };
+        // At least a pixel, or a very flat texture shows nothing
+        const ImVec2 imageSize{ std::max(rect.size.x, 1.0f), std::max(rect.size.y, 1.0f) };
+        const ImVec2 imageMax{ imageMin.x + imageSize.x, imageMin.y + imageSize.y };
         const std::uint32_t mip = m_mip.value_or(0);
         const auto shownExtent = mipExtent(extent, mip);
         // A texel larger than a pixel shows as it is; Auto's is mip 0's, which is the one sampled then
@@ -272,7 +274,7 @@ private:
         const ImVec2 mouse = io.MousePos;
         if (hovered && !dragged && mouse.x >= imageMin.x && mouse.x < imageMax.x && mouse.y >= imageMin.y && mouse.y < imageMax.y)
         {
-            const auto texel = texelAt((mouse.x - imageMin.x) / rect.size.x, (mouse.y - imageMin.y) / rect.size.y, shownExtent);
+            const auto texel = texelAt((mouse.x - imageMin.x) / imageSize.x, (mouse.y - imageMin.y) / imageSize.y, shownExtent);
             ImGui::SetTooltip("Texel %u, %u of mip %u (%u × %u)", texel[0], texel[1], mip, shownExtent.x, shownExtent.y);
         }
     }
