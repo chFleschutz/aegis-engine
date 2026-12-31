@@ -90,6 +90,21 @@ auto pickControl(const ui::ControlTree& tree, math::Float2 point) -> std::option
     return picked;
 }
 
+void clickControl(ControlSelection& selection, std::uint64_t document, std::optional<ui::ControlId> picked, bool toggle, bool add)
+{
+    if (!picked)
+    {
+        if (!toggle && !add)
+            selection.clear();
+    }
+    else if (toggle)
+        selection.toggle(document, *picked);
+    else if (add)
+        selection.add(document, *picked);
+    else
+        selection.select(document, *picked);
+}
+
 auto shownByLayout(const ui::Control& control) -> bool
 {
     for (const auto* current = &control; current; current = current->parent())

@@ -751,8 +751,7 @@ auto EditorShell::uiModeCanvasLaidOut() const -> bool
     const auto entity = m_viewport.uiModeCanvas(m_session.context());
     if (!entity)
         return false;
-    const auto* tree = m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree();
-    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+    return laidOut(m_session.context().editWorld()->registry().get<UiCanvas>(entity).tree());
 }
 
 void EditorShell::drawRecoveryBar()

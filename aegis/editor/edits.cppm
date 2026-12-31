@@ -26,6 +26,9 @@ namespace aegis::editor
 auto undoEdit(EditorContext& editor) -> bool;
 auto redoEdit(EditorContext& editor) -> bool;
 
+/// @brief Whether the tree of a canvas ('tree', null while it has none) has rectangles: a view laid it out.
+[[nodiscard]] auto laidOut(const ui::ControlTree* tree) -> bool;
+
 /// @brief The canvas (UiCanvas) of 'registry' that shows the UI document 'asset': 'preferred' when it shows it (the
 ///        selected entity), else the first by sort order, then entity, as they draw; null for none.
 [[nodiscard]] auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity;

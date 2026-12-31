@@ -82,6 +82,11 @@ auto redoEdit(EditorContext& editor) -> bool
     return step(EditSide::New, editor);
 }
 
+auto laidOut(const ui::ControlTree* tree) -> bool
+{
+    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+}
+
 auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity
 {
     const auto shows = [asset](const UiCanvas& canvas) { return canvas.document.id().value == asset; };
@@ -117,15 +122,13 @@ auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const u
     if (!canvasEntity)
         return nullptr;
     const auto* tree = registry.get<UiCanvas>(canvasEntity).tree();
-    if (!tree || tree->root().rect().size.x <= 0.0f || tree->root().rect().size.y <= 0.0f)
-        return nullptr; // Not laid out: a hidden canvas, or one not drawn yet
-    return tree;
+    return laidOut(tree) ? tree : nullptr; // Not laid out: a hidden canvas, or one not drawn yet
 }
 }
 
 auto shownRects(const ui::ControlTree* tree) -> FindShownRect
 {
-    if (!tree || tree->root().rect().size.x <= 0.0f || tree->root().rect().size.y <= 0.0f)
+    if (!laidOut(tree))
         return {};
     return [tree](ui::ControlId id) -> std::optional<ShownRect> {
         const auto* control = tree->find(id);
