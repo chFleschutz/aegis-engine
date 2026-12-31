@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         asset_browser.test.cpp
         autosave.test.cpp
+        canvas_size.test.cpp
         chord.test.cpp
         color.test.cpp
         commands.test.cpp

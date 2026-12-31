@@ -11,10 +11,15 @@ import std;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.ui;
+import aegis.world;
+import :control_image;
 import :edits;
 import :panels;
+import :preview_scene;
 import :theme;
 import :widgets;
 
@@ -93,13 +98,20 @@ struct Drop
 // types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the actions,
 // which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly: the window
 // draws at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
+//
+// Beside the rows, or below them in a window higher than wide, the document as a canvas draws it: in a preview scene with
+// nothing but the canvas, over black, at the size picked above it. It follows the edits, and a click on it selects.
 class UiDocumentEditor final : public AssetEditor
 {
 public:
-    UiDocumentEditor(std::uint64_t asset, ActionRegistry& actions) :
+    UiDocumentEditor(std::uint64_t asset, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) :
         AssetEditor{ asset },
-        m_actions{ actions }
+        m_actions{ actions },
+        m_preview{ previews, frame, { .lit = false, .cameraInput = false, .extent = canvasSizes.front() } }
     {
+        auto& registry = m_preview.world().registry();
+        m_canvas = registry.create("Canvas");
+        registry.add<UiCanvas>(m_canvas).document = frame.assets.request<serialize::UiDocument>(assets::AssetId{ asset });
     }
 
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::uiDocument; }
@@ -132,17 +144,27 @@ public:
 
         if (!projectDatabase(frame.assets).find(assets::AssetId{ asset() }))
             ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
-        drawAddButton(*document, editor, frame);
-        if (ImGui::BeginChild("##controls", ImVec2{ 0.0f, 0.0f }, ImGuiChildFlags_None))
-            drawRows(*document, editor, frame);
-        ImGui::EndChild();
-        markShown();
+        const ImVec2 window = ImGui::GetWindowSize();
+        drawSplit(
+            window.x >= window.y,
+            [&] {
+                drawAddButton(*document, editor, frame);
+                if (ImGui::BeginChild("##rows"))
+                    drawRows(*document, editor, frame);
+                ImGui::EndChild();
+            },
+            [&] {
+                drawSizePicker();
+                drawDocument(*document, editor, frame);
+            });
     }
 
     // The name still being typed renames its control, as a click elsewhere does: a middle click on the tab closes the
-    // window, and Ctrl+Tab hides it, with the field active
+    // window, and Ctrl+Tab hides it, with the field active. So does a size still being typed
     void finishEdits(EditorContext& editor, FrameContext&) override
     {
+        if (m_freeSize)
+            applyTypedSize();
         const auto* document = editor.uiDocuments().find(asset());
         const auto* control = document && m_renaming ? document->tree().find(*m_renaming) : nullptr;
         if (control && !rename(*document, *control, editor))
@@ -150,7 +172,133 @@ public:
         m_renaming.reset();
     }
 
+    void close(FrameContext& frame) override { m_preview.close(frame); }
+
 private:
+    // Draws 'rows' and 'image' into the window's free space, side by side or, unless 'beside', one above the other, with a
+    // line between them that a drag moves; each orientation keeps its own share.
+    void drawSplit(bool beside, const std::function<void()>& rows, const std::function<void()>& image)
+    {
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+        const float line = std::max(1.0f, std::round(theme::scale()));
+        const float length = std::max((beside ? area.x : area.y) - 2.0f * gap - line, 2.0f);
+        const float least = std::min(4.0f * ImGui::GetFrameHeight(), length * 0.5f);
+        float& share = beside ? m_besideShare : m_aboveShare;
+        float first = std::clamp(std::floor(share * length), least, length - least);
+        float second = length - first;
+
+        const ImVec2 lineMin = beside ? ImVec2{ origin.x + first + gap, origin.y } : ImVec2{ origin.x, origin.y + first + gap };
+        const ImVec2 lineMax = beside ? ImVec2{ lineMin.x + line, origin.y + area.y } : ImVec2{ origin.x + area.x, lineMin.y + line };
+        if (ImGui::SplitterBehavior(ImRect{ lineMin, lineMax }, ImGui::GetID("##splitter"), beside ? ImGuiAxis_X : ImGuiAxis_Y, &first, &second, least, least, gap))
+            share = first / length;
+
+        ImGui::SetCursorScreenPos(origin);
+        if (ImGui::BeginChild("##controls", beside ? ImVec2{ first, area.y } : ImVec2{ area.x, first }))
+            rows();
+        ImGui::EndChild();
+        const float start = first + 2.0f * gap + line;
+        ImGui::SetCursorScreenPos(beside ? ImVec2{ origin.x + start, origin.y } : ImVec2{ origin.x, origin.y + start });
+        if (ImGui::BeginChild("##document", beside ? ImVec2{ second, area.y } : ImVec2{ area.x, second }, ImGuiChildFlags_NavFlattened,
+                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+            image();
+        ImGui::EndChild();
+    }
+
+    // The size the document is drawn at: one of canvasSizes, or a free one with a field per side, applied once a field is
+    // left.
+    void drawSizePicker()
+    {
+        const auto label = [](PixelSize size) { return std::format("{} × {}", size.width, size.height); };
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::BeginCombo("##size", m_freeSize ? "Free" : label(m_size).c_str()))
+        {
+            for (const auto size : canvasSizes)
+            {
+                if (ImGui::Selectable(label(size).c_str(), !m_freeSize && size == m_size))
+                {
+                    m_freeSize = false;
+                    setSize(size);
+                }
+            }
+            if (ImGui::Selectable("Free", m_freeSize))
+            {
+                m_freeSize = true; // From the size shown
+                setSize(m_size);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("The size in pixels the document is drawn at, as a game's window of that size shows it");
+        if (!m_freeSize)
+            return;
+        const auto field = [this](const char* id, const char* tooltip, int& side) {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
+            ImGui::InputInt(id, &side, 0);
+            if (ImGui::IsItemDeactivated())
+                applyTypedSize();
+            ImGui::SetItemTooltip("%s, %d to %d pixels", tooltip, minCanvasSide, maxCanvasSide);
+        };
+        field("##width", "Width", m_typedSize[0]);
+        field("##height", "Height", m_typedSize[1]);
+    }
+
+    void applyTypedSize() { setSize(typedCanvasSize(m_typedSize[0], m_typedSize[1])); }
+
+    void setSize(PixelSize size)
+    {
+        m_size = size;
+        m_typedSize = { static_cast<int>(size.width), static_cast<int>(size.height) };
+        m_preview.setExtent(size);
+    }
+
+    // The document as its canvas draws it, fitted into the free space, with the outlines of the hovered and the selected
+    // controls; why there is none in its place. A click selects as in UI mode.
+    void drawDocument(const EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
+    {
+        const auto& canvas = m_preview.world().registry().get<UiCanvas>(m_canvas);
+        const auto state = canvas.document.state();
+        if (state != assets::AssetState::Ready)
+        {
+            drawCenteredHint(state == assets::AssetState::Failed ? std::format("The document failed to load: {}", canvas.document.slot()->message) : std::string{ "Loading the document" });
+            return;
+        }
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 area = ImGui::GetContentRegionAvail();
+        const auto size = fitInside(m_size, { area.x, area.y });
+        const math::Float2 corner{ origin.x + std::max(std::floor((area.x - size.x) * 0.5f), 0.0f), origin.y + std::max(std::floor((area.y - size.y) * 0.5f), 0.0f) };
+        ImGui::SetCursorScreenPos(ImVec2{ corner.x, corner.y });
+        m_preview.draw(frame, size);
+        const auto extent = m_preview.shownExtent();
+        if (!extent)
+            return;
+        const auto* tree = canvas.tree();
+        if (!tree)
+        {
+            ImGui::SetCursorScreenPos(origin);
+            drawCenteredHint("The canvas cannot show the document (see the Console)");
+            return;
+        }
+        if (!laidOut(tree))
+            return;
+        markShown();
+
+        const ControlImage image{
+            .tree = tree,
+            .rect = { .position = corner, .size = size },
+            .viewSize = { static_cast<float>(extent->width), static_cast<float>(extent->height) },
+        };
+        const auto point = ImGui::IsItemHovered() ? cursorOnImage(image) : std::nullopt;
+        auto picked = point ? pickControl(*tree, *point) : std::nullopt;
+        if (picked && !document.tree().find(*picked))
+            picked.reset(); // Deleted, and not published to the canvas yet
+        const ImGuiIO& io = ImGui::GetIO();
+        if (point && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            clickControl(editor.controlSelection(), asset(), picked, io.KeyCtrl, io.KeyShift);
+        drawSelectionOutlines(image, editor.controlSelection(), asset(), ImGui::IsAnyMouseDown() ? std::nullopt : picked);
+    }
+
     // Adds a control under the active control, or under the root when none of the document is selected.
     void drawAddButton(EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
     {
@@ -512,6 +660,14 @@ private:
     }
 
     ActionRegistry& m_actions;
+    PreviewScene m_preview;
+    world::Entity m_canvas;             // In the preview's world, with the canvas that shows the document
+    PixelSize m_size{ canvasSizes[0] }; // The preview's extent
+    bool m_freeSize{ false };           // m_size is typed, not picked from canvasSizes
+    std::array<int, 2> m_typedSize{};   // The free size's fields
+    // The rows' share of the window: beside the document's image, and above it
+    float m_besideShare{ 0.35f };
+    float m_aboveShare{ 0.55f };
     std::string m_typeFilter;                       // The search of the open control type picker
     bool m_typeDragged{ false };                    // A type of the Add list is being dragged out of it
     std::optional<ui::ControlId> m_renaming;        // The control whose name its row edits
@@ -525,8 +681,8 @@ private:
 };
 }
 
-auto makeUiDocumentEditor(std::uint64_t asset, ActionRegistry& actions) -> std::unique_ptr<AssetEditor>
+auto makeUiDocumentEditor(std::uint64_t asset, FrameContext& frame, ActionRegistry& actions, PreviewViews& previews) -> std::unique_ptr<AssetEditor>
 {
-    return std::make_unique<UiDocumentEditor>(asset, actions);
+    return std::make_unique<UiDocumentEditor>(asset, frame, actions, previews);
 }
 }

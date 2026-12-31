@@ -125,6 +125,7 @@ void PreviewScene::setBounds(const Sphere& bounds)
 
 auto PreviewScene::draw(FrameContext& frame, const math::Float2& size) -> bool
 {
+    m_shownExtent.reset();
     const ImVec2 imageSize{ std::max(size.x, 1.0f), std::max(size.y, 1.0f) };
     ImGui::SetNextItemAllowOverlap(); // The buttons its owner puts on it
     ImGui::InvisibleButton("##preview", imageSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
@@ -149,6 +150,7 @@ auto PreviewScene::draw(FrameContext& frame, const math::Float2& size) -> bool
     if (!texture)
         return false;
     ImGui::GetWindowDrawList()->AddImage(ImTextureRef{ texture }, min, max);
+    m_shownExtent = PixelSize{ target->extent.x, target->extent.y };
     return frame.instances(*m_world).instanceCount() > 0;
 }
 

@@ -28,6 +28,7 @@ target_sources(
                 chord.cppm
                 color.cppm
                 console.cppm
+                canvas_size.cppm
                 commands.cppm
                 component_text.cppm
                 context.cppm
@@ -66,6 +67,7 @@ target_sources(
         autosave.cpp
         chord.cpp
         color.cpp
+        canvas_size.cpp
         commands.cpp
         component_text.cpp
         console.cpp
