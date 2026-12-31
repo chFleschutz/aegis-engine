@@ -326,9 +326,15 @@ TEST_SUITE("editor::assetEditorKind")
         CHECK_FALSE(assetEditorKind("Skeleton", "").has_value());
     }
 
+    TEST_CASE("a UI document opens in the UI document editor")
+    {
+        CHECK(assetEditorKind("UiDocument", "") == AssetEditorKind::UiDocument);
+        CHECK_FALSE(assetEditorKind("UiDocument", "Part/#0").has_value());
+    }
+
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "Scene", "StaticMesh", "UiDocument", "material", "" })
+        for (const char* type : { "Texture", "Scene", "StaticMesh", "material", "" })
         {
             CHECK_FALSE(assetEditorKind(type, "").has_value());
             CHECK_FALSE(assetEditorKind(type, "Part/#0").has_value());

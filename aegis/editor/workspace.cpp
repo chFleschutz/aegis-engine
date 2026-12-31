@@ -394,6 +394,18 @@ auto Workspace::hovers(std::string_view name) const -> bool
     return panel && root && (root->ID == ImHashStr(windowName(panel->title()).c_str()) || root->Name == flyoutWindow(panel->title()));
 }
 
+auto Workspace::hoveredAsset() const -> std::optional<std::uint64_t>
+{
+    const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
+    const ImGuiWindow* root = hovered ? hovered->RootWindow : nullptr;
+    for (const auto& editor : m_assetEditors)
+    {
+        if (root && root->ID == ImHashStr(windowName(assetWindowTitle(editor->asset())).c_str()))
+            return editor->asset();
+    }
+    return std::nullopt;
+}
+
 void Workspace::toggleFullViewport()
 {
     m_fullViewport.toggle();
@@ -775,7 +787,8 @@ void Workspace::drawAssetEditors(FrameContext& frame)
         }
         if (m_focusAsset == asset)
         {
-            ImGui::SetNextWindowFocus(); // Also selects its tab
+            ImGui::SetNextWindowFocus();          // Also selects its tab
+            ImGui::SetNextWindowCollapsed(false); // A floating one: collapsed, it draws nothing
             focused = std::exchange(m_focusAsset, std::nullopt);
         }
         ImGui::SetNextWindowSize(ImVec2{ floatWidth * theme::scale(), floatHeight * theme::scale() }, ImGuiCond_FirstUseEver);

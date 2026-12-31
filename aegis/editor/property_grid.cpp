@@ -568,7 +568,7 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
         ImGui::SameLine();
         if (ImGui::Button(editLabel))
             openDocument(current);
-        ImGui::SetItemTooltip("Open the UI document in the UI Document panel");
+        ImGui::SetItemTooltip("Open the UI document in its editor and edit it in UI mode");
     }
     return edited;
 }

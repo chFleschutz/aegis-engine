@@ -92,6 +92,11 @@ public:
     /// @return Whether the image shows its contents: its view rendered the world with at least one instance.
     auto draw(FrameContext& frame, const math::Float2& size) -> bool;
 
+    /// @brief Renders at 'extent' from the next frame on, whatever the image's size on screen (Desc::extent).
+    void setExtent(PixelSize extent) { m_fixedExtent = extent; }
+    /// @brief The size in pixels of the view whose image the last draw showed; none when it showed none.
+    [[nodiscard]] auto shownExtent() const -> std::optional<PixelSize> { return m_shownExtent; }
+
     /// @brief Gives up its view and destroys the world, at the safe point, also in a frame that drew it. It can't be drawn
     ///        any more after it.
     void close(FrameContext& frame);
@@ -110,6 +115,7 @@ private:
     world::World* m_world; // The engine's; null once closed
     bool m_cameraInput;
     std::optional<PixelSize> m_fixedExtent;
+    std::optional<PixelSize> m_shownExtent;
     SettledExtent m_extent;
     EditorCamera m_camera;
     Sphere m_bounds;
