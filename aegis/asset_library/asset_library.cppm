@@ -272,9 +272,25 @@ public:
     [[nodiscard]] auto setSkeletonSockets(assets::AssetId skeleton, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>;
 
     /// @brief The sidecar of the foreign file 'file' as it is now on disk, and why it must not be rewritten (FileSidecar):
-    ///        what the editor changes a skeleton's sockets in before it writes it (assets::ProjectStore::writeSidecar).
+    ///        what the editor changes a skeleton's sockets in before it writes it (assets::ProjectStore::writeSidecar), or
+    ///        the import settings (saveSidecar).
     /// @return NotFound for an unknown ID, WrongType if 'file' is no foreign file's main asset (a part, a native file).
     [[nodiscard]] auto fileSidecar(assets::AssetId file) const -> std::expected<FileSidecar, AssetLibraryError>;
+
+    /// @brief Writes 'sidecar' (fileSidecar's, with other import settings) as the foreign file 'file''s and imports the
+    ///        file again: the loaded assets of the file get their new contents as with a changed source (reload), since a
+    ///        rescan doesn't report the library's own write.
+    /// @return What the reload changed at once (the rest comes from takeReloaded). NotFound or WrongType as fileSidecar,
+    ///         Unsupported without the development store, ReadFailed for a sidecar with a keep reason (FileSidecar) or a
+    ///         write that failed; nothing is reloaded then.
+    [[nodiscard]] auto saveSidecar(assets::AssetId file, const FileSidecar& sidecar) -> std::expected<ReloadResult, AssetLibraryError>;
+
+    /// @brief Whether the model file 'model' would load with strict names (assets::ImportSettings::strictNames): the names
+    ///        of its parts, from its import, and of the entities of its scene, from the loaded model, which it loads if
+    ///        needed. It changes nothing.
+    /// @return NotFound or WrongType if 'model' names no model file; ReadFailed if it does not load, or for the first name
+    ///         that is missing or used twice, which the cause names.
+    [[nodiscard]] auto checkStrictNames(assets::AssetId model) -> std::expected<void, AssetLibraryError>;
 
     /// @brief Scans the asset folders of the development store again, picking up files added, changed or removed since
     ///        (new sources get sidecars). Assets already loaded stay as they are until reload is given the changes; on
