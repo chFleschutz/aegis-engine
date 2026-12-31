@@ -1,8 +1,11 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
-// it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp and
-// checks/movement.cpp and checks/shots.cpp run --gameplay, --movement and --shots through it with the Examples game, and
-// main.cpp parses the arguments.
+// it runs, one file per group, checks/scene.cpp runs --scene and --check through the app (aegis::Engine), checks/scene/*.cpp
+// hold the scene checks --check names, one per file (:scene_check), checks/gameplay.cpp and checks/movement.cpp and
+// checks/shots.cpp run --gameplay, --movement and --shots through the app with the Examples game, and main.cpp parses the
+// arguments.
 export module aegis.test;
+
+export import :scene_check;
 
 import std;
 import aegis.assets;
@@ -19,14 +22,14 @@ using SpirvBuffer = std::vector<std::uint32_t>;
 
 // Exit code and error text for a run the device can't do (CTest SKIP_RETURN_CODE in tests/CMakeLists.txt).
 export constexpr int skipExitCode{ 77 };
+// The seconds CTest gives a scene check's run (TIMEOUT in tests/CMakeLists.txt).
+export constexpr int deviceTestTimeout{ 300 };
 export constexpr std::string_view skipMeshShaders{ "Skipped: --gpu-driven needs mesh shaders, which this device lacks" };
 
 auto loadSPIRV(const std::filesystem::path& path) -> std::expected<SpirvBuffer, std::string>;
 
 export namespace aegis::test
 {
-// DamagedHelmet under the Kloppenheim sky, a camera and three lights, in the sample project: what --scene loads.
-inline constexpr std::string_view testSceneFile{ "scenes/tests/aegis_test.scene" };
 // The atrium, its arcades and its courtyard under the sun, in the sample project: what --auto-exposure loads.
 inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
@@ -45,6 +48,14 @@ inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
 // --controls plays.
 inline constexpr std::string_view controlsSceneFile{ "scenes/controls.scene" };
 
+// What --list prints instead of a run.
+enum class CheckList : std::uint8_t
+{
+    None,
+    Table, // --list: a line per scene check
+    CTest, // --list=ctest: their add_test and set_tests_properties calls
+};
+
 struct Options
 {
     bool headless{ false };
@@ -52,6 +63,11 @@ struct Options
     bool scene{ false };       // Render the test scene file through the app instead of the triangle (runScene)
     // With --scene: the scene file, relative to the sample project's content
     std::string sceneFile{ testSceneFile };
+    // The scene check to run (SceneCheckInfo::name). Sets scene, sceneFile, frames and noOverlay
+    std::optional<std::string> check;
+    CheckList list{ CheckList::None };
+    std::string buildType; // With --list=ctest: CMAKE_BUILD_TYPE, as only Debug builds compare with references
+    std::string golden;    // With --list=ctest: the folder of the reference images
     // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
     // (graphRevisionFrame), must rebuild the frame graph exactly once more
     bool graphRevision{ false };
@@ -207,7 +223,11 @@ inline constexpr rhi::Extent2D controlsExtent{ 960, 540 };
 // reference resolution.
 inline constexpr rhi::Extent2D flowExtent{ 320, 180 };
 
-// checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options). Returns the exit code.
+// scene_check.cpp: --list, the scene checks as Options::list says, or an error if two have one name. 'program' is this
+// executable, as the tests start it. Creates no device. Returns the exit code.
+auto listSceneChecks(const Options& options, std::string_view program) -> int;
+// checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options), and --check, a scene
+// check run in it. Returns the exit code.
 auto runScene(const Options& options) -> int;
 // checks/scene.cpp: turns temporal AA off for every view of the engine's graphs, through the first pass's settings as the
 // renderer panel sets them (the engine's RenderSettings, which outlive the graph's rebuilds). For checks that compare a

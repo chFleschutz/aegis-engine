@@ -40,9 +40,10 @@ struct SceneResult
 {
     std::vector<std::string> errors;
     bool softwareDevice{ false };
-    rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
-    std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
-    std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
+    std::vector<ViewTarget> lastViews; // The views the last frame rendered; none: it rendered onto the target
+    rhi::Extent2D view{ viewExtent };  // --view: the view's size in the last frame
+    std::uint32_t viewShown{ 0 };      // --view: frames whose UI showed the view (Presentation::uiTexture)
+    std::size_t slotsBefore{ 0 };      // --unload, --reset-during-load: the asset library's slots before the scene loaded
     // --graph-revision: for each Shell::buildGraph call, the frame it ran before
     std::vector<std::uint32_t> graphBuilds;
 };
@@ -325,12 +326,15 @@ auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
 
 // The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), renders it
 // through a second camera into a view of its own (--view) or next to the main camera's (--views), renders a second world for a while (--worlds), draws the
-// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. Failures go to the SceneResult; the run carries on.
+// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. With --check it calls the
+// check's hooks instead. Failures go to the SceneResult; the run carries on.
 class SceneShell final : public Shell
 {
 public:
-    SceneShell(const Options& options, SceneResult& result) :
+    // 'check': --check's, null without one
+    SceneShell(const Options& options, SceneCheck* check, SceneResult& result) :
         m_options{ options },
+        m_check{ check },
         m_result{ result }
     {
     }
@@ -338,11 +342,12 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        if (m_check)
+            report(m_check->onStartup(engine, first));
         first.renderViews = currentViews(); // The graph follows the view from the first frame on
         // --graph-revision: not 0 from the start, so the first frame rebuilds unless the graph was built for this one
         if (m_options.graphRevision)
-            m_graphRevision = 1;
-        first.graphRevision = m_graphRevision;
+            first.graphRevision = m_graphRevision = 1;
         if (m_options.spawn)
         {
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
@@ -365,7 +370,10 @@ public:
         {
             m_result.softwareDevice = frame.frameGraph.pool().device().isSoftware();
             setUp(frame.world, frame.assets);
+            if (m_check)
+                report(m_check->setUp(frame.world, frame.assets));
         }
+        m_result.lastViews.assign(frame.views.begin(), frame.views.end());
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -482,9 +490,13 @@ public:
             if (auto checked = checkOcclusion(frame); !checked)
                 m_result.errors.push_back(std::format("Occlusion culling check failed: {}", checked.error()));
         }
+        if (m_check)
+            report(m_check->beforeUpdate(frame, m_frame));
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
             frame.update(frame.world, world::UpdateMode::Play);
+        if (m_check)
+            report(m_check->afterUpdate(frame, m_frame));
         if (m_options.cascades)
         {
             if (auto checked = checkCascades(frame); !checked)
@@ -549,20 +561,38 @@ public:
             ++m_graphRevision;
         ++m_frame;
         frame.reply.renderViews = currentViews();
-        frame.reply.graphRevision = m_graphRevision;
+        if (m_options.graphRevision)
+            frame.reply.graphRevision = m_graphRevision;
     }
 
-    // Declares nothing: counts the builds (--graph-revision), once per main view.
-    void buildGraph(render_graph::GraphBuilder& /*graph*/, const render_passes::DefaultPassesDesc& /*desc*/, const render_passes::ViewContext& /*view*/) override
+    // Declares nothing of its own: counts the builds (--graph-revision), once per main view.
+    void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override
     {
         m_result.graphBuilds.push_back(m_frame);
+        if (m_check)
+            report(m_check->buildGraph(graph, desc, view, m_frame));
+    }
+
+    void onShutdown() override
+    {
+        if (m_check)
+            m_check->onShutdown();
     }
 
 private:
+    // --check: what one of its hooks returned.
+    void report(std::expected<void, std::string> hook)
+    {
+        if (!hook)
+            m_result.errors.push_back(std::format("The check failed at frame {}: {}", m_frame, hook.error()));
+    }
+
     // The views of the next frame's graph, from m_frame, m_viewsShown, m_movingCamera and viewCamera(). The view's
     // camera replaces the main one once the update has given it its matrices (from the second frame).
     [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
     {
+        if (m_check)
+            return m_check->views(m_frame);
         // --post-process: through the main camera into a view, then onto the target, so the frame graph is rebuilt
         // halfway and the last frame shows whether the settings survived it.
         if (m_options.postProcess)
@@ -2417,6 +2447,7 @@ private:
     }
 
     const Options& m_options;
+    SceneCheck* m_check; // --check's, null without one
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
     std::size_t m_loadedSlots{ 0 };      // --unload: the asset library's slots with the scene loaded
@@ -2503,9 +2534,11 @@ auto verifyBackFaces(std::span<const std::byte> pixels) -> std::expected<void, s
     return {};
 }
 
-// Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have and,
-// with --reference or --compare, matches that image.
-auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi::Extent2D extent, bool softwareDevice) -> std::expected<void, std::string>
+// Headless: the last frame, as the engine saved it, is drawn (not one flat color), has the size it should have, matches
+// the image of --reference or --compare, if given, and passes 'check' (SceneCheck::verify), if there is one. 'what' it
+// shows, the target or a view, is for the messages.
+auto verifyFrame(const Options& options, SceneCheck* check, const std::filesystem::path& file, rhi::Extent2D extent, std::string_view what, bool softwareDevice)
+    -> std::expected<void, std::string>
 {
     int width{ 0 };
     int height{ 0 };
@@ -2516,13 +2549,19 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
     if (!image)
         return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
     if (std::cmp_not_equal(width, extent.x) || std::cmp_not_equal(height, extent.y))
-        return std::unexpected{ std::format("the frame is {}x{}, the {} {}x{}", width, height, options.view || options.views ? "view" : "target", extent.x, extent.y) };
+        return std::unexpected{ std::format("the frame is {}x{}, the {} {}x{}", width, height, what, extent.x, extent.y) };
     const auto pixels = std::as_bytes(std::span{ image.get(), std::size_t{ extent.x } * extent.y * 4 });
 
     if (!options.compare.empty())
     {
         if (auto matched = compareToReference(options, pixels, extent, softwareDevice); !matched)
             return matched;
+    }
+
+    if (check)
+    {
+        if (auto verified = check->verify(pixels, extent); !verified)
+            return verified;
     }
 
     if (options.unlit)
@@ -2552,7 +2591,7 @@ auto verifyFrame(const Options& options, const std::filesystem::path& file, rhi:
     };
     if (texel(extent.x / 2, extent.y / 2) == texel(0, 0))
         return std::unexpected{ "the scene frame's centre and corner have the same color" };
-    std::println("Offscreen scene frame verified: {}x{} {} read back, not uniform", extent.x, extent.y, options.view || options.views ? "view" : "target");
+    std::println("Offscreen scene frame verified: {}x{} {} read back, not uniform", extent.x, extent.y, what);
     return {};
 }
 }
@@ -2651,6 +2690,13 @@ auto runScene(const Options& options) -> int
 
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
+    // Outlives the engine, for afterRun and verify
+    std::unique_ptr<SceneCheck> check;
+    if (options.check)
+    {
+        check = findSceneCheck(*options.check)->create();
+        check->startRun({ .frames = options.frames, .gpuDriven = options.gpuDriven, .scene = options.sceneFile, .slotsBefore = result.slotsBefore });
+    }
     // The game as the launcher starts it, where aegis-test has it (its samples are the project)
 #ifdef AEGIS_TEST_EXAMPLES
     const auto game = aegis::launch::gameModule();
@@ -2660,7 +2706,7 @@ auto runScene(const Options& options) -> int
 #endif
     const auto started = (*engine)->start({
         .game = gameModule,
-        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, result); },
+        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, check.get(), result); },
         .scene = options.sceneFile,
     });
     if (!started)
@@ -2675,6 +2721,14 @@ auto runScene(const Options& options) -> int
     {
         std::println("{}", error);
         exitCode = exitFailure;
+    }
+    if (check)
+    {
+        if (auto finished = check->afterRun(); !finished)
+        {
+            std::println("The check failed after the run: {}", finished.error());
+            exitCode = exitFailure;
+        }
     }
     // The graph follows the view from the first frame on, so the UI can show it in every frame.
     if (options.view && options.frames != 0)
@@ -2706,15 +2760,16 @@ auto runScene(const Options& options) -> int
 
     if (options.headless && exitCode == exitSuccess)
     {
-        if (options.views)
+        const auto& views = result.lastViews;
+        if (views.size() > 1)
         {
             // One screenshot per view, named after it.
-            for (const auto& [view, extent] : { std::pair{ mainView, viewExtent }, std::pair{ sideView, sideViewExtent } })
+            for (const auto& view : views)
             {
-                const auto file = frameFile.parent_path() / std::format("{}-{}{}", frameFile.stem().string(), view, frameFile.extension().string());
-                if (auto verified = verifyFrame(options, file, extent, result.softwareDevice); !verified)
+                const auto file = frameFile.parent_path() / std::format("{}-{}{}", frameFile.stem().string(), view.name, frameFile.extension().string());
+                if (auto verified = verifyFrame(options, check.get(), file, view.extent, "view", result.softwareDevice); !verified)
                 {
-                    std::println("Offscreen frame check failed for the view '{}': {}", view, verified.error());
+                    std::println("Offscreen frame check failed for the view '{}': {}", view.name, verified.error());
                     exitCode = exitFailure;
                 }
                 if (options.screenshot.empty())
@@ -2724,7 +2779,9 @@ auto runScene(const Options& options) -> int
                 }
             }
         }
-        else if (auto verified = verifyFrame(options, frameFile, options.view ? result.view : sceneExtent, result.softwareDevice); !verified)
+        else if (auto verified = verifyFrame(options, check.get(), frameFile, views.empty() ? sceneExtent : views.front().extent,
+                     views.empty() ? "target" : "view", result.softwareDevice);
+            !verified)
         {
             std::println("Offscreen frame check failed: {}", verified.error());
             exitCode = exitFailure;

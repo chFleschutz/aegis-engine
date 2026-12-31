@@ -2,11 +2,12 @@ add_executable(aegis-test)
 
 target_sources(
     aegis-test
-    PRIVATE FILE_SET CXX_MODULES FILES test.cppm
+    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm
     PRIVATE
         main.cpp
         harness.cpp
         loaders.cpp
+        scene_check.cpp
         checks/assets.cpp
         checks/canvas.cpp
         checks/controls.cpp
@@ -99,3 +100,30 @@ target_compile_definitions(
         AEGIS_TEST_ACCUMULATE_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/accumulate.slang.spv"
         AEGIS_TEST_READBACK_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/readback.slang.spv"
 )
+
+# The scene checks register themselves (scene_check.cppm), so CTest learns of them from aegis-test: each link writes their
+# registrations into a file that ctest includes. Without the shaders there are no device tests (tests/CMakeLists.txt).
+if(TARGET compile_shaders)
+    set(checks_file "${CMAKE_CURRENT_BINARY_DIR}/scene-checks.cmake")
+    set(checks_script "${CMAKE_CURRENT_SOURCE_DIR}/list_checks.cmake")
+    add_custom_command(
+        TARGET aegis-test
+        POST_BUILD
+        COMMAND
+            "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:aegis-test> -DOUTPUT=${checks_file}
+            -DBUILD_TYPE=${CMAKE_BUILD_TYPE} -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/golden
+            -DSAMPLES=${AEGIS_SAMPLES} -P "${checks_script}"
+        VERBATIM
+    )
+    set_property(TARGET aegis-test APPEND PROPERTY LINK_DEPENDS "${checks_script}")
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${checks_file}")
+    # Until the first link, one test that fails. Only then: rewriting the file would lose the checks until the next link.
+    # The label `device` keeps it out of the runs that build no aegis-test (CI's sanitizers).
+    if(NOT EXISTS "${checks_file}")
+        file(
+            WRITE "${checks_file}"
+            "add_test(aegis-test-checks_NOT_BUILT [==[${CMAKE_COMMAND}]==] -E false)\n"
+            "set_tests_properties(aegis-test-checks_NOT_BUILT PROPERTIES LABELS device)\n"
+        )
+    endif()
+endif()
