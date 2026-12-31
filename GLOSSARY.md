@@ -428,7 +428,7 @@ The component that gives an entity's body its shape (box, sphere, capsule, the t
 _Avoid_: collision shape, hitbox
 
 **RigidBody**:
-The component that sets a body's motion type, mass and surface: friction, restitution, damping and gravity factor.
+The component that sets a body's motion type, mass, surface (friction and restitution), damping, gravity factor and the velocity a dynamic one starts with (`initialVelocity`).
 _Avoid_: physics component
 
 **Static body**:

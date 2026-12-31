@@ -1061,6 +1061,7 @@ struct PhysicsSystem::Impl
     std::unordered_map<entt::entity, Character> characters;
     std::unordered_set<entt::entity> pending; // Entities whose Collider, RigidBody or CharacterController came or went since the last step
     std::unordered_set<entt::entity> waiting; // Entities whose collider's collision mesh is pending: each step tries again
+    std::unordered_set<entt::entity> lost;    // Entities whose body went with their Collider since the last step: one the next step makes replaces it
     // What scripts asked of the entities in those two, in call order, for the body or character the next step makes
     std::unordered_map<entt::entity, std::vector<MotionRequest>> requests;
     std::vector<entt::entity> saved;    // Entities whose state fields onSnapshot set: the next step clears them again
@@ -1119,12 +1120,12 @@ struct PhysicsSystem::Impl
         return bounds;
     }
 
-    // Removes the entity's body (not its character) and wakes the bodies around it.
-    void removeBody(entt::entity entity)
+    // Removes the entity's body (not its character) and wakes the bodies around it; false when it has none.
+    auto removeBody(entt::entity entity) -> bool
     {
         const auto found = bodies.find(entity);
         if (found == bodies.end())
-            return;
+            return false;
         const auto bounds = restingBounds(found->second.id);
         auto& bodyInterface = physics.GetBodyInterface();
         bodyInterface.RemoveBody(found->second.id);
@@ -1133,6 +1134,7 @@ struct PhysicsSystem::Impl
         if (bounds)
             wakeBodiesIn(*bounds);
         endContacts(keyOf(entity));
+        return true;
     }
 
     // Removes the entity's character, and with it its inner body.
@@ -1289,6 +1291,7 @@ struct PhysicsSystem::Impl
         characters.clear();
         pending.clear();
         waiting.clear();
+        lost.clear();
         requests.clear();
         saved.clear();
         restored.clear();
@@ -1309,7 +1312,7 @@ struct PhysicsSystem::Impl
                 log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
             return;
         }
-        removeBody(entity.id());
+        const bool replaces = removeBody(entity.id()) || lost.contains(entity.id());
         removeCharacter(entity.id());
         if (registry.has<CharacterController>(entity))
         {
@@ -1323,11 +1326,11 @@ struct PhysicsSystem::Impl
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
         auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
         // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
-        const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
+        const bool fromSave = rigidBody && rigidBody->saved.set && motionType == MotionType::Dynamic;
         if (fromSave)
         {
-            pose.location = rigidBody->stepLocation;
-            pose.rotation = rigidBody->stepRotation;
+            pose.location = rigidBody->saved.location;
+            pose.rotation = rigidBody->saved.rotation;
         }
 
         auto& collider = registry.get<Collider>(entity);
@@ -1370,8 +1373,8 @@ struct PhysicsSystem::Impl
             }
             if (fromSave)
             {
-                settings.mLinearVelocity = toJolt(rigidBody->velocity);
-                settings.mAngularVelocity = toJolt(rigidBody->angularSpeed);
+                settings.mLinearVelocity = toJolt(rigidBody->saved.velocity);
+                settings.mAngularVelocity = toJolt(rigidBody->saved.angularVelocity);
             }
         }
 
@@ -1392,10 +1395,13 @@ struct PhysicsSystem::Impl
         }
         const auto id = created->GetID();
         bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        // Not in the settings: Jolt asserts there on one above its maximum, and limits it here
+        if (motionType == MotionType::Dynamic && !fromSave && !replaces)
+            bodyInterface.SetLinearVelocity(id, toJolt(rigidBody->initialVelocity));
         if (saved && !saved->state.empty())
             restoring.emplace_back(entity.id(), std::move(saved->state));
         if (rigidBody)
-            rigidBody->stepPoseSet = false;
+            rigidBody->saved.set = false;
         bodies.emplace(entity.id(), Body{
                                         .id = id,
                                         .motionType = motionType,
@@ -1432,8 +1438,8 @@ struct PhysicsSystem::Impl
 
         // A restored character starts from its feet at the last step, not the Transform's blended ones, and its inner
         // body takes its saved ID
-        const bool fromSave = controller.stepPoseSet;
-        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
+        const bool fromSave = controller.saved.set;
+        const auto feet = fromSave ? controller.saved.location : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
         auto saved = takePhysicsState(registry, entity, controller.physicsState);
         if (saved)
             settings->mInnerBodyIDOverride = saved->body;
@@ -1458,9 +1464,9 @@ struct PhysicsSystem::Impl
         };
         if (fromSave)
         {
-            character.character->SetLinearVelocity(toJolt(controller.velocity));
-            character.velocity = controller.velocity;
-            controller.stepPoseSet = false;
+            character.character->SetLinearVelocity(toJolt(controller.saved.velocity));
+            character.velocity = controller.saved.velocity;
+            controller.saved.set = false;
         }
         // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
         if (saved && !saved->state.empty())
@@ -1584,15 +1590,15 @@ struct PhysicsSystem::Impl
         if (registry.has<CharacterController>(entity))
         {
             auto& controller = registry.get<CharacterController>(entity);
-            controller.stepLocation = location;
+            controller.saved.location = location;
             controller.physicsState.clear();
             return;
         }
         registry.get<Collider>(entity).physicsState.clear();
         auto& rigidBody = registry.get<RigidBody>(entity);
-        rigidBody.stepLocation = location;
+        rigidBody.saved.location = location;
         if (rotation)
-            rigidBody.stepRotation = *rotation;
+            rigidBody.saved.rotation = *rotation;
     }
 
     auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
@@ -1745,13 +1751,13 @@ struct PhysicsSystem::Impl
             if (!registry.valid(entity))
                 continue;
             if (registry.has<RigidBody>(entity))
-                registry.get<RigidBody>(entity).stepPoseSet = false;
+                registry.get<RigidBody>(entity).saved.set = false;
             if (registry.has<Collider>(entity))
                 registry.get<Collider>(entity).physicsState.clear();
             if (registry.has<CharacterController>(entity))
             {
                 auto& controller = registry.get<CharacterController>(entity);
-                controller.stepPoseSet = false;
+                controller.saved.set = false;
                 controller.physicsState.clear();
             }
         }
@@ -1774,6 +1780,7 @@ struct PhysicsSystem::Impl
                 removeBody(entity);
         }
         createBodies(registry, valid);
+        lost.clear();
 
         const auto asked = std::exchange(requests, {});
         for (const auto entity : valid)
@@ -1914,18 +1921,28 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         if (body.motionType != MotionType::Dynamic || !registry.has<RigidBody>(entity))
             continue;
         auto& rigidBody = registry.get<RigidBody>(entity);
-        rigidBody.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
-        rigidBody.angularSpeed = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
-        rigidBody.stepLocation = body.location;
-        rigidBody.stepRotation = body.rotation;
-        rigidBody.stepPoseSet = true;
+        rigidBody.saved.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
+        rigidBody.saved.angularVelocity = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
+        rigidBody.saved.location = body.location;
+        rigidBody.saved.rotation = body.rotation;
+        rigidBody.saved.set = true;
+    }
+    // A body the next step makes in place of a lost one starts at rest where its Transform is: a restored one does too
+    for (const auto id : m_impl->lost)
+    {
+        const world::Entity entity{ id };
+        if (m_impl->awaited(registry, entity) != Impl::Awaited::DynamicBody)
+            continue;
+        const auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
+        registry.get<RigidBody>(entity).saved = { .location = pose.location, .rotation = pose.rotation, .set = true };
+        m_impl->saved.push_back(id);
     }
     for (const auto& [id, character] : m_impl->characters)
     {
         auto& controller = registry.get<CharacterController>(world::Entity{ id });
-        controller.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
-        controller.stepLocation = character.location;
-        controller.stepPoseSet = true;
+        controller.saved.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
+        controller.saved.location = character.location;
+        controller.saved.set = true;
         const auto inner = character.character->GetInnerBodyID();
         controller.physicsState = inner.IsInvalid() ? std::string{} : savePhysicsState(physics, inner, statics, character.character.GetPtr());
         m_impl->saved.push_back(id);
@@ -2181,7 +2198,8 @@ void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 
 void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 {
-    m_impl->removeBody(entity);
+    if (m_impl->removeBody(entity))
+        m_impl->lost.insert(entity);
     m_impl->waiting.erase(entity);
     if (!m_impl->registry->has<CharacterController>(world::Entity{ entity })) // On a character it did nothing
         m_impl->requests.erase(entity);

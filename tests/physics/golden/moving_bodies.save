@@ -1,0 +1,103 @@
+{
+  "type": "SaveGame",
+  "id": "0000000000000000",
+  "version": 2,
+  "types": {
+    "CharacterController": 1,
+    "Collider": 1,
+    "DynamicTag": 1,
+    "RigidBody": 1,
+    "Transform": 1
+  },
+  "time": {
+    "elapsedSeconds": 0.5000000260770321,
+    "frame": 30,
+    "steps": 30,
+    "stepRemainder": 0,
+    "timeScale": 1
+  },
+  "gameState": {},
+  "entities": [
+    {
+      "id": "1cdc00fcfc7c07cd",
+      "name": "Crate",
+      "children": [],
+      "components": {
+        "Collider": {
+          "shape": "Box",
+          "halfExtents": [0.5, 0.25, 0.75],
+          "offset": [0, 0, 0],
+          "sensor": false,
+          "layer": "",
+          "physicsState": "QUVQUwAHBQAEAAAAAACAAJc2trPmSFx8B4mIiDwAAACAAAAAgMP1HMEBAAAAAACAAAH4//8/BADAP7Vzx0Cou9I9qLtSP6i7Uj5U4gQ/AAAAQAAAgL8W1/O/Qa35PkGteUBBrXk/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+P//PwQAwD+1c8dAAAAAAADY4z/tg9g/y3S6QAAAAACMDStATkXWPwdrvkAAAAAAAAAAAAEAAAAAAAAAAA=="
+        },
+        "DynamicTag": {},
+        "RigidBody": {
+          "motionType": "Dynamic",
+          "mass": 4,
+          "friction": 0.5,
+          "restitution": 0,
+          "linearDamping": 0,
+          "angularDamping": 0.05,
+          "gravityFactor": 1,
+          "velocity": [2, -1, -1.9050014],
+          "angularSpeed": [0.48764995, 3.9011996, 0.9752999],
+          "stepLocation": [1.999999, 1.5000005, 6.2328744],
+          "stepRotation": [0.10289699, 0.8231759, 0.20579398, 0.5190785],
+          "stepPoseSet": true
+        },
+        "Transform": {
+          "location": [1.9666657, 1.5166671, 6.2646246],
+          "rotation": [0.10072937, 0.80583495, 0.20145874, 0.5476295],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "787d50bb40f23dc2",
+      "name": "Hero",
+      "children": [],
+      "components": {
+        "CharacterController": {
+          "radius": 0.3,
+          "height": 1.8,
+          "maxSlope": 50,
+          "stepHeight": 0.3,
+          "pushStrength": 100,
+          "gravityFactor": 1,
+          "layer": "",
+          "velocity": [1.5, 0, -4.905],
+          "stepLocation": [-2.2499971, 0, 3.7328749],
+          "stepPoseSet": true,
+          "physicsState": "QUVQUwAHBQAEAAAAAQCAAFI6GzdMBF7wB4mIiDwAAACAAAAAgMP1HMEBAAAAAQCAAAH0/w/AAAAAAFrklEAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9P8PwAAAAABa5JRAAAAAAPT/D8CemZk+WuSUQAAAAAD0/w/AAAAAACexsUAAAAAAAAAAAAAAAAAAAAAAAAMAAAD//////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPT/D8AAAAAAbOduQAAAAAAAAAAAAAAAAAAAgD8AAMA/AAAAAMP1nMCJiIg8AAAAAAA="
+        },
+        "DynamicTag": {},
+        "Transform": {
+          "location": [-2.2749972, 0, 3.8146248],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "b76d01220dc9874e",
+      "name": "Box",
+      "children": [],
+      "components": {
+        "Collider": {
+          "shape": "Box",
+          "halfExtents": [10, 10, 0.5],
+          "offset": [0, 0, 0],
+          "sensor": false,
+          "layer": "",
+          "physicsState": "QUVQUwAHBQAEAAAAAgCAACUjIoTknPLL"
+        },
+        "Transform": {
+          "location": [0, 0, -0.5],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    }
+  ]
+}

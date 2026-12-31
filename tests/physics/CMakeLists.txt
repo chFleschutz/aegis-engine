@@ -21,3 +21,9 @@ aegis_add_test(
         aegis-math
         aegis-test-support
 )
+
+# physics_system.test.cpp reads the golden save game.
+target_compile_definitions(
+    aegis-tests-physics
+    PRIVATE AEGIS_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+)

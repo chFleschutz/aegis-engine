@@ -176,6 +176,21 @@ TEST_SUITE("physics waiting bodies")
         }
     }
 
+    TEST_CASE("a velocity set before the body is made replaces its initial velocity, and an impulse adds to it")
+    {
+        auto body = FREE_BODY;
+        body.initialVelocity = { 0.0f, 20.0f, 0.0f };
+        Fixture fixture;
+        const auto thrown = fixture.addBall(body);
+        const auto pushed = fixture.addBall(body);
+        fixture.registry().get<Transform>(pushed).location.x += 10.0f;
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), thrown, { 3.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addImpulse(fixture.registry(), pushed, { 4.0f, 0.0f, 0.0f }));
+        fixture.runToStep();
+        CHECK(near(fixture.velocity(thrown), { 3.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.velocity(pushed), { 2.0f, 20.0f, 0.0f })); // 4 Ns on 2 kg
+    }
+
     TEST_CASE("does what was asked in call order once the body is made")
     {
         Fixture fixture;

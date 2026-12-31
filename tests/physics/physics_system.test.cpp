@@ -340,17 +340,17 @@ TEST_SUITE("physics::PhysicsSystem")
         Fixture restored;
         saveAndRestore(original.world, restored.world);
         // The save game holds the motion; only the dynamic body has any
-        const auto& saved = original.registry().get<RigidBody>(ball);
-        CHECK(saved.stepPoseSet);
+        const auto& saved = original.registry().get<RigidBody>(ball).saved;
+        CHECK(saved.set);
         CHECK(math::length(saved.velocity) > 1.0f);
-        CHECK(math::length(saved.angularSpeed) > 1.0f);
+        CHECK(math::length(saved.angularVelocity) > 1.0f);
         const auto copy = restored.registry().find(original.registry().get<StableId>(ball));
         REQUIRE(copy);
-        CHECK(restored.registry().get<RigidBody>(copy).stepPoseSet);
+        CHECK(restored.registry().get<RigidBody>(copy).saved.set);
         CHECK_FALSE(restored.registry().has<RigidBody>(restored.registry().find(original.registry().get<StableId>(ground))));
 
         restored.world.begin();
-        CHECK_FALSE(restored.registry().get<RigidBody>(copy).stepPoseSet); // Used up by the body it made
+        CHECK_FALSE(restored.registry().get<RigidBody>(copy).saved.set); // Used up by the body it made
         original.run(60);
         restored.run(60);
 
@@ -360,6 +360,202 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto& rotation = restored.registry().get<Transform>(copy).rotation;
         const auto& expected = original.registry().get<Transform>(ball).rotation;
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
+    }
+
+    TEST_CASE("keeps loading the golden save game of a flying box and a falling character, and writes its fields back unchanged")
+    {
+        std::ifstream file{ std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "moving_bodies.save", std::ios::binary };
+        REQUIRE(file.good());
+        const std::string text{ std::istreambuf_iterator<char>{ file }, {} };
+        reflect::TypeRegistry types;
+        REQUIRE(world::registerComponents(types).has_value());
+        REQUIRE(physics::registerComponents(types).has_value());
+        auto parsed = serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        REQUIRE(serialize::restore(fixture.world, types, *parsed).has_value());
+        auto again = serialize::snapshot(fixture.world, types);
+        REQUIRE(again.has_value());
+        auto written = serialize::writeSaveGame(*again).value();
+        // RigidBody::initialVelocity came after the file was written: the one line it adds
+        const std::string_view added{ "          \"initialVelocity\": [0, 0, 0],\n" };
+        const auto at = written.find(added);
+        REQUIRE(at != std::string::npos);
+        written.erase(at, added.size());
+        CHECK(written == text);
+
+        const auto crate = registry.find(StableId{ 0x1cdc00fcfc7c07cd });
+        const auto hero = registry.find(StableId{ 0x787d50bb40f23dc2 });
+        REQUIRE(crate);
+        REQUIRE(hero);
+        const auto crateMotion = registry.get<RigidBody>(crate).saved;
+        CHECK(crateMotion.set);
+        CHECK(near(crateMotion.velocity, { 2.0f, -1.0f, -1.905f }, 1.0e-3f));
+        CHECK(near(crateMotion.angularVelocity, { 0.4876f, 3.9012f, 0.9753f }, 1.0e-3f));
+        CHECK(near(crateMotion.location, { 2.0f, 1.5f, 6.2329f }, 1.0e-3f));
+        CHECK(crateMotion.rotation.w == doctest::Approx(0.5190785f));
+        const auto heroMotion = registry.get<physics::CharacterController>(hero).saved;
+        CHECK(heroMotion.set);
+        CHECK(near(heroMotion.velocity, { 1.5f, 0.0f, -4.905f }, 1.0e-3f));
+        CHECK(near(heroMotion.location, { -2.25f, 0.0f, 3.7329f }, 1.0e-3f));
+
+        // They play on from it
+        fixture.world.begin();
+        CHECK(near(*physics::linearVelocity(registry, crate), crateMotion.velocity, 1.0e-4f));
+        CHECK(near(*physics::angularVelocity(registry, crate), crateMotion.angularVelocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(registry, hero), heroMotion.velocity, 1.0e-4f));
+    }
+
+    TEST_CASE("a restored body goes on with its saved motion, not its initial velocity, also without its physics state")
+    {
+        const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = { 0.0f, 20.0f, 0.0f } };
+        const math::Float3 turned{ 3.0f, 0.0f, 0.0f };
+        Fixture original;
+        const auto box = original.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, thrown);
+        original.world.begin();
+        original.run(10);
+        REQUIRE(physics::setLinearVelocity(original.registry(), box, turned));
+        original.run(10);
+
+        for (const bool withState : { true, false })
+        {
+            CAPTURE(withState);
+            Fixture restored;
+            saveAndRestore(original.world, restored.world);
+            const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+            REQUIRE(copy);
+            CHECK(restored.registry().get<RigidBody>(copy).initialVelocity == thrown.initialVelocity);
+            if (!withState)
+                restored.registry().get<Collider>(copy).physicsState.clear();
+            restored.world.begin();
+            CHECK(near(*physics::linearVelocity(restored.registry(), copy), turned, 1.0e-4f));
+            restored.run(1);
+            CHECK(near(*physics::linearVelocity(restored.registry(), copy), turned, 1.0e-4f));
+        }
+    }
+
+    TEST_CASE("starts a dynamic body with its initial velocity, in world space, from its first step")
+    {
+        const math::Float3 velocity{ 0.0f, 20.0f, 0.0f };
+        const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = velocity };
+        const math::Float3 start{ 0.0f, 0.0f, 10.0f };
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto box = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
+        registry.get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f));
+        fixture.world.begin();
+        CHECK(near(*physics::linearVelocity(registry, box), velocity, 1.0e-4f));
+        fixture.run(1);
+        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ box });
+        // Its other side moved along too
+        CHECK(physics::overlapSphere(registry, start - math::Float3{ 0.0f, 0.4f, 0.0f }, 0.01f).empty());
+        fixture.run(59);
+        CHECK(physics::overlapSphere(registry, start + velocity, 0.01f) == std::vector{ box }); // 20 m in a second
+
+        // One that comes while the world plays starts with it too
+        const auto late = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
+        fixture.run(1);
+        CHECK(near(*physics::linearVelocity(registry, late), velocity, 1.0e-4f));
+        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ late });
+    }
+
+    TEST_CASE("limits an initial velocity above the physics' maximum")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{ .initialVelocity = { 4000.0f, 0.0f, 0.0f } });
+        fixture.world.begin();
+        const auto velocity = physics::linearVelocity(fixture.registry(), box);
+        REQUIRE(velocity.has_value());
+        CHECK(velocity->x > 100.0f);
+        CHECK(velocity->x < 4000.0f);
+    }
+
+    TEST_CASE("leaves a static or kinematic body with an initial velocity where it is")
+    {
+        for (const auto motionType : { MotionType::Static, MotionType::Kinematic })
+        {
+            CAPTURE(static_cast<int>(motionType));
+            const math::Float3 start{ 0.0f, 0.0f, 10.0f };
+            Fixture fixture;
+            const auto box = fixture.addBox(start, math::Float3{ 0.5f }, RigidBody{ .motionType = motionType, .initialVelocity = { 0.0f, 20.0f, 0.0f } });
+            fixture.world.begin();
+            fixture.run(30);
+            CHECK(fixture.location(box) == start);
+            CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ box });
+            CHECK(physics::overlapSphere(fixture.registry(), start + math::Float3{ 0.0f, 1.0f, 0.0f }, 0.1f).empty());
+        }
+    }
+
+    TEST_CASE("starts a body that replaces another at rest, and one that comes a step after the last went with its initial velocity")
+    {
+        const math::Float3 velocity{ 0.0f, 20.0f, 0.0f };
+        const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = velocity };
+        const Collider collider{ .shape = SphereShape{} };
+        const auto speed = [](Fixture& fixture, world::Entity entity) { return math::length(physics::linearVelocity(fixture.registry(), entity).value()); };
+
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, thrown);
+        fixture.world.begin();
+        fixture.run(1);
+        REQUIRE(speed(fixture, box) == doctest::Approx(20.0f));
+
+        SUBCASE("a changed RigidBody")
+        {
+            registry.remove<RigidBody>(box);
+            registry.add<RigidBody>(box, thrown);
+            fixture.run(1);
+            CHECK(speed(fixture, box) == 0.0f);
+        }
+        SUBCASE("a changed Collider, whose body goes at once")
+        {
+            registry.remove<Collider>(box);
+            CHECK_FALSE(fixture.system().hasBody(box));
+            registry.add<Collider>(box, collider);
+            fixture.run(1);
+            CHECK(speed(fixture, box) == 0.0f);
+        }
+        SUBCASE("a static body that turns dynamic")
+        {
+            const auto crate = fixture.addBox({ 5.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, std::nullopt);
+            fixture.run(1);
+            REQUIRE(fixture.system().hasBody(crate));
+            registry.add<RigidBody>(crate, thrown);
+            fixture.run(1);
+            CHECK(speed(fixture, crate) == 0.0f);
+        }
+        SUBCASE("a Collider that comes back a step later")
+        {
+            registry.remove<Collider>(box);
+            fixture.run(1);
+            registry.add<Collider>(box, collider);
+            fixture.run(1);
+            CHECK(speed(fixture, box) == doctest::Approx(20.0f));
+        }
+    }
+
+    TEST_CASE("restores a body whose Collider was changed just before the save at rest, as the saved world makes it")
+    {
+        const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = { 0.0f, 20.0f, 0.0f } };
+        Fixture original;
+        const auto box = original.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, thrown);
+        original.world.begin();
+        original.run(10);
+        original.registry().remove<Collider>(box);
+        original.registry().add<Collider>(box, Collider{ .shape = SphereShape{} });
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+        REQUIRE(copy);
+        restored.world.begin();
+        original.run(10);
+        restored.run(10);
+        CHECK(physics::linearVelocity(original.registry(), box) == math::Float3{ 0.0f });
+        CHECK(physics::linearVelocity(restored.registry(), copy) == math::Float3{ 0.0f });
+        CHECK(near(restored.location(copy), original.location(box), 1.0e-4f));
     }
 
     TEST_CASE("steps a restored world exactly as the saved one, its boxes toppling")
@@ -436,10 +632,10 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.world.begin();
         fixture.run(30);
         fixture.system().onSnapshot(fixture.registry());
-        REQUIRE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+        REQUIRE(fixture.registry().get<RigidBody>(box).saved.set);
 
         fixture.run(1);
-        CHECK_FALSE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+        CHECK_FALSE(fixture.registry().get<RigidBody>(box).saved.set);
         // A changed RigidBody makes a new body where its Transform is, at rest
         fixture.registry().get<Transform>(box).location = { 5.0f, 0.0f, 10.0f };
         fixture.registry().remove<RigidBody>(box);
