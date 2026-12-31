@@ -45,7 +45,7 @@ export namespace aegis::editor
 ///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
 ///        `--editor-edit-skeleton <id>` opens that skeleton in its asset editor on the first frame (and logs an error
 ///        unless the editor showed it with its joints),
-///        `--editor-edit-asset <path>` opens that asset in its asset editor on the first frame (and logs an error unless
+///        `--editor-edit-asset <path or id>` opens that asset in its asset editor on the first frame (and logs an error unless
 ///        the editor showed it),
 ///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
 ///        an error unless the preview showed it).
@@ -147,7 +147,7 @@ private:
     auto requestEditSkeleton(FrameContext& frame) -> bool;
     /// @brief Whether the open asset editor of the asset 'asset' has shown it (AssetEditor::wasShown).
     [[nodiscard]] auto assetShown(std::uint64_t asset) const -> bool;
-    /// @brief --editor-edit-asset: opens the asset at that path in its editor and waits for the assets it asks for
+    /// @brief --editor-edit-asset: opens the asset at that path, or with that ID, in its editor and waits for the assets it asks for
     ///        (Engine::waitForAssets), so a short run shows them; keeps why it can't open it in m_editAssetError.
     void openEditAsset(FrameContext& frame);
     /// @brief --editor-edit-asset: logs whether the asset's editor showed it.
@@ -212,8 +212,9 @@ private:
     std::optional<std::uint64_t> m_editSkeleton;        // --editor-edit-skeleton's asset ID
     bool m_editSkeletonRequested{ false };              // The first frame opened it, or failed to
     bool m_editSkeletonFailed{ false };                 // Its failure was logged
-    std::string m_editAsset;                            // --editor-edit-asset's path; empty for none
-    std::optional<std::uint64_t> m_editAssetId;         // Its asset ID, once the first frame opened it
+    std::string m_editAsset;                            // --editor-edit-asset's path or ID, as typed; empty for none
+    std::optional<std::uint64_t> m_editAssetGivenId;    // The asset ID it is; none for a path
+    std::optional<std::uint64_t> m_editAssetId;         // The asset's ID, once the first frame opened it
     bool m_editAssetShown{ false };                     // Its editor showed it, also if closed since
     std::string m_editAssetError;                       // Why it could not be opened
     bool m_inspectCheck{ false };                       // --editor-inspect: the preview must have shown its texture

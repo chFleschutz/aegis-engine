@@ -21,6 +21,8 @@ namespace
 // stay in sight as the wheel dollies away.
 constexpr float nearShare{ 0.01f };
 constexpr float farShare{ 1000.0f };
+// The preview's share of the window at most: of its height above the contents, of its width beside them.
+constexpr float previewShare{ 0.45f };
 // Where a preview's camera looks along at first: a little to the right and down, so a cube shows three of its sides. It
 // comes from the side the preview sky's key light is on.
 constexpr math::Float3 firstForward{ 0.45f, 1.0f, -0.45f };
@@ -116,11 +118,16 @@ PreviewScene::~PreviewScene()
 
 void PreviewScene::setBounds(const Sphere& bounds)
 {
+    updateBounds(bounds);
+    m_camera.focus(bounds.center, bounds.radius);
+}
+
+void PreviewScene::updateBounds(const Sphere& bounds)
+{
     m_bounds = bounds;
     const float radius = std::max(bounds.radius, EditorCamera::minDistance);
     m_camera.near = nearShare * radius;
     m_camera.far = farShare * radius;
-    m_camera.focus(bounds.center, bounds.radius);
 }
 
 auto PreviewScene::draw(FrameContext& frame, const math::Float2& size) -> bool
@@ -194,5 +201,22 @@ void PreviewScene::close(FrameContext& frame)
         return;
     m_views.remove(m_id);
     frame.engine.destroyWorld(*std::exchange(m_world, nullptr));
+}
+
+void layOutPreview(const std::function<void(float side)>& preview, const std::function<void()>& contents)
+{
+    const ImVec2 window = ImGui::GetWindowSize();
+    const ImVec2 available = ImGui::GetContentRegionAvail();
+    const bool beside = window.x > window.y;
+    const float side = std::max(std::floor(beside ? std::min(available.y, previewShare * window.x) : std::min(available.x, previewShare * window.y)), 1.0f);
+    if (!beside)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((available.x - side) * 0.5f));
+    preview(side);
+    if (beside)
+        ImGui::SameLine();
+    // Flattened, so Tab goes from the window to the contents
+    if (ImGui::BeginChild("##settings", ImVec2{}, ImGuiChildFlags_NavFlattened))
+        contents();
+    ImGui::EndChild();
 }
 }

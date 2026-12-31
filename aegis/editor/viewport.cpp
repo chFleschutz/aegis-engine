@@ -81,18 +81,6 @@ constexpr float selectedBoundsAlpha{ 0.6f };
 constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
 constexpr float blendShellAlpha{ 0.4f };
 
-// The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform); none without a loaded mesh.
-auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
-{
-    if (!registry.has<MeshRenderer, GlobalTransform>(entity))
-        return std::nullopt;
-    const auto* mesh = registry.get<MeshRenderer>(entity).mesh.get();
-    if (!mesh)
-        return std::nullopt;
-    const auto& bounds = mesh->bounds();
-    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, viewModelTransform(registry, entity).matrix);
-}
-
 // Where an entity without a mesh of its own shows: as a ViewModel draws it if it or something below it is drawn through
 // one, else its global transform, where lights, cameras and particles stay.
 auto shownLocation(const world::Registry& registry, world::Entity entity) -> math::Float3
@@ -152,6 +140,46 @@ auto toNdc(const ImVec2& cursor, float x, float y, float width, float height) ->
 {
     return { (cursor.x - x) / width * 2.0f - 1.0f, 1.0f - (cursor.y - y) / height * 2.0f };
 }
+}
+
+auto meshBounds(const world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
+{
+    const auto placed = [](const auto* mesh, const GlobalTransform& transform) -> std::optional<Sphere> {
+        if (!mesh)
+            return std::nullopt;
+        const auto& bounds = mesh->bounds();
+        return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, transform.matrix);
+    };
+    if (registry.has<MeshRenderer, GlobalTransform>(entity))
+        return placed(registry.get<MeshRenderer>(entity).mesh.get(), viewModelTransform(registry, entity));
+    if (!registry.has<animation::SkinnedMeshRenderer>(entity))
+        return std::nullopt;
+    // Drawn in the Pose entity's space, as the render bridge places it
+    const auto& renderer = registry.get<animation::SkinnedMeshRenderer>(entity);
+    const auto pose = registry.find(renderer.pose);
+    if (!pose || !registry.has<GlobalTransform>(pose))
+        return std::nullopt;
+    const auto transform = viewModelTransform(registry, entity, registry.get<GlobalTransform>(pose));
+    const auto* posed = registry.has<animation::Pose>(pose) ? &registry.get<animation::Pose>(pose) : nullptr;
+    if (!renderer.mesh || !renderer.mesh->skinned() || !posed || !posed->builtFor || posed->matrices.size() != posed->builtFor->joints.size())
+        return placed(renderer.mesh.get(), transform);
+
+    // The joints can scale and move the vertices even in the bind pose. Two spheres hold them all: one around the mesh's as
+    // each joint moves it, exact in the bind pose, and culling's around the joints, smaller in most others
+    const auto& skeleton = *posed->builtFor;
+    const auto& bounds = renderer.mesh->bounds();
+    std::optional<Sphere> moved;
+    for (std::size_t joint = 0; joint < skeleton.joints.size(); ++joint)
+    {
+        if (skeleton.joints[joint].radius <= 0.0f)
+            continue; // It moves no vertex
+        const auto sphere = transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, posed->matrices[joint] * skeleton.joints[joint].inverseBind);
+        moved = moved ? enclose(*moved, sphere) : sphere;
+    }
+    const auto culled = render_passes::detail::skinnedBoundingSphere(render_passes::detail::jointPalette(posed->matrices, skeleton), skeleton);
+    if (!moved || !culled)
+        return placed(renderer.mesh.get(), transform);
+    return transformSphere(culled->radius < moved->radius ? Sphere{ .center = culled->center, .radius = culled->radius } : *moved, transform.matrix);
 }
 
 auto Viewport::aspect() const -> float
@@ -754,7 +782,8 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
         for (const auto id : selection.ids())
         {
             const auto entity = registry.find(id);
-            const auto bounds = entity ? meshBounds(registry, entity) : std::nullopt;
+            // Static meshes only: a skinned one's sphere follows its pose, not the entity's axes
+            const auto bounds = entity && registry.has<MeshRenderer>(entity) ? meshBounds(registry, entity) : std::nullopt;
             if (!bounds)
                 continue;
             // The world sphere culling tests, drawn in the entity's own axes
@@ -1271,13 +1300,16 @@ void Viewport::drawBrackets(const EditorContext& editor, const Rect& rect, std::
     if (!world)
         return;
     auto& registry = world->registry();
-    // What a click picks the entity by, on screen: its mesh's bounding sphere, else its icon. None while the sphere
-    // reaches behind the camera, or for an entity with neither
+    // What a click picks the entity by, on screen: its mesh's bounding sphere, else its icon. A skinned mesh, which a click
+    // doesn't pick, has its sphere only without an icon. None while the sphere reaches behind the camera, or for an entity
+    // with neither
     const auto box = [&](StableId id) -> std::optional<ImRect> {
         const auto entity = registry.find(id);
         if (!entity)
             return std::nullopt;
-        if (const auto bounds = meshBounds(registry, entity))
+        const auto icon = std::ranges::find(icons, id, &PickIcon::id);
+        const bool byMesh = registry.has<MeshRenderer>(entity) || icon == icons.end();
+        if (const auto bounds = byMesh ? meshBounds(registry, entity) : std::nullopt)
         {
             const auto ndc = m_camera.projectSphere(*bounds, aspect());
             if (!ndc)
@@ -1285,7 +1317,6 @@ void Viewport::drawBrackets(const EditorContext& editor, const Rect& rect, std::
             return ImRect{ rect.x + (ndc->min.x + 1.0f) * 0.5f * rect.width, rect.y + (1.0f - ndc->max.y) * 0.5f * rect.height,
                 rect.x + (ndc->max.x + 1.0f) * 0.5f * rect.width, rect.y + (1.0f - ndc->min.y) * 0.5f * rect.height };
         }
-        const auto icon = std::ranges::find(icons, id, &PickIcon::id);
         if (icon == icons.end())
             return std::nullopt;
         const float extent = icon->radius + bracketIconGap * theme::scale();

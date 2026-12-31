@@ -101,7 +101,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it
-├─ asset_editors/   the built-in asset editors: material, skeleton, UI document
+├─ asset_editors/   the built-in asset editors: material, skeleton, model and mesh, UI document
 ├─ control_image    a canvas's controls in an image on screen: picking and outlining them, for UI mode and the UI
 │                   document editor
 ├─ preview_scene    PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the frame
@@ -313,8 +313,8 @@ unless the shell renders another.
     brighter, with the X and Y axes through the origin in their colors. The spacing is the power of ten that keeps the
     camera between 10 and 100 spacings from the ground (`gridSpacing`), so it reads from close up, far away and below.
   - *Culling bounds:* each selected entity's mesh's world bounding sphere (what culling tests), as three circles in
-    its own axes, the active one's strongest; a scene instance's root without a mesh draws none. The brackets stay
-    the selection mark.
+    its own axes, the active one's strongest; a scene instance's root without a mesh draws none, nor does a
+    skinned mesh, whose culling sphere follows its joints. The brackets stay the selection mark.
   - *Light ranges:* in the light's icon color, dimmer when not selected: a point light's range as a sphere, a spot
     light's outer cone (its sides the range long) and its inner cone dimmer, a directional light's direction as a 2 m
     arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
@@ -358,7 +358,8 @@ unless the shell renders another.
   Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
   active one's stronger), dim around the one under the cursor, which is picked again when the cursor moves with
-  no button held. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
+  no button held. A selected skinned mesh gets them too, around the sphere of its current pose, though a click doesn't pick
+  it. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
   to have).
 - **Input routing:** the editor camera gets input while the viewport is hovered or RMB is held. The
   play world gets game input only while the viewport is focused in play mode; it shows "Shift+F1 releases
@@ -483,11 +484,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   `folder-open`). Right of it, a breadcrumb of the open folder's path (each folder a button, an Up button
   before them) over its contents in one of two views, picked in the toolbar: a list, each file's sub-assets
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
-  sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
+  sub-assets shown after it (filled) by a button at its tile's edge. Only the list's arrow and that button show the
+  sub-assets. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, or a material file, a UI document or a model's skeleton in its asset editor, or shows a model's
-  parts. A right click opens a menu: Open (a scene, material or UI
-  document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, or a material file, a UI document, a model file or a model's mesh or skeleton in its asset editor.
+  A right click opens a menu: Open (what a double click opens), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
   New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
@@ -505,9 +506,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
   unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
-  "Layout". `--editor-edit-asset <path>` opens one on the first frame, a headless check that its editor showed the asset (a
-  material's: that its preview drew the shape; a UI document's: that its image showed the laid-out controls); that frame waits for the assets the editor asks for.
-  `aegis_add_game`'s `EDITOR_ASSETS <scene> <path>...` runs it per asset (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-hud`).
+  "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame, a headless check that its editor showed
+  the asset (one with a preview: that it drew something; a UI document's: that its image showed the laid-out controls); that
+  frame waits for the assets the editor asks for. The ID (16 hex digits) names a part of a file. `aegis_add_game`'s
+  `EDITOR_ASSETS <scene> <asset>...` runs it per asset, a path or `<name>=<asset ID>`
+  (`game-examples-editor-asset-brushed_metal`, `game-examples-editor-asset-fox_mesh`, `game-examples-editor-asset-hud`).
 - **Previews** ([#1180]): an asset editor's preview is a `PreviewScene`: a world of the editor's own
   (`Engine::createWorld`), seen through a camera of its own and drawn as an image in the window. It is lit by the
   previews' sky (`assets::engine::previewSky`) and one directional light without shadows, and its owner adds what it
@@ -543,6 +546,20 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   that no open scene uses. While the file names another template than an edit's, undo and redo step over the edit with a
   warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
   model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
+- **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
+  They edit nothing. Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
+  the bounds of what it shows once those are known.
+  The model's is an instance of its scene, as placing the model gives (`AssetLibrary::instantiateScene`), in its bind pose.
+  Below it are the vertices, triangles and meshlets of all its meshes, each counted once however many nodes draw it, and
+  lists of its meshes (with their material and counts), materials, skeletons (with their joint count) and animation clips. A
+  double click on a mesh or a skeleton opens its editor; a model's materials open nothing ([#245]).
+  The mesh's shows it alone, with the material of the first primitive that draws it, turned by the model's root rotation but
+  by no node's transform, so its size is the file's own. Below it are its counts, the center and radius of its bounds in the
+  file's axes, whether it is skinned, and its material's key.
+  While the model loads, or when it failed, the preview's place says so, not the cube that stands in for it; an asset gone
+  from the project gets a note. A reload makes the preview's entities again and reads the counts again, and the camera stays.
+  A reload reads no model's node tree again (`AssetLibrary::reload`), so the preview, like the placed instances, keeps the old
+  tree with the new meshes.
 - **Skeleton editor** ([#975], [#1177]): the asset editor of one skeleton (a `Skeleton` part of a model file, opened
   by a double click on it among the model's parts in Content or by its Open), so a model's skeletons open side by side;
   with several skins, a combo opens the model's others. The window opens at once and says that the skeleton loads until
@@ -1124,6 +1141,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
 [#1180]: https://github.com/chFleschutz/aegis-engine/issues/1180
+[#1181]: https://github.com/chFleschutz/aegis-engine/issues/1181
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11

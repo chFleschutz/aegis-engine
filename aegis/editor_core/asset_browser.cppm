@@ -37,12 +37,19 @@ enum class AssetEditorKind
 {
     Material,   ///< A material file
     Skeleton,   ///< A skeleton, a part of a model file
+    Model,      ///< A model file
+    Mesh,       ///< A mesh, a part of a model file
     UiDocument, ///< A UI document file
 };
 
-/// @brief The asset editor that opens the asset of type 'type' (AssetItem::type) with the sub-asset key 'key'; none for an
-///        asset nothing opens, such as a model's own material, which has no file to save to.
-[[nodiscard]] auto assetEditorKind(std::string_view type, std::string_view key) -> std::optional<AssetEditorKind>;
+/// @brief The asset editor that opens the asset of type 'type' (AssetItem::type) with the sub-asset key 'key' in the file at
+///        'path'; none for an asset nothing opens, such as a model's own material, which has no file to save to, or a scene
+///        file, which opens as the scene (a model file's main asset has its type, see assetKind).
+[[nodiscard]] auto assetEditorKind(std::string_view type, std::string_view key, std::string_view path) -> std::optional<AssetEditorKind>;
+
+/// @brief The name of a part among the parts of its file: its sub-asset key 'key' without the prefix of its type 'type'
+///        ("Helmet/0" for "StaticMesh/Helmet/0").
+[[nodiscard]] auto assetPartName(std::string_view key, std::string_view type) -> std::string_view;
 
 /// @brief The short name of the asset of type 'type' in the file at 'path' with the sub-asset key 'key', as an asset
 ///        slot shows it: a file's main asset is the file's name without its folder and extension, a part its key

@@ -44,6 +44,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->editUi.empty());
         CHECK_FALSE(options->editSkeleton);
         CHECK(options->editAsset.empty());
+        CHECK_FALSE(options->editAssetId);
         CHECK(options->inspect.empty());
         CHECK_FALSE(options->noTimings);
     }
@@ -66,8 +67,17 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->editUi == "ui/hud.ui");
         CHECK(options->editSkeleton == std::optional<std::uint64_t>{ 0x35e129819b99264f });
         CHECK(options->editAsset == "materials/brushed_metal.material");
+        CHECK_FALSE(options->editAssetId);
         CHECK(options->inspect == "Main/Normal");
         CHECK(options->noTimings);
+    }
+
+    TEST_CASE("reads an asset ID as --editor-edit-asset's asset")
+    {
+        const auto options = parse({ valued("--editor-edit-asset", "1d1f535706f76af1") });
+        REQUIRE(options.has_value());
+        CHECK(options->editAsset == "1d1f535706f76af1");
+        CHECK(options->editAssetId == std::optional<std::uint64_t>{ 0x1d1f535706f76af1 });
     }
 
     TEST_CASE("reads the panels --editor-panels names")

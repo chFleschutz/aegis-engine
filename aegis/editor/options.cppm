@@ -35,10 +35,13 @@ struct EditorOptions
     /// @brief --editor-edit-skeleton <asset id>: show this skeleton (a model file's Skeleton part, by its 16-digit ID) in its
     ///        asset editor from the first frame; the run fails unless the editor showed it with its joints. None for none.
     std::optional<std::uint64_t> editSkeleton;
-    /// @brief --editor-edit-asset <path>: open the asset at this asset path in its asset editor on the first frame; the run
-    ///        fails if it is no asset of the project, nothing opens it or its editor never showed it (a material's: its
-    ///        preview, with the shape drawn). That frame waits for the assets the editor asks for. Empty for none.
+    /// @brief --editor-edit-asset <path or asset id>: open the asset at this asset path, or with this 16-digit ID (a part of
+    ///        a file), in its asset editor on the first frame; the run fails if it is no asset of the project, nothing opens
+    ///        it or its editor never showed it (one with a preview: the preview, with something drawn). That frame waits for
+    ///        the assets the editor asks for. As typed; empty for none.
     std::string editAsset;
+    /// @brief The asset ID editAsset is; none for a path.
+    std::optional<std::uint64_t> editAssetId;
     /// @brief --editor-inspect <full name>: preview this frame-graph texture ("Main/Normal", "ShadowAtlas") in the Renderer
     ///        panel, pinned in front, from the start; the run fails unless the preview showed it. Empty for none.
     std::string inspect;
@@ -59,7 +62,7 @@ inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-check-stats", "Check that during play the statistics count the play world (a test,\nwith --editor-play)." },
     OptionHelp{ "--editor-edit-ui <path>", "Open the UI document at this asset path and edit it in UI mode on the\ncanvas that shows it (a test)." },
     OptionHelp{ "--editor-edit-skeleton <id>", "Open the skeleton with this asset ID (16 hex digits) in its editor (a test)." },
-    OptionHelp{ "--editor-edit-asset <path>", "Open the asset at this asset path in its editor (a test)." },
+    OptionHelp{ "--editor-edit-asset <asset>", "Open the asset at this asset path, or with this asset ID (16 hex digits),\nin its editor (a test)." },
     OptionHelp{ "--editor-check-graph", "Check that the frame graph is built once, before the first frame, and once\nmore only for an asset editor's preview (a test)." },
     OptionHelp{ "--editor-inspect <name>", "Preview this frame-graph texture (its full name, e.g. Main/Normal) in the\nRenderer panel, pinned in front (a test)." },
     OptionHelp{ "--editor-no-timings", "Leave the frame rate and the CPU and GPU times out of the status bar\n(a reference image)." },

@@ -16,6 +16,7 @@ using aegis::editor::AssetFilter;
 using aegis::editor::AssetItem;
 using aegis::editor::AssetKind;
 using aegis::editor::assetKind;
+using aegis::editor::assetPartName;
 using aegis::editor::AssetRoot;
 using aegis::editor::AssetRow;
 using aegis::editor::AssetTree;
@@ -85,6 +86,21 @@ auto partIds(const AssetTree& tree, const AssetRow& row) -> std::vector<std::uin
         ids.push_back(tree.items()[part].id);
     return ids;
 }
+}
+
+TEST_SUITE("editor::assetPartName")
+{
+    TEST_CASE("a part's name is its key without its type")
+    {
+        CHECK(assetPartName("StaticMesh/Helmet/0", "StaticMesh") == std::string_view{ "Helmet/0" });
+        CHECK(assetPartName("StaticMesh/#0/10", "StaticMesh") == std::string_view{ "#0/10" });
+    }
+
+    TEST_CASE("a key without its type's prefix is the name")
+    {
+        CHECK(assetPartName("StaticMeshes/0", "StaticMesh") == std::string_view{ "StaticMeshes/0" });
+        CHECK(assetPartName("StaticMesh", "StaticMesh") == std::string_view{ "StaticMesh" });
+    }
 }
 
 TEST_SUITE("editor::assetDisplayName")
@@ -308,36 +324,58 @@ TEST_SUITE("editor::assetEditorKind")
 {
     TEST_CASE("a material file opens in the material editor")
     {
-        CHECK(assetEditorKind("Material", "") == AssetEditorKind::Material);
+        CHECK(assetEditorKind("Material", "", "materials/red.material") == AssetEditorKind::Material);
     }
 
     TEST_CASE("a model's own material opens in no asset editor")
     {
-        CHECK_FALSE(assetEditorKind("Material", "Material/Helmet").has_value());
+        CHECK_FALSE(assetEditorKind("Material", "Material/Helmet", "models/helmet.gltf").has_value());
     }
 
     TEST_CASE("a model's skeleton opens in the skeleton editor")
     {
-        CHECK(assetEditorKind("Skeleton", "Skeleton/#0") == AssetEditorKind::Skeleton);
+        CHECK(assetEditorKind("Skeleton", "Skeleton/#0", "models/fox.gltf") == AssetEditorKind::Skeleton);
     }
 
     TEST_CASE("a skeleton that is no part of a model opens in no asset editor")
     {
-        CHECK_FALSE(assetEditorKind("Skeleton", "").has_value());
+        CHECK_FALSE(assetEditorKind("Skeleton", "", "models/fox.gltf").has_value());
+    }
+
+    TEST_CASE("a model file opens in the model editor")
+    {
+        CHECK(assetEditorKind("Scene", "", "models/helmet.gltf") == AssetEditorKind::Model);
+        CHECK(assetEditorKind("Scene", "", "models/basic/cube.obj") == AssetEditorKind::Model);
+    }
+
+    TEST_CASE("a scene file, whose type a model file has too, opens in no asset editor")
+    {
+        CHECK_FALSE(assetEditorKind("Scene", "", "scenes/smoke.scene").has_value());
+    }
+
+    TEST_CASE("a model's mesh opens in the mesh editor")
+    {
+        CHECK(assetEditorKind("StaticMesh", "StaticMesh/Helmet/0", "models/helmet.gltf") == AssetEditorKind::Mesh);
+    }
+
+    TEST_CASE("a scene that is a part and a mesh that is a file open in no asset editor")
+    {
+        CHECK_FALSE(assetEditorKind("Scene", "Scene/#0", "models/helmet.gltf").has_value());
+        CHECK_FALSE(assetEditorKind("StaticMesh", "", "models/helmet.gltf").has_value());
     }
 
     TEST_CASE("a UI document opens in the UI document editor")
     {
-        CHECK(assetEditorKind("UiDocument", "") == AssetEditorKind::UiDocument);
-        CHECK_FALSE(assetEditorKind("UiDocument", "Part/#0").has_value());
+        CHECK(assetEditorKind("UiDocument", "", "ui/hud.ui") == AssetEditorKind::UiDocument);
+        CHECK_FALSE(assetEditorKind("UiDocument", "Part/#0", "ui/hud.ui").has_value());
     }
 
     TEST_CASE("any other type opens in no asset editor")
     {
-        for (const char* type : { "Texture", "Scene", "StaticMesh", "material", "" })
+        for (const char* type : { "Texture", "material", "" })
         {
-            CHECK_FALSE(assetEditorKind(type, "").has_value());
-            CHECK_FALSE(assetEditorKind(type, "Part/#0").has_value());
+            CHECK_FALSE(assetEditorKind(type, "", "models/helmet.gltf").has_value());
+            CHECK_FALSE(assetEditorKind(type, "Part/#0", "models/helmet.gltf").has_value());
         }
     }
 }

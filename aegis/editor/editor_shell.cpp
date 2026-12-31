@@ -206,6 +206,12 @@ EditorShell::EditorShell() :
         return makeMaterialEditor(entry, editor, frame, m_previewViews);
     });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Model, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeModelEditor(entry, editor, frame, m_previewViews);
+    });
+    m_workspace.addAssetEditor(AssetEditorKind::Mesh, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
+        return makeMeshEditor(entry, editor, frame, m_previewViews);
+    });
     m_workspace.addAssetEditor(AssetEditorKind::UiDocument,
         [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) -> std::expected<std::unique_ptr<AssetEditor>, Error> {
             if (auto opened = m_session.openUiDocument(entry.id.value, frame); !opened)
@@ -256,6 +262,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     m_editUi = options->editUi;
     m_editSkeleton = options->editSkeleton;
     m_editAsset = options->editAsset;
+    m_editAssetGivenId = options->editAssetId;
     if (!options->inspect.empty())
     {
         m_preview.inspect(options->inspect);
@@ -728,7 +735,7 @@ auto EditorShell::assetShown(std::uint64_t asset) const -> bool
 
 void EditorShell::openEditAsset(FrameContext& frame)
 {
-    const auto id = frame.assets.find(m_editAsset);
+    const auto id = m_editAssetGivenId ? std::optional{ assets::AssetId{ *m_editAssetGivenId } } : frame.assets.find(m_editAsset);
     if (!id)
         m_editAssetError = "it is not an asset of the project";
     else if (auto opened = m_workspace.openAsset(id->value, frame); !opened)
