@@ -1300,13 +1300,16 @@ void Viewport::drawBrackets(const EditorContext& editor, const Rect& rect, std::
     if (!world)
         return;
     auto& registry = world->registry();
-    // What a click picks the entity by, on screen: its mesh's bounding sphere, else its icon. None while the sphere
-    // reaches behind the camera, or for an entity with neither
+    // What a click picks the entity by, on screen: its mesh's bounding sphere, else its icon. A skinned mesh, which a click
+    // doesn't pick, has its sphere only without an icon. None while the sphere reaches behind the camera, or for an entity
+    // with neither
     const auto box = [&](StableId id) -> std::optional<ImRect> {
         const auto entity = registry.find(id);
         if (!entity)
             return std::nullopt;
-        if (const auto bounds = meshBounds(registry, entity))
+        const auto icon = std::ranges::find(icons, id, &PickIcon::id);
+        const bool byMesh = registry.has<MeshRenderer>(entity) || icon == icons.end();
+        if (const auto bounds = byMesh ? meshBounds(registry, entity) : std::nullopt)
         {
             const auto ndc = m_camera.projectSphere(*bounds, aspect());
             if (!ndc)
@@ -1314,7 +1317,6 @@ void Viewport::drawBrackets(const EditorContext& editor, const Rect& rect, std::
             return ImRect{ rect.x + (ndc->min.x + 1.0f) * 0.5f * rect.width, rect.y + (1.0f - ndc->max.y) * 0.5f * rect.height,
                 rect.x + (ndc->max.x + 1.0f) * 0.5f * rect.width, rect.y + (1.0f - ndc->min.y) * 0.5f * rect.height };
         }
-        const auto icon = std::ranges::find(icons, id, &PickIcon::id);
         if (icon == icons.end())
             return std::nullopt;
         const float extent = icon->radius + bracketIconGap * theme::scale();
