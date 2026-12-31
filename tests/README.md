@@ -182,6 +182,35 @@ scene-less game's twin already covers, and such a game's pak pair, `game-<name>-
 (Examples' cook takes every sample). Local `ctest` runs them and writes their screenshots to
 `<build>/screenshots/`; `ctest -N -L slow` lists them.
 
+### Sanitizers
+
+The preset `linux-clang-asan` is `linux-clang-debug` with `AEGIS_SANITIZE=ON` (`cmake/AegisBuildTypes.cmake`):
+AddressSanitizer, its leak check and UndefinedBehaviorSanitizer in every target, `external/` included. It is for the unit
+tests only, and Linux only (configure refuses it on Windows, where AddressSanitizer doesn't support the debug C++ runtime).
+It needs `llvm-symbolizer` on the `PATH` (Ubuntu's package `llvm-22`): without it a report has addresses for names, and
+the leaks of `leaks.txt` below fail the run.
+
+```
+cmake --preset linux-clang-asan
+cmake --build --preset linux-clang-asan --target aegis-unit-tests   # every unit test executable, nothing else
+ctest --preset linux-clang-asan -LE device
+```
+
+The first fault ends its executable, so ctest fails that module's test and the cases after the fault don't run. Reading
+its output:
+- `<file>:<line>:<column>: runtime error: …` is undefined behaviour, at that line.
+- `ERROR: AddressSanitizer: heap-buffer-overflow` (or `heap-use-after-free`, …) is a bad access. The first stack is the
+  access and the ones below it are where the memory was allocated and freed: read each down to the first frame in `aegis/` or
+  `tests/`. The frame of the `*.test.cpp` file is the test case.
+- `ERROR: LeakSanitizer: detected memory leaks` comes after the last case, with the stack of each allocation nothing freed.
+
+To run one case, start the executable with the test preset's `ASAN_OPTIONS`, `LSAN_OPTIONS` and `UBSAN_OPTIONS`
+(`CMakePresets.json`), as `aegis-tests-<module> -tc="*<words>*"`.
+
+A fault in the engine is fixed, or filed as a `bug` issue and suppressed with its number. One in `external/` is suppressed with
+its reason: undefined behaviour in `sanitizers/ignorelist.txt`, which Clang reads (an edit rebuilds everything), a leak in
+`sanitizers/leaks.txt`, which the run reads.
+
 ### What CI covers
 
 A run has one of three scopes, which its `changes` job picks (`.github/workflows/build.yml`):
@@ -191,10 +220,11 @@ A run has one of three scopes, which its `changes` job picks (`.github/workflows
 | `Format`, `Linux (debug)`, `Windows (debug)` | yes | yes | yes |
 | `Linux (release)`, `Windows (release)` | no | build `Template`, no unit tests | build everything, unit tests |
 | `Linux device tests (lavapipe, …)` | no | one job, `smoke` | the four shards |
+| `Linux (sanitizers)` | no | no | unit tests |
 | `Subproject (linux)` | no | yes | yes |
 
 A manual run is `full` unless told otherwise: `gh workflow run build.yml --ref <branch> -f scope=smoke`. What only
-`full` shows (a release build's unit tests, `Examples`, most device tests) can reach main from a PR. The push's run
+`full` shows (a release build's unit tests, a sanitizer's report, `Examples`, most device tests) can reach main from a PR. The push's run
 finds it there, and its last job, `Report a red main`, opens the issue "CI fails on main" or adds a comment to the open one.
 
 `Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
@@ -203,6 +233,9 @@ finds it there, and its last job, `Report a red main`, opens the issue "CI fails
 then installs `Template` and runs it from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a
 game"). After a change that only a release build shows (`assert`, `#ifdef`s, the cook, shipping rules), build
 `windows-clang-shipping` locally.
+
+`Linux (sanitizers)` builds `aegis-unit-tests` with `linux-clang-asan` and runs them ("Sanitizers" above). The device
+tests run under no sanitizer.
 
 `Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
 subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
@@ -273,6 +306,7 @@ tests/
     CMakeLists.txt
     *.test.cpp
   support/             # test_support: LogCapture and TempFolder, for the tests of any module; compareImages, for aegis-test
+  sanitizers/          # what the sanitizer build leaves out of its reports, with reasons
   device/              # aegis-test, the device-level harness (not doctest), and its golden/ references
 ```
 
