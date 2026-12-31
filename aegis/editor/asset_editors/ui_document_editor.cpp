@@ -152,7 +152,11 @@ public:
         }
 
         if (!projectDatabase(frame.assets).find(assets::AssetId{ asset() }))
+        {
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
+            ImGui::PopTextWrapPos();
+        }
         const ImVec2 window = ImGui::GetWindowSize();
         drawSplit(
             window.x >= window.y,
