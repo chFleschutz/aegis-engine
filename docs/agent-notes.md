@@ -24,12 +24,11 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   SDK install keeps the old `VULKAN_SDK`; configure then fails with "Could NOT find Vulkan". Pass
   `-DVulkan_ROOT=` or export `VULKAN_SDK` explicitly. A configure that failed the SDK check can make
   the next `--fresh` fail once in compiler detection ("CMAKE_C_COMPILER not set"); run it again.
-- **Bash heredocs: write the file with the Write tool instead.** The Bash tool fails a heredoc command
-  of about 100 lines or more with "unexpected EOF while looking for matching `'`", although bash parses
-  it, and delivers a doubled backslash as a single one, even inside `<<'EOF'` or single quotes (so
-  `'\\'` becomes an unterminated string). The `PreToolUse` hook `tools/check-heredoc.sh` refuses a
-  heredoc command over 80 lines and a `\\` in a quoted heredoc. Its copy in the main checkout is the
-  one that runs, so it is active once the main checkout has it.
+- **Bash heredocs: write long content with the Write tool.** The Bash tool fails a heredoc command of
+  about 100 lines or more, and delivers a doubled backslash as a single one, inside single quotes too
+  (so `'\\'` becomes an unterminated string). The `PreToolUse` hook `tools/check-heredoc.sh` refuses both
+  in a heredoc and saves its content to a file: run the command again with the `< <file>` it prints.
+  The main checkout's copy of the hook is the one that runs.
 - **Python scripts write CRLF on Windows.** `Path.write_text` and `open(..., "w")` translate `\n`,
   so a scripted edit turns the whole file CRLF. Write with `write_bytes(text.encode())` or
   `newline="\n"`.
@@ -78,6 +77,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   uses a variable in an assert can break the release build or change behaviour.
 - **Grep build output for `error:`, not `error`.** File names such as `error.cppm` match the bare
   word, so a clean build reads as failed; `error:|warning:|FAILED:` matches only diagnostics.
+- **Clang crashes on a file you didn't touch: build again first.** With builds running in several
+  worktrees, one stopped with `LLVM ERROR: out of memory`, and one with "clang frontend command failed
+  due to signal" on `asset_library.cppm`, which compiled on the retry (both 2026-12-30). A crash that
+  comes back on the same file is a real one.
 - **A background build that exits 0 is not proof.** Check that the artifact exists: one background
   build reported success, but its executables were never linked.
 - **Don't background builds with `( … ) &` in Bash.** The subshell is killed when the call returns. Use
