@@ -1431,23 +1431,6 @@ TEST_SUITE("animation")
             checkSamePose(playing);
             checkSamePose(stopped);
         }
-        SUBCASE("Animator blend keeps its two clips, the share and the time")
-        {
-            auto& blended = original.registry().get<Animator>(playing);
-            blended.blendClip = run;
-            blended.blend = 0.25f;
-            original.run(1, 0.25f);
-            saveAndRestore(original.world, restored.world, clips, skeletons);
-            restored.world.begin();
-
-            const auto& animator = restored.registry().get<Animator>(copyOf(playing));
-            CHECK(animator.clip == walk);
-            CHECK(animator.blendClip == run);
-            CHECK(animator.blend == doctest::Approx(0.25f));
-            CHECK(animator.time == doctest::Approx(blended.time));
-            runBoth(2);
-            checkSamePose(playing);
-        }
         SUBCASE("an Animator in a cross-fade restores at the clip it fades to")
         {
             REQUIRE(animation::crossFade(original.registry(), playing, run, 1.0f));
@@ -1468,6 +1451,37 @@ TEST_SUITE("animation")
             CHECK_FALSE(original.registry().get<Animator>(playing).fadeFrom);
             CHECK(restored.registry().get<Animator>(copyOf(playing)).time == doctest::Approx(original.registry().get<Animator>(playing).time));
             checkSamePose(playing);
+        }
+    }
+
+    TEST_CASE("Animator blend keeps its two clips, the share and the time through a save game")
+    {
+        const std::array clips{ slowWalk(), longRun() };
+        const auto skeleton = makeSkeleton();
+        Fixture original;
+        const auto root = original.addBlend(clips[0], clips[1], 0.25f);
+        original.registry().get<Pose>(root).skeleton = skeleton;
+        original.world.begin();
+        original.run(1, 0.5f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, std::array{ skeleton });
+        restored.world.begin();
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        const auto& saved = original.registry().get<Animator>(root);
+        const auto& animator = restored.registry().get<Animator>(copy);
+        CHECK(animator.clip == clips[0]);
+        CHECK(animator.blendClip == clips[1]);
+        CHECK(animator.blend == doctest::Approx(0.25f));
+        // A cycle takes 1.25 s
+        CHECK(animator.time == doctest::Approx(0.4f));
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            original.run(1, 0.25f);
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(saved.time));
+            CHECK(restored.hipX(copy) == doctest::Approx(original.hipX(root)));
         }
     }
 
