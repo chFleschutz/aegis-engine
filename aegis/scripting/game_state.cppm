@@ -21,7 +21,7 @@ struct KeptInFile
 /// @brief What a game knows across its scenes: one instance of every type registered with registerGameState (the level a
 ///        menu picked, the time of the last run). The engine owns the one store and makes it each world's registry
 ///        context (world::Registry::setContext<GameState>), so a scene change leaves it alone and every world sees the
-///        same. Scripts reach it through ScriptContext::gameState, a game's other code through GameContext::gameState.
+///        same. Scripts reach it through Script::gameState, a game's other code through GameContext::gameState.
 ///
 ///        Player data (registerPlayerData) is game state too, which the store fills from its files
 ///        (readPlayerData): its values outlast the run. A save game holds the rest, the registered fields of each type
@@ -108,7 +108,7 @@ template<std::default_initializable T>
 
 /// @brief Registers T as player data named `name`: game state (registerGameState) whose one instance is also kept in the
 ///        file `<name>.json` beside the save games, read when a run or a play starts and written when the game asks
-///        (ScriptContext::savePlayerData). The file has only its fields: declared with AEGIS_FIELD
+///        (Script::savePlayerData). The file has only its fields: declared with AEGIS_FIELD
 ///        (aegis/reflect/field.h), or added to the builder it returns. The members' default values are what a player
 ///        without a file starts with. After a rename, keep the player's file with the builder's alias().
 /// @return reflect::ErrorCode::InvalidName for a name that can't name the file (checkPlayerDataName)

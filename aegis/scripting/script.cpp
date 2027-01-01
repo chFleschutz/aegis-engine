@@ -27,17 +27,49 @@ void requestBindings(world::Registry& registry, InputBindingRequests::Request re
 }
 }
 
-auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> Entity
+auto Script::input() const -> const platform::InputState&
 {
-    const Entity none{ m_registry, {} };
-    auto* owner = m_registry.context<world::World>();
-    auto* spawner = m_registry.context<Spawner>();
+    static const platform::InputState nothingDown;
+    const auto* system = world().context<ScriptSystem>();
+    return system ? system->currentInput() : nothingDown;
+}
+
+void Script::setCursorMode(platform::CursorMode mode) const
+{
+    const auto* system = world().context<ScriptSystem>();
+    if (auto* cursor = system ? system->cursor() : nullptr)
+        cursor->setCursorMode(mode);
+}
+
+void Script::setTimeScale(float scale) const
+{
+    auto* owner = world().context<world::World>();
+    if (!owner)
+    {
+        log::warn("Cannot set the time scale: the registry belongs to no world");
+        return;
+    }
+    owner->setTimeScale(scale);
+}
+
+auto Script::create(std::string_view name, const Transform& transform) const -> Entity
+{
+    auto& registry = world();
+    return Entity{ registry, registry.create(std::string{ name }, transform.location, transform.rotation, transform.scale) };
+}
+
+auto Script::spawn(assets::AssetId scene, Entity parent, const Transform& transform) const -> Entity
+{
+    auto& registry = world();
+    const Entity none{ registry, {} };
+    auto* owner = registry.context<world::World>();
+    auto* spawner = registry.context<Spawner>();
     if (!owner || !spawner)
     {
         log::warn("Cannot spawn scene {}: the world has no spawner", scene);
         return none;
     }
-    if (parent && !m_registry.valid(parent))
+    if (parent.id() && !registry.valid(parent)) // A parent that is gone is no null one
     {
         log::warn("Cannot spawn scene {}: its parent is not alive", scene);
         return none;
@@ -49,81 +81,46 @@ auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Tra
         log::warn("Cannot spawn scene {}: {}", scene, holder.error());
         return none;
     }
-    m_registry.get<Transform>(*holder) = transform;
-    m_registry.markStaticDirty(*holder);
-    return Entity{ m_registry, *holder };
+    registry.get<Transform>(*holder) = transform;
+    registry.markStaticDirty(*holder);
+    return Entity{ registry, *holder };
 }
 
-auto ScriptContext::saveGame(std::string_view slot) const -> void
+void Script::saveGame(std::string_view slot) const
 {
+    auto& registry = world();
     auto refuse = [&](std::string message) {
-        m_registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = false, .ok = false, .message = std::move(message) });
+        registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = false, .ok = false, .message = std::move(message) });
     };
     if (auto checked = checkSlotName(slot); !checked)
         return refuse(std::move(checked.error()));
-    auto* owner = m_registry.context<world::World>();
-    auto* saves = m_registry.context<SaveGames>();
+    auto* owner = registry.context<world::World>();
+    auto* saves = registry.context<SaveGames>();
     if (!owner || !saves)
         return refuse("the world cannot save games");
     saves->queueSave(*owner, std::string{ slot });
 }
 
-auto ScriptContext::loadGame(std::string_view slot) const -> void
+void Script::loadGame(std::string_view slot) const
 {
+    auto& registry = world();
     auto refuse = [&](std::string message) {
-        m_registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = true, .ok = false, .message = std::move(message) });
+        registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = true, .ok = false, .message = std::move(message) });
     };
     if (auto checked = checkSlotName(slot); !checked)
         return refuse(std::move(checked.error()));
-    auto* owner = m_registry.context<world::World>();
-    auto* saves = m_registry.context<SaveGames>();
+    auto* owner = registry.context<world::World>();
+    auto* saves = registry.context<SaveGames>();
     if (!owner || !saves)
         return refuse("the world cannot load games");
     saves->requestLoad(*owner, std::string{ slot });
 }
 
-auto ScriptContext::savePlayerData(const reflect::TypeInfo& type) const -> void
+void Script::loadScene(assets::AssetId scene) const
 {
-    auto* owner = m_registry.context<world::World>();
-    auto* saves = m_registry.context<PlayerDataSaves>();
-    if (!owner || !saves)
-    {
-        m_registry.events().emit(PlayerDataSaved{ .type = type.name, .ok = false, .message = "the world cannot save player data" });
-        return;
-    }
-    saves->request(*owner, type);
-}
-
-auto ScriptContext::applyPlayerSettings() const -> void
-{
-    auto* requests = m_registry.context<PlayerSettingsRequests>();
-    if (!requests)
-    {
-        log::warn("Cannot apply the player's settings: the world has no engine that applies them");
-        return;
-    }
-    requests->request();
-}
-
-auto ScriptContext::setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const -> void
-{
-    requestBindings(m_registry, InputBindingRequests::SetAction{ .name = std::string{ name }, .sources = std::move(sources) });
-}
-
-auto ScriptContext::setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const -> void
-{
-    requestBindings(m_registry, InputBindingRequests::SetAxis{ .name = std::string{ name }, .bindings = std::move(bindings) });
-}
-
-auto ScriptContext::resetInputBindings() const -> void
-{
-    requestBindings(m_registry, InputBindingRequests::Reset{});
-}
-
-auto ScriptContext::loadScene(assets::AssetId scene) const -> void
-{
-    auto* owner = m_registry.context<world::World>();
-    auto* changes = m_registry.context<SceneChanges>();
+    auto& registry = world();
+    auto* owner = registry.context<world::World>();
+    auto* changes = registry.context<SceneChanges>();
     if (!owner || !changes)
     {
         log::warn("Cannot load scene {}: the world cannot change its scene", scene);
@@ -132,17 +129,19 @@ auto ScriptContext::loadScene(assets::AssetId scene) const -> void
     changes->requestScene(*owner, scene);
 }
 
-auto ScriptContext::scene() const -> std::optional<assets::AssetId>
+auto Script::scene() const -> std::optional<assets::AssetId>
 {
-    const auto* owner = m_registry.context<world::World>();
-    const auto* changes = m_registry.context<SceneChanges>();
+    auto& registry = world();
+    const auto* owner = registry.context<world::World>();
+    const auto* changes = registry.context<SceneChanges>();
     return owner && changes ? changes->scene(*owner) : std::nullopt;
 }
 
-auto ScriptContext::quit() const -> void
+void Script::quit() const
 {
-    auto* owner = m_registry.context<world::World>();
-    auto* changes = m_registry.context<SceneChanges>();
+    auto& registry = world();
+    auto* owner = registry.context<world::World>();
+    auto* changes = registry.context<SceneChanges>();
     if (!owner || !changes)
     {
         log::warn("Cannot quit: the world cannot end the game");
@@ -151,99 +150,43 @@ auto ScriptContext::quit() const -> void
     changes->requestQuit(*owner);
 }
 
-auto ScriptContext::setTimeScale(float scale) const -> void
+void Script::requestSave(const reflect::TypeInfo& type) const
 {
-    auto* owner = m_registry.context<world::World>();
-    if (!owner)
+    auto& registry = world();
+    auto* owner = registry.context<world::World>();
+    auto* saves = registry.context<PlayerDataSaves>();
+    if (!owner || !saves)
     {
-        log::warn("Cannot set the time scale: the registry belongs to no world");
+        registry.events().emit(PlayerDataSaved{ .type = type.name, .ok = false, .message = "the world cannot save player data" });
         return;
     }
-    owner->setTimeScale(scale);
-}
-
-auto ScriptContext::destroy(world::Entity entity) const -> void
-{
-    Entity{ m_registry, entity }.destroy();
-}
-
-auto Script::makeContext() const -> ScriptContext
-{
-    static const platform::InputState nothingDown;
-    auto& registry = world();
-    const auto* system = registry.context<ScriptSystem>();
-    return ScriptContext{ registry, m_entity, system ? system->currentInput() : nothingDown, system ? system->cursor() : nullptr };
-}
-
-auto Script::input() const -> const platform::InputState&
-{
-    return makeContext().input();
-}
-
-void Script::setCursorMode(platform::CursorMode mode) const
-{
-    makeContext().setCursorMode(mode);
-}
-
-void Script::setTimeScale(float scale) const
-{
-    makeContext().setTimeScale(scale);
-}
-
-auto Script::create(std::string_view name, const Transform& transform) const -> Entity
-{
-    auto& registry = world();
-    return Entity{ registry, registry.create(std::string{ name }, transform.location, transform.rotation, transform.scale) };
-}
-
-auto Script::spawn(assets::AssetId scene, Entity parent, const Transform& transform) const -> Entity
-{
-    return makeContext().spawn(scene, parent, transform);
-}
-
-void Script::saveGame(std::string_view slot) const
-{
-    makeContext().saveGame(slot);
-}
-
-void Script::loadGame(std::string_view slot) const
-{
-    makeContext().loadGame(slot);
-}
-
-void Script::loadScene(assets::AssetId scene) const
-{
-    makeContext().loadScene(scene);
-}
-
-auto Script::scene() const -> std::optional<assets::AssetId>
-{
-    return makeContext().scene();
-}
-
-void Script::quit() const
-{
-    makeContext().quit();
+    saves->request(*owner, type);
 }
 
 void Script::applyPlayerSettings() const
 {
-    makeContext().applyPlayerSettings();
+    auto* requests = world().context<PlayerSettingsRequests>();
+    if (!requests)
+    {
+        log::warn("Cannot apply the player's settings: the world has no engine that applies them");
+        return;
+    }
+    requests->request();
 }
 
 void Script::setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const
 {
-    makeContext().setActionBindings(name, std::move(sources));
+    requestBindings(world(), InputBindingRequests::SetAction{ .name = std::string{ name }, .sources = std::move(sources) });
 }
 
 void Script::setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const
 {
-    makeContext().setAxisBindings(name, std::move(bindings));
+    requestBindings(world(), InputBindingRequests::SetAxis{ .name = std::string{ name }, .bindings = std::move(bindings) });
 }
 
 void Script::resetInputBindings() const
 {
-    makeContext().resetInputBindings();
+    requestBindings(world(), InputBindingRequests::Reset{});
 }
 
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)

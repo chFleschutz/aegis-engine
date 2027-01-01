@@ -124,7 +124,7 @@ public:
 
     /// @brief Destroys the entity and its descendants, the deepest first (their StableIds are gone with them and are
     ///        not reused)
-    /// @note It happens at once; a script's ScriptContext::destroy waits for the start of the next update.
+    /// @note It happens at once; Entity::destroy waits for the start of the next update.
     /// @note The listeners added with addDestroyListener run for each entity while it still has all its components.
     ///       What a listener destroys meanwhile is skipped, and what it puts below a dying entity stays alive as a root.
     ///       An entity whose listeners are running is going already: destroying it again does nothing, and destroying

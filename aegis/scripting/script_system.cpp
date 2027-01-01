@@ -101,24 +101,22 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
                 continue;
 
             const auto script = entry->script; // Alive for the call even if the hook destroys the entity
-            ScriptContext context{ registry, entity, m_input, m_cursor };
             if (entry->state == ScriptEntry::State::Attached)
             {
                 entry->state = ScriptEntry::State::Created;
-                script->onCreate(context);
+                script->onCreate();
                 entry = findEntry(registry, entity, i);
                 if (!entry || !hasNeeds(registry, entity, *entry)) // onCreate can remove what the script needs
                     continue;
             }
             if (hook == Hook::FixedUpdate)
             {
-                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor, true };
                 const CurrentInputScope current{ m_currentInput, m_stepInput };
-                script->onFixedUpdate(stepContext, seconds);
+                script->onFixedUpdate(seconds);
             }
             else if (hook == Hook::Update)
             {
-                script->onUpdate(context, seconds);
+                script->onUpdate(seconds);
             }
         }
     }
@@ -140,9 +138,7 @@ void ScriptSystem::destroyScripts(world::Registry& registry, world::Entity entit
             continue;
 
         const auto script = entry.script;
-        // Inside an onFixedUpdate it reads what that hook reads
-        ScriptContext context{ registry, entity, *m_currentInput, m_cursor, m_currentInput == &m_stepInput };
-        script->onDestroy(context);
+        script->onDestroy(); // Inside an onFixedUpdate it reads what that hook reads
     }
 }
 

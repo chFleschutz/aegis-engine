@@ -1,7 +1,7 @@
 // aegis.scripting: behaviour attached to entities, and the system that runs it.
 //
 // Partitions:
-//   :script          Script, its ScriptContext, the Scripts component, registerScript and attachScript.
+//   :script          Script, the Scripts component, registerScript and attachScript.
 //   :script_system   ScriptSystem: runs the scripts' hooks.
 //   :fly_camera      FlyCamera: the fly-camera script.
 //   :game_state      GameState: a game's data that outlives its scenes, registerGameState, and

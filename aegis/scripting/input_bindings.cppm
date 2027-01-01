@@ -9,7 +9,7 @@ export namespace aegis::scripting
 ///        data can have it (checkPlayerDataName).
 inline constexpr std::string_view inputBindingsFileName{ "input" };
 
-/// @brief What ScriptContext::setActionBindings, setAxisBindings and resetInputBindings go through: keeps what scripts
+/// @brief What Script::setActionBindings, setAxisBindings and resetInputBindings go through: keeps what scripts
 ///        asked for. The engine makes it each world's registry context
 ///        (world::Registry::setContext<InputBindingRequests>) and changes the input map at the frame's safe point, so
 ///        aegis.scripting needs no engine.
