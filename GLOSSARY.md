@@ -482,6 +482,10 @@ _Avoid_: push, kick
 An asset of keyed translations, rotations and scales over time, each channel naming the joint or node it drives by name. Imported from a model file as one of its parts (`AnimationClip`).
 _Avoid_: animation, take, sequence
 
+**Clip marker**:
+A named moment of an animation clip, in seconds from its start, such as a foot landing. Authored in its model's sidecar and read when the clip loads (`ClipMarker`). Several markers of a clip may share a name.
+_Avoid_: event (what a world's systems and scripts send each other), notify, keyframe
+
 **Skeleton**:
 An asset holding a skinned model's joints: their names, hierarchy, bind pose and inverse bind matrices. Imported from a glTF skin.
 _Avoid_: rig, armature, skin

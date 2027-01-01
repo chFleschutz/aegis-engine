@@ -310,6 +310,27 @@ offset:
 - They sit under the part's key, so the sockets of a skin that a reimport removed stay, like its
   ID, and come back with it.
 
+**Markers per animation clip** (#1264): a clip part's entry can also hold its markers, named moments
+of the clip in seconds from its start (a foot landing, the moment a magazine is in):
+
+```json
+"AnimationClip/Walk": {
+  "id": "13f8e274af63faeb",
+  "markers": [
+    { "name": "RearRight", "time": 0.694 }
+  ]
+}
+```
+
+- They are authored data kept like the sockets: the clip's loader (`prepareAnimationClip`) copies them
+  from the sidecar onto the loaded `AnimationClip`, so the same holds for edits, reimports, the import
+  cache and the pak.
+- Markers may share a name or a time. The sidecar keeps the order they were written in (`writeSidecar`
+  gives each value a line of its own); the loaded clip has them sorted by time.
+- A time that is missing, negative or not a number fails the sidecar (`DecodeFailed`). A marker past
+  the clip's end stays in the sidecar, since a longer export may come back, and is left out of the
+  loaded clip with a warning.
+
 **Finding an asset by ID** goes through an index, the one place paths exist:
 - *Development:* the database scans `content/` and the engine content, reading sidecars and native
   headers into `ID → path (+ key)`. It keeps the index in `.aegis/cache/index` with each file's
@@ -592,7 +613,7 @@ they hold.
 | `Texture` | `.png` `.jpg` `.hdr`, later `.ktx2`, or an embedded image | 2D and cube; sidecar (or the model's entry) holds sRGB, mips, sampler |
 | `StaticMesh` | sub-asset of `.gltf` `.glb` `.obj` | vertices, indices, meshlets; a skinned mesh's vertices also carry four joints and weights each (`MeshData::skinWeights`) |
 | `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, parent offset (the non-joint nodes between a joint and its parent), inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
-| `AnimationClip` | sub-asset of `.gltf` `.glb` (an animation) | duration and channels: the target node's name, the property (translation, rotation, scale), the interpolation (step, linear, cubic spline) and the keys as the file stores them, node-local; read from the model's import, no device |
+| `AnimationClip` | sub-asset of `.gltf` `.glb` (an animation) | duration and channels: the target node's name, the property (translation, rotation, scale), the interpolation (step, linear, cubic spline) and the keys as the file stores them, node-local; read from the model's import, no device; its markers come from the sidecar |
 | `Material` | `.material`, or a glTF sub-asset | parameter values for a template (today's `MaterialInstance`) |
 | `MaterialTemplate` | `.template` in engine content (PBR, unlit) | its surface shader and parameter list, checked against the shader's reflected block (`shaders/modules/README.md`); no project templates until game shaders are content (#372) |
 | `Environment` | `.hdr` with the environment importer (the `.hdr` default) | sky cube, irradiance, prefiltered maps |

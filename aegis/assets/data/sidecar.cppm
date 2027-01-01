@@ -1,5 +1,6 @@
 export module aegis.assets.data:sidecar;
 import std;
+import :animation_clip;
 import :asset_id;
 import :error;
 import :skeleton;
@@ -46,6 +47,11 @@ struct Sidecar
     ///        (with "settings" too when it has some), offsets that are the identity left out. Read at load
     ///        (AssetLibrary's skeleton loader), not at import, so a reimport keeps them and an edit needs none.
     std::map<std::string, std::vector<Socket>> partSockets;
+    /// @brief The markers of the animation clip parts in subAssets that have any, by key, in the order kept. In the file a
+    ///        clip part's entry is then `{ "id", "markers": [ { "name", "time" } ] }` (with "settings" too when it has
+    ///        some). Read at load (AssetLibrary's animation clip loader, which sorts them and leaves out those past the
+    ///        clip's end), not at import, like the sockets.
+    std::map<std::string, std::vector<ClipMarker>> partMarkers;
 
     /// @brief The ID of the part 'key': the table's entry, else derived (deriveSubAssetId) from 'id' and
     ///        recorded. A recorded ID is never recomputed, so older random IDs stay as they are.
@@ -66,8 +72,9 @@ struct Sidecar
 
 /// @brief Parses a sidecar (JSON; comments allowed). IDs must be 16 lowercase hex digits and the file's own
 ///        ID must be set. Of a socket name repeated within a part, the first is kept, with a warning.
-/// @return ErrorCode::DecodeFailed for malformed JSON or a socket offset that is not an array of 3 (a rotation: 4)
-///         numbers, ErrorCode::InvalidData for a bad or missing ID.
+/// @return ErrorCode::DecodeFailed for malformed JSON, a socket offset that is not an array of 3 (a rotation: 4)
+///         numbers or a marker's time that is missing, negative or not a number, ErrorCode::InvalidData for a bad or
+///         missing ID.
 [[nodiscard]] auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>;
 
 /// @brief The sidecar as pretty-printed JSON with a fixed key order and sorted sub-asset table.

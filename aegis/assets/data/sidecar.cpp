@@ -45,14 +45,22 @@ struct SocketFile
     std::optional<glz::raw_json> scale;
 };
 
+// A clip's marker. Its time is raw so that a bad one is reported by the marker's name.
+struct MarkerFile
+{
+    std::string name;
+    std::optional<glz::raw_json> time;
+};
+
 struct PartFile
 {
     std::string id;
     std::optional<PartSettingsFile> settings;
     std::optional<std::vector<SocketFile>> sockets;
+    std::optional<std::vector<MarkerFile>> markers;
 };
 
-// A part's entry: its ID, or its ID and settings.
+// A part's entry: its ID, or its ID with its settings, sockets or markers.
 using EntryFile = std::variant<std::string, PartFile>;
 
 struct SidecarFile
@@ -159,6 +167,26 @@ auto toFile(const Socket& socket) -> SocketFile
     return file;
 }
 
+auto toMarker(const MarkerFile& file, std::string_view key) -> std::expected<ClipMarker, Error>
+{
+    ClipMarker marker{ .name = file.name };
+    const auto bad = [&](std::string_view why) {
+        return makeError(ErrorCode::DecodeFailed, std::format("subAssets['{}'] marker '{}' {}", key, file.name, why));
+    };
+    if (!file.time)
+        return bad("has no time");
+    if (const auto result = glz::read_json(marker.time, file.time->str); result || !std::isfinite(marker.time))
+        return bad(std::format("time is not a number: {}", file.time->str));
+    if (marker.time < 0.0f)
+        return bad(std::format("time is negative: {}", file.time->str));
+    return marker;
+}
+
+auto toFile(const ClipMarker& marker) -> MarkerFile
+{
+    return { .name = marker.name, .time = glz::raw_json{ std::format("{}", marker.time) } };
+}
+
 auto writtenStreamed(const ImportSettings& settings) -> std::optional<bool>
 {
     return settings.streamed ? std::optional{ true } : std::nullopt;
@@ -203,7 +231,14 @@ template<>
 struct glz::meta<aegis::assets::PartFile>
 {
     using T = aegis::assets::PartFile;
-    static constexpr auto value = object("id", &T::id, "settings", &T::settings, "sockets", &T::sockets);
+    static constexpr auto value = object("id", &T::id, "settings", &T::settings, "sockets", &T::sockets, "markers", &T::markers);
+};
+
+template<>
+struct glz::meta<aegis::assets::MarkerFile>
+{
+    using T = aegis::assets::MarkerFile;
+    static constexpr auto value = object("name", &T::name, "time", &T::time);
 };
 
 template<>
@@ -283,9 +318,16 @@ auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>
         sidecar.subAssets.emplace(key, *part);
         if (!object)
             continue;
-        // An entry of its ID alone has the default settings, as before sockets; one with sockets has settings only if it says so
-        if (object->settings || !object->sockets)
+        // An entry of its ID alone has the default settings, as before sockets; one with sockets or markers has settings only if it says so
+        if (object->settings || (!object->sockets && !object->markers))
             sidecar.partSettings.emplace(key, toSettings(object->settings.value_or(PartSettingsFile{})));
+        for (const auto& marker : object->markers.value_or(std::vector<MarkerFile>{}))
+        {
+            auto read = toMarker(marker, key);
+            if (!read)
+                return std::unexpected{ std::move(read.error()) };
+            sidecar.partMarkers[key].push_back(std::move(*read));
+        }
         if (!object->sockets || object->sockets->empty())
             continue;
         auto& sockets = sidecar.partSockets[key];
@@ -319,16 +361,20 @@ auto writeSidecar(const Sidecar& sidecar) -> std::string
         const auto settings = sidecar.partSettings.find(key);
         const auto sockets = sidecar.partSockets.find(key);
         const bool hasSockets = sockets != sidecar.partSockets.end() && !sockets->second.empty();
-        if (settings == sidecar.partSettings.end() && !hasSockets)
+        const auto markers = sidecar.partMarkers.find(key);
+        const bool hasMarkers = markers != sidecar.partMarkers.end() && !markers->second.empty();
+        if (settings == sidecar.partSettings.end() && !hasSockets && !hasMarkers)
         {
             file.subAssets.emplace(key, id.toString());
             continue;
         }
-        PartFile part{ .id = id.toString(), .settings = std::nullopt, .sockets = std::nullopt };
+        PartFile part{ .id = id.toString(), .settings = std::nullopt, .sockets = std::nullopt, .markers = std::nullopt };
         if (settings != sidecar.partSettings.end())
             part.settings = toFile(settings->second);
         if (hasSockets)
             part.sockets = sockets->second | std::views::transform([](const Socket& socket) { return toFile(socket); }) | std::ranges::to<std::vector>();
+        if (hasMarkers)
+            part.markers = markers->second | std::views::transform([](const ClipMarker& marker) { return toFile(marker); }) | std::ranges::to<std::vector>();
         file.subAssets.emplace(key, std::move(part));
     }
 
