@@ -100,6 +100,21 @@ TEST_SUITE("physics::raycast")
         CHECK_FALSE(physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, math::Float3{ 0.0f }, 100.0f).has_value());
     }
 
+    TEST_CASE("goes as far as a sweep without a maximum distance")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox(math::Float3{ 0.0f }, math::Float3{ 1.0f });
+        fixture.world.begin();
+
+        const auto from = [](float distance) { return math::Float3{ 0.0f, 0.0f, distance + 1.0f }; };
+        const auto down = -math::world::up<float>;
+        const auto hit = physics::raycast(fixture.registry(), from(physics::MAX_SWEEP_DISTANCE - 10.0f), down);
+        REQUIRE(hit.has_value());
+        CHECK(hit->entity == box);
+        CHECK_FALSE(physics::raycast(fixture.registry(), from(physics::MAX_SWEEP_DISTANCE + 10.0f), down).has_value());
+        CHECK(physics::raycast(fixture.registry(), from(physics::MAX_SWEEP_DISTANCE + 10.0f), down, { .maxDistance = 20'000.0f }).has_value());
+    }
+
     TEST_CASE("passes through the ignored entity to the body behind it")
     {
         Fixture fixture;
