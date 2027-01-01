@@ -68,14 +68,16 @@ The last run is game state (`RunState`), so it ends with the game. The best time
 A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
 (`GameModule`), and the world, scripts, assets and UI. What is where:
 
-- **Nouns are in `aegis::`**, whatever module they come from: `Entity`, `Transform`, `Script`, `RigidBody`, `AudioSource`,
-  `Animator`, `AssetRef`, `Scene`, `Key`. Those of other modules are listed in `aegis/engine/names.cppm`; a source needs
-  no import of `aegis.platform` for a key or of `aegis.serialize` for a prefab's type (`AssetRef<Scene>`).
+- **The nouns a script names are in `aegis::`**: the world's (`Entity`, `Transform`, `Camera`) and those that
+  `aegis/engine/names.cppm` lists from other modules, such as `Script`, `RigidBody`, `AudioSource`, `Animator`, `AssetRef`,
+  `Scene` and `Key`. So a source needs no import of `aegis.platform` for a key or of `aegis.serialize` for a prefab's type
+  (`AssetRef<Scene>`). A type that isn't listed keeps its module's namespace (`scripting::ScriptContext`).
 - **What a script calls is grouped** by what it acts on, with its options and results: `physics::raycast` and `RayHit`,
   `audio::play`, `animation::crossFade`, `particles::play`, `ui::pressed`. So are the controls (`ui::Label`) and `math::`.
 
-`aegis.game` names neither the device nor the frame graph, so an edit to the render modules rebuilds no
-game. A game that wants its own passes imports `aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
+`aegis.game` names neither the device nor the frame graph, so an edit to the render modules rebuilds no game. A game that
+wants its own passes imports `aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see
+`GameContext`).
 
 The game module's `registerTypes` lists the game's types, one call each on the `GameTypes` it gets: `component`, `script`,
 `singleton` (a component a world has one of), `gameState` and `playerData`. The name is what scene files and save games

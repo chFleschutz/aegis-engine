@@ -534,14 +534,18 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(fixture.location(crate) == math::Float3{ 1.9666657f, 1.5166671f, 6.2646246f });
         CHECK(registry.get<Transform>(crate).rotation == math::Quat::fromXyzw(0.10072937f, 0.80583495f, 0.20145874f, 0.5476295f));
         CHECK(fixture.location(hero) == math::Float3{ -2.2749972f, 0.0f, 3.8146248f });
+        CHECK(registry.get<Transform>(hero).rotation == math::Quat::identity());
         CHECK(fixture.location(box) == math::Float3{ 0.0f, 0.0f, -0.5f });
+        CHECK(registry.get<Transform>(box).rotation == math::Quat::identity());
+        for (const auto entity : { crate, hero, box })
+            CHECK(registry.get<Transform>(entity).scale == math::Float3{ 1.0f });
 
         const auto crateMotion = registry.get<RigidBody>(crate).saved;
         CHECK(crateMotion.set);
         CHECK(near(crateMotion.velocity, { 2.0f, -1.0f, -1.905f }, 1.0e-3f));
         CHECK(near(crateMotion.angularVelocity, { 0.4876f, 3.9012f, 0.9753f }, 1.0e-3f));
         CHECK(near(crateMotion.location, { 2.0f, 1.5f, 6.2329f }, 1.0e-3f));
-        CHECK(crateMotion.rotation.w == doctest::Approx(0.5190785f));
+        CHECK(crateMotion.rotation == math::Quat::fromXyzw(0.10289699f, 0.8231759f, 0.20579398f, 0.5190785f));
         const auto heroMotion = registry.get<physics::CharacterController>(hero).saved;
         CHECK(heroMotion.set);
         CHECK(near(heroMotion.velocity, { 1.5f, 0.0f, -4.905f }, 1.0e-3f));
