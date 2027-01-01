@@ -1,6 +1,7 @@
 export module aegis.reflect:registry;
 import std;
 import :conversion;
+import :declared_fields;
 import :error;
 import :type_info;
 import :value;
@@ -12,7 +13,9 @@ class TypeRegistry;
 // Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings / control /
 // gameState; every call returns the builder, so fields chain. An error (a duplicate name) does not stop the
 // chain: the first one is kept and reported by status(), and the offending call changes nothing. The registry keeps
-// each type's first error too, so TypeRegistry::validate reports it after the builder is gone.
+// each type's first error too, so TypeRegistry::validate reports it after the builder is gone. The fields T declares with
+// AEGIS_FIELD (aegis/reflect/field.h) are registered by then, and T's static `describe(auto& type)` was called with the
+// builder; their errors are kept the same way.
 template<class T>
 class TypeBuilder
 {
@@ -87,24 +90,41 @@ public:
         return addField(std::move(*info));
     }
 
-    // Makes the field registered just before active only while the Enum field `controller`, registered before it,
-    // holds one of `values` (FieldInfo::activeWhen): `.property("radius", ...).activeWhen("shape", ShapeType::Sphere,
-    // ShapeType::Capsule)`. Fails with InvalidMeta, adding nothing, when no field was registered yet, the field has a
-    // condition already, `controller` is no Enum field registered before it or a value is none of its enumerators.
-    // After a field or property call that failed it does nothing: the chain has failed already.
+    // Makes the field `name`, registered already, the one the next activeWhen or state is about, in place of the one
+    // registered just before: for a condition on a field declared with AEGIS_FIELD. Fails with UnknownField when the type
+    // has no field `name`; an activeWhen or state after that does nothing.
+    auto select(std::string_view name) -> TypeBuilder&
+    {
+        const FieldInfo* field = m_info->findField(name);
+        if (!field)
+        {
+            m_selection = Selection::Failed;
+            return fail(ErrorCode::UnknownField, std::format("type '{}' has no field '{}' to select", m_info->name, name));
+        }
+        m_selection = Selection::Field;
+        m_selected = static_cast<std::size_t>(field - m_info->fields.data());
+        return *this;
+    }
+
+    // Makes the field registered just before, or selected (select), active only while the Enum field `controller`,
+    // registered before it, holds one of `values` (FieldInfo::activeWhen): `.property("radius", ...).activeWhen("shape", ShapeType::Sphere,
+    // ShapeType::Capsule)`. Fails with InvalidMeta, adding nothing, when no field was registered through the builder or
+    // selected yet, the field has a condition already, `controller` is no Enum field registered before it or a value is
+    // none of its enumerators. After a field, property or select call that failed it does nothing: the chain has failed
+    // already.
     template<class E, class... Rest>
         requires std::is_enum_v<E> && (std::same_as<Rest, E> && ...)
     auto activeWhen(std::string_view controller, E value, Rest... rest) -> TypeBuilder&
     {
-        if (m_lastField == LastField::Failed)
+        if (m_selection == Selection::Failed)
             return *this;
-        if (m_lastField == LastField::None)
-            return fail(ErrorCode::InvalidMeta, std::format("type '{}': a condition on '{}' needs a field registered before it", m_info->name, controller));
+        if (m_selection == Selection::None)
+            return fail(ErrorCode::InvalidMeta, std::format("type '{}': a condition on '{}' needs a field registered or selected before it", m_info->name, controller));
 
-        FieldInfo& field = m_info->fields.back();
+        FieldInfo& field = m_info->fields[m_selected];
         if (field.activeWhen)
             return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}' already has a condition", field.name, m_info->name));
-        const auto earlier = std::span{ m_info->fields }.first(m_info->fields.size() - 1);
+        const auto earlier = std::span{ m_info->fields }.first(m_selected);
         const auto found = std::ranges::find_if(earlier, [&](const FieldInfo& info) { return info.name == controller; });
         if (found == earlier.end())
             return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': no field '{}' is registered before it", field.name, m_info->name, controller));
@@ -122,20 +142,20 @@ public:
         return *this;
     }
 
-    // Makes the field registered just before a state field (FieldInfo::state): run-time state that save games keep and
-    // scene files leave out (a body's velocity, a script's "already launched" flag). It also makes the field read-only,
+    // Makes the field registered just before, or selected (select), a state field (FieldInfo::state): run-time state that
+    // save games keep and scene files leave out (a body's velocity, a script's "already launched" flag). It also makes the field read-only,
     // so the inspector shows its value without letting edit mode set one that no scene file keeps. A type's migrations
     // run on scene files and save games alike, so a migration must not assume a state field is present. Fails with
-    // InvalidMeta, changing nothing, when no field was registered yet. After a field or property call that failed it
-    // does nothing: the chain has failed already.
+    // InvalidMeta, changing nothing, when no field was registered through the builder or selected yet. After a field,
+    // property or select call that failed it does nothing: the chain has failed already.
     auto state() -> TypeBuilder&
     {
-        if (m_lastField == LastField::Failed)
+        if (m_selection == Selection::Failed)
             return *this;
-        if (m_lastField == LastField::None)
-            return fail(ErrorCode::InvalidMeta, std::format("type '{}': state() needs a field registered before it", m_info->name));
+        if (m_selection == Selection::None)
+            return fail(ErrorCode::InvalidMeta, std::format("type '{}': state() needs a field registered or selected before it", m_info->name));
 
-        FieldInfo& field = m_info->fields.back();
+        FieldInfo& field = m_info->fields[m_selected];
         field.state = true;
         field.meta.readOnly = true;
         return *this;
@@ -231,6 +251,33 @@ private:
     {
     }
 
+    // Registers the fields T declares with AEGIS_FIELD, then calls its static `describe`, if it has one, with the builder.
+    // Neither leaves a field selected for what is chained on the builder later.
+    auto registerDeclared() -> void
+    {
+        auto add = [this](std::string_view name, auto member, const FieldOptions& options) {
+            field(name, member, options.meta());
+            if (m_selection == Selection::Failed)
+                return;
+            if (options.state)
+                state();
+            if (!options.formerly.empty())
+                fieldAlias(options.formerly, name);
+        };
+        FieldAccess::forEach<T>(add);
+        m_selection = Selection::None;
+
+        if constexpr (requires(TypeBuilder& type) { T::describe(type); })
+        {
+            T::describe(*this);
+            m_selection = Selection::None;
+        }
+        else
+        {
+            static_assert(!detail::HasMemberDescribe<T> && !requires { &T::describe; } && !FieldAccess::canDescribe<T, TypeBuilder>(), "the type has a 'describe' the registry can't call: make it `public: static void describe(auto& type)`");
+        }
+    }
+
     // Starts the field `name` of member type Member for field() and property(): checks the name and `meta`, and fills
     // in what Member's FieldConversion gives (the kind, enum entries, asset types). None if a check failed, which the
     // status records; the caller adds the accessors, then addField.
@@ -239,7 +286,7 @@ private:
     {
         using Conversion = FieldConversion<Member>;
 
-        m_lastField = LastField::Failed;
+        m_selection = Selection::Failed;
         if (m_info->findField(name))
         {
             fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
@@ -267,7 +314,8 @@ private:
     auto addField(FieldInfo info) -> TypeBuilder&
     {
         m_info->fields.push_back(std::move(info));
-        m_lastField = LastField::Added;
+        m_selection = Selection::Field;
+        m_selected = m_info->fields.size() - 1;
         return *this;
     }
 
@@ -310,24 +358,26 @@ private:
         return fail(Error{ .code = code, .message = std::move(message) });
     }
 
-    // What the last field or property call did, for activeWhen and state, which apply to the field it added
-    enum class LastField
+    // What the last field, property or select call did, for activeWhen and state, which apply to its field
+    enum class Selection
     {
         None,   // No call yet
-        Added,  // The field is fields.back()
-        Failed, // It failed and added nothing
+        Field,  // The field is fields[m_selected]
+        Failed, // It failed and gave none
     };
 
     TypeRegistry* m_registry;
     TypeInfo* m_info;
     std::expected<void, Error> m_status;
-    LastField m_lastField{ LastField::None };
+    Selection m_selection{ Selection::None };
+    std::size_t m_selected{ 0 };
 };
 
 // The set of registered components, scripts, settings, controls and game state, found by name or by C++ type. Names are
 // unique across all categories, and a C++ type registers once. Registration is expected at startup (the
 // registry is not synchronized); after that it is read-only. TypeInfo pointers stay valid until the
-// registry is destroyed.
+// registry is destroyed. Each registration also registers the fields the type declares with AEGIS_FIELD and calls its
+// static `describe` (aegis/reflect/field.h); what goes wrong there is in the returned builder's status.
 class TypeRegistry
 {
 public:
@@ -429,7 +479,9 @@ private:
         m_byName.emplace(info.name, &info);
         m_byType.emplace(info.type, &info);
         m_ordered.push_back(&info);
-        return TypeBuilder<T>{ this, &info };
+        TypeBuilder<T> builder{ this, &info };
+        builder.registerDeclared();
+        return builder;
     }
 
     std::vector<std::unique_ptr<TypeInfo>> m_storage;

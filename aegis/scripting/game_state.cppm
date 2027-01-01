@@ -98,8 +98,8 @@ private:
 };
 
 /// @brief Registers T as game state named `name` (see reflect::TypeRegistry::gameState): the GameState store holds one
-///        instance of it. Add the fields that save games and tools see to the builder it returns; a new run starts with
-///        the members' default values.
+///        instance of it. Its fields are what save games and tools see: declared with AEGIS_FIELD
+///        (aegis/reflect/field.h), or added to the builder it returns. A new run starts with the members' default values.
 template<std::default_initializable T>
 [[nodiscard]] auto registerGameState(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>
 {
@@ -108,9 +108,9 @@ template<std::default_initializable T>
 
 /// @brief Registers T as player data named `name`: game state (registerGameState) whose one instance is also kept in the
 ///        file `<name>.json` beside the save games, read when a run or a play starts and written when the game asks
-///        (ScriptContext::savePlayerData). Add its fields to the builder it returns: the file has only those. The
-///        members' default values are what a player without a file starts with. After a rename, keep the player's file
-///        with the builder's alias().
+///        (ScriptContext::savePlayerData). The file has only its fields: declared with AEGIS_FIELD
+///        (aegis/reflect/field.h), or added to the builder it returns. The members' default values are what a player
+///        without a file starts with. After a rename, keep the player's file with the builder's alias().
 /// @return reflect::ErrorCode::InvalidName for a name that can't name the file (checkPlayerDataName)
 template<std::default_initializable T>
 [[nodiscard]] auto registerPlayerData(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>

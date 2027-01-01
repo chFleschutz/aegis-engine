@@ -289,12 +289,16 @@ _Avoid_: profile, preferences, settings file, persistent state
 What the player chose about how the game runs (fullscreen, vsync, the frame limit, and the master, effects, music, ambience, voice and UI volumes): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
 _Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
 
+**Registered field**:
+A member of a component, script, control, game state or other registered type that files, the inspector and tools know by a name: declared beside the member with `AEGIS_FIELD`, or named in the type's registration (`TypeBuilder::field`). The name is the file format, so it is always written out.
+_Avoid_: property (an accessor pair registered like one), attribute, reflected member
+
 **Inactive field**:
-A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
+A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen` (in the type's `describe` for one declared with `AEGIS_FIELD`), it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
 
 **State field**:
-A registered field that holds run-time state (a dynamic body's velocity, a script's "already launched" flag): registered with `state()`, it is kept in save games but left out of scene files, overrides and the editor's copies (undo, Duplicate, the clipboard, the play-mode copy), and the inspector shows it read-only.
+A registered field that holds run-time state (a dynamic body's velocity, a script's "already launched" flag): declared with `AEGIS_FIELD(name, .state = true)` or registered with `state()`, it is kept in save games but left out of scene files, overrides and the editor's copies (undo, Duplicate, the clipboard, the play-mode copy), and the inspector shows it read-only.
 _Avoid_: runtime field, transient field
 
 ### Games
