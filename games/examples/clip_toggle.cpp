@@ -15,20 +15,15 @@ public:
     aegis::assets::AssetRef<aegis::assets::AnimationClip> second; // A registered field
     float fadeSeconds{ 0.3f };                                    // A registered field
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::animation::Animator>())
-            aegis::log::warn("ClipToggle on '{}' has no Animator to switch", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::animation::Animator>(); }
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
         if (!context.input().keyPressed(aegis::platform::Key::Space))
             return;
 
-        const bool playsFirst = context.has<aegis::animation::Animator>() && context.get<aegis::animation::Animator>().clip == first;
-        if (!aegis::animation::crossFade(context.registry(), context.entity(), playsFirst ? second : first, fadeSeconds))
-            aegis::log::warn("ClipToggle on '{}' can't switch the clip: it has no Animator", context.get<aegis::Name>().name);
+        const bool playsFirst = context.get<aegis::animation::Animator>().clip == first;
+        aegis::animation::crossFade(context.registry(), context.entity(), playsFirst ? second : first, fadeSeconds);
     }
 };
 }

@@ -53,6 +53,8 @@ class ColorChanger : public aegis::scripting::Script
 public:
     AEGIS_FIELD(speed) float speed{ 0.5f };
 
+    static void describe(auto& type) { type.template needs<aegis::MeshRenderer>(); }
+
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
         m_time += deltaSeconds * speed;
@@ -63,6 +65,8 @@ public:
         };
 
         auto& material = context.get<aegis::MeshRenderer>().material;
+        if (!material)
+            return; // None yet: it still loads, or the editor just added the MeshRenderer
         if (auto set = material->setParameter(aegis::assets::pbr::albedo, color); !set && !m_warned)
         {
             aegis::log::warn("ColorChanger can't set the albedo of its material");
@@ -80,6 +84,8 @@ class LightPulse : public aegis::scripting::Script
 {
 public:
     AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
+
+    static void describe(auto& type) { type.template needs<aegis::PointLight>(); }
 
     void onCreate(aegis::scripting::ScriptContext& context) override { m_intensity = context.get<aegis::PointLight>().intensity; }
 
