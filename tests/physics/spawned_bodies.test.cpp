@@ -9,7 +9,7 @@ import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 
-// ScriptContext::spawn and the calls of aegis.physics together: a Spawner over serialize::instantiate stands in for the
+// Script::spawn and the calls of aegis.physics together: a Spawner over serialize::instantiate stands in for the
 // engine's, which instantiates through the asset library the same way.
 namespace
 {
@@ -67,36 +67,30 @@ private:
 struct BallThrower : scripting::Script
 {
     bool inFixedUpdate{ false };
-    world::Entity ball;
+    Entity ball;
     bool thrown{ false };           // What setLinearVelocity returned
     std::uint64_t stepsBefore{ 0 }; // The fixed steps that ran before the one that makes the ball's body
 
-    void onFixedUpdate(scripting::ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
         if (inFixedUpdate && !ball)
-            throwBall(context, context.time().steps - 1); // The running step counts already
+            throwBall(time().steps - 1); // The running step counts already
     }
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (!inFixedUpdate && !ball)
-            throwBall(context, context.time().steps);
+            throwBall(time().steps);
     }
 
 private:
-    void throwBall(scripting::ScriptContext& context, std::uint64_t steps)
+    void throwBall(std::uint64_t steps)
     {
-        auto& registry = context.registry();
-        const auto holder = context.spawn(BALL_SCENE, {}, Transform{ .location = START });
+        const auto holder = spawn(BALL_SCENE, {}, Transform{ .location = START });
         REQUIRE(holder);
-        // The holder has no body: the ball is below it
-        for (const auto entity : registry.subtree(holder))
-        {
-            if (registry.has<physics::RigidBody>(entity))
-                ball = entity;
-        }
+        ball = holder.firstWith<physics::RigidBody>(); // The holder has no body: the ball is below it
         REQUIRE(ball);
-        thrown = physics::setLinearVelocity(Entity{ registry, ball }, THROW);
+        thrown = physics::setLinearVelocity(ball, THROW);
         stepsBefore = steps;
     }
 };
@@ -137,11 +131,11 @@ TEST_SUITE("physics spawned bodies")
                 CHECK(script.thrown);
                 for (int frame = 0; frame < 10; ++frame)
                 {
-                    const auto velocity = physics::linearVelocity(Entity{ registry, script.ball });
+                    const auto velocity = physics::linearVelocity(script.ball);
                     REQUIRE(velocity.has_value());
                     CHECK(math::length(*velocity - THROW) < 1.0e-4f);
                     const auto flown = static_cast<float>(world.time().steps - script.stepsBefore) * STEP;
-                    CHECK(physics::overlapSphere(registry, START + THROW * flown, 0.01f) == std::vector{ Entity{ registry, script.ball } });
+                    CHECK(physics::overlapSphere(registry, START + THROW * flown, 0.01f) == std::vector{ script.ball });
                     world.update(1.0f / frameRate);
                 }
             }

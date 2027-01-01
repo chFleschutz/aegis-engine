@@ -118,19 +118,17 @@ TEST_SUITE("engine::GameTypes")
         CHECK(game.status().error().message.contains("'Armor'"));
     }
 
-    TEST_CASE("check keeps the first error of what went through the registry")
+    TEST_CASE("status keeps the first error, whatever registers after it")
     {
         TypeRegistry types;
         GameTypes game{ types };
         CHECK(&game.registry() == &types);
-        game.check({});
         CHECK(game.status().has_value());
-        game.check(aegis::reflect::makeError(ErrorCode::InvalidName, "first"));
-        game.check(aegis::reflect::makeError(ErrorCode::UnknownType, "second"));
         game.component<Crooked>("Crooked");
-        game.check({});
+        game.component<Lost>("Lost");
+        game.component<Health>("Health");
         REQUIRE_FALSE(game.status().has_value());
-        CHECK(game.status().error().message == "first");
+        CHECK(game.status().error().message.contains("'Crooked'"));
     }
 
     TEST_CASE("the start fails on a script that needs a component nobody registered")

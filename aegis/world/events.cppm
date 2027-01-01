@@ -44,7 +44,7 @@ public:
 
     /// @brief The events of type T that became readable since the last fixed step ran, in the order they were emitted:
     ///        what a system reads in onFixedUpdate, so that each event reaches exactly one step at any frame rate.
-    ///        ScriptContext::events does it for a script.
+    ///        Script::events does it for a script.
     /// @note The span stays valid until the next swap(); emit() and endStep() don't touch it.
     template<Event T>
     [[nodiscard]] auto readStep() const -> std::span<const T>

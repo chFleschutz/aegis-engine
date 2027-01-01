@@ -6,8 +6,8 @@ import aegis.world;
 
 export namespace aegis::scripting
 {
-/// @brief What a world gets once player data its scripts asked to save (ScriptContext::savePlayerData) was written, or
-///        why it wasn't: read it with ScriptContext::events in the update after
+/// @brief What a world gets once player data its scripts asked to save (Script::savePlayerData) was written, or
+///        why it wasn't: read it with Script::events in the update after
 struct PlayerDataSaved
 {
     std::string type;    // Its registered name
@@ -15,7 +15,7 @@ struct PlayerDataSaved
     std::string message; // Empty when it was written
 };
 
-/// @brief What ScriptContext::savePlayerData goes through: keeps what the worlds' scripts asked for. The engine makes it
+/// @brief What Script::savePlayerData goes through: keeps what the worlds' scripts asked for. The engine makes it
 ///        each world's registry context (world::Registry::setContext<PlayerDataSaves>) and writes the files at the
 ///        frame's safe point, so aegis.scripting needs no engine.
 /// @note It names worlds by their address: forget() one that is destroyed, after its scripts' onDestroy ran.

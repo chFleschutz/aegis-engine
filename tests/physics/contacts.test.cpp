@@ -72,10 +72,10 @@ struct ContactCounter : scripting::Script
 {
     std::vector<std::size_t> counts;
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        const auto self = context.entity();
-        counts.push_back(static_cast<std::size_t>(std::ranges::count_if(context.events<ContactBegin>(), [self](const ContactBegin& contact) {
+        const auto self = entity();
+        counts.push_back(static_cast<std::size_t>(std::ranges::count_if(events<ContactBegin>(), [self](const ContactBegin& contact) {
             return contact.a == self || contact.b == self;
         })));
     }
@@ -88,23 +88,23 @@ struct ContactReader : scripting::Script
     std::vector<physics::Contact> began;
     std::vector<Entity> ended;
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (!readInStep)
-            read(context.entity());
+            read();
     }
 
-    void onFixedUpdate(scripting::ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
         if (readInStep)
-            read(context.entity());
+            read();
     }
 
 private:
-    void read(Entity entity)
+    void read()
     {
-        began.append_range(physics::contactsBegan(entity));
-        ended.append_range(physics::contactsEnded(entity));
+        began.append_range(physics::contactsBegan(entity()));
+        ended.append_range(physics::contactsEnded(entity()));
     }
 };
 }

@@ -49,20 +49,20 @@ public:
     float mouseSensitivity{ 0.004f }; // Radians per pixel
     float mousePanSpeed{ 0.02f };     // World units per pixel
 
-    void onUpdate(ScriptContext& context, float deltaSeconds) override;
+    void onUpdate(float deltaSeconds) override;
 
-    void onDestroy(ScriptContext& context) override;
+    void onDestroy() override;
 
 private:
     [[nodiscard]] static auto cursorDelta(const platform::InputState& input) -> math::Float2;
 
-    void applyRotation(ScriptContext& context, float deltaSeconds);
+    void applyRotation(float deltaSeconds);
 
-    void applyMovement(ScriptContext& context, float deltaSeconds);
+    void applyMovement(float deltaSeconds);
 
-    void toggleMouseRotate(ScriptContext& context, bool enabled);
+    void toggleMouseRotate(bool enabled);
 
-    void toogleMousePan(ScriptContext& context, bool enabled);
+    void toogleMousePan(bool enabled);
 
     KeyMappings m_keys{};
     bool m_mouseRotateEnabled{ false };

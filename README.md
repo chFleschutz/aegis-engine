@@ -155,14 +155,14 @@ struct Health
 };
 
 /// @brief A script: behaviour attached to an entity, with fields like a component
-class Spin : public aegis::scripting::Script
+class Spin : public aegis::Script
 {
 public:
     AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
+    void onUpdate(float deltaSeconds) override
     {
-        auto& transform = context.get<aegis::Transform>();
+        auto& transform = entity().get<aegis::Transform>();
         transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::worldUp, speed * deltaSeconds);
     }
 };

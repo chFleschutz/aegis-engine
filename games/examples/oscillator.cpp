@@ -5,11 +5,11 @@ import aegis.game;
 
 namespace math = aegis::math;
 
-namespace
+namespace examples
 {
 /// @brief Moves its entity back and forth along 'offset' from where it starts, once every 'period' seconds, in the
 ///        world's fixed steps: a kinematic body (a moving platform) follows it the same at any frame rate
-class Oscillator : public aegis::scripting::Script
+class Oscillator : public aegis::Script
 {
 public:
     AEGIS_FIELD(offset, .unit = "m") math::Float3 offset{ 0.0f, 0.0f, 1.0f }; // The farthest it moves from its start
@@ -36,14 +36,9 @@ public:
         entity().get<aegis::Transform>().location = center + offset * std::sin(phase);
     }
 };
-}
 
-namespace examples
+void registerOscillator(aegis::GameTypes& types)
 {
-auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<Oscillator>(types, "Oscillator").and_then([](auto builder) {
-        return builder.status();
-    });
+    types.script<Oscillator>("Oscillator");
 }
 }

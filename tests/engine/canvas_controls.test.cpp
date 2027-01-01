@@ -88,16 +88,16 @@ struct ControlReader : scripting::Script
     std::vector<std::string> texts;
     std::vector<std::int32_t> items;
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (!readInStep)
-            read(context.entity());
+            read(entity());
     }
 
-    void onFixedUpdate(scripting::ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
         if (readInStep)
-            read(context.entity());
+            read(entity());
     }
 
 private:

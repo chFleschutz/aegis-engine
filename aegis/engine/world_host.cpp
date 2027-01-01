@@ -26,7 +26,7 @@ namespace aegis
 {
 namespace
 {
-// What ScriptContext::spawn instantiates through: the engine's asset library.
+// What Script::spawn instantiates through: the engine's asset library.
 class AssetSpawner final : public scripting::Spawner
 {
 public:
@@ -48,7 +48,7 @@ private:
     AssetLibrary& m_assets;
 };
 
-// What ScriptContext::saveGame saves through: the host's saveGame. The host runs the loads itself
+// What Script::saveGame saves through: the host's saveGame. The host runs the loads itself
 // (WorldHost::runLoadRequests).
 class EngineSaveGames final : public scripting::SaveGames
 {

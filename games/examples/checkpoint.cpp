@@ -1,3 +1,5 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
@@ -9,70 +11,53 @@ namespace examples
 /// @brief Where a KillZone puts its entity back: the last Checkpoint it reached
 struct RespawnPoint
 {
-    math::Float3 location{ 0.0f }; // World space, a character's feet: a state field, so a save game keeps it
+    AEGIS_FIELD(location, .state = true) math::Float3 location{ 0.0f }; // World space, a character's feet
 };
-}
-
-namespace
-{
-// Whether the last update began a contact between the script's entity and 'other'
-auto touched(aegis::scripting::ScriptContext& context, aegis::Entity other) -> bool
-{
-    return std::ranges::contains(physics::contactsBegan(context.entity()), other, &physics::Contact::other);
-}
 
 /// @brief On a sensor: makes its entity's location the player's respawn place, the first time the player touches it
-class Checkpoint : public aegis::scripting::Script
+class Checkpoint : public aegis::Script
 {
 public:
-    aegis::EntityRef player; // A registered field
-    bool reached{ false };   // The player touched it: a state field, so going back to it never moves the respawn place back
+    AEGIS_FIELD(player) aegis::EntityRef player;
+    // The player touched it. State, so going back to it never moves the respawn place back.
+    AEGIS_FIELD(reached, .state = true) bool reached{ false };
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        const auto entity = context.find(player);
-        if (reached || !touched(context, entity))
+        const auto character = find(player);
+        if (reached || !std::ranges::contains(physics::contactsBegan(entity()), character, &physics::Contact::other))
             return;
         reached = true;
-        auto& registry = context.registry();
-        if (!registry.has<examples::RespawnPoint>(entity))
-            registry.add<examples::RespawnPoint>(entity);
-        registry.get<examples::RespawnPoint>(entity).location = context.get<aegis::GlobalTransform>().location();
+        character.getOrAdd<RespawnPoint>().location = entity().get<aegis::GlobalTransform>().location();
     }
 };
 
 /// @brief On a sensor: puts the player that touches it back at its RespawnPoint, standing still
-class KillZone : public aegis::scripting::Script
+class KillZone : public aegis::Script
 {
 public:
-    aegis::EntityRef player; // A registered field
+    AEGIS_FIELD(player) aegis::EntityRef player;
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        const auto entity = context.find(player);
-        if (!touched(context, entity))
+        const auto character = find(player);
+        if (!std::ranges::contains(physics::contactsBegan(entity()), character, &physics::Contact::other))
             return;
-        auto& registry = context.registry();
-        if (!registry.has<examples::RespawnPoint>(entity))
+        const auto* respawn = character.tryGet<RespawnPoint>();
+        if (!respawn)
         {
-            aegis::log::warn("KillZone '{}' has no place to put the player back: it reached no Checkpoint", context.get<aegis::Name>().name);
+            aegis::log::warn("KillZone '{}' has no place to put the player back: it reached no Checkpoint", entity().name());
             return;
         }
-        physics::teleport(entity, registry.get<examples::RespawnPoint>(entity).location);
-        physics::setLinearVelocity(entity, math::Float3{ 0.0f });
+        physics::teleport(character, respawn->location);
+        physics::setLinearVelocity(character, math::Float3{ 0.0f });
     }
 };
-}
 
-namespace examples
+void registerCheckpoint(aegis::GameTypes& types)
 {
-auto registerCheckpoint(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::world::registerComponent<RespawnPoint>(types, "RespawnPoint")
-        .and_then([](auto builder) { return builder.field("location", &RespawnPoint::location).state().status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<Checkpoint>(types, "Checkpoint"); })
-        .and_then([](auto builder) { return builder.field("player", &Checkpoint::player).field("reached", &Checkpoint::reached).state().status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<KillZone>(types, "KillZone"); })
-        .and_then([](auto builder) { return builder.field("player", &KillZone::player).status(); });
+    types.component<RespawnPoint>("RespawnPoint");
+    types.script<Checkpoint>("Checkpoint");
+    types.script<KillZone>("KillZone");
 }
 }

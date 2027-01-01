@@ -258,7 +258,7 @@ A part of a world's simulation (`world::System`) that the world attaches, begins
 _Avoid_: manager, service, subsystem
 
 **Script**:
-Behaviour attached to an entity (`scripting::Script`), which the `ScriptSystem` runs through its hooks: `onCreate`, `onFixedUpdate`, `onUpdate` and `onDestroy`. It holds its entity from the moment it is attached, and reaches everything else through its own members (`entity()`, `input()`, `find`, `spawn`), so another entity's script can call its public methods (`Entity::script<T>()`), and they act on its own entity. Its registered fields are what a file saves. It names the components it can't run without (`TypeBuilder::needs`): while its entity lacks one, no hook is called. The hooks' older form gets the same through a `ScriptContext`.
+Behaviour attached to an entity (`scripting::Script`), which the `ScriptSystem` runs through its hooks: `onCreate`, `onFixedUpdate`, `onUpdate` and `onDestroy`. It holds its entity from the moment it is attached, and reaches everything else through its own members (`entity()`, `input()`, `find`, `spawn`), so another entity's script can call its public methods (`Entity::script<T>()`), and they act on its own entity. Its registered fields are what a file saves. It names the components it can't run without (`TypeBuilder::needs`): while its entity lacks one, no hook is called.
 _Avoid_: behaviour component, script component, MonoBehaviour
 
 **Fixed step**:
