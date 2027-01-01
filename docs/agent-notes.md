@@ -24,11 +24,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   SDK install keeps the old `VULKAN_SDK`; configure then fails with "Could NOT find Vulkan". Pass
   `-DVulkan_ROOT=` or export `VULKAN_SDK` explicitly. A configure that failed the SDK check can make
   the next `--fresh` fail once in compiler detection ("CMAKE_C_COMPILER not set"); run it again.
-- **Bash heredocs: write long content with the Write tool.** The Bash tool fails a heredoc command of
-  about 100 lines or more, and delivers a doubled backslash as a single one, inside single quotes too
-  (so `'\\'` becomes an unterminated string). The `PreToolUse` hook `tools/check-heredoc.sh` refuses both
-  in a heredoc and saves its content to a file: run the command again with the `< <file>` it prints.
-  The main checkout's copy of the hook is the one that runs.
+- **Hooks, skills and `.claude/settings.json` come from the main checkout,** also in a desktop session
+  that works in a worktree: a change to them on a branch does nothing until the main checkout has it.
+  `tools/session-start.sh` moves a clean main checkout to `origin/main` at every session start.
 - **Python scripts write CRLF on Windows.** `Path.write_text` and `open(..., "w")` translate `\n`,
   so a scripted edit turns the whole file CRLF. Write with `write_bytes(text.encode())` or
   `newline="\n"`.
