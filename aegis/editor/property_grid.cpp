@@ -82,9 +82,10 @@ auto isMixed(VectorElements mixed, int i) -> bool
 
 // Drags a value of T, or slides it for a Slider row, within the row's limits; a floating-point value shows 'decimals'
 // digits after the point (and a drag rounds it to them). A 'mixed' value shows a dash until it is grabbed (then the
-// value it starts from, also to type over).
+// value it starts from, also to type over). An editor script calls it by the row's label, with the 'component' of a
+// vector after it: "Location/X" (theme::nameItem).
 template<class T>
-auto dragValue(const PropertyRow& row, T& value, int decimals = 3, bool mixed = false) -> bool
+auto dragValue(const PropertyRow& row, T& value, int decimals = 3, bool mixed = false, const char* component = nullptr) -> bool
 {
     const std::optional<T> min = row.min ? std::optional<T>{ static_cast<T>(*row.min) } : std::nullopt;
     const std::optional<T> max = row.max ? std::optional<T>{ static_cast<T>(*row.max) } : std::nullopt;
@@ -92,9 +93,14 @@ auto dragValue(const PropertyRow& row, T& value, int decimals = 3, bool mixed = 
     const T* maxPtr = max ? &*max : nullptr;
     const bool dash = mixed && ImGui::GetActiveID() != ImGui::GetID("##value");
     const std::string format = dash ? std::string{ mixedNumber } : valueFormat<T>(row.unit, decimals);
+    const char* shownFormat = format.empty() ? nullptr : format.c_str();
+    bool changed{ false };
     if (row.widget == PropertyWidget::Slider && min && max)
-        return ImGui::SliderScalar("##value", dataType<T>(), &value, minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
-    return ImGui::DragScalar("##value", dataType<T>(), &value, static_cast<float>(row.step), minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
+        changed = ImGui::SliderScalar("##value", dataType<T>(), &value, minPtr, maxPtr, shownFormat, ImGuiSliderFlags_AlwaysClamp);
+    else
+        changed = ImGui::DragScalar("##value", dataType<T>(), &value, static_cast<float>(row.step), minPtr, maxPtr, shownFormat, ImGuiSliderFlags_AlwaysClamp);
+    theme::nameItem(row.label.c_str(), component);
+    return changed;
 }
 
 // The axis strip's width at 100% scale, and the decimals a vector's components show (one-value fields show three:
@@ -104,7 +110,7 @@ constexpr int axisDecimals{ 2 };
 // Degrees of a rotation's angles below which they are shown as zero: the quaternion's conversion leaves that much.
 constexpr float rotationNoise{ 1e-4f };
 
-// The letter of a vector's component, in the strip's tooltip.
+// The letter of a vector's component, in the strip's tooltip and in the field's name (dragValue).
 auto axisLetter(int component) -> const char*
 {
     constexpr std::array letters{ "X", "Y", "Z", "W" };
@@ -161,7 +167,7 @@ auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defau
 
         ImGui::SetCursorScreenPos(start);
         ImGui::SetNextItemWidth(componentWidth);
-        if (dragValue(row, values[i], axisDecimals, isMixed(mixed, i)))
+        if (dragValue(row, values[i], axisDecimals, isMixed(mixed, i), axisLetter(i)))
             changed |= vectorElement(i);
 
         // Over the field's left edge, its corners rounded as the field's are

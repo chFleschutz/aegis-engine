@@ -201,6 +201,11 @@ auto runMaterialFile(const Options& options) -> int;
 // checks/hot_reload.cpp: --hot-reload, a texture of a temporary project rewritten, deleted and written back while one engine
 // renders it, each change rescanned and reloaded (AssetLibrary::reload). Needs no sample project.
 auto runHotReload(const Options& options) -> int;
+// checks/editor/run.cpp: --editor, the editor's shell played by the scripts of checks/editor/scripts.cpp, which click, drag
+// and type as a user does and check the world, the undo history and the saved file after it. --screenshot saves each
+// script's last frame, as <name>-<script>.png. Needs no sample project; a build without ImGui's test hooks (Release,
+// Shipping) skips it.
+auto runEditor(const Options& options) -> int;
 
 // The triangle and the device checks, on a device of its own: they test the RHI under the engine, not its startup.
 class Harness

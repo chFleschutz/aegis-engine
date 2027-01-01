@@ -385,6 +385,7 @@ private:
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, clear);
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, clear);
         const bool isOpen = ImGui::TreeNodeEx(rowId(registry, entity), flags, "");
+        theme::nameItem(nameOf(registry, entity));
         ImGui::PopStyleColor(3);
         drawRowLabel(registry, entity, selected);
         const bool hovered = ImGui::IsItemHovered();

@@ -2,7 +2,9 @@ add_executable(aegis-test)
 
 target_sources(
     aegis-test
-    PRIVATE FILE_SET CXX_MODULES FILES test.cppm scene_check.cppm checks/scene/helpers.cppm
+    PRIVATE
+        FILE_SET CXX_MODULES
+            FILES test.cppm scene_check.cppm checks/editor/driver.cppm checks/scene/helpers.cppm
     PRIVATE
         main.cpp
         harness.cpp
@@ -13,6 +15,9 @@ target_sources(
         checks/controls.cpp
         checks/debug_lines.cpp
         checks/depth_pyramid.cpp
+        checks/editor/driver.cpp
+        checks/editor/run.cpp
+        checks/editor/scripts.cpp
         checks/game_flow.cpp
         checks/game_flow_sample.cpp
         checks/gameplay.cpp
@@ -82,6 +87,7 @@ target_link_libraries(
         aegis-assets-store
         aegis-audio # --gameplay plays music through a load, --flow through scene changes
         aegis-core
+        aegis-editor # --editor plays its scripts on the editor's shell
         aegis-engine # --scene runs through the app
         aegis-math
         aegis-particles # The emitters of the check "particles", --shots's sparks

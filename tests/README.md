@@ -151,6 +151,48 @@ helper that fails on non-finite values: NaN compares false against any tolerance
 passes. The world is z-up, so a camera looking along z needs an up of its own
 (`math::viewMatrix(location, forward, up)`; the overload without one asserts).
 
+### Editor scripts
+
+`aegis-test --headless --editor` (`aegis-test-editor`) plays the editor as a user does: each *editor script* of
+`device/checks/editor/scripts.cpp` clicks, drags and types on an `EditorShell` of its own, over a temporary project whose
+one scene has a camera and a cube, and checks the world, the undo history and the saved file after it. It needs no sample
+project. **A new panel or command comes with a script**: a function that returns its steps, and its call in
+`editorScripts` at the end of the file.
+
+```cpp
+// Types a number into the Inspector, and undoes it.
+auto editInInspector() -> EditorScript
+{
+    EditorScript script{ "edit-in-inspector" };
+    script.click("Hierarchy/Cube")
+        .doubleClick("Inspector/Location/X")
+        .type("5")
+        .press(ImGuiKey_Enter)
+        .expect("the cube is at the location typed", [](auto& editor) { return cubeLocation(editor) == math::Float3{ 5.0f, 0.0f, 0.0f }; })
+        .press(ImGuiMod_Ctrl | ImGuiKey_Z)
+        .expect("undo puts the cube back", [](auto& editor) { return cubeLocation(editor) == math::Float3{ 0.0f }; });
+    return script;
+}
+```
+
+- **The steps** are `click`, `doubleClick`, `drag(from, to)`, `press(chord)`, `type(text)` and `expect(what, predicate)`
+  (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits up to 60 frames for what it needs: its item in view with
+  the mouse over it, a text field with the keyboard, its predicate true. Then it fails the script with its number, what it
+  waited for and, when it names an item, the items that window has. So a script never counts frames.
+- **An item is `<window>/<label>`**, never a position: the label as it shows, without the icon before it, in the window
+  with that title. An open menu or popup is `Popup` (`Popup/Empty`). An item that shows only an icon goes by its ID
+  (`Hierarchy/create`, `theme::iconButton`), and one whose label doesn't say what it is by the name the editor gives it with
+  `theme::nameItem` right after drawing it: a Hierarchy row by its entity's name, an Inspector number by its row's label and
+  component (`Inspector/Location/X`). Two items with one name fail the step: name one of them.
+- **Check what the command did**, in the world, the undo history or a file, not pixels: the predicate gets the
+  `EditorDriver`, with the editor's `context()`, the shown world's `registry()` and the `count` of the items of a name.
+  Expect something after every input whose effect the next one needs.
+- **See it fail once:** make the command do nothing and run the script.
+
+`--screenshot <png>` saves the last frame of each script, the failed step's in one that fails, as `<name>-<script>.png`.
+ImGui reports its items only in Debug and Development builds (`IMGUI_ENABLE_TEST_ENGINE`, `external/CMakeLists.txt`): in
+Release and Shipping the run says so and is skipped.
+
 ### Reference images
 
 `aegis-test --headless --reference <png>` compares the last frame with a reference image and exits non-zero on a

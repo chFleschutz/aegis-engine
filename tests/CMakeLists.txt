@@ -202,6 +202,9 @@ if(TARGET compile_shaders)
     # Device memory per heap and the frame graph's resource sizes (#938): a graph of its own on a device of its own,
     # so it runs without the samples.
     aegis_add_device_test(aegis-test-memory ARGS --headless --memory)
+    # The editor played by scripts of clicks, drags and keys (#1281): what they edit, undo, save and play is checked in the
+    # world and the saved file. A temporary project, so it runs without the samples.
+    aegis_add_device_test(aegis-test-editor ARGS --headless --editor)
 endif()
 
 if(TARGET compile_shaders AND AEGIS_SAMPLES)
