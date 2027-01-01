@@ -50,7 +50,8 @@ auto windowName(const ImGuiWindow& window) -> std::string
 {
     const ImGuiWindow& root = window.RootWindow ? *window.RootWindow : window;
     const std::string_view name{ root.Name };
-    if ((root.Flags & ImGuiWindowFlags_Popup) != 0 && name.starts_with("##"))
+    // A menu's is "<label>###Menu_00"
+    if ((root.Flags & ImGuiWindowFlags_ChildMenu) != 0 || ((root.Flags & ImGuiWindowFlags_Popup) != 0 && name.starts_with("##")))
         return "Popup";
     return std::string{ plainName(name) };
 }
