@@ -768,7 +768,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
     Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
-    total, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel has a tab of the
+    total, in sections side by side where the panel is wide enough, folds the shadow views into one row with their
+    sums, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel has a tab of the
     passes and one of the frame graph's resources, each a list on the left that a filter narrows, with the selected
     row's details on the right. The passes are grouped by scope with their GPU times, the main view first and open, the
     shadow views and the previews folded into a group each; a pass shows its settings and what it reads and writes, and a
