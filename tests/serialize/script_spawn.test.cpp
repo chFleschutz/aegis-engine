@@ -101,12 +101,14 @@ struct PrefabSpawner : Script
 {
     AssetRef<Scene> prefab;
     aegis::Entity holder;
+    bool done{ false }; // Spawned, also once the holder is gone
     bool destroyNow{ false };
 
     void onUpdate(float) override
     {
-        if (!holder)
+        if (!done)
         {
+            done = true;
             holder = spawn(prefab, entity(), Transform{ .location = { 1.0f, 2.0f, 3.0f } });
             REQUIRE(holder);
             holder.get<Transform>().location.x = 5.0f;
@@ -270,6 +272,7 @@ TEST_SUITE("scripting::Script spawning")
         CHECK_FALSE(registry.valid(holder));
         CHECK_FALSE(registry.valid(lamp));
         CHECK(registry.valid(f.spawnerEntity));
+        CHECK(f.spawner.spawned == 1);
     }
 
     TEST_CASE("spawning without a parent gives a root entity, and below one that is gone or without a Spawner nothing")
