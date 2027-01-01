@@ -233,6 +233,10 @@ _Avoid_: quality level, quality tier
 
 ### World
 
+**Entity**:
+An object of a world: a Name, a Transform, a place in the hierarchy, and whatever components and scripts it is given. A game holds one as an `aegis::Entity`, a value that knows its world and answers by itself (`get<T>()`, `script<T>()`, `parent()`), and reads as false once the entity is gone. The engine's own code passes the registry and the bare ID, `world::Entity`. Neither is saved: a stable ID or an entity reference is.
+_Avoid_: entity handle, game object, actor, node
+
 **Stable ID**:
 An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
 _Avoid_: entity ID, GUID, UUID
@@ -253,6 +257,10 @@ _Avoid_: movable entity
 A part of a world's simulation (`world::System`) that the world attaches, begins, updates in its phases and detaches; it is the registry's context of its type, and scripts reach what it simulates through free functions over the registry.
 _Avoid_: manager, service, subsystem
 
+**Script**:
+Behaviour attached to an entity (`scripting::Script`), which the `ScriptSystem` runs through its hooks: `onCreate`, `onFixedUpdate`, `onUpdate` and `onDestroy`. It holds its entity from the moment it is attached, and reaches everything else through its own members (`entity()`, `input()`, `find`, `spawn`), so another entity's script can call its public methods (`Entity::script<T>()`), and they act on its own entity. Its registered fields are what a file saves. It names the components it can't run without (`TypeBuilder::needs`): while its entity lacks one, no hook is called.
+_Avoid_: behaviour component, script component, MonoBehaviour
+
 **Fixed step**:
 A step of the simulation with the same length every time (`World::fixedStep`, 1/60 s by default), decoupled from the frame rate: an update runs zero or more of them in `Phase::FixedUpdate` (`onFixedUpdate`), and `alpha` is the fraction of a step left over.
 _Avoid_: tick, physics frame
@@ -266,15 +274,15 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `Script::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`); `Events::readCurrent`, and so `Script::events`, gives a step or a frame its own, whichever runs; what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
-Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
+Instantiating a scene or model asset from a script at run time (`Script::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
 **Scene change**:
-Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
+Replacing a world's entities with a scene file from a script (`Script::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
 _Avoid_: level load, scene switch, reload (assets are reloaded)
 
 **Game state**:
@@ -289,12 +297,16 @@ _Avoid_: profile, preferences, settings file, persistent state
 What the player chose about how the game runs (fullscreen, vsync, the frame limit, and the master, effects, music, ambience, voice and UI volumes): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
 _Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
 
+**Registered field**:
+A member of a component, script, control, game state or other registered type that files, the inspector and tools know by a name: declared beside the member with `AEGIS_FIELD`, or named in the type's registration (`TypeBuilder::field`). The name is the file format, so it is always written out.
+_Avoid_: property (an accessor pair registered like one), attribute, reflected member
+
 **Inactive field**:
-A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
+A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen` (in the type's `describe` for one declared with `AEGIS_FIELD`), it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
 
 **State field**:
-A registered field that holds run-time state (a dynamic body's velocity, a script's "already launched" flag): registered with `state()`, it is kept in save games but left out of scene files, overrides and the editor's copies (undo, Duplicate, the clipboard, the play-mode copy), and the inspector shows it read-only.
+A registered field that holds run-time state (a dynamic body's velocity, a script's "already launched" flag): declared with `AEGIS_FIELD(name, .state = true)` or registered with `state()`, it is kept in save games but left out of scene files, overrides and the editor's copies (undo, Duplicate, the clipboard, the play-mode copy), and the inspector shows it read-only.
 _Avoid_: runtime field, transient field
 
 ### Games
@@ -389,11 +401,11 @@ A project's input actions and axes, `platform::InputMap`, from its project file,
 _Avoid_: action map, input settings
 
 **Rebinding**:
-The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`Script::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
 _Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
-What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.
+What a script reads as its input (`Script::input`) while an `onFixedUpdate` runs, its own or the one that called its method or destroyed its entity: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); in every other hook it reads the frame's input.
 _Avoid_: buffered input, latched input
 
 ### Audio
@@ -415,7 +427,7 @@ What an `AudioEngine` plays, named by its `SoundId`: one play of an `AudioClip`,
 _Avoid_: sound instance
 
 **One-shot**:
-A sound with no entity behind it, which a script starts with `audio::playSound`, or with `audio::playOneShot` for one heard once at a position. Despite the name, one may loop.
+A sound a script starts at a place and forgets, with `audio::playAt`: it is heard once and belongs to no entity. Any other sound without an entity (one that loops, has no place, or is moved or stopped later) starts with `audio::play(world, clip, desc)`, which gives its `SoundId`, and is no one-shot.
 
 **AudioEngine**:
 The engine's one mixer, `audio::AudioEngine`, that every world's `AudioSystem` plays through. Headless it has no device and advances by frame time.
@@ -458,22 +470,22 @@ An entity the `PhysicsSystem` walks through the world for its `CharacterControll
 _Avoid_: player controller, character body
 
 **Contact event**:
-`ContactBegin` or `ContactEnd`, the event the `PhysicsSystem` emits after a fixed step when two entities' bodies (a character's too) start or stop touching. A pair that stays in contact sends one begin, also while its bodies sleep.
+`ContactBegin` or `ContactEnd`, the event the `PhysicsSystem` emits after a fixed step when two entities' bodies (a character's too) start or stop touching. A pair that stays in contact sends one begin, also while its bodies sleep. A script asks for its own entity's contacts with `physics::contactsBegan`, which gives each *contact* as that entity sees it (the other entity, the point, and the normal toward the entity), and with `physics::contactsEnded`, which gives the others; the events themselves, whose two entities are in the order of their IDs, are for systems that look at every pair.
 _Avoid_: collision event, collision callback
 
 **Sensor**:
 A body whose `Collider` has `sensor` set: it sends contact events for the moving bodies and characters that enter and leave its shape, but nothing collides with it. Static or kinematic.
 
 **Collision layer**:
-One of up to 16 named groups of bodies, `Default` first, listed in the project file's `"physics"` section with the pairs that don't collide (`physics::CollisionLayers`). A `Collider` or `CharacterController` names its layer; a physics query takes a `LayerMask` of the layers it meets.
+One of up to 16 named groups of bodies, `Default` first, listed in the project file's `"physics"` section with the pairs that don't collide (`physics::CollisionLayers`). A `Collider` or `CharacterController` names its layer; a physics query takes the layers it meets by name or as a `LayerMask` (`physics::LayerFilter`).
 _Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
 
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume. Its last argument, which may be left out, says what it ignores, which collision layers it meets and, for a ray or sweep, how far it goes (`physics::CastOptions`, `physics::OverlapOptions`). Its hits name their entities as `aegis::Entity`. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
-How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then.
+How a script pushes an entity's dynamic body (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then; asked of one without a dynamic body, they return false and log one warning with the reason.
 _Avoid_: push, kick
 
 ### Animation
@@ -657,7 +669,7 @@ A control's identity within its UI document (`ControlId`): a 64-bit value that t
 _Avoid_: node ID, stable ID (an entity's)
 
 **Control path**:
-The names of a control and of its ancestors below the document's root, joined by `/`, as scripts look it up: `"Hud/Score"`.
+The names of a control and of its ancestors below the document's root, joined by `/`, by which scripts name it with its canvas's entity (`ui::find(canvas, "Hud/Score")`, `ui::pressed`).
 _Avoid_: node path, selector
 
 **Container**:

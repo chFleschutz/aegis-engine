@@ -297,7 +297,7 @@ private:
     void checkDust(world::Registry& registry, const Foot& foot, world::Entity entity, bool landed)
     {
         std::size_t born{ 0 };
-        const auto joint = animation::jointMatrix(registry, m_pose, foot.joint);
+        const auto joint = animation::jointMatrix(Entity{ registry, m_pose }, foot.joint);
         if (!joint)
             return error(std::format("the Pose has no joint '{}'", foot.joint));
         const auto place = math::Float3{ (registry.get<GlobalTransform>(m_pose).matrix * *joint).column(3) };

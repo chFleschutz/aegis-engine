@@ -94,7 +94,7 @@ private:
 
         constexpr float size{ 0.6f };
         const math::Float3 location{ -0.68f, -1.3f, 0.0f };
-        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(50.0f)); // The front in the point light
+        const auto turned = math::Quat::fromAxisAngle(math::worldUp, math::radians(50.0f)); // The front in the point light
         const auto cube = instantiateLoaded(context.assets, context.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
@@ -122,9 +122,9 @@ private:
         const auto eye = registry.get<GlobalTransform>(camera).location();
         const auto target = onFront(0.1f, -0.1f);
         const auto along = math::normalize(target - eye);
-        const auto aimed = math::Quat::fromAxisAngle(math::world::up<float>, std::atan2(-along.x, along.y)) *
-                           math::Quat::fromAxisAngle(math::world::right<float>, std::asin(along.z)) *
-                           math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(25.0f));
+        const auto aimed = math::Quat::fromAxisAngle(math::worldUp, std::atan2(-along.x, along.y)) *
+                           math::Quat::fromAxisAngle(math::worldRight, std::asin(along.z)) *
+                           math::Quat::fromAxisAngle(math::worldForward, math::radians(25.0f));
         add("Plate", { .location = eye + along * 1.0f, .rotation = aimed, .scale = { 0.4f, 3.0f, 0.4f } }, { .material = *plate });
         return {};
     }

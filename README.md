@@ -141,6 +141,7 @@ aegis_add_game(MyGame SOURCES game.cpp PROJECT project)
 
 ```cpp
 #include <aegis/launch/game_module.h>
+#include <aegis/reflect/field.h>
 
 import std;
 import aegis.game;
@@ -150,28 +151,27 @@ namespace
 /// @brief A component: plain data, saved in scene files and edited in the editor's Inspector
 struct Health
 {
-    float value{ 100.0f };
+    AEGIS_FIELD(value, .min = 0.0) float value{ 100.0f };
 };
 
 /// @brief A script: behaviour attached to an entity, with fields like a component
-class Spin : public aegis::scripting::Script
+class Spin : public aegis::Script
 {
 public:
-    float speed{ 1.0f }; // Radians per second
+    AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
+    void onUpdate(float deltaSeconds) override
     {
-        auto& transform = context.get<aegis::Transform>();
-        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::world::up<float>, speed * deltaSeconds);
+        auto& transform = entity().get<aegis::Transform>();
+        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::worldUp, speed * deltaSeconds);
     }
 };
 
-auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
+/// @brief The game's types, by the names scene files store
+void registerTypes(aegis::GameTypes& types)
 {
-    return aegis::world::registerComponent<Health>(types, "Health")
-        .and_then([](auto builder) { return builder.field("value", &Health::value).status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<Spin>(types, "Spin"); })
-        .and_then([](auto builder) { return builder.field("speed", &Spin::speed).status(); });
+    types.component<Health>("Health");
+    types.script<Spin>("Spin");
 }
 
 /// @brief The default camera, lights and sky, and a spinning cube
@@ -185,7 +185,7 @@ public:
         auto cube = aegis::instantiate(context, aegis::assets::engine::cube); // The engine's cube.obj
         if (!cube)
             return;
-        auto& registry = context.scene.registry();
+        auto& registry = context.world.registry();
         registry.get<aegis::Transform>(*cube).scale = aegis::math::Float3{ 5.0f };
         registry.add<Health>(*cube);
         [[maybe_unused]] auto spin = aegis::scripting::attachScript(registry, context.types, *cube, "Spin");
@@ -229,12 +229,14 @@ list, with the fields you registered:
 "scripts": [ { "Spin": { "speed": 1 } } ]
 ```
 
-[`games/examples/`](games/examples/) has more scripts, and the glossary and docs below explain the
+[docs/scripting.md](docs/scripting.md) is the guide to writing scripts.
+[`games/examples/`](games/examples/) has more of them, and the glossary and docs below explain the
 concepts in depth.
 
 ## Documentation
 
 - [GLOSSARY.md](GLOSSARY.md) - the engine's terms
+- [docs/scripting.md](docs/scripting.md) - writing a game's scripts: fields, hooks, entities, physics, saving, and what the warnings mean
 - [docs/animation.md](docs/animation.md) - clips, blends, layers, footsteps and things on a joint, for a character in a game
 - [docs/asset-system.md](docs/asset-system.md) - assets, IDs, the import cache and scene files
 - [docs/effects.md](docs/effects.md) - flashes, sparks, bullet holes, a held weapon and glowing materials in a game

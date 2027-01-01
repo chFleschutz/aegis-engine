@@ -71,11 +71,11 @@ auto findAttachedPose(const world::Registry& registry, world::Entity attachment,
 }
 }
 
-auto attachedPose(const world::Registry& registry, world::Entity attachment) -> world::Entity
+auto attachedPose(Entity attachment) -> world::Entity
 {
-    if (!registry.valid(attachment) || !registry.has<JointAttachment>(attachment))
+    if (!attachment.has<JointAttachment>())
         return {};
-    return findAttachedPose(registry, attachment, registry.get<JointAttachment>(attachment)).pose;
+    return findAttachedPose(attachment.registry(), attachment, attachment.get<JointAttachment>()).pose;
 }
 
 auto AnimationSystem::Impl::followed(const JointAttachment& attachment) -> std::string
@@ -180,7 +180,7 @@ void AnimationSystem::Impl::attach(world::Registry& registry, bool edit)
         if (!followed)
             continue;
 
-        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
         const auto inPose = *followed * offset;
         const auto parent = registry.parent(entity);
         auto& transform = registry.get<Transform>(entity);

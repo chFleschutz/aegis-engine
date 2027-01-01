@@ -5,8 +5,8 @@ import aegis.world;
 
 export namespace aegis::scripting
 {
-/// @brief What a world gets once a save or a load its scripts asked for (ScriptContext::saveGame, loadGame) has run or
-///        was refused: read it with ScriptContext::events in the update after. After a load it is sent in the restored
+/// @brief What a world gets once a save or a load its scripts asked for (Script::saveGame, loadGame) has run or
+///        was refused: read it with Script::events in the update after. After a load it is sent in the restored
 ///        world.
 struct SaveGameFinished
 {
@@ -24,7 +24,7 @@ inline constexpr std::size_t maxSlotNameLength{ 64 };
 /// @return Why it can't
 [[nodiscard]] auto checkSlotName(std::string_view slot) -> std::expected<void, std::string>;
 
-/// @brief What ScriptContext::saveGame and loadGame go through: the engine implements save() over its asset library
+/// @brief What Script::saveGame and loadGame go through: the engine implements save() over its asset library
 ///        and runs the loads, and makes it each world's registry context (world::Registry::setContext<SaveGames>), so
 ///        aegis.scripting needs no engine. The requests themselves are kept here.
 /// @note It must outlive the worlds whose scripts reach it: their queued saves point at it.

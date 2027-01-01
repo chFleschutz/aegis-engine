@@ -6,8 +6,8 @@ import aegis.world;
 
 export namespace aegis::scripting
 {
-/// @brief What a world gets once a scene change its scripts asked for (ScriptContext::loadScene) has run or was
-///        refused: read it with ScriptContext::events in the update after. After a change it is sent in the new scene.
+/// @brief What a world gets once a scene change its scripts asked for (Script::loadScene) has run or was
+///        refused: read it with Script::events in the update after. After a change it is sent in the new scene.
 struct SceneChangeFinished
 {
     assets::AssetId scene;
@@ -15,7 +15,7 @@ struct SceneChangeFinished
     std::string message; // Empty when it ran
 };
 
-/// @brief What ScriptContext::loadScene, scene and quit go through: keeps what the worlds' scripts asked for and the
+/// @brief What Script::loadScene, scene and quit go through: keeps what the worlds' scripts asked for and the
 ///        scene file each world holds. The engine makes it each world's registry context
 ///        (world::Registry::setContext<SceneChanges>) and runs the requests at the frame's safe point, so
 ///        aegis.scripting needs no engine.

@@ -426,7 +426,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   header without a body.
 - **Scripts:** a "Scripts" section lists the entity's `ScriptEntry`s, each with its registered fields
   through `ScriptEntry::object`. The one "Add..." popup lists the registry's script types after the components. Attach
-  and detach are commands.
+  and detach are commands. Attaching a script also adds the components it needs (`TypeBuilder::needs`) that the entity
+  lacks, in the same undo entry; detaching leaves them, and a needed component can be removed like any other.
 - **Instance members are edited through overrides** ([#142]). Entities created by a scene instance
   carry `InstanceMember`, and `saveScene` leaves them out: the holder recreates them. Their component
   fields stay editable (the inspector, Reset, Paste, the gizmo), and each edit records an override on

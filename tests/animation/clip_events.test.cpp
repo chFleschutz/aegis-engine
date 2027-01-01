@@ -37,18 +37,18 @@ struct ClipListener : scripting::Script
 {
     Heard heard;
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        for (const auto& reached : context.events<ClipMarkerReached>())
+        for (const auto& reached : events<ClipMarkerReached>())
         {
-            if (reached.entity != context.entity())
+            if (reached.entity != entity())
                 continue;
             heard.markers.push_back(reached.marker);
             heard.markerClips.push_back(reached.clip.id().value);
         }
-        for (const auto& end : context.events<ClipFinished>())
+        for (const auto& end : events<ClipFinished>())
         {
-            if (end.entity == context.entity())
+            if (end.entity == entity())
                 heard.finished.push_back(end.clip.id().value);
         }
     }
@@ -201,7 +201,7 @@ TEST_SUITE("animation")
                 CHECK(fixture.heard().markers.empty());
 
                 // Both clips pass a "Left" and a "Right" during the fade of 1.8 s
-                REQUIRE(animation::crossFade(fixture.registry(), fixture.entity, run(), 1.8f));
+                REQUIRE(animation::crossFade(Entity{ fixture.registry(), fixture.entity }, run(), 1.8f));
                 fixture.update(seconds, framesPerSecond * 17 / 10);
                 REQUIRE(fixture.animator().fadeFrom);
                 const auto heard = fixture.heard();
@@ -244,38 +244,38 @@ TEST_SUITE("animation")
         CHECK(fixture.heard().markers.empty());
 
         // A start in a pause isn't lost, and one played again mid-clip is no start
-        REQUIRE(animation::play(fixture.registry(), fixture.entity));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.1f, 3, world::UpdateMode::Edit);
         CHECK(fixture.heard().markers.empty());
         fixture.update(0.1f);
         CHECK(fixture.heard().markers == Names{ "first" });
-        REQUIRE(animation::stop(fixture.registry(), fixture.entity));
-        REQUIRE(animation::play(fixture.registry(), fixture.entity));
+        REQUIRE(animation::stop(Entity{ fixture.registry(), fixture.entity }));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.1f);
         CHECK(fixture.heard().markers.empty());
 
         fixture.update(0.5f, 2);
         CHECK(fixture.heard().markers == Names{ "middle", "last" });
-        REQUIRE(animation::play(fixture.registry(), fixture.entity)); // From the end
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity })); // From the end
         fixture.update(0.1f);
         CHECK(fixture.heard().markers == Names{ "first" });
 
-        REQUIRE(animation::setClip(fixture.registry(), fixture.entity, bothEnds(4)));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }, bothEnds(4)));
         fixture.update(0.1f);
         CHECK(fixture.heard().markers == Names{ "first" });
-        REQUIRE(animation::crossFade(fixture.registry(), fixture.entity, bothEnds(5), 0.5f));
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), fixture.entity }, bothEnds(5), 0.5f));
         fixture.update(0.1f);
         CHECK(fixture.heard().markers == Names{ "first" });
 
         // Backwards the start is the clip's end
         fixture.animator().speed = -1.0f;
-        REQUIRE(animation::setClip(fixture.registry(), fixture.entity, bothEnds()));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }, bothEnds()));
         fixture.update(0.1f);
         CHECK(fixture.heard().markers == Names{ "last" });
 
         // A looping clip that only waited for play
         Fixture waiting{ Animator{ .clip = bothEnds(), .playOnBegin = false } };
-        REQUIRE(animation::play(waiting.registry(), waiting.entity));
+        REQUIRE(animation::play(Entity{ waiting.registry(), waiting.entity }));
         waiting.update(0.1f);
         CHECK(waiting.heard().markers == Names{ "first" });
 
@@ -351,11 +351,11 @@ TEST_SUITE("animation")
         fixture.world.setTimeScale(1.0f);
         fixture.update(0.3f, 5, world::UpdateMode::Edit);
         CHECK(silent());
-        REQUIRE(animation::stop(fixture.registry(), fixture.entity));
+        REQUIRE(animation::stop(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.3f, 5);
         CHECK(silent());
 
-        REQUIRE(animation::play(fixture.registry(), fixture.entity));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.3f, 5);
         const auto heard = fixture.heard();
         CHECK(heard.markers == Names{ "middle", "last" });
@@ -363,8 +363,7 @@ TEST_SUITE("animation")
 
         // A single pose ends with the first step after the pause
         fixture.world.setTimeScale(0.0f);
-        REQUIRE(animation::setClip(fixture.registry(), fixture.entity, makeClip(7, 0.0f, { { .name = "pose", .time = 0.0f } })));
-        REQUIRE(animation::play(fixture.registry(), fixture.entity));
+        REQUIRE(animation::play(Entity{ fixture.registry(), fixture.entity }, makeClip(7, 0.0f, { { .name = "pose", .time = 0.0f } })));
         fixture.update(0.3f, 2);
         CHECK(silent());
         fixture.world.setTimeScale(1.0f);
@@ -414,7 +413,7 @@ TEST_SUITE("animation")
             Fixture animated{ Animator{ .clip = walk(), .speed = speed, .loop = false } };
             animated.update(0.3f, 10);
             CHECK(animated.heard().finished == std::vector<std::uint64_t>{ walkId });
-            REQUIRE(animation::play(animated.registry(), animated.entity));
+            REQUIRE(animation::play(Entity{ animated.registry(), animated.entity }));
             animated.update(0.3f, 10);
             CHECK(animated.heard().finished == std::vector<std::uint64_t>{ walkId });
 
@@ -440,13 +439,13 @@ TEST_SUITE("animation")
 
         Fixture replaced{ Animator{ .clip = walk(), .loop = false } };
         replaced.update(0.3f);
-        REQUIRE(animation::stop(replaced.registry(), replaced.entity));
+        REQUIRE(animation::stop(Entity{ replaced.registry(), replaced.entity }));
         replaced.update(0.3f, 10);
-        REQUIRE(animation::play(replaced.registry(), replaced.entity));
+        REQUIRE(animation::play(Entity{ replaced.registry(), replaced.entity }));
         replaced.update(0.3f);
-        REQUIRE(animation::setClip(replaced.registry(), replaced.entity, run()));
+        REQUIRE(animation::play(Entity{ replaced.registry(), replaced.entity }, run()));
         replaced.update(0.3f);
-        REQUIRE(animation::crossFade(replaced.registry(), replaced.entity, walk(), 5.0f));
+        REQUIRE(animation::crossFade(Entity{ replaced.registry(), replaced.entity }, walk(), 5.0f));
         replaced.update(0.3f);
         CHECK(replaced.heard().finished.empty());
 

@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include "aegis/reflect/field.h"
+
 import std;
 import aegis.assets.data;
 import aegis.math;
@@ -31,6 +33,13 @@ struct Health
 {
     float value{ 100.0f };
     Armor armor{ Armor::None };
+};
+
+// A game's component that declares its fields, one of them renamed
+struct Shield
+{
+    AEGIS_FIELD(strength, .formerly = "amount") float strength{ 1.0f };
+    AEGIS_FIELD(hits, .state = true) int hits{ 0 };
 };
 
 // A game's script
@@ -718,6 +727,29 @@ TEST_SUITE("serialize::scene versions")
         CHECK(saved.contains(R"("value": 5)"));
         CHECK_FALSE(saved.contains("Hitpoints"));
         CHECK_FALSE(saved.contains("amount"));
+    }
+
+    TEST_CASE("reads the former name of a field declared with AEGIS_FIELD and writes the current one")
+    {
+        TypeRegistry types;
+        REQUIRE(aegis::world::registerComponents(types).has_value());
+        REQUIRE(aegis::world::registerComponent<Shield>(types, "Shield").value().status().has_value());
+
+        auto scene = parse(sceneText(entityText("0000000000000001", R"(, "components": { "Shield": { "amount": 5 } })"), R"("Shield": 1)"), types);
+        REQUIRE(scene.has_value());
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, *scene).has_value());
+        const auto entity = registry.find(aegis::StableId{ 0x0000000000000001 });
+        REQUIRE(entity);
+        CHECK(registry.get<Shield>(entity).strength == 5.0f);
+
+        registry.get<Shield>(entity).hits = 3;
+        auto again = aegis::serialize::saveScene(registry, types, 0x00000000000000aa);
+        REQUIRE(again.has_value());
+        const std::string saved = aegis::serialize::writeScene(*again).value();
+        CHECK(saved.contains(R"("strength": 5)"));
+        CHECK_FALSE(saved.contains("amount"));
+        CHECK_FALSE(saved.contains("hits"));
     }
 }
 

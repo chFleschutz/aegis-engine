@@ -37,7 +37,24 @@ auto TypeRegistry::validate() const -> std::expected<void, Error>
             return std::unexpected{ error->second };
         if (auto migrations = migrationProblem(*type); !migrations)
             return migrations;
+        if (auto needed = neededComponents(*type); !needed)
+            return std::unexpected{ std::move(needed.error()) };
     }
     return {};
+}
+
+auto TypeRegistry::neededComponents(const TypeInfo& script) const -> std::expected<std::vector<const TypeInfo*>, Error>
+{
+    std::vector<const TypeInfo*> components;
+    for (const auto type : script.needs)
+    {
+        const TypeInfo* component = find(type);
+        if (!component)
+            return makeError(ErrorCode::UnknownType, std::format("script '{}' needs the component {}, which is not registered", script.name, type.name()));
+        if (component->category != TypeCategory::Component || (script.neededAttachment && !component->attachments.contains(*script.neededAttachment)))
+            return makeError(ErrorCode::UnknownType, std::format("script '{}' needs '{}', which is not registered as a component an entity can have", script.name, component->name));
+        components.push_back(component);
+    }
+    return components;
 }
 }

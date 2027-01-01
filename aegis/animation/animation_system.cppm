@@ -10,7 +10,7 @@ export namespace aegis::animation
 {
 /// @brief The clip an Animator or an AnimationLayer plays passed one of its markers (assets::ClipMarker), such as a foot
 ///        landing: a script plays the footstep. The AnimationSystem emits it (see there for when); like every event it is
-///        read in the next update (ScriptContext::events).
+///        read in the next update (Script::events).
 struct ClipMarkerReached
 {
     /// @brief The entity with the Animator or the AnimationLayer
@@ -92,7 +92,7 @@ struct ClipFinished
 ///   from a save game (Animator::stateSet); one added to a world whose last begin was a playing one's (a paused one's
 ///   included) starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
-///       setClip, crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from
+///       crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from
 ///       the next update: the system runs before scripts (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
 ///       rebinds only at the next change of the hierarchy.
 class AnimationSystem : public world::System
@@ -131,20 +131,23 @@ private:
 };
 
 // For scripts: each function writes the entity's Animator, or its AnimationLayer (playLayer, stopLayer), which the
-// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Each returns false, doing nothing, for an
-// entity without that component.
+// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Those that take an Entity report their own
+// failure (docs/adr/0026-calls-for-scripts-report-their-own-failures.md): for an entity that is null, gone or without an
+// Animator, or for a clip that failed to load, was never loaded or is none, each changes nothing, logs one warning that
+// names the entity and the reason (world::warnOnce) and returns false. A clip still loading is fine: it starts once it has
+// loaded. The others return false, doing nothing, for an entity without their component.
 
 /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
 ///        loaded clip, else once it has loaded)
-auto play(world::Registry& registry, world::Entity entity) -> bool;
+auto play(Entity entity) -> bool;
+/// @brief Gives the Animator another clip, or the same, and plays it from its start, ending any blend and cross-fade
+auto play(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
-auto stop(world::Registry& registry, world::Entity entity) -> bool;
-/// @brief Gives the Animator another clip, from its start, ending any blend and cross-fade; it keeps playing or not
-auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+auto stop(Entity entity) -> bool;
 /// @brief Fades the Animator from the clip or blend it plays to another clip alone, from its start, over 'seconds', and
-///        plays it. Without a clip to fade from, or with no time to fade, it's setClip and play. A fade that starts
+///        plays it. Without a clip to fade from, or with no time to fade, it's play(entity, clip). A fade that starts
 ///        during another fades from its new clip, dropping the old one.
-auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
+auto crossFade(Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
 
 /// @brief A clip and the value blendClips plays it alone at, such as a run and the speed it was made for
 struct ClipPoint
@@ -176,7 +179,7 @@ auto stopLayer(world::Registry& registry, world::Entity entity) -> bool;
 /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such
 ///        a joint, or before an AnimationSystem has built the Pose
-[[nodiscard]] auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
+[[nodiscard]] auto jointMatrix(Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
 
 /// @brief The entity whose Pose the JointAttachment on 'attachment' follows: the nearest Pose at or above its parent;
 ///        failing that, the first entity in its parent's subtree (Registry::subtree order), its own subtree left out,
@@ -184,5 +187,5 @@ auto stopLayer(world::Registry& registry, world::Entity entity) -> bool;
 ///        below whose skeleton the AnimationSystem hasn't built yet (Pose::builtFor).
 /// @note An attachment that is a child of a scene instance's holder so finds the Pose of an instance member, which takes
 ///       no children of its own, and keeps it after Edit > Unpack.
-[[nodiscard]] auto attachedPose(const world::Registry& registry, world::Entity attachment) -> world::Entity;
+[[nodiscard]] auto attachedPose(Entity attachment) -> world::Entity;
 }

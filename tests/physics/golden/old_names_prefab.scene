@@ -1,0 +1,52 @@
+{
+  "type": "Scene",
+  "id": "5d2c8e41a7f09b36",
+  "version": 1,
+  "types": {
+    "CharacterController": 1,
+    "JointAttachment": 1,
+    "Transform": 1
+  },
+  "entities": [
+    {
+      "id": "6e4a1f0b8d2c7395",
+      "name": "Guard",
+      "children": ["7a21e4c90d3b5f86"],
+      "components": {
+        "CharacterController": {
+          "radius": 0.35,
+          "height": 1.8,
+          "maxSlope": 40,
+          "stepHeight": 0.3,
+          "pushStrength": 100,
+          "gravityFactor": 1,
+          "layer": ""
+        },
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "7a21e4c90d3b5f86",
+      "name": "Shield",
+      "children": [],
+      "components": {
+        "JointAttachment": {
+          "joint": "arm",
+          "socket": "",
+          "translation": [1, 2, 3],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        },
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    }
+  ]
+}

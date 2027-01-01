@@ -9,8 +9,8 @@ export namespace aegis
 {
 /// @brief What the player chose about how the game runs (the glossary's Player settings): player data the engine registers
 ///        as "PlayerSettings", so its file is `PlayerSettings.json` beside the save games. An options menu changes
-///        `context.playerData<PlayerSettings>()`, tries the change with ScriptContext::applyPlayerSettings and keeps it
-///        with `context.savePlayerData<PlayerSettings>()`: applying doesn't save, and saving doesn't apply. The defaults
+///        `playerData<PlayerSettings>()`, tries the change with Script::applyPlayerSettings and keeps it
+///        with `savePlayerData<PlayerSettings>()`: applying doesn't save, and saving doesn't apply. The defaults
 ///        are what a first run starts with; a game that wants others changes them in its onStartup when no file was read
 ///        (`context.gameState().playerDataRead<PlayerSettings>()`).
 /// @note A game's own options (the look sensitivity) are a player data type of the game.

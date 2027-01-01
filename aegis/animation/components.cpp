@@ -66,7 +66,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .category("Animation")
         .field("joint", &JointAttachment::joint, { .tooltip = "The joint it follows, of the nearest Pose at or above its parent, else of the first Pose below its parent that has it; not read while a socket is set" })
         .field("socket", &JointAttachment::socket, { .tooltip = "The socket of the Pose's skeleton it follows, at the socket's offset; when set, it wins over the joint" })
-        .field("translation", &JointAttachment::translation, { .step = 0.01, .unit = "m", .tooltip = "The offset from the joint (or the socket), in its space" })
+        .field("location", &JointAttachment::location, { .step = 0.01, .unit = "m", .tooltip = "The offset from the joint (or the socket), in its space" })
+        .fieldAlias("translation", "location") // The name older scenes and save games have
         .field("rotation", &JointAttachment::rotation)
         .field("scale", &JointAttachment::scale, { .step = 0.01 });
     if (auto status = attachment->status(); !status)

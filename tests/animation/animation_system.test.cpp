@@ -241,10 +241,10 @@ struct Fixture
     auto layer(world::Entity entity) -> AnimationLayer& { return registry().get<AnimationLayer>(entity); }
 
     // Where the spine of a makeBody character is along x
-    auto spineX(world::Entity entity) -> float { return joint(entity, 2).translation.x; }
+    auto spineX(world::Entity entity) -> float { return joint(entity, 2).location.x; }
 
     // Where the hip of a character is along x
-    auto hipX(world::Entity entity) -> float { return joint(entity, 0).translation.x; }
+    auto hipX(world::Entity entity) -> float { return joint(entity, 0).location.x; }
 
     auto joint(world::Entity entity, std::size_t index) -> const animation::JointTransform& { return registry().get<Pose>(entity).joints.at(index); }
 
@@ -334,12 +334,12 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
 
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
-        CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.5f, 0.0f, 1.0f }));
         CHECK(near(fixture.joint(root, 1).rotation, aroundZ(22.5f)));
         CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 0.0f, 0.25f }));
 
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 0.0f, 0.5f }));
         // The node-animated child moves every frame, so it is dynamic
         CHECK(fixture.registry().has<DynamicTag>(prop));
@@ -362,10 +362,10 @@ TEST_SUITE("animation")
         // The spine sits half a meter above the hip
         CHECK(near(math::Float3{ pose.matrices[1].column(3) }, { 1.0f, 0.0f, 1.5f }));
 
-        const auto matrix = animation::jointMatrix(fixture.registry(), root, "spine");
+        const auto matrix = animation::jointMatrix(Entity{ fixture.registry(), root }, "spine");
         REQUIRE(matrix);
         CHECK(near(*matrix, spine));
-        CHECK_FALSE(animation::jointMatrix(fixture.registry(), root, "tail"));
+        CHECK_FALSE(animation::jointMatrix(Entity{ fixture.registry(), root }, "tail"));
     }
 
     TEST_CASE("Animation Pose composes a joint through its parent offset")
@@ -419,7 +419,7 @@ TEST_SUITE("animation")
 
         auto& pose = fixture.registry().get<Pose>(entity);
         REQUIRE(pose.joints.size() == 2);
-        CHECK(near(pose.joints[1].translation, { 0.0f, 0.0f, 0.5f }));
+        CHECK(near(pose.joints[1].location, { 0.0f, 0.0f, 0.5f }));
         CHECK(near(math::Float3{ pose.matrices[1].column(3) }, { 0.0f, 0.0f, 1.5f }));
         CHECK(pose.previousMatrices.size() == 2);
 
@@ -454,8 +454,8 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(1, 0.5f);
 
-        CHECK(near(fixture.joint(body, 0).translation, { 1.0f, 0.0f, 1.0f }));
-        CHECK(near(fixture.joint(armor, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(body, 0).location, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(armor, 0).location, { 1.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.joint(armor, 1).rotation, aroundZ(45.0f)));
     }
 
@@ -496,7 +496,7 @@ TEST_SUITE("animation")
         const auto& animator = fixture.registry().get<Animator>(root);
         CHECK(animator.time == doctest::Approx(0.0f));
         CHECK_FALSE(animator.playing);
-        CHECK(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 5.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 1.0f, 0.0f }));
         // The editor's world is not tagged (a scene file would save the tag)
         CHECK_FALSE(fixture.registry().has<DynamicTag>(prop));
@@ -515,24 +515,24 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(clip);
         fixture.world.begin(world::UpdateMode::Edit);
         fixture.run(1, 0.1f, world::UpdateMode::Edit);
-        REQUIRE(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+        REQUIRE(near(fixture.joint(root, 0).location, { 5.0f, 0.0f, 1.0f }));
 
         SUBCASE("clip cleared")
         {
             fixture.registry().get<Animator>(root).clip = {};
             fixture.run(1, 0.1f, world::UpdateMode::Edit);
-            CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 0.0f, 0.0f, 1.0f }));
 
             // Giving the clip back shows its first frame again
             fixture.registry().get<Animator>(root).clip = clip;
             fixture.run(1, 0.1f, world::UpdateMode::Edit);
-            CHECK(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 5.0f, 0.0f, 1.0f }));
         }
         SUBCASE("Animator removed")
         {
             fixture.registry().remove<Animator>(root);
             fixture.run(1, 0.1f, world::UpdateMode::Edit);
-            CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 0.0f, 0.0f, 1.0f }));
         }
     }
 
@@ -545,11 +545,11 @@ TEST_SUITE("animation")
         // The editor updates a paused play world in edit mode, and a time scale of 0 pauses a playing one
         fixture.run(3, 0.1f, world::UpdateMode::Edit);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.5f));
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
         fixture.world.setTimeScale(0.0f);
         fixture.run(3, 0.1f);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.5f));
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator tags its node-animated entity once a world bound in edit mode plays")
@@ -571,15 +571,15 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(animation::stop(fixture.registry(), root));
+        REQUIRE(animation::stop(Entity{ fixture.registry(), root }));
         fixture.run(3, 0.25f);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
-        CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.5f, 0.0f, 1.0f }));
 
-        REQUIRE(animation::play(fixture.registry(), root));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }));
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
-        CHECK_FALSE(animation::play(fixture.registry(), fixture.registry().create("No Animator")));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
+        CHECK_FALSE(animation::play(Entity{ fixture.registry(), fixture.registry().create("No Animator") }));
     }
 
     TEST_CASE("animation::play on a registry without an AnimationSystem sets the Animator playing")
@@ -588,7 +588,7 @@ TEST_SUITE("animation")
         const auto entity = registry.create("Character");
         registry.add<Animator>(entity, Animator{ .clip = walkClip() });
         REQUIRE_FALSE(registry.get<Animator>(entity).playing);
-        CHECK(animation::play(registry, entity));
+        CHECK(animation::play(Entity{ registry, entity }));
         CHECK(registry.get<Animator>(entity).playing);
     }
 
@@ -600,7 +600,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(2, 0.25f);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator looping wraps its time and one that doesn't stops at the end")
@@ -612,7 +612,7 @@ TEST_SUITE("animation")
             fixture.world.begin();
             fixture.run(5, 0.25f);
             CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
-            CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 0.5f, 0.0f, 1.0f }));
             CHECK(fixture.registry().get<Animator>(root).playing);
         }
         SUBCASE("not looping")
@@ -624,11 +624,11 @@ TEST_SUITE("animation")
             const auto& animator = fixture.registry().get<Animator>(root);
             CHECK(animator.time == doctest::Approx(1.0f));
             CHECK_FALSE(animator.playing);
-            CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 2.0f, 0.0f, 1.0f }));
             // Play starts it over
-            REQUIRE(animation::play(fixture.registry(), root));
+            REQUIRE(animation::play(Entity{ fixture.registry(), root }));
             fixture.run(1, 0.25f);
-            CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 0.5f, 0.0f, 1.0f }));
         }
         SUBCASE("backwards")
         {
@@ -638,7 +638,7 @@ TEST_SUITE("animation")
             fixture.world.begin();
             fixture.run(1, 0.25f);
             CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.75f));
-            CHECK(near(fixture.joint(root, 0).translation, { 1.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 1.5f, 0.0f, 1.0f }));
         }
     }
 
@@ -662,7 +662,7 @@ TEST_SUITE("animation")
             CHECK(registry.get<Animator>(root).time == doctest::Approx(0.0f));
             CHECK_FALSE(registry.get<Animator>(root).playing);
             if (checkJoints)
-                CHECK(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+                CHECK(near(fixture.joint(root, 0).location, { 5.0f, 0.0f, 1.0f }));
         };
 
         SUBCASE("started by playOnBegin")
@@ -672,15 +672,14 @@ TEST_SUITE("animation")
             fixture.world.begin();
             playsToZero(root, true);
         }
-        SUBCASE("started by setClip and play")
+        SUBCASE("started by play with the clip")
         {
             const auto root = fixture.addCharacter(walkClip(), false);
             registry.get<Animator>(root).speed = -1.0f;
             registry.get<Animator>(root).playOnBegin = false;
             fixture.world.begin();
             fixture.run(1, 0.25f);
-            REQUIRE(animation::setClip(registry, root, backwards));
-            REQUIRE(animation::play(registry, root));
+            REQUIRE(animation::play(Entity{ registry, root }, backwards));
             // A loaded clip starts at once
             CHECK(registry.get<Animator>(root).time == doctest::Approx(1.0f));
             playsToZero(root, true);
@@ -692,7 +691,7 @@ TEST_SUITE("animation")
             fixture.world.begin();
             fixture.run(1, 0.25f);
             registry.get<Animator>(root).speed = -1.0f;
-            REQUIRE(animation::crossFade(registry, root, backwards, 2.0f));
+            REQUIRE(animation::crossFade(Entity{ registry, root }, backwards, 2.0f));
             playsToZero(root, false);
         }
         SUBCASE("started by play while its clip is still loading")
@@ -702,18 +701,18 @@ TEST_SUITE("animation")
             registry.get<Animator>(root).speed = -1.0f;
             registry.get<Animator>(root).playOnBegin = false;
             fixture.world.begin();
-            REQUIRE(animation::play(registry, root));
+            REQUIRE(animation::play(Entity{ registry, root }));
             fixture.run(1, 0.25f);
             load(pending, channels);
             playsToZero(root, true);
         }
-        SUBCASE("a time set right after setClip is kept")
+        SUBCASE("a time set right after play is kept")
         {
             const auto root = fixture.addCharacter(backwards, false);
             registry.get<Animator>(root).speed = -1.0f;
             fixture.world.begin();
             fixture.run(1, 0.25f);
-            REQUIRE(animation::setClip(registry, root, backwards));
+            REQUIRE(animation::play(Entity{ registry, root }, backwards));
             registry.get<Animator>(root).time = 0.5f;
             fixture.run(1, 0.25f);
             CHECK(registry.get<Animator>(root).time == doctest::Approx(0.25f));
@@ -731,12 +730,12 @@ TEST_SUITE("animation")
         fixture.world.begin();
         // As a save game restores it
         registry.get<Animator>(root).time = 0.5f;
-        REQUIRE(animation::play(registry, root));
+        REQUIRE(animation::play(Entity{ registry, root }));
         load(pending, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }) });
         fixture.run(1, 0.25f);
         CHECK(registry.get<Animator>(root).time == doctest::Approx(0.75f));
         CHECK(registry.get<Animator>(root).playing);
-        CHECK(near(fixture.joint(root, 0).translation, { 1.5f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.5f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator cross-fade blends both clips halfway through the fade")
@@ -748,15 +747,15 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walk);
         fixture.world.begin();
         fixture.run(1, 0.1f);
-        REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, run, 1.0f));
         fixture.run(1, 0.5f);
 
-        CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 2.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.joint(root, 0).rotation, aroundZ(45.0f)));
         CHECK(fixture.registry().get<Animator>(root).fadeFrom);
 
         fixture.run(1, 0.5f);
-        CHECK(near(fixture.joint(root, 0).translation, { 4.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 4.0f, 0.0f, 1.0f }));
         CHECK_FALSE(fixture.registry().get<Animator>(root).fadeFrom);
         CHECK(fixture.registry().get<Animator>(root).clip == run);
     }
@@ -775,7 +774,7 @@ TEST_SUITE("animation")
             const auto root = fixture.addCharacter(walk);
             fixture.world.begin();
             fixture.run(1, 0.1f);
-            REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
+            REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, run, 1.0f));
 
             // The same values at each quarter of the fade, whatever the step
             const int steps = static_cast<int>(0.25f / step);
@@ -784,9 +783,9 @@ TEST_SUITE("animation")
                 CAPTURE(quarter);
                 fixture.run(steps, step);
                 const float share = static_cast<float>(quarter) * 0.25f;
-                CHECK(near(fixture.joint(root, 0).translation, { 3.0f * (1.0f - share), 0.0f, 1.0f }));
+                CHECK(near(fixture.joint(root, 0).location, { 3.0f * (1.0f - share), 0.0f, 1.0f }));
                 CHECK(near(fixture.joint(root, 0).rotation, aroundZ(90.0f * share)));
-                CHECK(near(fixture.joint(root, 1).translation, { 0.0f, 0.0f, 0.5f }));
+                CHECK(near(fixture.joint(root, 1).location, { 0.0f, 0.0f, 0.5f }));
                 CHECK(near(fixture.joint(root, 1).rotation, aroundZ(90.0f * share)));
             }
         }
@@ -806,12 +805,12 @@ TEST_SUITE("animation")
         registry.add<Animator>(outer, Animator{ .clip = makeClip({ translation("hip", { 4.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }), rotation("hip", aroundZ(30.0f), aroundZ(30.0f)), rotation("spine", aroundZ(30.0f), aroundZ(30.0f)) }, 101) });
         fixture.world.begin();
         fixture.run(1, 0.1f);
-        REQUIRE(animation::crossFade(registry, body, makeClip({ translation("hip", { 8.0f, 0.0f, 1.0f }, { 8.0f, 0.0f, 1.0f }) }, 102), 1.0f));
+        REQUIRE(animation::crossFade(Entity{ registry, body }, makeClip({ translation("hip", { 8.0f, 0.0f, 1.0f }, { 8.0f, 0.0f, 1.0f }) }, 102), 1.0f));
         fixture.run(1, 0.5f);
 
         // Halfway from the outer one's value to the new clip's, and from the old clip's to the bind
         // pose, not to what the outer one wrote
-        CHECK(near(fixture.joint(body, 0).translation, { 6.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(body, 0).location, { 6.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.joint(body, 1).rotation, aroundZ(45.0f)));
         // Neither of the inner one's clips drives it
         CHECK(near(fixture.joint(body, 0).rotation, aroundZ(30.0f)));
@@ -834,7 +833,7 @@ TEST_SUITE("animation")
         registry.add<Animator>(root, Animator{ .clip = makeClip({ along("both", 0.0f, 2.0f), along("old", 0.0f, 2.0f) }, 100) });
         fixture.world.begin();
         fixture.run(1, 0.1f);
-        REQUIRE(animation::crossFade(registry, root, makeClip({ along("both", 4.0f, 4.0f), along("new", 4.0f, 4.0f) }, 101), 1.0f));
+        REQUIRE(animation::crossFade(Entity{ registry, root }, makeClip({ along("both", 4.0f, 4.0f), along("new", 4.0f, 4.0f) }, 101), 1.0f));
         fixture.run(1, 0.5f);
 
         // The old clip is at 0.6 s
@@ -851,13 +850,13 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(1, 0.25f);
         const auto run = pendingClip(101);
-        REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, run, 1.0f));
 
         // The walk at 0.25 s, not the bind pose, and the fade waits
         for (int frame = 0; frame < 2; ++frame)
         {
             fixture.run(1, 0.25f);
-            CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 0.5f, 0.0f, 1.0f }));
             CHECK(near(fixture.joint(root, 1).rotation, aroundZ(22.5f)));
         }
         CHECK(fixture.registry().get<Animator>(root).fadeElapsed == doctest::Approx(0.0f));
@@ -866,7 +865,7 @@ TEST_SUITE("animation")
         // only the walk turns (by 67.5 degrees then), halfway to its bind pose
         load(run, { translation("hip", { 4.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }) });
         fixture.run(1, 0.5f);
-        CHECK(near(fixture.joint(root, 0).translation, { 2.75f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 2.75f, 0.0f, 1.0f }));
         CHECK(near(fixture.joint(root, 1).rotation, aroundZ(33.75f)));
     }
 
@@ -933,7 +932,7 @@ TEST_SUITE("animation")
         CHECK_FALSE(fixture.registry().get<Animator>(backwards).playing);
 
         // play starts both over
-        REQUIRE(animation::play(fixture.registry(), forwards));
+        REQUIRE(animation::play(Entity{ fixture.registry(), forwards }));
         fixture.run(1, 0.375f);
         CHECK(fixture.hipX(forwards) == doctest::Approx(5.625f));
     }
@@ -993,7 +992,7 @@ TEST_SUITE("animation")
         // Each at its own length
         CHECK(fixture.hipX(walks) == doctest::Approx(0.5f));
         CHECK(fixture.hipX(runs) == doctest::Approx(11.0f));
-        CHECK(near(fixture.joint(neither, 0).translation, { 0.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(neither, 0).location, { 0.0f, 0.0f, 1.0f }));
 
         // The walk goes on from its half, the run from its quarter; the one that waited starts now
         load(pendingRun, longRunChannels());
@@ -1042,7 +1041,7 @@ TEST_SUITE("animation")
         REQUIRE(fixture.hipX(root) == doctest::Approx(5.625f));
 
         const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
-        REQUIRE(animation::crossFade(fixture.registry(), root, jump, 1.0f));
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, jump, 1.0f));
         const auto& animator = fixture.registry().get<Animator>(root);
         CHECK_FALSE(animator.blendClip);
         // Not a step later, the pose is the same
@@ -1064,19 +1063,19 @@ TEST_SUITE("animation")
         const auto root = fixture.addBlend(pendingWalk, longRun(), 0.5f);
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(animation::crossFade(fixture.registry(), root, makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113), 1.0f));
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113), 1.0f));
         load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
         fixture.run(1, 0.0f);
         CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
     }
 
-    TEST_CASE("Animator blend ends with setClip")
+    TEST_CASE("Animator blend ends when another clip is played")
     {
         Fixture fixture;
         const auto root = fixture.addBlend(longRun(), longRun(), 0.5f);
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(animation::setClip(fixture.registry(), root, slowWalk()));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, slowWalk()));
         fixture.run(1, 0.25f);
         CHECK_FALSE(fixture.registry().get<Animator>(root).blendClip);
         CHECK(fixture.hipX(root) == doctest::Approx(0.25f));
@@ -1200,7 +1199,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(holdAt(1.0f, { "hip" }, 113));
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(animation::crossFade(registry, root, holdAt(3.0f, { "hip" }, 114), 0.5f));
+        REQUIRE(animation::crossFade(Entity{ registry, root }, holdAt(3.0f, { "hip" }, 114), 0.5f));
         // Only an ID, which no load fills
         auto& animator = registry.get<Animator>(root);
         animator.blendClip = assets::AssetRef<AnimationClip>{ assets::AssetId{ 115 } };
@@ -1261,19 +1260,96 @@ TEST_SUITE("animation")
         CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
     }
 
-    TEST_CASE("Animator setClip plays another clip from its start")
+    TEST_CASE("Animator that is stopped plays the clip it is given from its start, and the same clip over")
+    {
+        Fixture fixture;
+        const Entity root{ fixture.registry(), fixture.addCharacter(walkClip()) };
+        fixture.world.begin();
+        const auto& animator = root.get<Animator>();
+        for (const auto& clip : { makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102), animator.clip })
+        {
+            fixture.run(1, 0.5f);
+            REQUIRE(animation::stop(root));
+            REQUIRE(animation::play(root, clip));
+            CHECK(animator.clip == clip);
+            CHECK(animator.playing);
+            CHECK(animator.time == doctest::Approx(0.0f));
+        }
+    }
+
+    TEST_CASE("animation calls are refused for an entity without an Animator, one that is gone, a null one and a clip that will not come")
+    {
+        // By what the warning says can't be done
+        const auto clip = walkClip();
+        const std::vector<std::pair<std::string, std::function<bool(Entity)>>> calls{
+            { "play", [](Entity entity) { return animation::play(entity); } },
+            { "stop", [](Entity entity) { return animation::stop(entity); } },
+            { "play", [&](Entity entity) { return animation::play(entity, clip); } },
+            { "cross-fade", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+        };
+        // Ten calls in a row log the one line
+        const auto checkRefused = [](const std::function<bool(Entity)>& call, Entity entity, std::string_view warning) {
+            CAPTURE(warning);
+            const LogCapture log;
+            for (int i = 0; i < 10; ++i)
+                CHECK_FALSE(call(entity));
+            CHECK(log.warnings == std::vector{ std::string{ warning } });
+        };
+        for (const auto& [name, call] : calls)
+        {
+            world::Registry registry; // The calls need no AnimationSystem
+            const Entity plain{ registry, registry.create("Plain") };
+            const Entity gone{ registry, registry.create("Gone") };
+            registry.destroy(gone);
+            checkRefused(call, plain, std::format("Cannot {} the animation: it has no Animator (entity 'Plain')", name));
+            checkRefused(call, gone, std::format("Cannot {} the animation: the entity is null or gone (an entity that is gone)", name));
+            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {} the animation: the entity is null or gone", name));
+            CHECK_FALSE(call(Entity{}));
+
+            const LogCapture log; // The questions never warn
+            for (const auto entity : { plain, gone, Entity{ registry, {} }, Entity{} })
+            {
+                CHECK_FALSE(animation::jointMatrix(entity, "hip"));
+                CHECK_FALSE(animation::attachedPose(entity));
+            }
+            CHECK(log.warnings.empty());
+        }
+
+        using Slot = assets::AssetSlot<AnimationClip>;
+        constexpr assets::AssetId brokenId{ 105 };
+        const assets::AssetRef<AnimationClip> broken{ brokenId, std::make_shared<Slot>(Slot{ .state = assets::AssetState::Failed, .message = "no such file" }) };
+        const assets::AssetRef<AnimationClip> unloaded{ assets::AssetId{ 106 } };
+        world::Registry registry;
+        const Entity hero{ registry, registry.create("Hero") };
+        hero.add<Animator>(Animator{ .clip = clip, .time = 0.5f });
+        for (const auto& [bad, why] : { std::pair{ broken, "loading it failed: no such file" }, { unloaded, "nothing loaded it" }, { {}, "the reference is empty" } })
+        {
+            checkRefused([&](Entity entity) { return animation::play(entity, bad); }, hero, std::format("Cannot play the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            checkRefused([&](Entity entity) { return animation::crossFade(entity, bad, 1.0f); }, hero, std::format("Cannot cross-fade the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+        }
+        CHECK(hero.get<Animator>().clip == clip); // As it was
+        CHECK(hero.get<Animator>().time == 0.5f);
+        CHECK_FALSE(hero.get<Animator>().playing);
+
+        const LogCapture log; // A clip still loading is no failure
+        CHECK(animation::play(hero, pendingClip(107)));
+        CHECK(animation::crossFade(hero, pendingClip(108), 1.0f));
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("Animator played with another clip plays that from its start")
     {
         Fixture fixture;
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(animation::setClip(fixture.registry(), root, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
         fixture.run(1, 1.0f);
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 0.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 4.0f, 0.0f }));
     }
 
-    TEST_CASE("Animator setClip to a clip that drives fewer joints leaves the others at their bind pose")
+    TEST_CASE("Animator played with a clip that drives fewer joints leaves the others at their bind pose")
     {
         Fixture fixture;
         // The walk drives the hip and the spine
@@ -1282,10 +1358,10 @@ TEST_SUITE("animation")
         fixture.run(1, 0.5f);
         REQUIRE(near(fixture.joint(root, 1).rotation, aroundZ(45.0f)));
 
-        REQUIRE(animation::setClip(fixture.registry(), root, makeClip({ translation("hip", { 0.0f, 3.0f, 1.0f }, { 0.0f, 5.0f, 1.0f }) }, 102)));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 1.0f }, { 0.0f, 5.0f, 1.0f }) }, 102)));
         fixture.run(1, 0.5f);
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 1.0f }));
-        CHECK(near(fixture.joint(root, 1).translation, { 0.0f, 0.0f, 0.5f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 4.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 1).location, { 0.0f, 0.0f, 0.5f }));
         CHECK(near(fixture.joint(root, 1).rotation, math::Quat::identity()));
     }
 
@@ -1298,7 +1374,7 @@ TEST_SUITE("animation")
         fixture.run(2, 0.25f);
 
         // The other channels still play
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
         const auto tail = std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'tail'"); });
         CHECK(tail == 1);
         // A change of the hierarchy binds the clip again, without warning again
@@ -1368,7 +1444,7 @@ TEST_SUITE("animation")
         const auto holder = registry.create("Weapon");
         registry.add<PendingInstance>(holder);
         REQUIRE(registry.setParent(holder, root));
-        REQUIRE(animation::setClip(registry, root, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        REQUIRE(animation::play(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
 
@@ -1378,7 +1454,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
         CHECK(near(registry.get<Transform>(node).location, { 2.0f, 0.0f, 0.0f }));
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator waiting for an instance pending below it keeps animating the joints it has")
@@ -1394,11 +1470,11 @@ TEST_SUITE("animation")
         const auto holder = registry.create("Weapon");
         registry.add<PendingInstance>(holder);
         REQUIRE(registry.setParent(holder, root));
-        REQUIRE(animation::setClip(registry, root, makeClip({ translation("hip", { 0.0f, 1.0f, 1.0f }, { 0.0f, 3.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        REQUIRE(animation::play(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 1.0f, 1.0f }, { 0.0f, 3.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 1.5f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 1.5f, 1.0f }));
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 2.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 2.0f, 1.0f }));
         CHECK(capture.warnings.empty());
 
         // The instance is placed: its entity joins the clip's targets
@@ -1408,7 +1484,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
         CHECK(near(registry.get<Transform>(node).location, { 3.0f, 0.0f, 0.0f }));
-        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 2.5f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 0.0f, 2.5f, 1.0f }));
     }
 
     TEST_CASE("Animator binds a Pose added later")
@@ -1420,7 +1496,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
         fixture.registry().add<Pose>(root, Pose{ .skeleton = makeSkeleton() });
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator keeps whether it plays across a save game's snapshot")
@@ -1429,7 +1505,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(animation::stop(fixture.registry(), root));
+        REQUIRE(animation::stop(Entity{ fixture.registry(), root }));
         fixture.world.snapshotSystems();
         CHECK(fixture.registry().get<Animator>(root).stateSet);
 
@@ -1456,7 +1532,7 @@ TEST_SUITE("animation")
             original.registry().get<Pose>(root).skeleton = skeleton;
         original.world.begin();
         original.run(1, 0.25f);
-        REQUIRE(animation::stop(original.registry(), stopped));
+        REQUIRE(animation::stop(Entity{ original.registry(), stopped }));
         original.run(2, 0.25f);
 
         Fixture restored;
@@ -1503,7 +1579,7 @@ TEST_SUITE("animation")
         }
         SUBCASE("an Animator in a cross-fade restores at the clip it fades to")
         {
-            REQUIRE(animation::crossFade(original.registry(), playing, run, 1.0f));
+            REQUIRE(animation::crossFade(Entity{ original.registry(), playing }, run, 1.0f));
             original.run(1, 0.25f);
             REQUIRE(original.registry().get<Animator>(playing).fadeFrom);
             saveAndRestore(original.world, restored.world, clips, skeletons);
@@ -1574,17 +1650,17 @@ TEST_SUITE("animation")
             const auto starting = spawn(Animator{ .clip = walkClip() });
             const auto waiting = spawn(Animator{ .clip = walkClip(), .playOnBegin = false });
             const auto stopped = spawn(Animator{ .clip = walkClip() });
-            REQUIRE(animation::stop(registry, stopped));
+            REQUIRE(animation::stop(Entity{ registry, stopped }));
             fixture.run(2, 0.25f);
 
             CHECK(registry.get<Animator>(starting).playing);
             CHECK(registry.get<Animator>(starting).time == doctest::Approx(0.5f));
-            CHECK(near(fixture.joint(starting, 0).translation, { 1.0f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(starting, 0).location, { 1.0f, 0.0f, 1.0f }));
             for (const auto still : { waiting, stopped })
             {
                 CHECK_FALSE(registry.get<Animator>(still).playing);
                 CHECK(registry.get<Animator>(still).time == doctest::Approx(0.0f));
-                CHECK(near(fixture.joint(still, 0).translation, { 0.0f, 0.0f, 1.0f }));
+                CHECK(near(fixture.joint(still, 0).location, { 0.0f, 0.0f, 1.0f }));
             }
         }
         SUBCASE("a backwards one-shot from its clip's end")
@@ -1595,7 +1671,7 @@ TEST_SUITE("animation")
             fixture.run(1, 0.25f);
             CHECK(registry.get<Animator>(root).playing);
             CHECK(registry.get<Animator>(root).time == doctest::Approx(0.75f));
-            CHECK(near(fixture.joint(root, 0).translation, { 1.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 0).location, { 1.5f, 0.0f, 1.0f }));
         }
         SUBCASE("in a paused play world, advancing once it resumes")
         {
@@ -1631,24 +1707,24 @@ TEST_SUITE("animation")
 
         for (const std::size_t joint : { 0, 1 })
         {
-            CHECK(fixture.joint(plain, joint).translation.x == doctest::Approx(0.25f));
-            CHECK(fixture.joint(layered, joint).translation == fixture.joint(plain, joint).translation);
+            CHECK(fixture.joint(plain, joint).location.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).location == fixture.joint(plain, joint).location);
         }
         for (const std::size_t joint : { 2, 3 })
         {
-            CHECK(fixture.joint(plain, joint).translation.x == doctest::Approx(0.25f));
-            CHECK(fixture.joint(layered, joint).translation.x == doctest::Approx(5.0f));
+            CHECK(fixture.joint(plain, joint).location.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).location.x == doctest::Approx(5.0f));
         }
 
         // Another joint, or none for all of them, counts from the next update
         fixture.layer(layered).joint = "head";
         fixture.run(1, 0.25f);
-        CHECK(fixture.joint(layered, 2).translation.x == doctest::Approx(0.5f));
-        CHECK(fixture.joint(layered, 3).translation.x == doctest::Approx(5.0f));
+        CHECK(fixture.joint(layered, 2).location.x == doctest::Approx(0.5f));
+        CHECK(fixture.joint(layered, 3).location.x == doctest::Approx(5.0f));
         fixture.layer(layered).joint.clear();
         fixture.run(1, 0.125f);
         for (std::size_t joint = 0; joint < 4; ++joint)
-            CHECK(fixture.joint(layered, joint).translation.x == doctest::Approx(5.0f));
+            CHECK(fixture.joint(layered, joint).location.x == doctest::Approx(5.0f));
     }
 
     TEST_CASE("AnimationLayer plays a clip once: it fades in, fades out by its end and leaves the Animator's pose")
@@ -1842,13 +1918,13 @@ TEST_SUITE("animation")
                 addTo(holder, above);
             fixture.world.begin();
             fixture.run(1, 0.25f);
-            CHECK(fixture.joint(pose, 2).translation.x == doctest::Approx(3.0f));
-            CHECK(fixture.joint(pose, 3).translation.x == doctest::Approx(7.0f));
+            CHECK(fixture.joint(pose, 2).location.x == doctest::Approx(3.0f));
+            CHECK(fixture.joint(pose, 3).location.x == doctest::Approx(7.0f));
 
             // The nearer one blends over what the one above wrote
             registry.get<AnimationLayer>(pose).weight = 0.5f;
             fixture.run(1, 0.25f);
-            CHECK(fixture.joint(pose, 3).translation.x == doctest::Approx(5.0f));
+            CHECK(fixture.joint(pose, 3).location.x == doctest::Approx(5.0f));
         }
     }
 
@@ -1891,7 +1967,7 @@ TEST_SUITE("animation")
 
         loadSkeleton(skeleton);
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.joint(pose, 1).translation, { 4.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.joint(pose, 1).location, { 4.0f, 0.0f, 0.0f }));
         CHECK(capture.warnings.empty());
     }
 
@@ -2076,9 +2152,9 @@ TEST_SUITE("animation")
         fixture.registry().get<Transform>(root).location = { 10.0f, 0.0f, 0.0f };
         const auto sword = fixture.registry().create("Sword");
         REQUIRE(fixture.registry().setParent(sword, root));
-        const animation::JointAttachment attachment{ .joint = "spine", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        const animation::JointAttachment attachment{ .joint = "spine", .location = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
         fixture.registry().add<animation::JointAttachment>(sword, attachment);
-        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
         fixture.world.begin();
 
         for (int frame = 0; frame < 3; ++frame)
@@ -2160,7 +2236,7 @@ TEST_SUITE("animation")
         // Naming a joint the Pose has makes it follow
         fixture.registry().get<animation::JointAttachment>(tail).joint = "hip";
         fixture.run(1, 0.25f);
-        CHECK(near(fixture.registry().get<Transform>(tail).location, fixture.joint(root, 0).translation));
+        CHECK(near(fixture.registry().get<Transform>(tail).location, fixture.joint(root, 0).location));
     }
 
     TEST_CASE("Animator leaves out a channel that drives an entity with a JointAttachment and warns once")
@@ -2176,7 +2252,7 @@ TEST_SUITE("animation")
         fixture.run(2, 0.25f);
 
         // The hip's channel still plays; the sword's Transform is the attachment's
-        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 0).location, { 1.0f, 0.0f, 1.0f }));
         CHECK(near(fixture.registry().get<Transform>(sword).matrix(), fixture.registry().get<Pose>(root).matrices.at(1)));
         const auto count = std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'Sword'") && text.contains("follows a joint"); });
         CHECK(count == 1);
@@ -2205,14 +2281,14 @@ TEST_SUITE("animation")
         const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
         fixture.world.begin();
         // Before an AnimationSystem has built the Pose's skeleton, its joints are unknown
-        CHECK_FALSE(animation::attachedPose(registry, hat));
+        CHECK_FALSE(animation::attachedPose(Entity{ registry, hat }));
 
         for (int frame = 0; frame < 3; ++frame)
         {
             fixture.run(1, 0.25f);
             CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
         }
-        CHECK(animation::attachedPose(registry, hat) == fox.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == fox.pose);
         // At 0.75 s the hip is at x = 1.5 in the Pose entity's space
         CHECK(near(math::Float3{ registry.get<Pose>(fox.pose).matrices.at(0).column(3) }, { 1.5f, 0.0f, 1.0f }));
         CHECK(registry.has<DynamicTag>(hat));
@@ -2231,7 +2307,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(1, 0.25f);
 
-        CHECK(animation::attachedPose(registry, hat) == character);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == character);
         CHECK(near(registry.get<Transform>(group).matrix() * registry.get<Transform>(hat).matrix(), registry.get<Pose>(character).matrices.at(1)));
     }
 
@@ -2250,12 +2326,12 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(2, 0.25f);
 
-        CHECK(animation::attachedPose(registry, hat) == fox.pose);
-        CHECK(animation::attachedPose(registry, glove) == arm.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == fox.pose);
+        CHECK(animation::attachedPose(Entity{ registry, glove }) == arm.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
         CHECK(near(world::globalFromTransforms(registry, glove).matrix, fixture.jointInWorld(arm.pose, 1)));
         // A joint no Pose below names leaves the Transform alone and warns once
-        CHECK_FALSE(animation::attachedPose(registry, tail));
+        CHECK_FALSE(animation::attachedPose(Entity{ registry, tail }));
         CHECK(near(registry.get<Transform>(tail).location, {}));
         CHECK(std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'Tail' to the joint 'tail'"); }) == 1);
         CHECK(capture.warnings.size() == 1);
@@ -2274,7 +2350,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(3, 0.25f);
 
-        CHECK(animation::attachedPose(registry, hat) == first.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == first.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(first.pose, 1)));
         REQUIRE(capture.warnings.size() == 1);
         const auto& warning = capture.warnings.front();
@@ -2291,10 +2367,10 @@ TEST_SUITE("animation")
         fixture.registry().get<Pose>(root).skeleton = makeSkeleton(1, { grip });
         const auto sword = fixture.registry().create("Sword");
         REQUIRE(fixture.registry().setParent(sword, root));
-        const animation::JointAttachment attachment{ .joint = "", .socket = "Grip", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        const animation::JointAttachment attachment{ .joint = "", .socket = "Grip", .location = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
         fixture.registry().add<animation::JointAttachment>(sword, attachment);
         const auto socketOffset = math::transformMatrix(grip.translation, grip.rotation, grip.scale);
-        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
         fixture.world.begin();
 
         for (int frame = 0; frame < 3; ++frame)
@@ -2303,7 +2379,7 @@ TEST_SUITE("animation")
             const auto& spine = fixture.registry().get<Pose>(root).matrices.at(1);
             CHECK(near(fixture.registry().get<Transform>(sword).matrix(), spine * socketOffset * offset));
         }
-        CHECK(animation::attachedPose(fixture.registry(), sword) == root);
+        CHECK(animation::attachedPose(Entity{ fixture.registry(), sword }) == root);
     }
 
     TEST_CASE("JointAttachment with a socket and a joint follows the socket")
@@ -2371,8 +2447,8 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(2, 0.25f);
 
-        CHECK(animation::attachedPose(registry, hat) == fox.pose);
-        CHECK(animation::attachedPose(registry, hat) != plain.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == fox.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) != plain.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
 
         // A socket no Pose below has yet is found once it is added to a loaded skeleton in place
@@ -2380,17 +2456,17 @@ TEST_SUITE("animation")
         REQUIRE(registry.setParent(cape, group));
         registry.add<animation::JointAttachment>(cape, animation::JointAttachment{ .joint = "", .socket = "Cape" });
         fixture.run(1, 0.25f);
-        CHECK_FALSE(animation::attachedPose(registry, cape));
+        CHECK_FALSE(animation::attachedPose(Entity{ registry, cape }));
         registry.get<Pose>(plain.pose).skeleton.get()->sockets.push_back(assets::Socket{ .name = "Cape", .joint = "hip" });
         fixture.run(1, 0.25f);
-        CHECK(animation::attachedPose(registry, cape) == plain.pose);
+        CHECK(animation::attachedPose(Entity{ registry, cape }) == plain.pose);
         CHECK(near(world::globalFromTransforms(registry, cape).matrix, fixture.jointInWorld(plain.pose, 0)));
 
         // Naming a joint instead finds the first Pose that has it
         registry.get<animation::JointAttachment>(hat).socket.clear();
         registry.get<animation::JointAttachment>(hat).joint = "spine";
         fixture.run(1, 0.25f);
-        CHECK(animation::attachedPose(registry, hat) == plain.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == plain.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(plain.pose, 1)));
     }
 
@@ -2405,7 +2481,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(2, 0.25f);
         CHECK(capture.warnings.empty());
-        CHECK_FALSE(animation::attachedPose(registry, hat));
+        CHECK_FALSE(animation::attachedPose(Entity{ registry, hat }));
 
         // The instance is placed: the tag comes off and its entities arrive
         registry.remove<PendingInstance>(holder);
@@ -2415,7 +2491,7 @@ TEST_SUITE("animation")
         REQUIRE(registry.setParent(pose, holder));
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
-        CHECK(animation::attachedPose(registry, hat) == pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == pose);
         CHECK(near(registry.get<Transform>(hat).matrix(), registry.get<Transform>(pose).matrix() * registry.get<Pose>(pose).matrices.at(1)));
     }
 
@@ -2434,7 +2510,7 @@ TEST_SUITE("animation")
         loadSkeleton(registry.get<Pose>(fox.pose).skeleton);
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
-        CHECK(near(fixture.joint(fox.pose, 0).translation, { 1.5f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(fox.pose, 0).location, { 1.5f, 0.0f, 1.0f }));
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
     }
 
@@ -2459,7 +2535,7 @@ TEST_SUITE("animation")
         registry.get<Pose>(fox.pose).skeleton = makeSkeleton(7);
         fixture.run(1, 0.25f);
         CHECK(fixture.hipX(fox.pose) == doctest::Approx(1.0f));
-        CHECK(fixture.joint(fox.pose, 1).translation.x == doctest::Approx(4.0f));
+        CHECK(fixture.joint(fox.pose, 1).location.x == doctest::Approx(4.0f));
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
         CHECK(capture.warnings.size() == 3);
     }
@@ -2478,7 +2554,7 @@ TEST_SUITE("animation")
 
         REQUIRE(registry.setParent(hat, second.holder));
         fixture.run(1, 0.25f);
-        CHECK(animation::attachedPose(registry, hat) == second.pose);
+        CHECK(animation::attachedPose(Entity{ registry, hat }) == second.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(second.pose, 1)));
     }
 
@@ -2505,7 +2581,7 @@ TEST_SUITE("animation")
         CHECK(pose->fields[0].name == "skeleton");
         const auto* attachment = types.find("JointAttachment");
         REQUIRE(attachment);
-        for (const auto* name : { "joint", "translation", "rotation", "scale" })
+        for (const auto* name : { "joint", "location", "rotation", "scale" })
         {
             const auto* field = attachment->findField(name);
             REQUIRE(field);

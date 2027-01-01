@@ -69,7 +69,7 @@ void sampleInto(DrivenTransform& target, const AnimationChannel& channel, float 
     auto& transform = target.transform;
     switch (channel.property)
     {
-    case AnimationProperty::Translation: transform.translation = sampleVector(channel, seconds); break;
+    case AnimationProperty::Translation: transform.location = sampleVector(channel, seconds); break;
     case AnimationProperty::Rotation: transform.rotation = sampleRotation(channel, seconds); break;
     case AnimationProperty::Scale: transform.scale = sampleVector(channel, seconds); break;
     }
@@ -80,7 +80,7 @@ void sampleInto(DrivenTransform& target, const AnimationChannel& channel, float 
 void blendDriven(JointTransform& transform, const JointTransform& to, std::bitset<3> driven, float weight)
 {
     if (driven.test(std::to_underlying(AnimationProperty::Translation)))
-        transform.translation = blend(transform.translation, to.translation, weight);
+        transform.location = blend(transform.location, to.location, weight);
     if (driven.test(std::to_underlying(AnimationProperty::Rotation)))
         transform.rotation = blend(transform.rotation, to.rotation, weight);
     if (driven.test(std::to_underlying(AnimationProperty::Scale)))
@@ -90,7 +90,7 @@ void blendDriven(JointTransform& transform, const JointTransform& to, std::bitse
 // A joint's local transform in its skeleton's bind pose
 auto bindTransform(const assets::Joint& joint) -> JointTransform
 {
-    return JointTransform{ .translation = joint.translation, .rotation = joint.rotation, .scale = joint.scale };
+    return JointTransform{ .location = joint.translation, .rotation = joint.rotation, .scale = joint.scale };
 }
 
 // Sets each of the Pose's joints to its skeleton's bind pose (Pose::builtFor's)
@@ -302,9 +302,9 @@ void ScratchNodes::write(world::Registry& registry, std::span<const world::Entit
             continue;
         auto& transform = registry.get<Transform>(entity);
         const auto before = transform;
-        JointTransform blended{ .translation = before.location, .rotation = before.rotation, .scale = before.scale };
+        JointTransform blended{ .location = before.location, .rotation = before.rotation, .scale = before.scale };
         blendDriven(blended, node.transform, node.driven, weight);
-        transform.location = blended.translation;
+        transform.location = blended.location;
         transform.rotation = blended.rotation;
         transform.scale = blended.scale;
         moved(registry, entity, before, edit);
@@ -348,7 +348,7 @@ void AnimationSystem::Impl::computeMatrices(Pose& pose)
     for (std::size_t index = 0; index < pose.joints.size(); ++index)
     {
         const auto& local = pose.joints[index];
-        const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
+        const auto matrix = math::transformMatrix(local.location, local.rotation, local.scale);
         const auto parent = joints[index].parent;
         pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
     }
@@ -647,11 +647,35 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
         layer.stateSet = true;
 }
 
-auto play(world::Registry& registry, world::Entity entity) -> bool
+namespace
 {
-    if (!registry.valid(entity) || !registry.has<Animator>(entity))
+// The Animator of an entity a script calls 'call' on ("play"), or null after a warning that says why there is none
+auto animatorOrWarn(Entity entity, std::string_view call) -> Animator*
+{
+    auto* animator = entity.tryGet<Animator>();
+    if (!animator)
+        entity.warnOnce(std::format("Cannot {} the animation: {}", call, entity ? "it has no Animator" : "the entity is null or gone"));
+    return animator;
+}
+
+// The same for a call with a clip, which must be loaded or loading
+auto animatorOrWarn(Entity entity, std::string_view call, const assets::AssetRef<AnimationClip>& clip) -> Animator*
+{
+    auto* animator = animatorOrWarn(entity, call);
+    const auto failure = assets::loadFailure(clip);
+    if (!animator || !failure)
+        return animator;
+    entity.warnOnce(std::format("Cannot {} the animation: the clip {} is not loaded: {}", call, clip.id(), *failure));
+    return nullptr;
+}
+}
+
+auto play(Entity entity) -> bool
+{
+    auto* found = animatorOrWarn(entity, "play");
+    if (!found)
         return false;
-    auto& animator = registry.get<Animator>(entity);
+    auto& animator = *found;
     if (!animator.playing && !animator.loop)
     {
         // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
@@ -666,19 +690,21 @@ auto play(world::Registry& registry, world::Entity entity) -> bool
     return true;
 }
 
-auto stop(world::Registry& registry, world::Entity entity) -> bool
+auto stop(Entity entity) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<Animator>(entity))
+    auto* animator = animatorOrWarn(entity, "stop");
+    if (!animator)
         return false;
-    registry.get<Animator>(entity).playing = false;
+    animator->playing = false;
     return true;
 }
 
-auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
+auto play(Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<Animator>(entity))
+    auto* found = animatorOrWarn(entity, "play", clip);
+    if (!found)
         return false;
-    auto& animator = registry.get<Animator>(entity);
+    auto& animator = *found;
     animator.clip = std::move(clip);
     animator.blendClip = {};
     animator.blend = 0.0f;
@@ -691,20 +717,18 @@ auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<A
     animator.fadeFromTime = 0.0f;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = 0.0f;
-    return true;
+    return play(entity);
 }
 
-auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
+auto crossFade(Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<Animator>(entity))
+    auto* found = animatorOrWarn(entity, "cross-fade", clip);
+    if (!found)
         return false;
-    auto& animator = registry.get<Animator>(entity);
+    auto& animator = *found;
     const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
     if (!played || !(seconds > 0.0f))
-    {
-        setClip(registry, entity, std::move(clip));
-        return play(registry, entity);
-    }
+        return play(entity, std::move(clip));
     // The whole blend as it is, or the one of its clips that has loaded and so is what shows
     animator.fadeFrom = played.clip ? animator.clip : animator.blendClip;
     animator.fadeFromBlendClip = played.clip && played.blendClip ? animator.blendClip : assets::AssetRef<AnimationClip>{};
@@ -752,7 +776,8 @@ auto blendClips(world::Registry& registry, world::Entity entity, std::span<const
 
     if (!toClip && !toBlendClip)
     {
-        crossFade(registry, entity, clip, fadeSeconds);
+        if (!crossFade(Entity{ registry, entity }, clip, fadeSeconds))
+            return false;
         animator.blendClip = blendClip;
         animator.blend = blend;
     }
@@ -781,11 +806,11 @@ auto blendClips(world::Registry& registry, world::Entity entity, std::span<const
     return true;
 }
 
-auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>
+auto jointMatrix(Entity entity, std::string_view joint) -> std::optional<math::Float4x4>
 {
-    if (!registry.valid(entity) || !registry.has<Pose>(entity))
+    if (!entity.has<Pose>())
         return std::nullopt;
-    const auto& pose = registry.get<Pose>(entity);
+    const auto& pose = entity.get<Pose>();
     if (!pose.builtFor)
         return std::nullopt;
     const auto& joints = pose.builtFor->joints;

@@ -2,7 +2,7 @@
 
 import std;
 import aegis.core;
-import aegis.platform;
+import aegis.reflect;
 import aegis.scripting;
 import aegis.world;
 
@@ -10,13 +10,20 @@ namespace
 {
 using namespace aegis;
 using aegis::scripting::PlayerSettingsRequests;
-using aegis::scripting::ScriptContext;
 
-// Asks as a script of 'scene' does
+struct Asker : scripting::Script
+{
+    using Script::applyPlayerSettings;
+};
+
+// Asks in a script of 'scene'
 void ask(world::World& scene)
 {
-    const platform::InputState input;
-    ScriptContext{ scene.registry(), {}, input }.applyPlayerSettings();
+    reflect::TypeRegistry types;
+    REQUIRE(scripting::registerScript<Asker>(types, "Asker"));
+    const aegis::Entity entity{ scene.registry(), scene.registry().create("Asker") };
+    REQUIRE(scripting::attachScript(scene.registry(), types, entity, "Asker"));
+    entity.script<Asker>()->applyPlayerSettings();
 }
 }
 
