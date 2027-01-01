@@ -167,6 +167,85 @@ auto ScriptContext::destroy(world::Entity entity) const -> void
     Entity{ m_registry, entity }.destroy();
 }
 
+auto Script::makeContext() const -> ScriptContext
+{
+    static const platform::InputState nothingDown;
+    auto& registry = world();
+    const auto* system = registry.context<ScriptSystem>();
+    return ScriptContext{ registry, m_entity, system ? system->currentInput() : nothingDown, system ? system->cursor() : nullptr };
+}
+
+auto Script::input() const -> const platform::InputState&
+{
+    return makeContext().input();
+}
+
+void Script::setCursorMode(platform::CursorMode mode) const
+{
+    makeContext().setCursorMode(mode);
+}
+
+void Script::setTimeScale(float scale) const
+{
+    makeContext().setTimeScale(scale);
+}
+
+auto Script::create(std::string_view name, const Transform& transform) const -> Entity
+{
+    auto& registry = world();
+    return Entity{ registry, registry.create(std::string{ name }, transform.location, transform.rotation, transform.scale) };
+}
+
+auto Script::spawn(assets::AssetId scene, Entity parent, const Transform& transform) const -> Entity
+{
+    return makeContext().spawn(scene, parent, transform);
+}
+
+void Script::saveGame(std::string_view slot) const
+{
+    makeContext().saveGame(slot);
+}
+
+void Script::loadGame(std::string_view slot) const
+{
+    makeContext().loadGame(slot);
+}
+
+void Script::loadScene(assets::AssetId scene) const
+{
+    makeContext().loadScene(scene);
+}
+
+auto Script::scene() const -> std::optional<assets::AssetId>
+{
+    return makeContext().scene();
+}
+
+void Script::quit() const
+{
+    makeContext().quit();
+}
+
+void Script::applyPlayerSettings() const
+{
+    makeContext().applyPlayerSettings();
+}
+
+void Script::setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const
+{
+    makeContext().setActionBindings(name, std::move(sources));
+}
+
+void Script::setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const
+{
+    makeContext().setAxisBindings(name, std::move(bindings));
+}
+
+void Script::resetInputBindings() const
+{
+    makeContext().resetInputBindings();
+}
+
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)
     -> std::expected<Script*, reflect::Error>
 {
@@ -187,6 +266,7 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
         return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' was not registered with registerScript", name));
     auto script = std::shared_ptr<Script>{ *created, base };
     Script* result = script.get();
+    result->m_entity = Entity{ registry, entity };
     registry.getOrAdd<Scripts>(entity).entries.push_back({ .name = info->name, .script = std::move(script), .object = created->get() });
     return result;
 }
