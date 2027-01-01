@@ -701,11 +701,35 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
         animator.stateSet = true;
 }
 
+namespace
+{
+// The Animator of an entity a script calls 'call' on ("play"), or null after a warning that says why there is none
+auto animatorOrWarn(Entity entity, std::string_view call) -> Animator*
+{
+    auto* animator = entity.tryGet<Animator>();
+    if (!animator)
+        entity.warnOnce(std::format("Cannot {} the animation: {}", call, entity ? "it has no Animator" : "the entity is null or gone"));
+    return animator;
+}
+
+// The same for a call with a clip, which must be loaded or loading
+auto animatorOrWarn(Entity entity, std::string_view call, const assets::AssetRef<AnimationClip>& clip) -> Animator*
+{
+    auto* animator = animatorOrWarn(entity, call);
+    const auto failure = assets::loadFailure(clip);
+    if (!animator || !failure)
+        return animator;
+    entity.warnOnce(std::format("Cannot {} the animation: the clip {} is not loaded: {}", call, clip.id(), *failure));
+    return nullptr;
+}
+}
+
 auto play(Entity entity) -> bool
 {
-    if (!entity.has<Animator>())
+    auto* found = animatorOrWarn(entity, "play");
+    if (!found)
         return false;
-    auto& animator = entity.get<Animator>();
+    auto& animator = *found;
     if (!animator.playing && !animator.loop)
     {
         // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
@@ -721,17 +745,19 @@ auto play(Entity entity) -> bool
 
 auto stop(Entity entity) -> bool
 {
-    if (!entity.has<Animator>())
+    auto* animator = animatorOrWarn(entity, "stop");
+    if (!animator)
         return false;
-    entity.get<Animator>().playing = false;
+    animator->playing = false;
     return true;
 }
 
-auto setClip(Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
+auto play(Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
 {
-    if (!entity.has<Animator>())
+    auto* found = animatorOrWarn(entity, "play", clip);
+    if (!found)
         return false;
-    auto& animator = entity.get<Animator>();
+    auto& animator = *found;
     animator.clip = std::move(clip);
     animator.time = 0.0f;
     animator.startPending = true;
@@ -739,19 +765,17 @@ auto setClip(Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
     animator.fadeFromTime = 0.0f;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = 0.0f;
-    return true;
+    return play(entity);
 }
 
 auto crossFade(Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
 {
-    if (!entity.has<Animator>())
+    auto* found = animatorOrWarn(entity, "cross-fade", clip);
+    if (!found)
         return false;
-    auto& animator = entity.get<Animator>();
+    auto& animator = *found;
     if (!animator.clip || !(seconds > 0.0f))
-    {
-        setClip(entity, std::move(clip));
-        return play(entity);
-    }
+        return play(entity, std::move(clip));
     animator.fadeFrom = std::move(animator.clip);
     animator.fadeFromTime = animator.time;
     animator.fadeElapsed = 0.0f;

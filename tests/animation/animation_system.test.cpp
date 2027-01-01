@@ -586,15 +586,14 @@ TEST_SUITE("animation")
             fixture.world.begin();
             playsToZero(root, true);
         }
-        SUBCASE("started by setClip and play")
+        SUBCASE("started by play with the clip")
         {
             const auto root = fixture.addCharacter(walkClip(), false);
             registry.get<Animator>(root).speed = -1.0f;
             registry.get<Animator>(root).playOnBegin = false;
             fixture.world.begin();
             fixture.run(1, 0.25f);
-            REQUIRE(animation::setClip(Entity{ registry, root }, backwards));
-            REQUIRE(animation::play(Entity{ registry, root }));
+            REQUIRE(animation::play(Entity{ registry, root }, backwards));
             // A loaded clip starts at once
             CHECK(registry.get<Animator>(root).time == doctest::Approx(1.0f));
             playsToZero(root, true);
@@ -621,13 +620,13 @@ TEST_SUITE("animation")
             load(pending, channels);
             playsToZero(root, true);
         }
-        SUBCASE("a time set right after setClip is kept")
+        SUBCASE("a time set right after play is kept")
         {
             const auto root = fixture.addCharacter(backwards, false);
             registry.get<Animator>(root).speed = -1.0f;
             fixture.world.begin();
             fixture.run(1, 0.25f);
-            REQUIRE(animation::setClip(Entity{ registry, root }, backwards));
+            REQUIRE(animation::play(Entity{ registry, root }, backwards));
             registry.get<Animator>(root).time = 0.5f;
             fixture.run(1, 0.25f);
             CHECK(registry.get<Animator>(root).time == doctest::Approx(0.25f));
@@ -732,19 +731,96 @@ TEST_SUITE("animation")
         CHECK(near(fixture.joint(root, 1).rotation, aroundZ(33.75f)));
     }
 
-    TEST_CASE("Animator setClip plays another clip from its start")
+    TEST_CASE("Animator that is stopped plays the clip it is given from its start, and the same clip over")
+    {
+        Fixture fixture;
+        const Entity root{ fixture.registry(), fixture.addCharacter(walkClip()) };
+        fixture.world.begin();
+        const auto& animator = root.get<Animator>();
+        for (const auto& clip : { makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102), animator.clip })
+        {
+            fixture.run(1, 0.5f);
+            REQUIRE(animation::stop(root));
+            REQUIRE(animation::play(root, clip));
+            CHECK(animator.clip == clip);
+            CHECK(animator.playing);
+            CHECK(animator.time == doctest::Approx(0.0f));
+        }
+    }
+
+    TEST_CASE("animation calls are refused for an entity without an Animator, one that is gone, a null one and a clip that will not come")
+    {
+        // By what the warning says can't be done
+        const auto clip = walkClip();
+        const std::vector<std::pair<std::string, std::function<bool(Entity)>>> calls{
+            { "play", [](Entity entity) { return animation::play(entity); } },
+            { "stop", [](Entity entity) { return animation::stop(entity); } },
+            { "play", [&](Entity entity) { return animation::play(entity, clip); } },
+            { "cross-fade", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+        };
+        // Ten calls in a row log the one line
+        const auto checkRefused = [](const std::function<bool(Entity)>& call, Entity entity, std::string_view warning) {
+            CAPTURE(warning);
+            const LogCapture log;
+            for (int i = 0; i < 10; ++i)
+                CHECK_FALSE(call(entity));
+            CHECK(log.warnings == std::vector{ std::string{ warning } });
+        };
+        for (const auto& [name, call] : calls)
+        {
+            world::Registry registry; // The calls need no AnimationSystem
+            const Entity plain{ registry, registry.create("Plain") };
+            const Entity gone{ registry, registry.create("Gone") };
+            registry.destroy(gone);
+            checkRefused(call, plain, std::format("Cannot {} the animation: it has no Animator (entity 'Plain')", name));
+            checkRefused(call, gone, std::format("Cannot {} the animation: the entity is null or gone (an entity that is gone)", name));
+            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {} the animation: the entity is null or gone", name));
+            CHECK_FALSE(call(Entity{}));
+
+            const LogCapture log; // The questions never warn
+            for (const auto entity : { plain, gone, Entity{ registry, {} }, Entity{} })
+            {
+                CHECK_FALSE(animation::jointMatrix(entity, "hip"));
+                CHECK_FALSE(animation::attachedPose(entity));
+            }
+            CHECK(log.warnings.empty());
+        }
+
+        using Slot = assets::AssetSlot<AnimationClip>;
+        constexpr assets::AssetId brokenId{ 105 };
+        const assets::AssetRef<AnimationClip> broken{ brokenId, std::make_shared<Slot>(Slot{ .state = assets::AssetState::Failed, .message = "no such file" }) };
+        const assets::AssetRef<AnimationClip> unloaded{ assets::AssetId{ 106 } };
+        world::Registry registry;
+        const Entity hero{ registry, registry.create("Hero") };
+        hero.add<Animator>(Animator{ .clip = clip, .time = 0.5f });
+        for (const auto& [bad, why] : { std::pair{ broken, "loading it failed: no such file" }, { unloaded, "nothing loaded it" }, { {}, "the reference is empty" } })
+        {
+            checkRefused([&](Entity entity) { return animation::play(entity, bad); }, hero, std::format("Cannot play the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            checkRefused([&](Entity entity) { return animation::crossFade(entity, bad, 1.0f); }, hero, std::format("Cannot cross-fade the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+        }
+        CHECK(hero.get<Animator>().clip == clip); // As it was
+        CHECK(hero.get<Animator>().time == 0.5f);
+        CHECK_FALSE(hero.get<Animator>().playing);
+
+        const LogCapture log; // A clip still loading is no failure
+        CHECK(animation::play(hero, pendingClip(107)));
+        CHECK(animation::crossFade(hero, pendingClip(108), 1.0f));
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("Animator played with another clip plays that from its start")
     {
         Fixture fixture;
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(animation::setClip(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
         fixture.run(1, 1.0f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 0.0f }));
     }
 
-    TEST_CASE("Animator setClip to a clip that drives fewer joints leaves the others at their bind pose")
+    TEST_CASE("Animator played with a clip that drives fewer joints leaves the others at their bind pose")
     {
         Fixture fixture;
         // The walk drives the hip and the spine
@@ -753,7 +829,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.5f);
         REQUIRE(near(fixture.joint(root, 1).rotation, aroundZ(45.0f)));
 
-        REQUIRE(animation::setClip(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 1.0f }, { 0.0f, 5.0f, 1.0f }) }, 102)));
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 0.0f, 3.0f, 1.0f }, { 0.0f, 5.0f, 1.0f }) }, 102)));
         fixture.run(1, 0.5f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 1.0f }));
         CHECK(near(fixture.joint(root, 1).translation, { 0.0f, 0.0f, 0.5f }));
@@ -839,7 +915,7 @@ TEST_SUITE("animation")
         const auto holder = registry.create("Weapon");
         registry.add<PendingInstance>(holder);
         REQUIRE(registry.setParent(holder, root));
-        REQUIRE(animation::setClip(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        REQUIRE(animation::play(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
 
@@ -865,7 +941,7 @@ TEST_SUITE("animation")
         const auto holder = registry.create("Weapon");
         registry.add<PendingInstance>(holder);
         REQUIRE(registry.setParent(holder, root));
-        REQUIRE(animation::setClip(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 1.0f, 1.0f }, { 0.0f, 3.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        REQUIRE(animation::play(Entity{ registry, root }, makeClip({ translation("hip", { 0.0f, 1.0f, 1.0f }, { 0.0f, 3.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
         fixture.run(1, 0.25f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 1.5f, 1.0f }));
         fixture.run(1, 0.25f);
