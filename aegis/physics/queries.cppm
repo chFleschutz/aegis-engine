@@ -114,22 +114,6 @@ struct SweepHit
 [[nodiscard]] auto overlapCapsule(world::Registry& registry, const math::Float3& center, const Capsule& capsule, const OverlapOptions& options = {})
     -> std::vector<Entity>;
 
-// The positional forms, until their callers give the options: each forwards to the one above.
-[[nodiscard]] auto raycast(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore = {},
-    LayerMask layers = LayerMask::all()) -> std::optional<RayHit>;
-[[nodiscard]] auto raycastAll(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore = {},
-    LayerMask layers = LayerMask::all()) -> std::vector<RayHit>;
-[[nodiscard]] auto sweepSphere(world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance,
-    world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::optional<SweepHit>;
-[[nodiscard]] auto sweepCapsule(world::Registry& registry, const math::Float3& center, float radius, float halfHeight, const math::Float3& direction,
-    float maxDistance, world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::optional<SweepHit>;
-[[nodiscard]] auto overlapSphere(world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers = LayerMask::all())
-    -> std::vector<Entity>;
-[[nodiscard]] auto overlapBox(world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation,
-    world::Entity ignore, LayerMask layers = LayerMask::all()) -> std::vector<Entity>;
-[[nodiscard]] auto overlapCapsule(world::Registry& registry, const math::Float3& center, float radius, float halfHeight, world::Entity ignore = {},
-    LayerMask layers = LayerMask::all()) -> std::vector<Entity>;
-
 /// @brief How the ground holds a character
 enum class GroundState
 {

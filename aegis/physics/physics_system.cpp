@@ -2169,48 +2169,6 @@ auto overlapCapsule(world::Registry& registry, const math::Float3& center, const
     return overlappingEntities(registry, impl->physics, impl->collisionLayers, shape, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), options);
 }
 
-auto raycast(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
-    -> std::optional<RayHit>
-{
-    return raycast(registry, origin, direction, { .maxDistance = maxDistance, .ignore = ignore, .layers = layers });
-}
-
-auto raycastAll(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
-    -> std::vector<RayHit>
-{
-    return raycastAll(registry, origin, direction, { .maxDistance = maxDistance, .ignore = ignore, .layers = layers });
-}
-
-auto sweepSphere(world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance, world::Entity ignore,
-    LayerMask layers) -> std::optional<SweepHit>
-{
-    return sweepSphere(registry, origin, radius, direction, { .maxDistance = maxDistance, .ignore = ignore, .layers = layers });
-}
-
-auto sweepCapsule(world::Registry& registry, const math::Float3& center, float radius, float halfHeight, const math::Float3& direction, float maxDistance,
-    world::Entity ignore, LayerMask layers) -> std::optional<SweepHit>
-{
-    return sweepCapsule(registry, center, Capsule{ .radius = radius, .height = 2.0f * (halfHeight + radius) }, direction,
-        { .maxDistance = maxDistance, .ignore = ignore, .layers = layers });
-}
-
-auto overlapSphere(world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<Entity>
-{
-    return overlapSphere(registry, center, radius, { .ignore = ignore, .layers = layers });
-}
-
-auto overlapBox(world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
-    LayerMask layers) -> std::vector<Entity>
-{
-    return overlapBox(registry, center, halfExtents, rotation, { .ignore = ignore, .layers = layers });
-}
-
-auto overlapCapsule(world::Registry& registry, const math::Float3& center, float radius, float halfHeight, world::Entity ignore, LayerMask layers)
-    -> std::vector<Entity>
-{
-    return overlapCapsule(registry, center, Capsule{ .radius = radius, .height = 2.0f * (halfHeight + radius) }, { .ignore = ignore, .layers = layers });
-}
-
 auto characterGround(Entity entity) -> std::optional<CharacterGround>
 {
     const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;

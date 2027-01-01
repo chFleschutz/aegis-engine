@@ -61,7 +61,7 @@ private:
         }
         ++shots;
         const auto& eye = registry.get<aegis::GlobalTransform>(camera);
-        const auto hit = physics::raycast(registry, eye.location(), eye.forward(), range);
+        const auto hit = physics::raycast(registry, eye.location(), eye.forward(), { .maxDistance = range });
         if (hit)
             spawnImpact(context, *hit);
         spawnTracer(context, hit ? hit->point : eye.location() + eye.forward() * range);
