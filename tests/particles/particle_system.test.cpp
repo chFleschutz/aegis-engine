@@ -5,6 +5,7 @@ import aegis.assets.data;
 import aegis.math;
 import aegis.particles;
 import aegis.world;
+import test_support;
 
 namespace math = aegis::math;
 namespace particles = aegis::particles;
@@ -14,6 +15,7 @@ using aegis::particles::ParticleEmitter;
 using aegis::particles::ParticleSystem;
 using aegis::world::Entity;
 using aegis::world::UpdateMode;
+using test_support::LogCapture;
 
 namespace
 {
@@ -68,6 +70,13 @@ auto waiting(ParticleEmitter emitter) -> ParticleEmitter
     emitter.playOnBegin = false;
     return emitter;
 }
+
+// The calls that do something to an entity's emitter, by what their warning says can't be done
+constexpr std::array<std::pair<std::string_view, bool (*)(aegis::Entity)>, 3> calls{ {
+    { "play", [](aegis::Entity entity) { return particles::play(entity); } },
+    { "stop", [](aegis::Entity entity) { return particles::stop(entity); } },
+    { "burst", [](aegis::Entity entity) { return particles::burst(entity, 3); } },
+} };
 }
 
 TEST_SUITE("particles::ParticleSystem")
@@ -164,27 +173,60 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK(f.count(entity) == 0);
     }
 
-    TEST_CASE("does nothing for an entity without an emitter, a destroyed one or a world without a ParticleSystem")
+    TEST_CASE("refuses an entity without an emitter, a destroyed one and a null one, warning once")
     {
         Fixture f;
-        const auto plain = f.registry().create("Plain");
-        const auto gone = f.add(stream());
+        const aegis::Entity plain{ f.registry(), f.registry().create("Plain") };
+        const aegis::Entity gone{ f.registry(), f.add(stream()) };
         f.registry().destroyKeepingChildren(gone);
-        for (const auto entity : { plain, gone, Entity{} })
+        const aegis::Entity none{ f.registry(), {} };
+        for (const auto& [name, call] : calls)
         {
-            particles::play(aegis::Entity{ f.registry(), entity });
-            particles::stop(aegis::Entity{ f.registry(), entity });
-            particles::burst(aegis::Entity{ f.registry(), entity }, 3);
-            CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), entity }));
+            CAPTURE(name);
+            for (const auto& [entity, warning] : { std::pair{ plain, std::format("Cannot {} the particles: it has no ParticleEmitter (entity 'Plain')", name) },
+                     { gone, std::format("Cannot {} the particles: the entity is null or gone (an entity that is gone)", name) },
+                     { none, std::format("Cannot {} the particles: the entity is null or gone", name) } })
+            {
+                const LogCapture log;
+                for (int i = 0; i < 10; ++i)
+                    CHECK_FALSE(call(entity));
+                CHECK(log.warnings == std::vector{ warning });
+            }
+            CHECK_FALSE(call(aegis::Entity{}));
         }
-        CHECK_FALSE(f.registry().has<EmitterState>(plain));
+        CHECK_FALSE(plain.has<EmitterState>());
 
+        const LogCapture log; // A question never warns
+        for (const auto entity : { plain, gone, none, aegis::Entity{} })
+            CHECK_FALSE(particles::isAlive(entity));
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("warns once of a world without a ParticleSystem, whatever is asked of it")
+    {
         aegis::world::World bare;
-        const auto entity = bare.registry().create("Emitter");
-        bare.registry().add<ParticleEmitter>(entity);
-        particles::play(aegis::Entity{ bare.registry(), entity });
-        CHECK_FALSE(particles::isAlive(aegis::Entity{ bare.registry(), entity }));
-        CHECK_FALSE(bare.registry().has<EmitterState>(entity));
+        const aegis::Entity entity{ bare.registry(), bare.registry().create("Emitter") };
+        entity.add<ParticleEmitter>();
+        const LogCapture log;
+        for (int i = 0; i < 10; ++i)
+        {
+            for (const auto& [name, call] : calls)
+                CHECK_FALSE(call(entity));
+        }
+        CHECK(log.warnings == std::vector<std::string>{ "This world has no particles: it has no ParticleSystem" });
+        CHECK_FALSE(particles::isAlive(entity));
+        CHECK_FALSE(entity.has<EmitterState>());
+    }
+
+    TEST_CASE("takes play, stop and a burst, of nothing too, without a warning")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.registry(), f.add(stream()) };
+        const LogCapture log;
+        for (const auto& [name, call] : calls)
+            CHECK(call(entity));
+        CHECK(particles::burst(entity, 0));
+        CHECK(log.warnings.empty());
     }
 
     TEST_CASE("holds the particles at a time scale of 0 and in a paused play")

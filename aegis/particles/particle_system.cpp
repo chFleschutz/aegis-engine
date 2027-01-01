@@ -88,10 +88,19 @@ auto ParticleSystem::findState(world::Registry& registry, world::Entity entity) 
     return &registry.add<EmitterState>(entity, std::move(state));
 }
 
-auto ParticleSystem::findStateIn(Entity entity) -> EmitterState*
+auto ParticleSystem::findStateOrWarn(Entity entity, std::string_view call) -> EmitterState*
 {
-    auto* system = entity ? entity.registry().context<ParticleSystem>() : nullptr;
-    return system ? system->findState(entity.registry(), entity) : nullptr;
+    if (entity && !entity.registry().context<ParticleSystem>())
+    {
+        world::warnOnce(entity.registry(), {}, "This world has no particles: it has no ParticleSystem");
+        return nullptr;
+    }
+    if (!entity.has<ParticleEmitter>())
+    {
+        entity.warnOnce(std::format("Cannot {} the particles: {}", call, entity ? "it has no ParticleEmitter" : "the entity is null or gone"));
+        return nullptr;
+    }
+    return entity.registry().context<ParticleSystem>()->findState(entity.registry(), entity);
 }
 
 auto ParticleSystem::makeSimulation(const ParticleEmitter& emitter) -> Simulation
@@ -116,34 +125,37 @@ void ParticleSystem::onEmitterDestroyed(entt::registry& registry, entt::entity e
     registry.remove<EmitterState>(entity);
 }
 
-void play(Entity entity)
+auto play(Entity entity) -> bool
 {
-    if (auto* state = ParticleSystem::findStateIn(entity))
-    {
-        state->simulation.restart();
-        state->burstDue = 0;
-        state->waiting = false;
-    }
+    auto* state = ParticleSystem::findStateOrWarn(entity, "play");
+    if (!state)
+        return false;
+    state->simulation.restart();
+    state->burstDue = 0;
+    state->waiting = false;
+    return true;
 }
 
-void stop(Entity entity)
+auto stop(Entity entity) -> bool
 {
-    if (auto* state = ParticleSystem::findStateIn(entity))
-    {
-        state->simulation.stop();
-        state->waiting = false;
-    }
+    auto* state = ParticleSystem::findStateOrWarn(entity, "stop");
+    if (!state)
+        return false;
+    state->simulation.stop();
+    state->waiting = false;
+    return true;
 }
 
-void burst(Entity entity, std::uint32_t count)
+auto burst(Entity entity, std::uint32_t count) -> bool
 {
+    auto* state = ParticleSystem::findStateOrWarn(entity, "burst");
+    if (!state)
+        return false;
     if (count == 0)
-        return; // An emitter that waits for play goes on waiting
-    if (auto* state = ParticleSystem::findStateIn(entity))
-    {
-        state->burstDue += std::min(count, std::numeric_limits<std::uint32_t>::max() - state->burstDue);
-        state->waiting = false;
-    }
+        return true; // An emitter that waits for play goes on waiting
+    state->burstDue += std::min(count, std::numeric_limits<std::uint32_t>::max() - state->burstDue);
+    state->waiting = false;
+    return true;
 }
 
 auto isAlive(Entity entity) -> bool
