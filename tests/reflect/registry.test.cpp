@@ -195,6 +195,7 @@ TEST_SUITE("reflect::TypeRegistry")
         auto again = types.component<Rotator>("Spinner");
         REQUIRE_FALSE(again.has_value());
         CHECK(again.error().code == ErrorCode::DuplicateType);
+        CHECK(again.error().message.contains("'Spinner'"));
         CHECK(types.find("Spinner") == nullptr);
     }
 

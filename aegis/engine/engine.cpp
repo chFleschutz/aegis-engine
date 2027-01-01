@@ -138,8 +138,10 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
 
 auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>
 {
-    auto registered = game.registerTypes ? game.registerTypes(types) : std::expected<void, reflect::Error>{};
-    if (auto validated = registered.and_then([&types] { return types.validate(); }); !validated)
+    GameTypes gameTypes{ types };
+    if (game.registerTypes)
+        game.registerTypes(gameTypes);
+    if (auto validated = gameTypes.status().and_then([&types] { return types.validate(); }); !validated)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the types of {}: {}", game.name, reflect::describe(validated.error()))) };
     return {};
 }

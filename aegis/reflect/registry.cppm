@@ -503,7 +503,7 @@ private:
         if (find(name))
             return makeError(ErrorCode::DuplicateName, std::format("a type named '{}' is already registered", name));
         if (const TypeInfo* existing = find<T>())
-            return makeError(ErrorCode::DuplicateType, std::format("the type is already registered as '{}'", existing->name));
+            return makeError(ErrorCode::DuplicateType, std::format("the type of '{}' is already registered as '{}'", name, existing->name));
 
         auto& info = *m_storage.emplace_back(std::make_unique<TypeInfo>(TypeInfo{ .name = std::string{ name }, .category = category, .type = std::type_index{ typeid(T) } }));
         if constexpr (std::default_initializable<T>)

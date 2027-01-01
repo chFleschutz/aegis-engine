@@ -141,6 +141,7 @@ aegis_add_game(MyGame SOURCES game.cpp PROJECT project)
 
 ```cpp
 #include <aegis/launch/game_module.h>
+#include <aegis/reflect/field.h>
 
 import std;
 import aegis.game;
@@ -150,14 +151,14 @@ namespace
 /// @brief A component: plain data, saved in scene files and edited in the editor's Inspector
 struct Health
 {
-    float value{ 100.0f };
+    AEGIS_FIELD(value, .min = 0.0) float value{ 100.0f };
 };
 
 /// @brief A script: behaviour attached to an entity, with fields like a component
 class Spin : public aegis::scripting::Script
 {
 public:
-    float speed{ 1.0f }; // Radians per second
+    AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
 
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
@@ -166,12 +167,11 @@ public:
     }
 };
 
-auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
+/// @brief The game's types, by the names scene files store
+void registerTypes(aegis::GameTypes& types)
 {
-    return aegis::world::registerComponent<Health>(types, "Health")
-        .and_then([](auto builder) { return builder.field("value", &Health::value).status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<Spin>(types, "Spin"); })
-        .and_then([](auto builder) { return builder.field("speed", &Spin::speed).status(); });
+    types.component<Health>("Health");
+    types.script<Spin>("Spin");
 }
 
 /// @brief The default camera, lights and sky, and a spinning cube

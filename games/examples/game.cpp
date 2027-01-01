@@ -1,4 +1,5 @@
 #include <aegis/launch/game_module.h>
+#include <aegis/reflect/field.h>
 
 import std;
 import aegis.game;
@@ -36,7 +37,7 @@ namespace
 class Rotator : public aegis::scripting::Script
 {
 public:
-    float speed{ 1.0f }; // Radians per second, a registered field
+    AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
 
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
@@ -50,7 +51,7 @@ public:
 class ColorChanger : public aegis::scripting::Script
 {
 public:
-    float speed{ 0.5f }; // A registered field
+    AEGIS_FIELD(speed) float speed{ 0.5f };
 
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
@@ -78,7 +79,7 @@ private:
 class LightPulse : public aegis::scripting::Script
 {
 public:
-    float speed{ 1.0f }; // Radians per second, a registered field
+    AEGIS_FIELD(speed, .unit = "rad/s") float speed{ 1.0f };
 
     void onCreate(aegis::scripting::ScriptContext& context) override { m_intensity = context.get<aegis::PointLight>().intensity; }
 
@@ -93,35 +94,33 @@ private:
     float m_time{ 0.0f };
 };
 
-auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
+void registerTypes(aegis::GameTypes& types)
 {
-    return aegis::scripting::registerScript<Rotator>(types, "Rotator")
-        .and_then([](auto builder) { return builder.field("speed", &Rotator::speed).status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<ColorChanger>(types, "ColorChanger"); })
-        .and_then([](auto builder) { return builder.field("speed", &ColorChanger::speed).status(); })
-        .and_then([&types] { return aegis::scripting::registerScript<LightPulse>(types, "LightPulse"); })
-        .and_then([](auto builder) { return builder.field("speed", &LightPulse::speed).status(); })
-        .and_then([&types] { return examples::registerSpawner(types); })
-        .and_then([&types] { return examples::registerCharacterInput(types); })
-        .and_then([&types] { return examples::registerActionSpawner(types); })
-        .and_then([&types] { return examples::registerOscillator(types); })
-        .and_then([&types] { return examples::registerContactSound(types); })
-        .and_then([&types] { return examples::registerContactMover(types); })
-        .and_then([&types] { return examples::registerLauncher(types); })
-        .and_then([&types] { return examples::registerPressCounter(types); })
-        .and_then([&types] { return examples::registerHud(types); })
-        .and_then([&types] { return examples::registerPauseMenu(types); })
-        .and_then([&types] { return examples::registerQuickSave(types); })
-        .and_then([&types] { return examples::registerClipToggle(types); })
-        .and_then([&types] { return examples::registerControlsGallery(types); })
-        .and_then([&types] { return examples::registerFirstPerson(types); })
-        .and_then([&types] { return examples::registerCheckpoint(types); })
-        .and_then([&types] { return examples::registerJumpPad(types); })
-        .and_then([&types] { return examples::registerMusicSwitch(types); })
-        .and_then([&types] { return examples::registerSoundPad(types); })
-        .and_then([&types] { return examples::registerGameFlow(types); })
-        .and_then([&types] { return examples::registerWeapon(types); })
-        .and_then([&types] { return examples::registerExpire(types); });
+    types.script<Rotator>("Rotator");
+    types.script<ColorChanger>("ColorChanger");
+    types.script<LightPulse>("LightPulse");
+
+    types.check(examples::registerSpawner(types.registry()));
+    types.check(examples::registerCharacterInput(types.registry()));
+    types.check(examples::registerActionSpawner(types.registry()));
+    types.check(examples::registerOscillator(types.registry()));
+    types.check(examples::registerContactSound(types.registry()));
+    types.check(examples::registerContactMover(types.registry()));
+    types.check(examples::registerLauncher(types.registry()));
+    types.check(examples::registerPressCounter(types.registry()));
+    types.check(examples::registerHud(types.registry()));
+    types.check(examples::registerPauseMenu(types.registry()));
+    types.check(examples::registerQuickSave(types.registry()));
+    types.check(examples::registerClipToggle(types.registry()));
+    types.check(examples::registerControlsGallery(types.registry()));
+    types.check(examples::registerFirstPerson(types.registry()));
+    types.check(examples::registerCheckpoint(types.registry()));
+    types.check(examples::registerJumpPad(types.registry()));
+    types.check(examples::registerMusicSwitch(types.registry()));
+    types.check(examples::registerSoundPad(types.registry()));
+    types.check(examples::registerGameFlow(types.registry()));
+    types.check(examples::registerWeapon(types.registry()));
+    types.check(examples::registerExpire(types.registry()));
 }
 }
 
