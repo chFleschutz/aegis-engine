@@ -26,4 +26,7 @@ character runs, falls or reloads would set variables for the graph to decide the
 - An `AnimationLayer` is a component of its own, which plays one clip over what the `Animator` wrote. A character that
   needs two layers has them on two entities at or above its `Pose`; the one nearer the `Pose` wins.
 - A layer moves joints only, as an entity's `Transform` has no bind value to fade back to.
+- The calls take the script's `aegis::Entity` and report their own failures
+  ([0026](0026-calls-for-scripts-report-their-own-failures.md)): a clip that didn't load is a warning, and the character
+  goes on with what it plays. What a clip reached (`ClipMarkerReached`, `ClipFinished`) comes as events.
 - A change to a transition is a change to code, or to the script's fields in the inspector.

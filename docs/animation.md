@@ -6,10 +6,18 @@ seen where the feet land. The comments in `aegis/animation/components.cppm` and
 marker**, **pose**, **animator**, **animation layer**, **joint attachment**) are defined in
 [`GLOSSARY.md`](../GLOSSARY.md). The worked example is `scenes/locomotion.scene` of the samples, a Fox
 that stands, walks, runs and looks around, with the script `games/examples/runner.cpp`; how to run it
-is in [`games/README.md`](../games/README.md).
+is in [`games/README.md`](../games/README.md). How to write a script at all:
+[`docs/scripting.md`](scripting.md).
 
-`import aegis.game;` brings in the components and the functions below (`aegis::animation`). The
-components are registered, so a scene file holds them and the editor's Inspector edits them.
+`import aegis.game;` brings in the components and the events (in `aegis::` itself) and the functions below
+(`aegis::animation`). The components are registered, so a scene file holds them and the editor's Inspector
+edits them.
+
+**The functions take the entity and report their own failures**
+([`docs/adr/0026-calls-for-scripts-report-their-own-failures.md`](adr/0026-calls-for-scripts-report-their-own-failures.md)):
+without the component, or with a clip that is missing or didn't load, they change nothing, log one warning that
+names the entity and the reason, and return false. A clip that still loads is no failure: it starts once it is
+there.
 
 **Scripts decide what plays.** There is no graph of states and transitions as an asset: the script that
 knows what the character does names the clips, and holds them as fields
@@ -42,12 +50,11 @@ instance stays as the file has it.
 An `Animator` plays one `clip`. With `playOnBegin` it starts as the game does, with `loop` it starts
 over at its end, and `speed` is how fast it plays, negative for backwards. From a script:
 
-- **`crossFade(registry, entity, clip, seconds)`** goes over to another clip from that clip's start.
+- **`crossFade(entity(), clip, seconds)`** goes over to another clip from that clip's start.
   This is what a change of what the character does needs.
-- **`setClip`** changes at once, **`stop`** holds the pose, and **`play`** goes on.
+- **`play(entity(), clip)`** changes at once, **`stop(entity())`** holds the pose, and **`play(entity())`** goes on.
 
-Each returns false for an entity without an `Animator`. What a script sets shows from the next update,
-because the animation runs before the scripts.
+What a script sets shows from the next update, because the animation runs before the scripts.
 
 Its limits:
 
@@ -67,7 +74,7 @@ each belong to a speed:
 
 ```cpp
 const std::array points{ animation::ClipPoint{ walk, walkSpeed }, animation::ClipPoint{ run, runSpeed } };
-animation::blendClips(registry, context.entity(), points, speed, fadeSeconds);
+animation::blendClips(entity(), points, speed, fadeSeconds);
 ```
 
 At 1.4 m/s the Fox walks, at 3.5 m/s it runs, and halfway it does half of each. Both clips are always at
@@ -90,15 +97,16 @@ Its limits:
 - It blends over one value, two clips at a time. Speed and direction together need more.
 - The clips should hold the same cycle and start on the same step. The sample's walk starts with a front foot and
   its gallop with the rear ones, so the middle of the blend is a mix of two gaits, for the moment it takes to speed up.
-- Until both clips have loaded it holds the one nearer to the value.
+- While one of the two clips around the value still loads, it holds the nearer of those it plays. When one failed to
+  load, it warns and the `Animator` keeps what it plays.
 
 ## Layers
 
 An `AnimationLayer` plays a second clip over what the `Animator` wrote, on its `joint` and every joint below
 it. The Fox's is on `b_Neck_04`, so only the neck and the head look around and the legs walk on.
 
-- **`playLayer(registry, entity, clip)`** starts it, **`stopLayer`** fades it out. Both return false without an
-  `AnimationLayer`. A clip that doesn't loop also fades out by itself, so that it is gone as the clip ends.
+- **`playLayer(entity(), clip)`** starts it, **`stopLayer(entity())`** fades it out. A clip that doesn't loop also fades
+  out by itself, so that it is gone as the clip ends.
 - **`fadeIn` and `fadeOut`** are its seconds to come and go, 0.4 for the look. `weight` is its share at full
   strength: 1 replaces what the `Animator` plays there.
 
@@ -127,15 +135,15 @@ Whenever a clip passes one, every script can read a `ClipMarkerReached` with the
 layer, the clip and the marker's name:
 
 ```cpp
-for (const auto& reached : context.events<animation::ClipMarkerReached>())
+for (const auto& reached : events<aegis::ClipMarkerReached>())
 {
-    if (reached.entity == context.entity()) // Every script gets the markers of every entity
-        land(context, reached.marker);
+    if (reached.entity == entity()) // Every script gets the markers of every entity
+        land(reached.marker);
 }
 ```
 
 `Runner` looks for its child with the marker's name, bursts the dust there and plays the sound with
-`audio::playOneShot`. So a new step needs a marker and a child, and no code.
+`audio::playAt`. So a new step needs a marker and a child, and no code.
 
 Its limits:
 
@@ -150,7 +158,7 @@ Its limits:
 ## Joint attachments
 
 A `JointAttachment` keeps its entity on a joint of a `Pose`, or on a socket of the skeleton, which is a joint with an
-offset the model's users share. Its own `translation`, `rotation` and `scale` come on top, in the joint's space. The
+offset the model's users share. Its own `location`, `rotation` and `scale` come on top, in the joint's space. The
 Fox's feet are the joints `b_LeftHand_011`, `b_RightHand_08`, `b_LeftFoot02_018` and `b_RightFoot02_022`, and
 the attachments' offsets go from there to the soles.
 
@@ -162,7 +170,7 @@ Its limits:
 - It writes the entity's `Transform` in every update, so nothing else can move that entity. Use the offset.
 - The joint's scale counts: the model's units are centimeters here, so the offsets are too.
 - **In a script's update the entity's `GlobalTransform` is still last frame's.** `Runner` asks
-  `world::globalFromTransforms` for the place of the sound.
+  `worldLocation()` for the place of the sound.
 - A joint the skeleton doesn't have leaves the entity where it is, with one warning in the log.
 
 ## The sample as a whole
@@ -177,7 +185,7 @@ Its limits:
 4. It reads the markers and lets each foot land.
 
 It moves without physics, through whatever is in its way: a character that collides has a
-`physics::CharacterController`, as `first_person.cpp` drives one.
+`CharacterController`, as `first_person.cpp` drives one.
 
 `aegis-test --headless --locomotion` plays the scene at 30, 60 and 144 frames per second and holds the blend against
 the speed, the sounds and the dust against the markers, and the look against a run without it
