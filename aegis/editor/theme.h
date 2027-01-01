@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include <imgui_internal.h> // The last item's ID and ImGui's test hooks (nameItem)
 
 // The editor's look as named tokens (docs/editor.md, "UI design"): colors and the fonts. The editor takes every color
 // from here, never an inline value. The metrics, the style built from these and the icons are in :theme.
@@ -191,7 +192,20 @@ private:
     bool m_filled;
 };
 
-// A square button showing one of 'icons'; 'id' is unique among the window's buttons. 'active' marks the chosen tool.
+// What an editor script (tests/README.md, "Editor scripts") calls the last item, for one whose label doesn't say: 'name',
+// or "name/part" with a 'part'. Does nothing while no script runs, and in Release and Shipping builds.
+inline void nameItem(const char* name, const char* part = nullptr)
+{
+    ImGuiContext& g = *ImGui::GetCurrentContext(); // ImGui's macro reads this name
+    if (!g.TestEngineHookItems)
+        return;
+    char label[256];
+    ImFormatString(label, sizeof(label), "%s%s%s", name, part ? "/" : "", part ? part : "");
+    IMGUI_TEST_ENGINE_ITEM_INFO(g.LastItemData.ID, label, g.LastItemData.StatusFlags);
+}
+
+// A square button showing one of 'icons'; 'id' is unique among the window's buttons, and the button's name in an editor
+// script (nameItem). 'active' marks the chosen tool.
 inline auto iconButton(const char* icon, const char* id, bool active = false) -> bool
 {
     const AccentFillScope fill{ active };
@@ -200,6 +214,7 @@ inline auto iconButton(const char* icon, const char* id, bool active = false) ->
     // No padding: the icon is wider than the square less the frame padding, and ImGui would put it at the left padding
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 0.0f, 0.0f });
     const bool pressed = ImGui::Button(icon, ImVec2{ side, side });
+    nameItem(id);
     ImGui::PopStyleVar();
     ImGui::PopID();
     return pressed;

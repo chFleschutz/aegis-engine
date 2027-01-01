@@ -58,6 +58,14 @@
             }
         },
         {
+            "name": "linux-clang-asan",
+            "inherits": "linux-clang-debug",
+            "displayName": "Linux Clang Debug with address and undefined behaviour sanitizers",
+            "cacheVariables": {
+                "AEGIS_SANITIZE": "ON"
+            }
+        },
+        {
             "name": "linux-clang-dev",
             "inherits": "linux-clang",
             "displayName": "Linux Clang Development",
@@ -123,6 +131,11 @@
             "configurePreset": "linux-clang-debug"
         },
         {
+            "name": "linux-clang-asan",
+            "displayName": "Linux Clang Debug with address and undefined behaviour sanitizers",
+            "configurePreset": "linux-clang-asan"
+        },
+        {
             "name": "linux-clang-dev",
             "displayName": "Linux Clang Development",
             "configurePreset": "linux-clang-dev"
@@ -175,6 +188,17 @@
             "inherits": "base",
             "displayName": "Linux Clang Debug",
             "configurePreset": "linux-clang-debug"
+        },
+        {
+            "name": "linux-clang-asan",
+            "inherits": "base",
+            "displayName": "Linux Clang Debug with address and undefined behaviour sanitizers",
+            "configurePreset": "linux-clang-asan",
+            "environment": {
+                "ASAN_OPTIONS": "handle_segv=2:handle_sigbus=2",
+                "LSAN_OPTIONS": "suppressions=${sourceDir}/tests/sanitizers/leaks.txt:print_suppressions=0",
+                "UBSAN_OPTIONS": "print_stacktrace=1"
+            }
         },
         {
             "name": "linux-clang-dev",

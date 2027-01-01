@@ -102,11 +102,20 @@ and nothing else: a card to start, a parked issue, a pause, and the milestone PR
 and it shares no `area/*` label with an
 issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
 --limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
-None left: while a session of yours runs, or an issue waits only for an area another milestone is
-working, wait (d); with no issue left open, go to step 3; otherwise **pause**, naming what holds each
-open issue (parked, or blocked by #<n> of another milestone).
 
-**b. Sync main.** If `origin/main` has commits the milestone branch lacks
+An issue of this run is **in CI** while its PR is open and waits only for its checks (its session
+has reported, and nothing is back with it to fix). The issues it blocks and those of its area may
+start all the same, **stacked** on its PR (c), except:
+- **Two PRs in CI** hold the issue back: it waits until one has merged, since a branch has one base.
+- **The PR in CI is itself stacked** on one that hasn't merged: it waits for that merge, so a stack is
+  never higher than two.
+
+None left: while a session of yours runs, an issue is in CI, or an issue waits only for an area another
+milestone is working, wait (d); with no issue left open, go to step 3; otherwise **pause**, naming what
+holds each open issue (parked, or blocked by #<n> of another milestone).
+
+**b. Sync main,** unless an issue of the run is in CI: the merge would put its PR behind and start
+its checks again, so put it off until none is. If `origin/main` has commits the milestone branch lacks
 (`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in your worktree: `git fetch origin
 && git pull --ff-only && git merge --no-edit origin/main`, and on a clean merge `git push` and
 `tools/init-submodules.sh --quiet`. On conflicts, `git merge --abort` and give it to a session (the
@@ -114,37 +123,49 @@ brief in c, with "merge origin/main into the milestone branch, resolve, build an
 `ctest -LE flaky`, push" as its task) before picking again.
 
 **c. Start the issue session**: one fresh session per issue (fresh context, `use_worktree: true`:
-its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>`,
-and which the app removes when it archives the session), titled after the issue, with this brief:
+its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>` or,
+stacked, from the lower PR's branch, and which the app removes when it archives the session), titled
+after the issue, with this brief:
 
 > Read `.claude/skills/implement/SKILL.md` and follow it with the arguments `<n> auto --base
 > milestone/<slug>` (the Skill tool runs it only for the owner). You are one issue of milestone
 > `<title>`, run unattended by a coordinator session; the owner reviews only the milestone PR. Read
 > AGENTS.md ("Milestone branches") first. Notes from earlier issues: <carry-over, or "none">.
-> End with a report: the PR number, its checks, the provisional decisions you took, issues you
-> filed, and a note for later issues of this milestone if one needs it. If you stop without a
-> PR, report the question exactly as you posted it on the issue. The last message of your turn is the
-> report, and ending the turn delivers it: never use `SendMessage` to reach the coordinator, since
-> the app then stops it from starting sessions.
+> End with a report as soon as the PR is open and complete, while its checks still run: the PR
+> number, the provisional decisions you took, issues you filed, and a note for later issues of this
+> milestone if one needs it. If you stop without a PR, report the question exactly as you posted it on
+> the issue. The last message of your turn is the report, and ending the turn delivers it: never use
+> `SendMessage` to reach the coordinator, since the app then stops it from starting sessions.
+
+**Stacked** (a), the arguments are `<n> auto --base milestone/<slug> --stack <branch>`, and the
+brief adds: "You start from `<branch>`, the branch of PR #<pr>, which waits for CI."
 
 A refused start means you are off **the chain**: propose the card and notify the owner.
 
-**Two at once:** with one session running, go back to a and start a second. Two is the cap
-until a third is measured: each session builds its own worktree, and each build already uses all of
-the PC's 12 threads.
+**Two at once:** with one session running, go back to a and start a second. An issue in CI doesn't
+count: its session is idle until something goes back to it. Two is the cap until a third is measured:
+each session builds its own worktree, and each build already uses all of the PC's 12 threads.
 
-**d. Wait.** While a session of yours runs, end the turn. When a report (or the owner) continues
-you, look at every session you started (`list_sessions`, linked) and its PR (`gh pr list --state
-open --search "<n>"`), not only the one that reported: the app can hold a report back. Carry on with
-e for each that finished, then pick again (a). With no session running and an issue waiting only
-for an area another milestone is working, wait for the area in the foreground (the chain): repeat
-2a's area query in a `timeout 480 bash -c 'until <the area is free>; do sleep 120; done'`.
+**d. Wait.** With no PR in CI left to wait for, end the turn while a session of yours runs. When a
+report (or the owner) continues you, look at every session you started (`list_sessions`, linked) and
+its PR (`gh pr list --state open --search "<n>"`), not only the one that reported: the app can hold a
+report back. Then, in that same turn:
+1. **Start first:** pick the next issue (a) and start its session (c), before any wait. The report
+   put you on the chain, and the new session works while you wait.
+2. **Then wait for the PRs in CI,** the lower one of a stack first: `tools/wait-checks.sh <pr>`,
+   again while it exits 124, then e, red or green. When the lower one goes back to its session, leave
+   the stacked one until it has merged: the session's report comes only after this turn ends.
+3. Pick again (a): each merge frees issues.
+
+With no session running, no issue in CI and an issue waiting only for an area another milestone is
+working, wait for the area in the foreground (the chain): repeat 2a's area query in a
+`timeout 480 bash -c 'until <the area is free>; do sleep 120; done'`.
 
 **e. Gate and merge.** Merge only when both hold, checked on GitHub, not taken from the report:
 - `tools/merge-into-milestone.sh --check <pr> <n>` passes; it names each point that fails. Pending
-  checks: wait in the foreground (the chain). Behind, because another issue merged first or main was
-  synced since: run `gh pr update-branch <pr>` and gate again once its checks rerun; a conflict goes
-  back to the session;
+  checks: wait in the foreground (the chain). A stacked PR whose lower PR is open: merge that one
+  first. Behind, because another issue merged first or main was synced since: run
+  `gh pr update-branch <pr>` and gate again once its checks rerun; a conflict goes back to the session;
 - the PR body's **Notes** name the spec check's and `/code-review`'s findings as fixed or left with a
   reason.
 
@@ -153,12 +174,15 @@ follow the branch (1), archive the issue session (`archive_session`; the app doe
 the merge when the owner's "auto-archive after PR merge" setting is on, and archiving removes its
 worktree; the SessionStart hook deletes the kept branch within a day), and update the ledger: tick the issue, copy
 the PR's **Provisional** notes and filed issues. A point that fails goes back to the session (follow
-up with it, not a new one); after 3 rounds, park the issue. Then pick again (a).
+up with it, not a new one), which is running again until it reports; after 3 rounds, park the issue.
+Then pick again (a).
 
 **f. Parked.** A session that stopped with an owner question (it labels the issue `needs-design`):
 add the question to **Parked**, give the owner the question and its options in the turn's message,
-notify them, and pick again. Only issues that don't depend on a parked one go on. **Pause** when 2 issues
-are parked or nothing unblocked is left.
+notify them, and pick again. Only issues that don't depend on a parked one go on. An issue already
+stacked on the parked one's PR: when the two only share an area, tell its session that the lower PR is
+parked, and it moves its commits off that PR's; when the parked issue blocks it, park it too.
+**Pause** when 2 issues are parked or nothing unblocked is left.
 
 **Pause** means: the turn's message and a notification say "M<n> paused: <why>", the ledger up to
 date, and no new session until the owner answers; a session still running finishes and is gated as usual (d, e). The owner
