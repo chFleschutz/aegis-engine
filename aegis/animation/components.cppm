@@ -18,8 +18,8 @@ struct JointTransform
 
 /// @brief An entity's pose of a Skeleton: each joint's local transform and its matrix in the entity's space. Joints are
 ///        data here, not entities: a character adds one entity, and its pose is a dense array in the skeleton's order.
-///        An Animator at or above the entity moves it, and AnimationLayers over it (AnimationSystem). Each update starts the joints from the
-///        skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
+///        An Animator at or above the entity moves it, and AnimationLayers over it (AnimationSystem). Each update starts
+///        the joints from the skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
 ///        and so does a Pose that no Animator drives.
 /// @note Only 'skeleton' is saved. The other members are run-time state, never saved: the AnimationSystem sets them to
 ///       the skeleton's bind pose whenever they don't match it (a new world such as the editor's play copy, a changed or
@@ -148,8 +148,8 @@ struct JointAttachment
     math::Float3 scale{ 1.0f };
 };
 
-/// @brief Registers Pose, Animator, AnimationLayer, JointAttachment and SkinnedMeshRenderer (see world::registerComponent), so a scene
-///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, blendClip, blend, speed, loop and
+/// @brief Registers Pose, Animator, AnimationLayer, JointAttachment and SkinnedMeshRenderer (see
+///        world::registerComponent), so a scene file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, blendClip, blend, speed, loop and
 ///        playOnBegin, an AnimationLayer's clip, joint, speed, loop, playOnBegin, weight, fadeIn and fadeOut, a
 ///        JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An
 ///        Animator's time, playing and stateSet and those of an AnimationLayer with its level are state fields

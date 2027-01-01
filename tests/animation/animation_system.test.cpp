@@ -2013,6 +2013,28 @@ TEST_SUITE("animation")
         CHECK(original.layer(root).level == 0.0f);
     }
 
+    TEST_CASE("AnimationLayer saved while its start waits for its clip starts once the clip has loaded")
+    {
+        const std::array clips{ pendingClip(130), holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121) };
+        const std::array skeletons{ makeBody() };
+        Fixture original;
+        const auto root = original.addLayered(AnimationLayer{ .speed = -1.0f, .fadeIn = 0.0f });
+        original.world.begin();
+        REQUIRE(animation::playLayer(original.registry(), root, clips[0]));
+        original.run(1, 0.25f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, skeletons);
+        restored.world.begin();
+        load(clips[0], { translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) });
+        restored.run(1, 0.25f);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        CHECK(restored.layer(copy).playing);
+        CHECK(restored.layer(copy).time == doctest::Approx(0.75f));
+        CHECK(restored.spineX(copy) == doctest::Approx(6.0f));
+    }
+
     TEST_CASE("AnimationLayer registers with its state fields")
     {
         reflect::TypeRegistry types;

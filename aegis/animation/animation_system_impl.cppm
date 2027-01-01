@@ -1,8 +1,7 @@
 // aegis.animation:animation_system_impl: an AnimationSystem's state and how it binds and samples its world's Animators and
 // AnimationLayers and moves its attached entities.
 // An implementation partition: aegis.animation's own, kept out of what games and the engine import, so a change to it
-// rebuilds only aegis.animation. animation_system.cpp, animation_layers.cpp and
-// joint_attachments.cpp import it.
+// rebuilds only aegis.animation. animation_system.cpp, animation_layers.cpp and joint_attachments.cpp import it.
 module aegis.animation:animation_system_impl;
 
 import std;
@@ -66,9 +65,9 @@ struct DrivenTransform
     std::bitset<3> driven; // By AnimationProperty
 };
 
-// The joints of one Animator's or AnimationLayer's Poses while its clips are sampled and blended, with which of their properties those clips
-// drive. Only the driven ones are written to the Poses, so Animators above the same Pose each leave the rest as the one
-// before wrote it. Kept and started over for each Animator, so it allocates nothing once it has grown.
+// The joints of one Animator's or AnimationLayer's Poses while its clips are sampled and blended, with which of their
+// properties those clips drive. Only the driven ones are written to the Poses, so Animators and layers above the same Pose
+// each leave the rest as the one before wrote it. Kept and started over for each of them, so it allocates nothing once it has grown.
 class ScratchPose
 {
 public:

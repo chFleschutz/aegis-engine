@@ -31,6 +31,14 @@ void startOnBegin(T& player)
         player.playing = false;
 }
 
+void startLayerOnBegin(AnimationLayer& layer)
+{
+    startOnBegin(layer);
+    // A save game doesn't keep that a start still waits, but only such a layer plays while its time is at the end it plays
+    // towards, which is all that a pending start moves
+    layer.startPending = layer.playing;
+}
+
 // Whether the reference names an asset still loading
 template<typename T>
 auto loading(const assets::AssetRef<T>& ref) -> bool
@@ -485,7 +493,7 @@ void AnimationSystem::onAnimatorAdded(entt::registry& registry, entt::entity ent
 void AnimationSystem::onLayerAdded(entt::registry& registry, entt::entity entity)
 {
     if (m_impl->begunInPlay)
-        startOnBegin(registry.get<AnimationLayer>(entity));
+        startLayerOnBegin(registry.get<AnimationLayer>(entity));
 }
 
 void AnimationSystem::onBegin(world::Registry& registry)
@@ -496,7 +504,7 @@ void AnimationSystem::onBegin(world::Registry& registry)
     for (auto&& [entity, animator] : registry.view<Animator>().each())
         startOnBegin(animator);
     for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
-        startOnBegin(layer);
+        startLayerOnBegin(layer);
 }
 
 void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)

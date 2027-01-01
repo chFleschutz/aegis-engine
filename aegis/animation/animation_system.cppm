@@ -58,11 +58,11 @@ export namespace aegis::animation
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator and AnimationLayer with playOnBegin, unless its state was restored
-///   from a save game (Animator::stateSet); one added to a world whose last begin was a playing one's (a paused one's included)
-///   starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
+///   from a save game (Animator::stateSet); one added to a world whose last begin was a playing one's (a paused one's
+///   included) starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
-///       setClip, crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from the next update: the system runs before
-///       scripts (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
+///       setClip, crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from
+///       the next update: the system runs before scripts (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
 ///       rebinds only at the next change of the hierarchy.
 class AnimationSystem : public world::System
 {
@@ -84,14 +84,15 @@ public:
     void onDetach(world::Registry& registry) override;
     void onBegin(world::Registry& registry) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
-    /// @brief Sets each Animator's and AnimationLayer's stateSet, so a world restored from the save game keeps whether it plays
+    /// @brief Sets each Animator's and AnimationLayer's stateSet, so a world restored from the save game keeps whether it
+    ///        plays
     void onSnapshot(world::Registry& registry) override;
 
 private:
     struct Impl;
 
     void onPoseChanged(entt::registry& registry, entt::entity entity);
-    // Starts an Animator added after a playing world began by its playOnBegin, as onBegin does
+    // Each starts an Animator or a layer added after a playing world began by its playOnBegin, as onBegin does
     void onAnimatorAdded(entt::registry& registry, entt::entity entity);
     void onLayerAdded(entt::registry& registry, entt::entity entity);
 
