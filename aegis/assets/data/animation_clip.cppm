@@ -39,10 +39,22 @@ struct AnimationChannel
     std::vector<math::Quat> rotations;
 };
 
+/// @brief A named moment of an AnimationClip, such as a foot landing. Authored in the model's sidecar
+///        (Sidecar::partMarkers), not imported.
+struct ClipMarker
+{
+    /// @brief Not unique: markers of a clip that mean the same thing share a name (each foot's "Step").
+    std::string name;
+    /// @brief Seconds from the clip's start; finite and not negative.
+    float time{ 0.0f };
+
+    [[nodiscard]] friend auto operator==(const ClipMarker&, const ClipMarker&) -> bool = default;
+};
+
 /// @brief An animation of a model file, imported from a glTF animation: a part of its model file with the sub-asset key
 ///        `AnimationClip/<animation name>`. Its keys are node-local; the model's root rotation stays on its root entity
 ///        and is not baked into them. The asset library loads it from the model's import (AssetStore::loadModel), with
-///        no device.
+///        no device, and adds the markers its sidecar gives the part.
 struct AnimationClip
 {
     /// @brief The asset type's name (an asset library's AssetLoader is registered under it)
@@ -53,5 +65,8 @@ struct AnimationClip
     /// @brief Its length in seconds: the latest key time of its channels (0 without channels).
     float duration{ 0.0f };
     std::vector<AnimationChannel> channels;
+    /// @brief Its markers, in rising order of time (equal times in the sidecar's order), none past the duration: read from
+    ///        the model's sidecar at load, not imported, so a marker edit needs no reimport
+    std::vector<ClipMarker> markers{};
 };
 }
