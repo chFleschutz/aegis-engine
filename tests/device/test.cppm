@@ -1,8 +1,8 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
 // it runs, one file per group, checks/scene.cpp runs --scene and --check through the app (aegis::Engine), checks/scene/*.cpp
-// hold the scene checks --check names, one per file (:scene_check), checks/gameplay.cpp and checks/movement.cpp and
-// checks/shots.cpp run --gameplay, --movement and --shots through the app with the Examples game, and main.cpp parses the
-// arguments.
+// hold the scene checks --check names, one per file (:scene_check), checks/gameplay.cpp, checks/movement.cpp,
+// checks/shots.cpp and checks/locomotion.cpp run --gameplay, --movement, --shots and --locomotion through the app with the
+// Examples game, and main.cpp parses the arguments.
 export module aegis.test;
 
 export import :scene_check;
@@ -39,6 +39,8 @@ inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
 inline constexpr std::string_view movementSceneFile{ "scenes/movement.scene" };
 // The scene file --shots plays: the firing range (docs/effects.md).
 inline constexpr std::string_view shotsSceneFile{ "scenes/firing_range.scene" };
+// The scene file --locomotion plays: a Fox whose animation follows what it does (docs/animation.md).
+inline constexpr std::string_view locomotionSceneFile{ "scenes/locomotion.scene" };
 // DamagedHelmet under the sky with a canvas showing ui/test.ui and a PressCounter script, in the sample project: what
 // --ui plays.
 inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
@@ -103,6 +105,10 @@ inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 inline constexpr rhi::Extent2D movementExtent{ 320, 180 };
 // --shots: the target's size, small since it renders about 450 frames, and large enough that the marks show their shape.
 inline constexpr rhi::Extent2D shotsExtent{ 640, 360 };
+// --locomotion: the target's size, small since it renders about 2100 frames and reads none of them, and its size in the run
+// whose picture --screenshot saves.
+inline constexpr rhi::Extent2D locomotionExtent{ 320, 180 };
+inline constexpr rhi::Extent2D locomotionPictureExtent{ 960, 540 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 // --controls: the size of the view it plays and reads back, 3/4 of the canvas's reference resolution, so the default
@@ -151,6 +157,11 @@ auto runMovement(const Options& options) -> int;
 // stays; its sparks live, then die; and after ten shots and a wait the world has as many entities as before. --screenshot
 // and --reference take the last frame: a tracer, sparks and three marks.
 auto runShots(const Options& options) -> int;
+// checks/locomotion.cpp: --locomotion, the locomotion scene played with the Examples game's Runner script from scripted input
+// at three frame rates: the Fox stands, walks, runs and stops with its blend following its speed, and each footstep marker
+// its script reads plays one sound and bursts the dust at its foot. A fourth run without the look around shows that the
+// look moves the neck and the head alone. --screenshot saves the frame after a step in the middle of the look.
+auto runLocomotion(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
 // (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field.
