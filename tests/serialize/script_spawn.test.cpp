@@ -3,14 +3,13 @@
 import std;
 import aegis.assets.data;
 import aegis.math;
-import aegis.platform;
 import aegis.reflect;
 import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 import test_support;
 
-// ScriptContext::spawn, find, emit and destroy together, in a headless world: a Spawner over serialize::instantiate
+// Script::spawn, find and emit, and Entity::destroy, together, in a headless world: a Spawner over serialize::instantiate
 // stands in for the engine's, which instantiates through the asset library the same way.
 namespace
 {
@@ -19,7 +18,7 @@ using aegis::Transform;
 using aegis::assets::AssetId;
 using aegis::assets::AssetRef;
 using aegis::reflect::TypeRegistry;
-using aegis::scripting::ScriptContext;
+using aegis::scripting::Script;
 using aegis::serialize::Scene;
 using aegis::world::Entity;
 using aegis::world::World;
@@ -36,16 +35,16 @@ struct Sensor
 
 // The prefab's own script: keeps what it finds in onCreate, its field and the Transform of its instance's holder, as
 // whoever spawned it set them up
-struct Dimmer : aegis::scripting::Script
+struct Dimmer : Script
 {
     float level{ 0.0f };
     std::optional<float> createdLevel;
     aegis::math::Float3 createdAt;
 
-    void onCreate(ScriptContext& context) override
+    void onCreate() override
     {
         createdLevel = level;
-        createdAt = context.registry().get<Transform>(context.registry().parent(context.entity())).location;
+        createdAt = entity().parent().get<Transform>().location;
     }
 };
 
@@ -98,41 +97,46 @@ auto memberOf(const aegis::world::Registry& registry, Entity holder, std::uint64
 }
 
 // Spawns its prefab field as its own child in its first update, sets it up and announces it; destroys it when asked
-struct PrefabSpawner : aegis::scripting::Script
+struct PrefabSpawner : Script
 {
     AssetRef<Scene> prefab;
-    Entity holder;
+    aegis::Entity holder;
     bool destroyNow{ false };
 
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (!holder)
         {
-            auto& registry = context.registry();
-            holder = context.spawn(prefab, context.entity(), Transform{ .location = { 1.0f, 2.0f, 3.0f } });
-            REQUIRE(registry.valid(holder));
-            registry.get<Transform>(holder).location.x = 5.0f;
-            scriptOf<Dimmer>(registry, memberOf(registry, holder, lampId)).level = 0.5f;
-            context.emit(Spawned{ holder });
+            holder = spawn(prefab, entity(), Transform{ .location = { 1.0f, 2.0f, 3.0f } });
+            REQUIRE(holder);
+            holder.get<Transform>().location.x = 5.0f;
+            scriptOf<Dimmer>(world(), memberOf(world(), holder, lampId)).level = 0.5f;
+            emit(Spawned{ holder });
         }
         if (destroyNow)
         {
-            context.destroy(holder);
+            holder.destroy();
             destroyNow = false;
         }
     }
 };
 
 // Keeps what the Spawned events name
-struct Finder : aegis::scripting::Script
+struct Finder : Script
 {
     std::vector<Entity> found;
 
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        for (const auto& event : context.events<Spawned>())
+        for (const auto& event : events<Spawned>())
             found.push_back(event.holder);
     }
+};
+
+// A script whose spawn the test calls as the script itself would
+struct Exposed : Script
+{
+    using Script::spawn;
 };
 
 auto prefabText() -> std::string
@@ -159,6 +163,7 @@ struct Fixture
         REQUIRE(aegis::serialize::registerComponents(types).has_value());
         REQUIRE(aegis::scripting::registerScript<PrefabSpawner>(types, "PrefabSpawner")->field("prefab", &PrefabSpawner::prefab).status());
         REQUIRE(aegis::scripting::registerScript<Finder>(types, "Finder"));
+        REQUIRE(aegis::scripting::registerScript<Exposed>(types, "Exposed"));
         REQUIRE(aegis::scripting::registerScript<Dimmer>(types, "Dimmer")->field("level", &Dimmer::level).status());
         REQUIRE(aegis::world::registerComponent<Sensor>(types, "Sensor")->field("target", &Sensor::target).status());
 
@@ -183,6 +188,14 @@ struct Fixture
         REQUIRE(script.prefab.id() == AssetId{ prefabId });
     }
 
+    // An Exposed on the Finder's entity
+    auto expose() -> const Exposed&
+    {
+        const auto script = aegis::scripting::attachScript(world.registry(), types, finderEntity, "Exposed");
+        REQUIRE(script);
+        return static_cast<const Exposed&>(**script);
+    }
+
     TypeRegistry types;
     SceneSpawner spawner{ types };
     World world;
@@ -191,7 +204,7 @@ struct Fixture
 };
 }
 
-TEST_SUITE("scripting::ScriptContext spawning")
+TEST_SUITE("scripting::Script spawning")
 {
     TEST_CASE("a script spawns its prefab field, the instance exists at once, and another script gets it in the event that announced it")
     {
@@ -266,19 +279,18 @@ TEST_SUITE("scripting::ScriptContext spawning")
         const auto gone = registry.create("Gone");
         registry.destroy(gone);
         const auto before = registry.entityCount();
-        const aegis::platform::InputState input;
-        const ScriptContext context{ registry, f.finderEntity, input };
+        const auto& script = f.expose();
 
         const test_support::LogCapture log;
-        CHECK_FALSE(context.spawn(AssetId{ prefabId }, gone));
+        CHECK_FALSE(script.spawn(AssetId{ prefabId }, aegis::Entity{ registry, gone }));
         CHECK(log.mentions("its parent is not alive"));
         registry.eraseContext<aegis::scripting::Spawner>();
-        CHECK_FALSE(context.spawn(AssetId{ prefabId }));
+        CHECK_FALSE(script.spawn(AssetId{ prefabId }));
         CHECK(log.mentions("the world has no spawner"));
         CHECK(registry.entityCount() == before);
 
         registry.setContext<aegis::scripting::Spawner>(f.spawner);
-        const auto holder = context.spawn(AssetId{ prefabId });
+        const auto holder = script.spawn(AssetId{ prefabId });
         REQUIRE(holder);
         CHECK_FALSE(registry.parent(holder));
         CHECK(registry.entityCount() == before + 3); // The holder, the lamp and the gate
@@ -292,10 +304,9 @@ TEST_SUITE("scripting::ScriptContext spawning")
         constexpr AssetId pendingId{ 0xdd };
         const auto slot = std::make_shared<aegis::assets::AssetSlot<Scene>>();
         f.spawner.add(AssetRef<Scene>{ pendingId, slot });
-        const aegis::platform::InputState input;
-        const ScriptContext context{ registry, f.finderEntity, input };
+        const auto& script = f.expose();
 
-        const auto holder = context.spawn(pendingId, {}, Transform{ .location = { 1.0f, 2.0f, 3.0f } });
+        const auto holder = script.spawn(pendingId, {}, Transform{ .location = { 1.0f, 2.0f, 3.0f } });
         REQUIRE(holder);
         CHECK(registry.has<aegis::serialize::PendingInstance>(holder));
         CHECK(registry.get<Transform>(holder).location == aegis::math::Float3{ 1.0f, 2.0f, 3.0f });
