@@ -290,7 +290,7 @@ points that a `JointAttachment` follows by name (`socket`) instead of repeating 
 offset:
 
 ```json
-"Skeleton/#0": {
+"Skeleton/Fox": {
   "id": "35e129819b99264f",
   "sockets": [
     { "name": "Hat", "joint": "b_Head_05", "translation": [3, 13, 0], "rotation": [-0.70710677, 0, 0, 0.70710677], "scale": [28, 28, 28] }
