@@ -1143,9 +1143,9 @@ TEST_SUITE("animation")
         fixture.registry().get<Transform>(root).location = { 10.0f, 0.0f, 0.0f };
         const auto sword = fixture.registry().create("Sword");
         REQUIRE(fixture.registry().setParent(sword, root));
-        const animation::JointAttachment attachment{ .joint = "spine", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        const animation::JointAttachment attachment{ .joint = "spine", .location = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
         fixture.registry().add<animation::JointAttachment>(sword, attachment);
-        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
         fixture.world.begin();
 
         for (int frame = 0; frame < 3; ++frame)
@@ -1358,10 +1358,10 @@ TEST_SUITE("animation")
         fixture.registry().get<Pose>(root).skeleton = makeSkeleton(1, { grip });
         const auto sword = fixture.registry().create("Sword");
         REQUIRE(fixture.registry().setParent(sword, root));
-        const animation::JointAttachment attachment{ .joint = "", .socket = "Grip", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        const animation::JointAttachment attachment{ .joint = "", .socket = "Grip", .location = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
         fixture.registry().add<animation::JointAttachment>(sword, attachment);
         const auto socketOffset = math::transformMatrix(grip.translation, grip.rotation, grip.scale);
-        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
         fixture.world.begin();
 
         for (int frame = 0; frame < 3; ++frame)
@@ -1544,7 +1544,7 @@ TEST_SUITE("animation")
         CHECK(pose->fields[0].name == "skeleton");
         const auto* attachment = types.find("JointAttachment");
         REQUIRE(attachment);
-        for (const auto* name : { "joint", "translation", "rotation", "scale" })
+        for (const auto* name : { "joint", "location", "rotation", "scale" })
         {
             const auto* field = attachment->findField(name);
             REQUIRE(field);

@@ -93,7 +93,7 @@ struct JointAttachment
     ///        update; when set, it wins over 'joint'
     std::string socket;
     /// @brief The offset from the joint, in the joint's space; with a socket, from the socket, in the socket's space
-    math::Float3 translation{ 0.0f };
+    math::Float3 location{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
 };

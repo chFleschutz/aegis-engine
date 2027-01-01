@@ -508,7 +508,7 @@ struct AnimationSystem::Impl
             if (!followed)
                 continue;
 
-            const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+            const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
             const auto inPose = *followed * offset;
             const auto parent = registry.parent(entity);
             auto& transform = registry.get<Transform>(entity);

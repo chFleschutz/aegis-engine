@@ -93,7 +93,7 @@ void checkValues(world::Registry& registry)
     CHECK(hero.stepHeight == 0.4f);
     const auto& sword = component<JointAttachment>(registry, SWORD);
     CHECK(sword.joint == "hand");
-    CHECK(sword.translation == math::Float3{ 0.25f, -0.5f, 1.5f });
+    CHECK(sword.location == math::Float3{ 0.25f, -0.5f, 1.5f });
     CHECK(sword.scale == math::Float3{ 2.0f });
 
     // The prefab's own radius and joint, with the scene's overrides of the slope (60 degrees) and the offset
@@ -102,7 +102,7 @@ void checkValues(world::Registry& registry)
     CHECK(guard.maxSlope == math::radians(60.0f));
     const auto& shield = component<JointAttachment>(registry, serialize::deriveEntityId(HOLDER, SHIELD));
     CHECK(shield.joint == "arm");
-    CHECK(shield.translation == math::Float3{ 0.0f, 0.5f, 0.125f });
+    CHECK(shield.location == math::Float3{ 0.0f, 0.5f, 0.125f });
 }
 }
 
@@ -134,7 +134,7 @@ TEST_SUITE("physics golden files with old names and units")
         world::Registry registry;
         REQUIRE(serialize::instantiate(registry, files.types, *prefab).has_value());
         CHECK(component<CharacterController>(registry, GUARD).maxSlope == math::radians(40.0f));
-        CHECK(component<JointAttachment>(registry, SHIELD).translation == math::Float3{ 1.0f, 2.0f, 3.0f });
+        CHECK(component<JointAttachment>(registry, SHIELD).location == math::Float3{ 1.0f, 2.0f, 3.0f });
     }
 
     TEST_CASE("a save game loads with the same values, also after a save under the names of today")

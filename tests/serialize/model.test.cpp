@@ -376,7 +376,7 @@ TEST_SUITE("serialize::modelScene")
         CHECK(registry.get<aegis::Parent>(hat).entity == armature);
         const auto& attachment = registry.get<aegis::animation::JointAttachment>(hat);
         CHECK(attachment.joint == "head");
-        CHECK(same(attachment.translation, math::Float3{ 0.0f, 0.0f, 0.25f }));
+        CHECK(same(attachment.location, math::Float3{ 0.0f, 0.0f, 0.25f }));
         CHECK(same(attachment.scale, math::Float3{ 2.0f, 2.0f, 2.0f }));
         CHECK(childIds(registry, hat) == std::vector{ ids.at("Entity/Brim") });
         CHECK_FALSE(registry.has<aegis::animation::JointAttachment>(entity(registry, ids.at("Entity/Brim"))));
@@ -517,7 +517,7 @@ TEST_SUITE("serialize::modelScene")
         const Entity head = entity(registry, ids.at("Entity/head"));
         CHECK(registry.get<aegis::Parent>(head).entity == entity(registry, ids.at("Entity/Armature")));
         CHECK(registry.get<aegis::animation::JointAttachment>(head).joint == "head");
-        CHECK(same(registry.get<aegis::animation::JointAttachment>(head).translation, math::Float3{}));
+        CHECK(same(registry.get<aegis::animation::JointAttachment>(head).location, math::Float3{}));
         CHECK(registry.get<aegis::MeshRenderer>(head).mesh.id() == AssetId{ 0x13 });
     }
 
