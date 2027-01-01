@@ -164,6 +164,12 @@ struct TypeInfo
     // storage, say). See TypeBuilder::attach.
     std::map<std::type_index, std::shared_ptr<const void>> attachments;
 
+    // For a script, the components it needs on its entity, by their C++ type (TypeBuilder::needs): it doesn't run without
+    // them. TypeRegistry::neededComponents gives their descriptions.
+    std::vector<std::type_index> needs;
+    // What each of them must have attached: how whoever runs the script reaches them. See TypeBuilder::neededAttachment.
+    std::optional<std::type_index> neededAttachment;
+
     // Creates a default-constructed instance, owned by the returned pointer (which destroys it as the
     // registered type). Empty when the type is not default constructible. A caller that knows the
     // registered type's base class converts it to that base: for a script, whose first base is the

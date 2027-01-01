@@ -1,4 +1,5 @@
 module;
+#include "aegis/reflect/field.h"
 #include <cstdio>
 
 module aegis.test;
@@ -63,18 +64,20 @@ constexpr std::string_view chainScriptName{ "FlowChain" };
 // What the flow keeps across its scenes
 struct FlowState
 {
-    std::int32_t level{ 1 };
-    assets::AssetRef<assets::StaticMesh> mesh;
+    AEGIS_FIELD(level) std::int32_t level{ 1 };
+    AEGIS_FIELD(mesh) assets::AssetRef<assets::StaticMesh> mesh;
 };
 
+constexpr std::string_view recordName{ "aegis-test-flow-record" };
+constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
 // What the flow keeps in a file, too
 struct FlowRecord
 {
-    std::int32_t best{ 10 };
-    assets::AssetRef<assets::StaticMesh> mesh;
+    AEGIS_FIELD(best) std::int32_t best{ 10 };
+    AEGIS_FIELD(mesh) assets::AssetRef<assets::StaticMesh> mesh;
+
+    static void describe(auto& type) { type.alias(oldRecordName); }
 };
-constexpr std::string_view recordName{ "aegis-test-flow-record" };
-constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
 constexpr std::int32_t defaultBest{ 10 };
 constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 
@@ -151,14 +154,11 @@ auto recordFileHolds(std::int32_t best) -> bool
     return readText(recordFile()).contains(std::format("\"best\": {},", best));
 }
 
-auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+void registerFlowTypes(GameTypes& types)
 {
-    return scripting::registerScript<ChainScript>(types, chainScriptName)
-        .and_then([](auto builder) { return builder.status(); })
-        .and_then([&types] { return scripting::registerGameState<FlowState>(types, "FlowState"); })
-        .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); })
-        .and_then([&types] { return scripting::registerPlayerData<FlowRecord>(types, recordName); })
-        .and_then([](auto builder) { return builder.field("best", &FlowRecord::best).field("mesh", &FlowRecord::mesh).alias(oldRecordName).status(); });
+    types.script<ChainScript>(chainScriptName);
+    types.gameState<FlowState>("FlowState");
+    types.playerData<FlowRecord>(recordName);
 }
 
 // The world setups that ran, and those of them that didn't find the engine's game state in their world

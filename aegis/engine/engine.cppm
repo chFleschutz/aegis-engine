@@ -180,7 +180,8 @@ inline constexpr int exitUsage{ 2 };
 
 /// @brief Registers the game's components and scripts in 'types' (GameModule::registerTypes; nothing without it), then
 ///        validates them: what Engine::start and the cook (cookGame) do after the engine's (registerEngineTypes).
-/// @return EngineErrorCode::TypesFailed, naming the game and the cause.
+/// @return EngineErrorCode::TypesFailed, naming the game, the type and the cause: the first error of GameTypes::status,
+///         else of TypeRegistry::validate.
 [[nodiscard]] auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>;
 
 class Engine;

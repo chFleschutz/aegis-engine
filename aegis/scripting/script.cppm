@@ -312,6 +312,10 @@ private:
 /// took from a component that changes at run time, and the entities it created, which a restore brings back (a script
 /// that creates entities in every onCreate would double them). Anything else (cached values) is rebuilt in onCreate.
 /// Register it with registerScript, which records the Script base the system needs.
+///
+/// A script that can't work without some component on its entity names it in its `describe`
+/// (`type.template needs<audio::AudioSource>()`, reflect::TypeBuilder::needs). Then none of its hooks is called while the
+/// entity lacks it, so they use the component without a check; a method that another script calls still has to check.
 class Script
 {
 public:
@@ -331,7 +335,8 @@ public:
     /// @brief Called every frame with the time of the last frame in seconds
     virtual void onUpdate(float deltaSeconds) {}
     /// @brief Called once when the entity is destroyed or the scene is reset, with the entity still intact
-    /// @note Only for scripts that got onCreate
+    /// @note Only for scripts that got onCreate, and not while the entity lacks a component the script needs: a script that
+    ///       must clean up without it doesn't name it in `needs`
     virtual void onDestroy() {}
 
     /// @name The hooks' older form, with a context. What runs the scripts calls these, and each calls the hook above
@@ -583,10 +588,19 @@ struct ScriptEntry
         Destroyed, // onDestroy was called (or the script never ran)
     };
 
+    /// @brief A component the script needs on its entity to run (reflect::TypeBuilder::needs)
+    struct Need
+    {
+        std::string component;                                      // Its registered name
+        std::function<void*(world::Registry&, world::Entity)> find; // Its world::ComponentStorage::find
+        bool warned{ false };                                       // The ScriptSystem logged that the entity lacks it
+    };
+
     std::string name; // Its registered name
     std::shared_ptr<Script> script;
     void* object{ nullptr }; // The script as its registered type: the address its TypeInfo's fields take
     State state{ State::Attached };
+    std::vector<Need> needs;
 };
 
 /// @brief The scripts of an entity, in attach order. The ScriptSystem runs them.
@@ -623,7 +637,7 @@ template<class T>
 export namespace aegis::scripting
 {
 /// @brief Registers T as a script named `name` (see reflect::TypeRegistry::script) and records its Script
-///        base. T declares its persistent fields with AEGIS_FIELD (aegis/reflect/field.h), or add them to the builder it
+///        base, and that the components it needs must have a world::ComponentStorage. T declares its persistent fields with AEGIS_FIELD (aegis/reflect/field.h), or add them to the builder it
 ///        returns.
 template<class T>
     requires std::derived_from<T, Script>
@@ -631,13 +645,15 @@ template<class T>
 {
     auto builder = types.script<T>(name);
     if (builder)
-        builder->template base<Script>();
+        builder->template base<Script>().template neededAttachment<world::ComponentStorage>();
     return builder;
 }
 
 /// @brief Attaches a new script, created by its registered name, to the entity
 /// @return The script (owned by the entity's Scripts component), or an error if the name is not
-///         registered (UnknownType), is no script (WrongCategory) or cannot be created
+///         registered (UnknownType), is no script (WrongCategory), cannot be created or needs a component that is not
+///         registered with a world::ComponentStorage (UnknownType)
+/// @note The entity may lack what the script needs: the script then waits for it (ScriptSystem).
 /// @note onCreate runs when the ScriptSystem next updates (or at World::begin), not here. The script holds its entity
 ///       from here on, so its methods can be called before that.
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)

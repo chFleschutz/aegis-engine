@@ -9,6 +9,7 @@ aegis_add_test(
         save_games.test.cpp
         scene_changes.test.cpp
         script.test.cpp
+        script_needs.test.cpp
         script_system.test.cpp
     LIBS
         aegis-scripting

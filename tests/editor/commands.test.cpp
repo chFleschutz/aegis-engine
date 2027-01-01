@@ -62,6 +62,24 @@ struct Wander : aegis::scripting::Script
     float radius{ 5.0f };
 };
 
+// A script that needs two components, registered by the cases that attach it
+struct Medic : aegis::scripting::Script
+{
+    static void describe(auto& type) { type.template needs<Health, aegis::PointLight>(); }
+};
+
+// A script that needs an instance's link, which only comes with the instance
+struct InstanceWatcher : aegis::scripting::Script
+{
+    static void describe(auto& type) { type.template needs<Health, aegis::serialize::SceneInstance>(); }
+};
+
+// A script that needs a component a world holds one of
+struct Stargazer : aegis::scripting::Script
+{
+    static void describe(auto& type) { type.template needs<Health, aegis::Sky>(); }
+};
+
 // A script with a vector field, registered by the case that needs it
 struct Drift : aegis::scripting::Script
 {
@@ -1038,6 +1056,89 @@ TEST_SUITE("editor::attachScript")
         CHECK(f.scriptNames(entity).empty());
         CHECK(f.redo());
         CHECK(f.scriptNames(entity) == std::vector<std::string>{ "Patrol" });
+    }
+
+    TEST_CASE("adds the components the script needs, and one undo takes both away")
+    {
+        Fixture f;
+        REQUIRE(aegis::scripting::registerScript<Medic>(f.types, "Medic"));
+        auto& registry = f.registry();
+        const auto entity = registry.create("Tent");
+
+        REQUIRE(attachScript(f.edits(), f.history, entity, *f.types.find("Medic")).has_value());
+        CHECK(registry.has<Health, aegis::PointLight>(entity));
+        CHECK(registry.get<Health>(entity).value == 100.0f);
+        CHECK(f.scriptNames(entity) == std::vector<std::string>{ "Medic" });
+        CHECK(f.history.nextUndo().size() == 3);
+        CHECK(f.history.nextUndoTitle() == "Attach Medic 'Tent'");
+
+        CHECK(f.undo());
+        CHECK_FALSE(registry.has<Health>(entity));
+        CHECK_FALSE(registry.has<aegis::PointLight>(entity));
+        CHECK(f.scriptNames(entity).empty());
+        CHECK_FALSE(f.history.canUndo());
+
+        CHECK(f.redo());
+        CHECK(registry.has<Health, aegis::PointLight>(entity));
+        CHECK(f.scriptNames(entity) == std::vector<std::string>{ "Medic" });
+    }
+
+    TEST_CASE("leaves a needed component the entity has")
+    {
+        Fixture f;
+        REQUIRE(aegis::scripting::registerScript<Medic>(f.types, "Medic"));
+        auto& registry = f.registry();
+        const auto entity = registry.create();
+        registry.add<Health>(entity).value = 7.0f;
+
+        REQUIRE(attachScript(f.edits(), f.history, entity, *f.types.find("Medic")).has_value());
+        CHECK(registry.get<Health>(entity).value == 7.0f);
+        CHECK(f.undo());
+        REQUIRE(registry.has<Health>(entity));
+        CHECK(registry.get<Health>(entity).value == 7.0f);
+        CHECK_FALSE(registry.has<aegis::PointLight>(entity));
+    }
+
+    TEST_CASE("a refused attach adds nothing")
+    {
+        Fixture f;
+        REQUIRE(aegis::scripting::registerScript<InstanceWatcher>(f.types, "InstanceWatcher"));
+        auto& registry = f.registry();
+        const auto entity = registry.create();
+        const auto attach = [&] { return attachScript(f.edits(), f.history, entity, *f.types.find("InstanceWatcher")); };
+
+        // The Health could be added; what comes after it refuses, first as it isn't registered
+        const auto unknown = attach();
+        REQUIRE_FALSE(unknown.has_value());
+        CHECK_FALSE(registry.has<Health>(entity));
+
+        REQUIRE(aegis::serialize::registerComponents(f.types));
+        const auto link = attach();
+        REQUIRE_FALSE(link.has_value());
+        CHECK(link.error().code == aegis::editor::ErrorCode::InstanceLink);
+        CHECK_FALSE(registry.has<Health>(entity));
+        CHECK_FALSE(registry.has<aegis::scripting::Scripts>(entity));
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("refuses a script that needs a singleton another entity has")
+    {
+        Fixture f;
+        REQUIRE(aegis::scripting::registerScript<Stargazer>(f.types, "Stargazer"));
+        auto& registry = f.registry();
+        const auto* stargazer = f.types.find("Stargazer");
+        const auto first = registry.create();
+        const auto second = registry.create();
+
+        REQUIRE(attachScript(f.edits(), f.history, first, *stargazer).has_value()); // The world has no Sky yet
+        CHECK(registry.has<Health, aegis::Sky>(first));
+        REQUIRE(attachScript(f.edits(), f.history, first, *stargazer).has_value()); // Its own Sky
+
+        const auto refused = attachScript(f.edits(), f.history, second, *stargazer);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == aegis::editor::ErrorCode::DuplicateComponent);
+        CHECK_FALSE(registry.has<Health>(second));
+        CHECK_FALSE(registry.has<aegis::scripting::Scripts>(second));
     }
 }
 

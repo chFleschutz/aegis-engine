@@ -14,6 +14,31 @@ auto subjectOf(const world::Registry& registry, world::Entity entity) -> log::Su
     return registry.has<StableId>(entity) ? log::Subject::entity(registry.get<StableId>(entity).value) : log::Subject{};
 }
 
+// The entity's script number 'index', or null if it has no such script or is gone. Valid until a hook runs, which can
+// attach scripts or destroy the entity.
+auto findEntry(world::Registry& registry, world::Entity entity, std::size_t index) -> ScriptEntry*
+{
+    if (!registry.valid(entity) || !registry.has<Scripts>(entity))
+        return nullptr;
+    auto& entries = registry.get<Scripts>(entity).entries;
+    return index < entries.size() ? &entries[index] : nullptr;
+}
+
+// Whether the entity has every component its script 'entry' needs. Logs each one it lacks once in the script's life.
+auto hasNeeds(world::Registry& registry, world::Entity entity, ScriptEntry& entry) -> bool
+{
+    bool complete = true;
+    for (auto& need : entry.needs)
+    {
+        if (need.find(registry, entity))
+            continue;
+        complete = false;
+        if (!std::exchange(need.warned, true))
+            log::warn("{} on '{}' doesn't run: the entity has no {}, which the script needs", entry.name, Entity{ registry, entity }.name(), need.component);
+    }
+    return complete;
+}
+
 // Makes 'input' the current one for its lifetime, then the one before again
 class CurrentInputScope
 {
@@ -66,21 +91,24 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
         // Index-based: a hook can destroy the entity or attach scripts to it (they run in this loop),
         // which moves or removes the entries. Scripts attached to other entities start the
         // next time the scripts run (a fixed step or an update).
-        for (std::size_t i = 0; registry.valid(entity) && registry.has<Scripts>(entity) && i < registry.get<Scripts>(entity).entries.size(); i++)
+        ScriptEntry* entry = nullptr;
+        for (std::size_t i = 0; (entry = findEntry(registry, entity, i)) != nullptr; i++)
         {
-            auto& entry = registry.get<Scripts>(entity).entries[i];
-            if (entry.state == ScriptEntry::State::Destroyed)
+            if (entry->state == ScriptEntry::State::Destroyed)
+                continue;
+            const log::SubjectScope subject{ subjectOf(registry, entity) };
+            if (!hasNeeds(registry, entity, *entry))
                 continue;
 
-            const auto script = entry.script; // Alive for the call even if the hook destroys the entity
+            const auto script = entry->script; // Alive for the call even if the hook destroys the entity
             ScriptContext context{ registry, entity, m_input, m_cursor };
-            const log::SubjectScope subject{ subjectOf(registry, entity) };
-            if (entry.state == ScriptEntry::State::Attached)
+            if (entry->state == ScriptEntry::State::Attached)
             {
-                entry.state = ScriptEntry::State::Created;
+                entry->state = ScriptEntry::State::Created;
                 script->onCreate(context);
-                if (!registry.valid(entity))
-                    break;
+                entry = findEntry(registry, entity, i);
+                if (!entry || !hasNeeds(registry, entity, *entry)) // onCreate can remove what the script needs
+                    continue;
             }
             if (hook == Hook::FixedUpdate)
             {
@@ -107,13 +135,13 @@ void ScriptSystem::destroyScripts(world::Registry& registry, world::Entity entit
         auto& entry = registry.get<Scripts>(entity).entries[i];
         const bool running = entry.state == ScriptEntry::State::Created;
         entry.state = ScriptEntry::State::Destroyed;
-        if (!running)
+        const log::SubjectScope subject{ subjectOf(registry, entity) };
+        if (!running || !hasNeeds(registry, entity, entry))
             continue;
 
         const auto script = entry.script;
         // Inside an onFixedUpdate it reads what that hook reads
         ScriptContext context{ registry, entity, *m_currentInput, m_cursor, m_currentInput == &m_stepInput };
-        const log::SubjectScope subject{ subjectOf(registry, entity) };
         script->onDestroy(context);
     }
 }

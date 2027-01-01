@@ -18,6 +18,10 @@
 //
 //     static void describe(auto& type) { type.select("radius").activeWhen("shape", Shape::Sphere); }
 //
+// A script names there the components it can't run without (TypeBuilder::needs), with the `template` that `auto&` asks for:
+//
+//     static void describe(auto& type) { type.template needs<aegis::audio::AudioSource>(); }
+//
 // A derived class inherits it; one with its own calls `Base::describe(type)` in it. A `describe` the registry can't call
 // fails to compile (except a private one in a final class without declared fields, which can't be told from none).
 //

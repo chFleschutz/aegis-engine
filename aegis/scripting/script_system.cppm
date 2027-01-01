@@ -14,6 +14,11 @@ export namespace aegis::scripting
 /// entity is destroyed and when the scene is reset, while the entity still has all its components. A script that was
 /// never created gets no onDestroy.
 ///
+/// A script whose entity lacks a component the script needs (reflect::TypeBuilder::needs) doesn't run: no hook is called,
+/// and a warning names the entity, the script and the component, once per component in the script's life. Once the
+/// component is there the script starts, with onCreate first. If it goes while the script runs, the hooks stop, onDestroy
+/// included, until it is back; onCreate isn't called again.
+///
 /// It says which input is current (currentInput), for the running hook and every script's method called from it: the step
 /// input while it calls an onFixedUpdate, else the frame's. So an onDestroy that an onFixedUpdate causes
 /// (Registry::destroy) reads the step's too. The step input gathers the frames since the last fixed step, so a press

@@ -24,6 +24,7 @@ export import aegis.scripting;
 export import aegis.ui;
 export import aegis.world;
 
+export import :game_types;
 export import :player_settings;
 export import :ui_canvas;
 
@@ -126,9 +127,10 @@ struct GameModule
     /// @brief The scene file the engine loads after onStartup (Engine::start), by its path in the project; empty for
     ///        none. --scene replaces it.
     std::string_view startupScene;
-    /// @brief Registers the game's components, scripts and game state (scripting::registerGameState) in the engine's
-    ///        types; null for none.
-    auto (*registerTypes)(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>{ nullptr };
+    /// @brief Lists the game's components, scripts, game state and player data, one call each:
+    ///        `types.script<Door>("Door");`. They join the engine's types. A wrong one ends the start with its error
+    ///        (registerGameTypes). Null for none.
+    void (*registerTypes)(GameTypes& types){ nullptr };
     /// @brief Adds the game's systems to each world, after the engine's; null for none.
     auto (*setupWorld)(GameContext& context, world::World& world) -> void{ nullptr };
     /// @brief Runs once the engine is created, the types are registered and the shell exists (Engine::start), e.g. to

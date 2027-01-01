@@ -182,13 +182,11 @@ tells them apart by a component of its own on the entity the ray hit; the engine
 ```cpp
 struct Surface
 {
-    aegis::assets::AssetRef<aegis::serialize::Scene> impact; // What a shot leaves on it
+    AEGIS_FIELD(impact) aegis::assets::AssetRef<aegis::serialize::Scene> impact; // What a shot leaves on it
 };
 
 // In the game's registerTypes
-return aegis::world::registerComponent<Surface>(types, "Surface").and_then([](auto builder) {
-    return builder.field("impact", &Surface::impact).status();
-});
+types.component<Surface>("Surface");
 
 // In the weapon
 const auto& prefab = registry.has<Surface>(hit.entity) ? registry.get<Surface>(hit.entity).impact : impact;

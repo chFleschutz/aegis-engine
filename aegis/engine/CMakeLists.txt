@@ -56,6 +56,7 @@ target_sources(
         cook.cpp
         engine.cpp
         game.cpp
+        game_types.cpp
         input_router.cpp
         launch.cpp
         player_settings.cpp
@@ -76,6 +77,7 @@ target_sources(
                 frame_limiter.cppm
                 frame_timer.cppm
                 game.cppm
+                game_types.cppm
                 input_capture.cppm
                 input_router.cppm
                 player_settings.cppm

@@ -70,6 +70,30 @@ A game's sources import only `aegis.game`: its game context (`GameContext`), the
 graph, so an edit to the render modules rebuilds no game. A game that wants its own passes imports
 `aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
 
+The game module's `registerTypes` lists the game's types, one call each on the `GameTypes` it gets: `component`, `script`,
+`singleton` (a component a world has one of), `gameState` and `playerData`. The name is what scene files and save games
+store. A type declares its fields with `AEGIS_FIELD` beside the members (`#include <aegis/reflect/field.h>`, before the
+imports), and a script names the components it can't run without in its `describe`:
+
+```cpp
+class Beeper : public aegis::scripting::Script
+{
+public:
+    AEGIS_FIELD(interval, .min = 0.0, .unit = "s") float interval{ 1.0f };
+
+    static void describe(auto& type) { type.template needs<aegis::audio::AudioSource>(); }
+};
+
+void registerTypes(aegis::GameTypes& types)
+{
+    types.script<Beeper>("Beeper");
+}
+```
+
+While its entity has no `AudioSource`, none of the script's hooks is called, and a warning says so once; the editor adds the
+component when it attaches the script. A wrong type ends the start with an error that names it. For what the calls
+don't cover, `types.registry()` is the engine's `TypeRegistry`, and `types.check` takes the result.
+
 A headless run (`--headless`) waits for its startup scene's assets before its first frame
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
 from run to run, and for those of each scene a script changes to; a windowed run draws while they arrive.

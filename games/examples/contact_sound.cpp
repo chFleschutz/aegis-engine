@@ -11,11 +11,7 @@ public:
     bool played{ false }; // It played: a state field, so a restored save game, whose bodies begin their contacts again,
                           // doesn't play it again
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::audio::AudioSource>())
-            aegis::log::warn("ContactSound on '{}' has no AudioSource to play", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::audio::AudioSource>(); }
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {

@@ -13,16 +13,10 @@ public:
     float speed{ 4.0f };     // Meters per second, a registered field
     float jumpSpeed{ 5.0f }; // The take-off speed in meters per second, a registered field
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::physics::CharacterController>())
-            aegis::log::warn("CharacterInput on '{}' has no CharacterController to drive", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::physics::CharacterController>(); }
 
     void onFixedUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        if (!context.has<aegis::physics::CharacterController>())
-            return;
         const auto& input = context.input();
         auto walk = math::world::right<float> * input.axis("MoveX") + math::world::forward<float> * input.axis("MoveY");
         if (math::length(walk) > 1.0f)
