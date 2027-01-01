@@ -5,6 +5,7 @@ import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 import aegis.world;
+import :animation_system_impl;
 
 namespace aegis::animation
 {
@@ -13,24 +14,6 @@ namespace
 using assets::AnimationChannel;
 using assets::AnimationClip;
 using assets::AnimationProperty;
-
-// The joint index of a target that is an entity's Transform (node animation)
-constexpr std::uint32_t NODE{ std::numeric_limits<std::uint32_t>::max() };
-
-// What one channel of a clip drives: a joint of an entity's Pose, or the entity's Transform
-struct Target
-{
-    std::uint32_t channel;
-    entt::entity entity;
-    std::uint32_t joint;
-};
-
-// A clip's channels bound to the Poses and entities of one Animator
-struct Binding
-{
-    std::shared_ptr<AnimationClip> clip;
-    std::vector<Target> targets;
-};
 
 // Starts the Animator over when its time is at the end it plays towards: a forwards one at or past the clip's
 // duration goes to 0, a backwards one at or before 0 to the duration. Any other time is left alone.
@@ -57,42 +40,10 @@ void startOnBegin(Animator& animator)
         animator.playing = false;
 }
 
-// After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
-// dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
-// instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
-void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
-{
-    if (!edit)
-    {
-        if (!registry.has<DynamicTag>(entity))
-        {
-            for (const auto below : registry.subtree(entity))
-            {
-                if (!registry.has<DynamicTag>(below))
-                    registry.add<DynamicTag>(below);
-            }
-        }
-        return;
-    }
-    const auto& transform = registry.get<Transform>(entity);
-    const bool changed = before.location != transform.location || before.rotation != transform.rotation || before.scale != transform.scale;
-    if (changed && !registry.has<DynamicTag>(entity))
-        registry.markStaticDirty(entity);
-}
-
 // Whether the Pose names a skeleton still loading
 auto loading(const Pose& pose) -> bool
 {
     return pose.skeleton.id().valid() && pose.skeleton.state() == assets::AssetState::Pending;
-}
-
-// Whether the entity or one below it holds a scene instance still loading (PendingInstance), whose entities an
-// Animator's channels or a JointAttachment may name, or a Pose whose skeleton still loads, whose joints they may name
-auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool
-{
-    return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
-        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity)));
-    });
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
@@ -202,340 +153,311 @@ auto attachedPose(const world::Registry& registry, world::Entity attachment) -> 
     return findAttachedPose(registry, attachment, registry.get<JointAttachment>(attachment)).pose;
 }
 
-struct AnimationSystem::Impl
+void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
 {
-    struct Bound
+    if (!edit)
     {
-        Binding current;
-        Binding fadeFrom;
-        std::uint64_t hierarchyVersion{ 0 };
-        std::uint64_t poseVersion{ 0 };
-    };
-
-    std::unordered_map<entt::entity, Bound> bound;
-    // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
-    std::uint64_t poseVersion{ 0 };
-    // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
-    bool begunInPlay{ false };
-    // The channels warned about, by clip and target, so each warns once
-    std::set<std::pair<const AnimationClip*, std::string>> warned;
-    // The JointAttachments warned about, by entity, joint and socket, so each warns once
-    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAttachments;
-    // The JointAttachments warned about for more than one Pose below their parent naming their joint or socket, likewise
-    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAmbiguous;
-
-    // A JointAttachment's Pose entity (attachedPose's rule), kept until the hierarchy, the Poses or its joint or socket
-    // change
-    struct Attached
-    {
-        std::string joint;
-        std::string socket;
-        std::uint64_t hierarchyVersion{ 0 };
-        std::uint64_t poseVersion{ 0 };
-        world::Entity pose;
-        bool below{ false };
-    };
-
-    std::unordered_map<entt::entity, Attached> attachments;
-
-    void warnOnce(const AnimationClip& clip, const AnimationChannel& channel, std::string_view why)
-    {
-        if (warned.emplace(&clip, channel.target).second)
-            log::warn("AnimationSystem: the channel of '{}' in the clip '{}' {}; it is left out", channel.target, clip.name, why);
+        if (!registry.has<DynamicTag>(entity))
+        {
+            for (const auto below : registry.subtree(entity))
+            {
+                if (!registry.has<DynamicTag>(below))
+                    registry.add<DynamicTag>(below);
+            }
+        }
+        return;
     }
+    const auto& transform = registry.get<Transform>(entity);
+    const bool changed = before.location != transform.location || before.rotation != transform.rotation || before.scale != transform.scale;
+    if (changed && !registry.has<DynamicTag>(entity))
+        registry.markStaticDirty(entity);
+}
 
-    // Sets the Pose's members to its skeleton's bind pose when they were built for another skeleton (or none)
-    void ensureBuilt(Pose& pose)
+auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool
+{
+    return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
+        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity)));
+    });
+}
+
+void AnimationSystem::Impl::warnOnce(const AnimationClip& clip, const AnimationChannel& channel, std::string_view why)
+{
+    if (warned.emplace(&clip, channel.target).second)
+        log::warn("AnimationSystem: the channel of '{}' in the clip '{}' {}; it is left out", channel.target, clip.name, why);
+}
+
+void AnimationSystem::Impl::ensureBuilt(Pose& pose)
+{
+    auto skeleton = pose.skeleton.shared();
+    if (skeleton == pose.builtFor)
+        return;
+    pose.builtFor = skeleton;
+    pose.joints.clear();
+    pose.matrices.clear();
+    ++poseVersion;
+    if (!skeleton)
     {
-        auto skeleton = pose.skeleton.shared();
-        if (skeleton == pose.builtFor)
-            return;
-        pose.builtFor = skeleton;
-        pose.joints.clear();
-        pose.matrices.clear();
-        ++poseVersion;
-        if (!skeleton)
-        {
-            pose.previousMatrices.clear();
-            return;
-        }
-        bindPose(pose);
-        computeMatrices(pose);
-        pose.previousMatrices = pose.matrices;
+        pose.previousMatrices.clear();
+        return;
     }
+    bindPose(pose);
+    computeMatrices(pose);
+    pose.previousMatrices = pose.matrices;
+}
 
-    // Composes each joint's matrix down the hierarchy, through each joint's parent offset; a parent's index is always
-    // lower than its child's
-    static void computeMatrices(Pose& pose)
+void AnimationSystem::Impl::computeMatrices(Pose& pose)
+{
+    const auto& joints = pose.builtFor->joints;
+    pose.matrices.resize(pose.joints.size(), math::Float4x4::identity());
+    for (std::size_t index = 0; index < pose.joints.size(); ++index)
     {
-        const auto& joints = pose.builtFor->joints;
-        pose.matrices.resize(pose.joints.size(), math::Float4x4::identity());
-        for (std::size_t index = 0; index < pose.joints.size(); ++index)
-        {
-            const auto& local = pose.joints[index];
-            const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
-            const auto parent = joints[index].parent;
-            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
-        }
+        const auto& local = pose.joints[index];
+        const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
+        const auto parent = joints[index].parent;
+        pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
     }
+}
 
-    // Binds the clip's channels below the Animator's entity: to the joints of that name in its Poses, else to the first
-    // entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a warning
-    // (its entity may arrive with a scene instance still loading).
-    auto bind(world::Registry& registry, world::Entity animator, std::shared_ptr<AnimationClip> clip, bool warnMissing) -> Binding
-    {
-        Binding binding{ .clip = std::move(clip), .targets = {} };
-        if (!binding.clip)
-            return binding;
-
-        std::vector<world::Entity> poses;
-        std::vector<world::Entity> below;
-        for (const auto entity : registry.subtree(animator))
-        {
-            if (registry.has<Pose>(entity) && registry.get<Pose>(entity).builtFor)
-                poses.push_back(entity);
-            if (entity != animator)
-                below.push_back(entity);
-        }
-
-        const auto& channels = binding.clip->channels;
-        for (std::uint32_t index = 0; index < channels.size(); ++index)
-        {
-            const auto& channel = channels[index];
-            if (!isValid(channel))
-            {
-                warnOnce(*binding.clip, channel, "has keys that don't fit it");
-                continue;
-            }
-            bool bound = false;
-            for (const auto entity : poses)
-            {
-                const auto& joints = registry.get<Pose>(entity).builtFor->joints;
-                const auto joint = std::ranges::find(joints, channel.target, &assets::Joint::name);
-                if (joint == joints.end())
-                    continue;
-                binding.targets.push_back(Target{ .channel = index, .entity = entity.id(), .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
-                bound = true;
-            }
-            if (bound)
-                continue;
-            const auto node = std::ranges::find_if(below, [&](world::Entity entity) { return registry.get<Name>(entity).name == channel.target; });
-            if (node == below.end())
-            {
-                if (warnMissing)
-                    warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
-                continue;
-            }
-            // Its JointAttachment rewrites its Transform after sampling, in the same update
-            if (registry.has<JointAttachment>(*node))
-            {
-                warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
-                continue;
-            }
-            binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });
-        }
+auto AnimationSystem::Impl::bind(world::Registry& registry, world::Entity animator, std::shared_ptr<AnimationClip> clip, bool warnMissing) -> Binding
+{
+    Binding binding{ .clip = std::move(clip), .targets = {} };
+    if (!binding.clip)
         return binding;
+
+    std::vector<world::Entity> poses;
+    std::vector<world::Entity> below;
+    for (const auto entity : registry.subtree(animator))
+    {
+        if (registry.has<Pose>(entity) && registry.get<Pose>(entity).builtFor)
+            poses.push_back(entity);
+        if (entity != animator)
+            below.push_back(entity);
     }
 
-    // Blends the bound clip at 'seconds' into its targets by 'weight', tagging or marking the node targets it moved
-    static void sample(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit)
+    const auto& channels = binding.clip->channels;
+    for (std::uint32_t index = 0; index < channels.size(); ++index)
     {
-        if (!binding.clip)
-            return;
-        const auto& channels = binding.clip->channels;
-        for (const auto& target : binding.targets)
+        const auto& channel = channels[index];
+        if (!isValid(channel))
         {
-            const world::Entity entity{ target.entity };
-            if (!registry.valid(entity))
-                continue;
-            const auto& channel = channels[target.channel];
-            if (target.joint != NODE)
-            {
-                if (!registry.has<Pose>(entity))
-                    continue;
-                auto& pose = registry.get<Pose>(entity);
-                if (target.joint >= pose.joints.size())
-                    continue;
-                auto& joint = pose.joints[target.joint];
-                apply(channel, seconds, weight, joint.translation, joint.rotation, joint.scale);
-                continue;
-            }
-            auto& transform = registry.get<Transform>(entity);
-            const auto before = transform;
-            apply(channel, seconds, weight, transform.location, transform.rotation, transform.scale);
-            moved(registry, entity, before, edit);
+            warnOnce(*binding.clip, channel, "has keys that don't fit it");
+            continue;
         }
-    }
-
-    // Blends each joint property that 'from' drives and 'to' doesn't towards its bind value by 'weight': during a
-    // cross-fade, a joint that only the clip faded from drives fades to the bind pose. Node targets have no bind value.
-    static void fadeToBind(world::Registry& registry, const Binding& from, const Binding& to, float weight)
-    {
-        if (!from.clip)
-            return;
-        const auto property = [](const Binding& binding, const Target& target) { return binding.clip->channels[target.channel].property; };
-        for (const auto& target : from.targets)
+        bool bound = false;
+        for (const auto entity : poses)
         {
-            const world::Entity entity{ target.entity };
-            if (target.joint == NODE || !registry.valid(entity) || !registry.has<Pose>(entity))
+            const auto& joints = registry.get<Pose>(entity).builtFor->joints;
+            const auto joint = std::ranges::find(joints, channel.target, &assets::Joint::name);
+            if (joint == joints.end())
+                continue;
+            binding.targets.push_back(Target{ .channel = index, .entity = entity.id(), .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
+            bound = true;
+        }
+        if (bound)
+            continue;
+        const auto node = std::ranges::find_if(below, [&](world::Entity entity) { return registry.get<Name>(entity).name == channel.target; });
+        if (node == below.end())
+        {
+            if (warnMissing)
+                warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
+            continue;
+        }
+        // Its JointAttachment rewrites its Transform after sampling, in the same update
+        if (registry.has<JointAttachment>(*node))
+        {
+            warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
+            continue;
+        }
+        binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });
+    }
+    return binding;
+}
+
+void AnimationSystem::Impl::sample(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit)
+{
+    if (!binding.clip)
+        return;
+    const auto& channels = binding.clip->channels;
+    for (const auto& target : binding.targets)
+    {
+        const world::Entity entity{ target.entity };
+        if (!registry.valid(entity))
+            continue;
+        const auto& channel = channels[target.channel];
+        if (target.joint != NODE)
+        {
+            if (!registry.has<Pose>(entity))
                 continue;
             auto& pose = registry.get<Pose>(entity);
             if (target.joint >= pose.joints.size())
                 continue;
-            const bool driven = to.clip && std::ranges::any_of(to.targets, [&](const Target& other) {
-                return other.entity == target.entity && other.joint == target.joint && property(to, other) == property(from, target);
-            });
-            if (!driven)
-                blendToBind(pose.joints[target.joint], pose.builtFor->joints[target.joint], property(from, target), weight);
+            auto& joint = pose.joints[target.joint];
+            apply(channel, seconds, weight, joint.translation, joint.rotation, joint.scale);
+            continue;
         }
+        auto& transform = registry.get<Transform>(entity);
+        const auto before = transform;
+        apply(channel, seconds, weight, transform.location, transform.rotation, transform.scale);
+        moved(registry, entity, before, edit);
     }
+}
 
-    // What the attachment follows, for a warning: its socket when it names one, else its joint
-    static auto followed(const JointAttachment& attachment) -> std::string
+void AnimationSystem::Impl::fadeToBind(world::Registry& registry, const Binding& from, const Binding& to, float weight)
+{
+    if (!from.clip)
+        return;
+    const auto property = [](const Binding& binding, const Target& target) { return binding.clip->channels[target.channel].property; };
+    for (const auto& target : from.targets)
     {
-        return attachment.socket.empty() ? std::format("the joint '{}'", attachment.joint) : std::format("the socket '{}'", attachment.socket);
+        const world::Entity entity{ target.entity };
+        if (target.joint == NODE || !registry.valid(entity) || !registry.has<Pose>(entity))
+            continue;
+        auto& pose = registry.get<Pose>(entity);
+        if (target.joint >= pose.joints.size())
+            continue;
+        const bool driven = to.clip && std::ranges::any_of(to.targets, [&](const Target& other) {
+            return other.entity == target.entity && other.joint == target.joint && property(to, other) == property(from, target);
+        });
+        if (!driven)
+            blendToBind(pose.joints[target.joint], pose.builtFor->joints[target.joint], property(from, target), weight);
     }
+}
 
-    void warnOnce(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, std::string_view why)
-    {
-        if (warnedAttachments.emplace(entity.id(), attachment.joint, attachment.socket).second)
-            log::warn("AnimationSystem: the JointAttachment of '{}' to {} {}; it stays where its Transform puts it", registry.get<Name>(entity).name, followed(attachment), why);
-    }
+auto AnimationSystem::Impl::followed(const JointAttachment& attachment) -> std::string
+{
+    return attachment.socket.empty() ? std::format("the joint '{}'", attachment.joint) : std::format("the socket '{}'", attachment.socket);
+}
 
-    // The attachment's Pose entity by attachedPose's rule, searched again only once the hierarchy, the Poses or its joint
-    // or socket changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still
-    // loads, and it searches again next update while that loads or while its socket is in no Pose below its parent.
-    auto resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
-    {
-        auto& cached = attachments[entity.id()];
-        if (cached.hierarchyVersion == registry.hierarchyVersion() && cached.poseVersion == poseVersion && cached.joint == attachment.joint && cached.socket == attachment.socket)
-            return cached;
+void AnimationSystem::Impl::warnOnce(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, std::string_view why)
+{
+    if (warnedAttachments.emplace(entity.id(), attachment.joint, attachment.socket).second)
+        log::warn("AnimationSystem: the JointAttachment of '{}' to {} {}; it stays where its Transform puts it", registry.get<Name>(entity).name, followed(attachment), why);
+}
 
-        const auto found = findAttachedPose(registry, entity, attachment);
-        const auto parent = registry.parent(entity);
-        const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
-        // A socket no Pose below has may be added to a loaded skeleton in place (the editor's skeleton editor), which
-        // changes no version: search again next update
-        const bool retry = waiting || (!found.pose && found.posesBelow && !attachment.socket.empty());
-        // The registry's hierarchy version is never 0 once an entity exists
-        cached = Attached{ .joint = attachment.joint,
-            .socket = attachment.socket,
-            .hierarchyVersion = retry ? 0 : registry.hierarchyVersion(),
-            .poseVersion = poseVersion,
-            .pose = found.pose,
-            .below = found.below };
-        if (!found.pose && !waiting)
-            warnOnce(registry, entity, attachment, found.posesBelow ? "is in no Pose below its parent" : "has no Pose at or above its parent, or below it");
-        if (!found.others.empty() && warnedAmbiguous.emplace(entity.id(), attachment.joint, attachment.socket).second)
-        {
-            std::string others;
-            for (const auto other : found.others)
-                others += std::format(", '{}'", registry.get<Name>(other).name);
-            log::warn("AnimationSystem: the JointAttachment of '{}' to {} finds it in more than one Pose below its parent: on '{}'{}; it follows the first",
-                registry.get<Name>(entity).name, followed(attachment), registry.get<Name>(found.pose).name, others);
-        }
+auto AnimationSystem::Impl::resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
+{
+    auto& cached = attachments[entity.id()];
+    if (cached.hierarchyVersion == registry.hierarchyVersion() && cached.poseVersion == poseVersion && cached.joint == attachment.joint && cached.socket == attachment.socket)
         return cached;
-    }
 
-    // The matrix of the joint 'attachment' follows in 'pose' times the socket's offset (identity without a socket),
-    // or none with a warning when the Pose's skeleton lacks the socket or the joint. A socket is looked up on every
-    // update, not cached: a skeleton has a handful, and an edit of a loaded skeleton's sockets shows on the next one.
-    auto followedMatrix(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, world::Entity poseEntity)
-        -> std::optional<math::Float4x4>
+    const auto found = findAttachedPose(registry, entity, attachment);
+    const auto parent = registry.parent(entity);
+    const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
+    // A socket no Pose below has may be added to a loaded skeleton in place (the editor's skeleton editor), which
+    // changes no version: search again next update
+    const bool retry = waiting || (!found.pose && found.posesBelow && !attachment.socket.empty());
+    // The registry's hierarchy version is never 0 once an entity exists
+    cached = Attached{ .joint = attachment.joint,
+        .socket = attachment.socket,
+        .hierarchyVersion = retry ? 0 : registry.hierarchyVersion(),
+        .poseVersion = poseVersion,
+        .pose = found.pose,
+        .below = found.below };
+    if (!found.pose && !waiting)
+        warnOnce(registry, entity, attachment, found.posesBelow ? "is in no Pose below its parent" : "has no Pose at or above its parent, or below it");
+    if (!found.others.empty() && warnedAmbiguous.emplace(entity.id(), attachment.joint, attachment.socket).second)
     {
-        const auto& pose = registry.get<Pose>(poseEntity);
-        const auto& skeleton = *pose.builtFor;
-        std::string_view joint = attachment.joint;
-        auto socketOffset = math::Float4x4::identity();
-        if (!attachment.socket.empty())
+        std::string others;
+        for (const auto other : found.others)
+            others += std::format(", '{}'", registry.get<Name>(other).name);
+        log::warn("AnimationSystem: the JointAttachment of '{}' to {} finds it in more than one Pose below its parent: on '{}'{}; it follows the first",
+            registry.get<Name>(entity).name, followed(attachment), registry.get<Name>(found.pose).name, others);
+    }
+    return cached;
+}
+
+auto AnimationSystem::Impl::followedMatrix(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, world::Entity poseEntity)
+    -> std::optional<math::Float4x4>
+{
+    const auto& pose = registry.get<Pose>(poseEntity);
+    const auto& skeleton = *pose.builtFor;
+    std::string_view joint = attachment.joint;
+    auto socketOffset = math::Float4x4::identity();
+    if (!attachment.socket.empty())
+    {
+        const auto socket = std::ranges::find(skeleton.sockets, attachment.socket, &assets::Socket::name);
+        if (socket == skeleton.sockets.end())
         {
-            const auto socket = std::ranges::find(skeleton.sockets, attachment.socket, &assets::Socket::name);
-            if (socket == skeleton.sockets.end())
-            {
-                warnOnce(registry, entity, attachment, std::format("is no socket of the Pose on '{}'", registry.get<Name>(poseEntity).name));
-                return std::nullopt;
-            }
-            joint = socket->joint;
-            socketOffset = math::transformMatrix(socket->translation, socket->rotation, socket->scale);
-        }
-        const auto found = std::ranges::find(skeleton.joints, joint, &assets::Joint::name);
-        const auto index = static_cast<std::size_t>(found - skeleton.joints.begin());
-        if (found == skeleton.joints.end() || index >= pose.matrices.size())
-        {
-            const auto& poseName = registry.get<Name>(poseEntity).name;
-            warnOnce(registry, entity, attachment,
-                attachment.socket.empty() ? std::format("names no joint of the Pose on '{}'", poseName)
-                                          : std::format("sits on the joint '{}', which the Pose on '{}' has not", joint, poseName));
+            warnOnce(registry, entity, attachment, std::format("is no socket of the Pose on '{}'", registry.get<Name>(poseEntity).name));
             return std::nullopt;
         }
-        return pose.matrices[index] * socketOffset;
+        joint = socket->joint;
+        socketOffset = math::transformMatrix(socket->translation, socket->rotation, socket->scale);
     }
-
-    // Writes each JointAttachment's Transform: its joint's matrix times its socket's offset times its own, in its
-    // parent's space. Parents go before their children, so an attachment below another composes with the other's new
-    // Transform.
-    void attach(world::Registry& registry, bool edit)
+    const auto found = std::ranges::find(skeleton.joints, joint, &assets::Joint::name);
+    const auto index = static_cast<std::size_t>(found - skeleton.joints.begin());
+    if (found == skeleton.joints.end() || index >= pose.matrices.size())
     {
-        // Attachments that are gone
-        std::erase_if(attachments, [&](const auto& entry) {
-            const world::Entity entity{ entry.first };
-            return !registry.valid(entity) || !registry.has<JointAttachment>(entity);
-        });
-
-        std::vector<std::pair<std::size_t, world::Entity>> attached;
-        for (auto&& [id, attachment] : registry.view<JointAttachment>().each())
-        {
-            const world::Entity entity{ id };
-            std::size_t depth = 0;
-            for (auto above = registry.parent(entity); above; above = registry.parent(above))
-                ++depth;
-            attached.emplace_back(depth, entity);
-        }
-        std::ranges::sort(attached, {}, [](const auto& entry) { return entry.first; });
-
-        for (const auto& [depth, entity] : attached)
-        {
-            const auto& attachment = registry.get<JointAttachment>(entity);
-            const auto resolved = resolve(registry, entity, attachment);
-            const auto poseEntity = resolved.pose;
-            const bool below = resolved.below;
-            if (!poseEntity || !registry.valid(poseEntity) || !registry.has<Pose>(poseEntity))
-                continue;
-            // A skeleton still loading has no joints yet
-            if (!registry.get<Pose>(poseEntity).builtFor)
-                continue;
-            const auto followed = followedMatrix(registry, entity, attachment, poseEntity);
-            if (!followed)
-                continue;
-
-            const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
-            const auto inPose = *followed * offset;
-            const auto parent = registry.parent(entity);
-            auto& transform = registry.get<Transform>(entity);
-            const auto before = transform;
-            if (below)
-            {
-                // The parent's matrix in the Pose entity's space is the inverse of the Transforms below the parent down
-                // to the Pose entity's, composed: those Transforms, composed, take the joint into the parent's space
-                auto poseInParent = registry.get<Transform>(poseEntity).matrix();
-                for (auto above = registry.parent(poseEntity); above && above != parent; above = registry.parent(above))
-                    poseInParent = registry.get<Transform>(above).matrix() * poseInParent;
-                const auto [location, rotation, scale] = math::decomposeTRS(poseInParent * inPose);
-                transform = Transform{ .location = location, .rotation = rotation, .scale = scale };
-            }
-            else
-            {
-                // The parent's matrix in the Pose entity's space: the Transforms from the parent up to the Pose entity's,
-                // that one left out, composed
-                auto parentInPose = math::Float4x4::identity();
-                for (auto above = parent; above && above != poseEntity; above = registry.parent(above))
-                    parentInPose = registry.get<Transform>(above).matrix() * parentInPose;
-                transform = world::toLocal(GlobalTransform{ .matrix = parentInPose }, inPose);
-            }
-            moved(registry, entity, before, edit);
-        }
+        const auto& poseName = registry.get<Name>(poseEntity).name;
+        warnOnce(registry, entity, attachment,
+            attachment.socket.empty() ? std::format("names no joint of the Pose on '{}'", poseName)
+                                      : std::format("sits on the joint '{}', which the Pose on '{}' has not", joint, poseName));
+        return std::nullopt;
     }
-};
+    return pose.matrices[index] * socketOffset;
+}
+
+void AnimationSystem::Impl::attach(world::Registry& registry, bool edit)
+{
+    // Attachments that are gone
+    std::erase_if(attachments, [&](const auto& entry) {
+        const world::Entity entity{ entry.first };
+        return !registry.valid(entity) || !registry.has<JointAttachment>(entity);
+    });
+
+    std::vector<std::pair<std::size_t, world::Entity>> attached;
+    for (auto&& [id, attachment] : registry.view<JointAttachment>().each())
+    {
+        const world::Entity entity{ id };
+        std::size_t depth = 0;
+        for (auto above = registry.parent(entity); above; above = registry.parent(above))
+            ++depth;
+        attached.emplace_back(depth, entity);
+    }
+    std::ranges::sort(attached, {}, [](const auto& entry) { return entry.first; });
+
+    for (const auto& [depth, entity] : attached)
+    {
+        const auto& attachment = registry.get<JointAttachment>(entity);
+        const auto resolved = resolve(registry, entity, attachment);
+        const auto poseEntity = resolved.pose;
+        const bool below = resolved.below;
+        if (!poseEntity || !registry.valid(poseEntity) || !registry.has<Pose>(poseEntity))
+            continue;
+        // A skeleton still loading has no joints yet
+        if (!registry.get<Pose>(poseEntity).builtFor)
+            continue;
+        const auto followed = followedMatrix(registry, entity, attachment, poseEntity);
+        if (!followed)
+            continue;
+
+        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        const auto inPose = *followed * offset;
+        const auto parent = registry.parent(entity);
+        auto& transform = registry.get<Transform>(entity);
+        const auto before = transform;
+        if (below)
+        {
+            // The parent's matrix in the Pose entity's space is the inverse of the Transforms below the parent down
+            // to the Pose entity's, composed: those Transforms, composed, take the joint into the parent's space
+            auto poseInParent = registry.get<Transform>(poseEntity).matrix();
+            for (auto above = registry.parent(poseEntity); above && above != parent; above = registry.parent(above))
+                poseInParent = registry.get<Transform>(above).matrix() * poseInParent;
+            const auto [location, rotation, scale] = math::decomposeTRS(poseInParent * inPose);
+            transform = Transform{ .location = location, .rotation = rotation, .scale = scale };
+        }
+        else
+        {
+            // The parent's matrix in the Pose entity's space: the Transforms from the parent up to the Pose entity's,
+            // that one left out, composed
+            auto parentInPose = math::Float4x4::identity();
+            for (auto above = parent; above && above != poseEntity; above = registry.parent(above))
+                parentInPose = registry.get<Transform>(above).matrix() * parentInPose;
+            transform = world::toLocal(GlobalTransform{ .matrix = parentInPose }, inPose);
+        }
+        moved(registry, entity, before, edit);
+    }
+}
 
 AnimationSystem::AnimationSystem() :
     m_impl{ std::make_unique<Impl>() }

@@ -8,6 +8,7 @@ target_sources(
             FILES
                 animation.cppm
                 animation_system.cppm
+                animation_system_impl.cppm
                 components.cppm
                 sampling.cppm
                 skinned_mesh_renderer.cppm

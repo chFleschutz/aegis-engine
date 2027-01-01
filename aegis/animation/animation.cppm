@@ -8,6 +8,10 @@
 //   :skinned_mesh_renderer  SkinnedMeshRenderer, a mesh drawn by a Pose on another entity.
 //   :animation_system       AnimationSystem: binds, advances and samples the Animators, computes the Poses' matrices
 //                           and moves the attached entities.
+//
+// Implementation partitions, aegis.animation's own and not exported:
+//   :animation_system_impl  AnimationSystem::Impl: an AnimationSystem's state and how it binds and samples the Animators
+//                           and moves the attached entities.
 export module aegis.animation;
 
 export import :sampling;
