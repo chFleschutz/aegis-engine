@@ -36,7 +36,7 @@ public:
     static void describe(auto& type)
     {
         type.template needs<aegis::Animator>();
-        type.template needs<animation::AnimationLayer>();
+        type.template needs<aegis::AnimationLayer>();
     }
 
     void onCreate() override
@@ -50,9 +50,9 @@ public:
         move(deltaSeconds);
         animate();
         // Once at a time: a second press would turn the head back to the clip's start in one frame
-        if (input().action("Look").pressed() && !entity().get<animation::AnimationLayer>().playing)
+        if (input().action("Look").pressed() && !entity().get<aegis::AnimationLayer>().playing)
             animation::playLayer(entity(), stand);
-        for (const auto& reached : events<animation::ClipMarkerReached>())
+        for (const auto& reached : events<aegis::ClipMarkerReached>())
         {
             if (reached.entity == entity()) // Every script gets the markers of every entity
                 land(reached.marker);
