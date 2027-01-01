@@ -160,18 +160,12 @@ void AnimationSystem::Impl::attach(world::Registry& registry, bool edit)
         return !registry.valid(entity) || !registry.has<JointAttachment>(entity);
     });
 
-    std::vector<std::pair<std::size_t, world::Entity>> attached;
+    std::vector<world::Entity> attached;
     for (auto&& [id, attachment] : registry.view<JointAttachment>().each())
-    {
-        const world::Entity entity{ id };
-        std::size_t depth = 0;
-        for (auto above = registry.parent(entity); above; above = registry.parent(above))
-            ++depth;
-        attached.emplace_back(depth, entity);
-    }
-    std::ranges::sort(attached, {}, [](const auto& entry) { return entry.first; });
+        attached.emplace_back(id);
+    sortParentsFirst(registry, attached);
 
-    for (const auto& [depth, entity] : attached)
+    for (const auto entity : attached)
     {
         const auto& attachment = registry.get<JointAttachment>(entity);
         const auto resolved = resolve(registry, entity, attachment);

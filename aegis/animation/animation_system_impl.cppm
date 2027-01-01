@@ -125,6 +125,20 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
 // Animator's channels or a JointAttachment may name, or a Pose whose skeleton still loads, whose joints they may name
 auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool;
 
+// The Poses at or below the entity whose skeleton is built
+auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vector<world::Entity>;
+
+// Adds the joint of the name of the clip's channel 'index' in each of the Poses that has one to the binding; false when
+// none has
+auto bindJoints(const world::Registry& registry, std::span<const world::Entity> poses, Binding& binding, std::uint32_t index) -> bool;
+
+// The time that a clip played at 'speed' starts at: 'time', but at the end it plays towards the other end, so a forwards
+// one at or past the clip's duration goes to 0 and a backwards one at or before 0 to the duration
+auto startTime(float time, float speed, float duration) -> float;
+
+// Sorts the entities so that each comes after those above it in the hierarchy
+void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities);
+
 struct AnimationSystem::Impl
 {
     struct Bound

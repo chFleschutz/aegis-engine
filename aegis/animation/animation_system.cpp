@@ -15,16 +15,6 @@ using assets::AnimationChannel;
 using assets::AnimationClip;
 using assets::AnimationProperty;
 
-// Starts the Animator over when its time is at the end it plays towards: a forwards one at or past the clip's
-// duration goes to 0, a backwards one at or before 0 to the duration. Any other time is left alone.
-void restart(Animator& animator, float duration)
-{
-    if (animator.speed >= 0.0f && animator.time >= duration)
-        animator.time = 0.0f;
-    else if (animator.speed < 0.0f && animator.time <= 0.0f)
-        animator.time = duration;
-}
-
 // Starts the Animator as a playing world does at begin: a state restored from a save game is kept (and the flag
 // cleared), else it plays by playOnBegin, its start waiting for the clip
 void startOnBegin(Animator& animator)
@@ -94,14 +84,6 @@ void bindPose(Pose& pose)
     pose.joints.resize(joints.size());
     std::ranges::transform(joints, pose.joints.begin(), bindTransform);
 }
-
-// The Poses at or below the entity whose skeleton is built
-auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
-{
-    auto poses = registry.subtree(root);
-    std::erase_if(poses, [&](world::Entity entity) { return !registry.has<Pose>(entity) || !registry.get<Pose>(entity).builtFor; });
-    return poses;
-}
 }
 
 auto PlayedClips::loaded(const assets::AssetRef<AnimationClip>& clip, const assets::AssetRef<AnimationClip>& blendClip, float blend) -> PlayedClips
@@ -166,6 +148,50 @@ auto waitsForLoading(const world::Registry& registry, world::Entity root) -> boo
     return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
         return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity).skeleton));
     });
+}
+
+auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
+{
+    auto poses = registry.subtree(root);
+    std::erase_if(poses, [&](world::Entity entity) { return !registry.has<Pose>(entity) || !registry.get<Pose>(entity).builtFor; });
+    return poses;
+}
+
+auto bindJoints(const world::Registry& registry, std::span<const world::Entity> poses, Binding& binding, std::uint32_t index) -> bool
+{
+    bool found = false;
+    for (std::uint32_t pose = 0; pose < poses.size(); ++pose)
+    {
+        const auto& joints = registry.get<Pose>(poses[pose]).builtFor->joints;
+        const auto joint = std::ranges::find(joints, binding.clip->channels[index].target, &assets::Joint::name);
+        if (joint == joints.end())
+            continue;
+        binding.joints.push_back(JointTarget{ .channel = index, .pose = pose, .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
+        found = true;
+    }
+    return found;
+}
+
+auto startTime(float time, float speed, float duration) -> float
+{
+    if (speed >= 0.0f)
+        return time >= duration ? 0.0f : time;
+    return time <= 0.0f ? duration : time;
+}
+
+void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities)
+{
+    std::vector<std::pair<std::size_t, world::Entity>> byDepth;
+    byDepth.reserve(entities.size());
+    for (const auto entity : entities)
+    {
+        std::size_t depth = 0;
+        for (auto above = registry.parent(entity); above; above = registry.parent(above))
+            ++depth;
+        byDepth.emplace_back(depth, entity);
+    }
+    std::ranges::sort(byDepth, {}, [](const auto& entry) { return entry.first; });
+    std::ranges::transform(byDepth, entities.begin(), [](const auto& entry) { return entry.second; });
 }
 
 void ScratchPose::startFromPoses(const world::Registry& registry, std::span<const world::Entity> poses)
@@ -353,17 +379,7 @@ auto AnimationSystem::Impl::bind(world::Registry& registry, world::Entity animat
             warnOnce(*binding.clip, channel, "has keys that don't fit it");
             continue;
         }
-        bool drivesJoint = false;
-        for (std::uint32_t pose = 0; pose < bound.poses.size(); ++pose)
-        {
-            const auto& joints = registry.get<Pose>(bound.poses[pose]).builtFor->joints;
-            const auto joint = std::ranges::find(joints, channel.target, &assets::Joint::name);
-            if (joint == joints.end())
-                continue;
-            binding.joints.push_back(JointTarget{ .channel = index, .pose = pose, .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
-            drivesJoint = true;
-        }
-        if (drivesJoint)
+        if (bindJoints(registry, bound.poses, binding, index))
             continue;
         const auto entity = std::ranges::find_if(below, [&](world::Entity candidate) { return registry.get<Name>(candidate).name == channel.target; });
         if (entity == below.end())
@@ -518,7 +534,7 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         // A start waited for the clip's duration (in edit mode too, so a paused play world shows the clip's start)
         if (animator.startPending)
         {
-            restart(animator, played.duration());
+            animator.time = startTime(animator.time, animator.speed, played.duration());
             animator.startPending = false;
         }
 
@@ -596,7 +612,7 @@ auto play(world::Registry& registry, world::Entity entity) -> bool
         // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
         // AnimationSystem does that once it has loaded
         if (const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend))
-            restart(animator, played.duration());
+            animator.time = startTime(animator.time, animator.speed, played.duration());
         else
             animator.startPending = true;
     }
