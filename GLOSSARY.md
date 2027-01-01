@@ -483,7 +483,7 @@ An asset of keyed translations, rotations and scales over time, each channel nam
 _Avoid_: animation, take, sequence
 
 **Clip marker**:
-A named moment of an animation clip, in seconds from its start, such as a foot landing. Authored in its model's sidecar and read when the clip loads (`ClipMarker`). Several markers of a clip may share a name.
+A named moment of an animation clip, in seconds from its start, such as a foot landing. Authored in its model's sidecar and read when the clip loads (`ClipMarker`). Several markers of a clip may share a name. An animator or an animation layer whose clip passes one tells the world's scripts (`ClipMarkerReached`).
 _Avoid_: event (what a world's systems and scripts send each other), notify, keyframe
 
 **Skeleton**:

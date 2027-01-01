@@ -15,6 +15,7 @@ target_sources(
     PRIVATE
         animation_layers.cpp
         animation_system.cpp
+        clip_events.cpp
         components.cpp
         joint_attachments.cpp
         sampling.cpp

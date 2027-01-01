@@ -1,7 +1,8 @@
 // aegis.animation:animation_system_impl: an AnimationSystem's state and how it binds and samples its world's Animators and
 // AnimationLayers and moves its attached entities.
 // An implementation partition: aegis.animation's own, kept out of what games and the engine import, so a change to it
-// rebuilds only aegis.animation. animation_system.cpp, animation_layers.cpp and joint_attachments.cpp import it.
+// rebuilds only aegis.animation. animation_system.cpp, animation_layers.cpp, clip_events.cpp and joint_attachments.cpp
+// import it.
 module aegis.animation:animation_system_impl;
 
 import std;
@@ -10,6 +11,7 @@ import aegis.math;
 import aegis.world;
 import :animation_system;
 import :components;
+import :sampling;
 
 namespace aegis::animation
 {
@@ -46,6 +48,8 @@ struct PlayedClips
     auto duration() const -> float;
     // The seconds of the counted clip that one second of the cycle plays, at speed 1
     auto rate() const -> float;
+    // The time in one of the two at the same share of its length as 'seconds' into the counted clip: both ends exactly
+    auto inStep(const assets::AnimationClip& either, float seconds) const -> float;
     // The time in one of the two at 'time', as clipTime gives it
     auto secondsInto(const assets::AnimationClip& either, float time, bool loop) const -> float;
 };
@@ -135,6 +139,37 @@ auto bindJoints(const world::Registry& registry, std::span<const world::Entity> 
 // The time that a clip played at 'speed' starts at: 'time', but at the end it plays towards the other end, so a forwards
 // one at or past the clip's duration goes to 0 and a backwards one at or before 0 to the duration
 auto startTime(float time, float speed, float duration) -> float;
+
+// One step of the clip that an Animator or an AnimationLayer plays, and what its events need to know of it
+struct PlayerStep
+{
+    ClipStep clip;
+    bool forwards{ true };
+    // Whether it moved the clip away from its very start: 0, or the end backwards
+    bool starts{ false };
+    // Whether it brought the clip to its end, rather than found it standing there
+    bool finished{ false };
+};
+
+// Moves the Animator or AnimationLayer on by 'deltaSeconds' (more than 0) in its clip of 'duration' seconds, of which a
+// second at speed 1 plays 'rate'
+template<typename T>
+auto advance(T& player, float deltaSeconds, float rate, float duration) -> PlayerStep
+{
+    const float speed = player.speed * rate;
+    const bool forwards = speed >= 0.0f;
+    const bool starts = speed != 0.0f && player.startMarkersDue && player.time == (forwards ? 0.0f : duration);
+    const float before = player.time;
+    const auto step = advanceClip(before, deltaSeconds, speed, duration, player.loop);
+    player.time = step.time;
+    if (speed != 0.0f)
+        player.startMarkersDue = false;
+    return PlayerStep{ .clip = step, .forwards = forwards, .starts = starts, .finished = step.ended && (starts || before != step.time) };
+}
+
+// Emits a ClipMarkerReached for each marker of the loaded clip that the step passed, in the order it passed them; the
+// step's times are into this clip
+void emitMarkers(world::Registry& registry, world::Entity entity, const assets::AssetRef<assets::AnimationClip>& clip, const PlayerStep& step);
 
 // Sorts the entities so that each comes after those above it in the hierarchy
 void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities);
