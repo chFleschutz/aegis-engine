@@ -83,14 +83,14 @@ struct ComputedTransform
 };
 
 /// @brief Stores the parent entity
-/// @note Use Entity::setParent to set the parent of an entity
+/// @note Use Entity::setParent (Registry::setParent) to set the parent of an entity
 struct Parent
 {
     world::Entity entity{};
 };
 
 /// @brief Stores the next and previous sibling of the entity (for linked list)
-/// @note Use Entity::addChild to add a child to an entity (siblings are automatically updated)
+/// @note Use Registry::addChild to add a child to an entity (siblings are automatically updated)
 struct Siblings
 {
     world::Entity next{};
@@ -98,7 +98,7 @@ struct Siblings
 };
 
 /// @brief Stores the children entities as the first and last child of a linked list
-/// @note Use Entity::addChild to add a child to an entity
+/// @note Use Registry::addChild to add a child to an entity
 struct Children
 {
     std::size_t count = 0;

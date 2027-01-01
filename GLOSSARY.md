@@ -233,6 +233,10 @@ _Avoid_: quality level, quality tier
 
 ### World
 
+**Entity**:
+An object of a world: a Name, a Transform, a place in the hierarchy, and whatever components and scripts it is given. A game holds one as an `aegis::Entity`, a value that knows its world and answers by itself (`get<T>()`, `script<T>()`, `parent()`), and reads as false once the entity is gone. The engine's own code passes the registry and the bare ID, `world::Entity`. Neither is saved: a stable ID or an entity reference is.
+_Avoid_: entity handle, game object, actor, node
+
 **Stable ID**:
 An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
 _Avoid_: entity ID, GUID, UUID
