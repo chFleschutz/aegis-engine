@@ -128,7 +128,7 @@ void FlyCamera::toggleMouseRotate(ScriptContext& context, bool enabled)
 
     if (!m_mouseRotateEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        context.setCursorMode(aegis::platform::CursorMode::Captured);
         m_mouseRotateEnabled = true;
     }
     else if (m_mouseRotateEnabled && !enabled)
@@ -145,7 +145,7 @@ void FlyCamera::toogleMousePan(ScriptContext& context, bool enabled)
 
     if (!m_mousePanEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        context.setCursorMode(aegis::platform::CursorMode::Captured);
         m_mousePanEnabled = true;
     }
     else if (m_mousePanEnabled && !enabled)

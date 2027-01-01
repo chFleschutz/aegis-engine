@@ -156,7 +156,7 @@ public:
 private:
     void captureCursor(aegis::scripting::ScriptContext& context, bool captured)
     {
-        context.setCursorMode(captured ? aegis::platform::CursorMode::Disabled : aegis::platform::CursorMode::Normal);
+        context.setCursorMode(captured ? aegis::platform::CursorMode::Captured : aegis::platform::CursorMode::Normal);
         m_cursorCaptured = captured;
     }
 
