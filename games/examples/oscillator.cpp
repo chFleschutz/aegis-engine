@@ -18,23 +18,22 @@ public:
     AEGIS_FIELD(center, .state = true) math::Float3 center{ 0.0f };
     AEGIS_FIELD(centerSet, .state = true) bool centerSet{ false };
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
+    void onCreate() override
     {
         if (centerSet)
             return;
-        center = context.get<aegis::Transform>().location;
+        center = entity().get<aegis::Transform>().location;
         centerSet = true;
     }
 
-    void onFixedUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
         if (period <= 0.0f)
             return;
         // From the step count, not a sum of steps, so it doesn't drift
-        const auto& time = context.time();
-        const auto seconds = static_cast<double>(time.steps) * time.fixedStepSeconds;
+        const auto seconds = static_cast<double>(time().steps) * time().fixedStepSeconds;
         const auto phase = static_cast<float>(std::fmod(seconds / period, 1.0)) * 2.0f * std::numbers::pi_v<float>;
-        context.get<aegis::Transform>().location = center + offset * std::sin(phase);
+        entity().get<aegis::Transform>().location = center + offset * std::sin(phase);
     }
 };
 }
