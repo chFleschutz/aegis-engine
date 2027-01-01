@@ -64,11 +64,8 @@ public:
         keep(name, scripting::registerPlayerData<T>(m_registry, name));
     }
 
-    /// @brief The registry itself, for what the calls above don't cover. Hand check() what its calls return.
+    /// @brief The registry itself, for what the calls above don't cover. status() doesn't see its calls' errors.
     [[nodiscard]] auto registry() -> reflect::TypeRegistry& { return m_registry; }
-
-    /// @brief Keeps the error of 'result', if it is the first one
-    void check(std::expected<void, reflect::Error> result);
 
     /// @brief The first error of the calls so far, naming the type it is about
     [[nodiscard]] auto status() const -> const std::expected<void, reflect::Error>& { return m_status; }
