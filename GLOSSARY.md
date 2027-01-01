@@ -257,6 +257,10 @@ _Avoid_: movable entity
 A part of a world's simulation (`world::System`) that the world attaches, begins, updates in its phases and detaches; it is the registry's context of its type, and scripts reach what it simulates through free functions over the registry.
 _Avoid_: manager, service, subsystem
 
+**Script**:
+Behaviour attached to an entity (`scripting::Script`), which the `ScriptSystem` runs through its hooks: `onCreate`, `onFixedUpdate`, `onUpdate` and `onDestroy`. It holds its entity from the moment it is attached, and reaches everything else through its own members (`entity()`, `input()`, `find`, `spawn`), so another entity's script can call its public methods (`Entity::script<T>()`), and they act on its own entity. Its registered fields are what a file saves. The hooks' older form gets the same through a `ScriptContext`.
+_Avoid_: behaviour component, script component, MonoBehaviour
+
 **Fixed step**:
 A step of the simulation with the same length every time (`World::fixedStep`, 1/60 s by default), decoupled from the frame rate: an update runs zero or more of them in `Phase::FixedUpdate` (`onFixedUpdate`), and `alpha` is the fraction of a step left over.
 _Avoid_: tick, physics frame
@@ -270,15 +274,15 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`; `Events::readCurrent`, which gives a step or a frame its own, whichever runs); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `Script::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`); `Events::readCurrent`, and so `Script::events`, gives a step or a frame its own, whichever runs; what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
-Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
+Instantiating a scene or model asset from a script at run time (`Script::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
 **Scene change**:
-Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
+Replacing a world's entities with a scene file from a script (`Script::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
 _Avoid_: level load, scene switch, reload (assets are reloaded)
 
 **Game state**:
@@ -397,11 +401,11 @@ A project's input actions and axes, `platform::InputMap`, from its project file,
 _Avoid_: action map, input settings
 
 **Rebinding**:
-The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`Script::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` in the save folder. In the editor one lasts for a play. Neither player data nor a player setting.
 _Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
-What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.
+What a script reads as its input (`Script::input`) while an `onFixedUpdate` runs, its own or the one that called its method or destroyed its entity: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); in every other hook it reads the frame's input.
 _Avoid_: buffered input, latched input
 
 ### Audio
