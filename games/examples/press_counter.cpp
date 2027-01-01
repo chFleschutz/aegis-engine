@@ -4,7 +4,7 @@ import aegis.game;
 namespace
 {
 /// @brief Counts the presses of the Button at 'button' on its entity's canvas, and writes "Pressed: <n>" into the
-///        Label at 'label' after each (ControlPressed, read in the update after the press)
+///        Label at 'label' after each, in the update after the press
 class PressCounter : public aegis::scripting::Script
 {
 public:
@@ -19,16 +19,11 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        for (const auto& pressed : context.events<aegis::ControlPressed>())
-        {
-            if (pressed.canvas != context.entity() || pressed.path != button)
-                continue;
-            ++m_count;
-            // The tree of this frame: another document, or a hot reload, makes a new one
-            auto* tree = context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-            if (auto* count = tree ? tree->find<aegis::ui::Label>(label) : nullptr)
-                count->setText(std::format("Pressed: {}", m_count));
-        }
+        if (!aegis::ui::pressed(context.entity(), button))
+            return;
+        ++m_count;
+        if (auto* count = aegis::ui::find<aegis::ui::Label>(context.entity(), label))
+            count->setText(std::format("Pressed: {}", m_count));
     }
 
 private:

@@ -19,19 +19,10 @@ public:
     std::string items{ "Fields/Form/Items" };     //
     std::string status{ "Fields/Form/Status" };   //
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::UiCanvas>())
-            aegis::log::warn("ControlsGallery on '{}' has no UiCanvas to play", context.get<aegis::Name>().name);
-    }
-
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        // The tree of this frame: another document, or a hot reload, makes a new one
-        auto* tree = context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-        if (!tree)
-            return;
-        auto* list = tree->find<aegis::ui::ItemList>(items);
+        const auto canvas = context.entity();
+        auto* list = aegis::ui::find<aegis::ui::ItemList>(canvas, items);
         if (list && std::cmp_not_equal(list->items().size(), galleryItemCount))
         {
             std::vector<std::string> filled;
@@ -43,32 +34,26 @@ public:
 
         if (context.input().keyPressed(aegis::platform::Key::W))
             ++m_wPresses;
-        const auto entity = context.entity();
-        for (const auto& submitted : context.events<aegis::ControlTextSubmitted>())
+        if (const auto submitted = aegis::ui::textSubmitted(canvas, name))
+            m_last = std::format("Name: {}", *submitted);
+        if (const auto picked = aegis::ui::valueChanged(canvas, quality))
         {
-            if (submitted.canvas == entity && submitted.path == name)
-                m_last = std::format("Name: {}", submitted.text);
-        }
-        for (const auto& picked : context.events<aegis::ControlValueChanged>())
-        {
-            const auto* options = picked.canvas == entity && picked.path == quality ? tree->find<aegis::ui::OptionButton>(quality) : nullptr;
-            const auto index = static_cast<std::size_t>(picked.value);
+            const auto* options = aegis::ui::find<aegis::ui::OptionButton>(canvas, quality);
+            const auto index = static_cast<std::size_t>(*picked);
             if (options && index < options->items().size())
                 m_last = std::format("Quality: {}", options->items()[index]);
         }
-        for (const auto& activated : context.events<aegis::ControlItemActivated>())
+        if (const auto activated = aegis::ui::itemActivated(canvas, items))
         {
-            const auto index = static_cast<std::size_t>(activated.index);
-            if (activated.canvas == entity && activated.path == items && list && index < list->items().size())
+            const auto index = static_cast<std::size_t>(*activated);
+            if (list && index < list->items().size())
                 m_last = std::format("Item: {}", list->items()[index]);
         }
-        if (auto* label = tree->find<aegis::ui::Label>(status); label && label->text() != text())
-            label->setText(text());
+        if (auto* label = aegis::ui::find<aegis::ui::Label>(canvas, status))
+            label->setText(std::format("{} | W presses: {}", m_last, m_wPresses));
     }
 
 private:
-    [[nodiscard]] auto text() const -> std::string { return std::format("{} | W presses: {}", m_last, m_wPresses); }
-
     std::string m_last{ "Nothing yet" };
     std::uint32_t m_wPresses{ 0 };
 };

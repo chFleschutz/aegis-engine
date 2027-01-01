@@ -12,12 +12,6 @@ public:
     aegis::EntityRef goal;            // A registered field
     std::string label{ "Hud/Score" }; // A control path, a registered field
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::UiCanvas>())
-            aegis::log::warn("ScoreCounter on '{}' has no UiCanvas to show the score on", context.get<aegis::Name>().name);
-    }
-
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
         const auto goalEntity = context.find(goal);
@@ -27,13 +21,9 @@ public:
                 ++m_score;
         }
 
-        // Into this frame's tree, also after a hot reload has made a new one with the document's text
-        auto* tree = context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-        auto* score = tree ? tree->find<aegis::ui::Label>(label) : nullptr;
-        if (!score)
-            return;
-        if (auto text = std::format("Score: {}", m_score); score->text() != text)
-            score->setText(std::move(text));
+        // In every update: a hot reload makes new controls, with the document's text
+        if (auto* score = aegis::ui::find<aegis::ui::Label>(context.entity(), label))
+            score->setText(std::format("Score: {}", m_score));
     }
 
 private:
@@ -51,8 +41,7 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        auto* tree = context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-        auto* progress = tree ? tree->find<aegis::ui::ProgressBar>(bar) : nullptr;
+        auto* progress = aegis::ui::find<aegis::ui::ProgressBar>(context.entity(), bar);
         if (!progress)
             return;
         const auto& time = context.time();

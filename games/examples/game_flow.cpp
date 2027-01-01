@@ -35,21 +35,15 @@ auto timeText(float seconds) -> std::string
     return std::format("{:.2f} s", seconds);
 }
 
-// This frame's control tree of the script's entity, or null without one
-auto canvasTree(aegis::scripting::ScriptContext& context) -> ui::ControlTree*
+void setLabel(aegis::Entity canvas, std::string_view path, std::string text)
 {
-    return context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-}
-
-void setLabel(ui::ControlTree& tree, std::string_view path, std::string text)
-{
-    if (auto* label = tree.find<ui::Label>(path); label && label->text() != text)
+    if (auto* label = ui::find<ui::Label>(canvas, path))
         label->setText(std::move(text));
 }
 
-void setVisible(ui::ControlTree& tree, std::string_view path, bool visible)
+void setVisible(aegis::Entity canvas, std::string_view path, bool visible)
 {
-    if (auto* control = tree.find(path))
+    if (auto* control = ui::find(canvas, path))
         control->setVisible(visible);
 }
 
@@ -84,58 +78,57 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        auto* tree = canvasTree(context);
+        const auto canvas = context.entity();
+        auto* tree = canvas.has<aegis::UiCanvas>() ? canvas.get<aegis::UiCanvas>().tree() : nullptr;
         if (!tree)
             return;
-        showSettings(context, *tree);
-        showResults(context, *tree);
+        // The boxes as the settings are: once per tree, since a press changes the box an update before its event is read
+        if (std::exchange(m_shownIn, tree) != tree)
+            showSettings(context);
+        showResults(context);
         // The press that opened the prompt was in the update before the one that read its event: it isn't read here
         if (m_waiting)
             return readInput(context, *tree);
 
-        for (const auto& pressed : context.events<aegis::ControlPressed>())
-        {
-            if (pressed.canvas != context.entity())
-                continue;
-            if (pressed.path == play)
-                context.loadScene(level);
-            else if (pressed.path == quit)
-                context.quit();
-            else if (pressed.path == rebind)
-                setWaiting(*tree, true);
-        }
-        for (const auto& changed : context.events<aegis::ControlValueChanged>())
-        {
-            if (changed.canvas != context.entity() || (changed.path != fullscreen && changed.path != vsync))
-                continue;
-            auto& settings = context.playerData<aegis::PlayerSettings>();
-            (changed.path == fullscreen ? settings.fullscreen : settings.vsync) = changed.value != 0.0f;
-            context.applyPlayerSettings();
-            context.savePlayerData<aegis::PlayerSettings>();
-        }
+        if (ui::pressed(canvas, play))
+            context.loadScene(level);
+        if (ui::pressed(canvas, quit))
+            context.quit();
+        if (ui::pressed(canvas, rebind))
+            setWaiting(canvas, true);
+        if (const auto checked = ui::valueChanged(canvas, fullscreen))
+            changeSetting(context, &aegis::PlayerSettings::fullscreen, *checked != 0.0f);
+        if (const auto checked = ui::valueChanged(canvas, vsync))
+            changeSetting(context, &aegis::PlayerSettings::vsync, *checked != 0.0f);
     }
 
 private:
-    // The boxes as the settings are: once per tree, since a press changes the box an update before its event is read
-    void showSettings(aegis::scripting::ScriptContext& context, ui::ControlTree& tree)
+    static void changeSetting(aegis::scripting::ScriptContext& context, bool aegis::PlayerSettings::* setting, bool value)
     {
-        if (std::exchange(m_shownIn, &tree) == &tree)
-            return;
-        const auto& settings = context.playerData<aegis::PlayerSettings>();
-        if (auto* box = tree.find<ui::CheckBox>(fullscreen))
-            box->setChecked(settings.fullscreen);
-        if (auto* box = tree.find<ui::CheckBox>(vsync))
-            box->setChecked(settings.vsync);
-        setWaiting(tree, false);
+        context.playerData<aegis::PlayerSettings>().*setting = value;
+        context.applyPlayerSettings();
+        context.savePlayerData<aegis::PlayerSettings>();
     }
 
-    void showResults(aegis::scripting::ScriptContext& context, ui::ControlTree& tree) const
+    void showSettings(aegis::scripting::ScriptContext& context)
     {
+        const auto canvas = context.entity();
+        const auto& settings = context.playerData<aegis::PlayerSettings>();
+        if (auto* box = ui::find<ui::CheckBox>(canvas, fullscreen))
+            box->setChecked(settings.fullscreen);
+        if (auto* box = ui::find<ui::CheckBox>(canvas, vsync))
+            box->setChecked(settings.vsync);
+        setWaiting(canvas, false);
+    }
+
+    void showResults(aegis::scripting::ScriptContext& context) const
+    {
+        const auto canvas = context.entity();
         const auto& run = context.gameState<examples::RunState>();
         const auto& records = context.playerData<examples::Records>();
-        setLabel(tree, lastRun, std::format("Last run: {}", run.finished ? timeText(run.seconds) : run.seconds > 0.0f ? "not finished"
-                                                                                                                      : "none"));
-        setLabel(tree, best, std::format("Best: {}", records.finishedRuns > 0 ? timeText(records.bestSeconds) : "none"));
+        setLabel(canvas, lastRun, std::format("Last run: {}", run.finished ? timeText(run.seconds) : run.seconds > 0.0f ? "not finished"
+                                                                                                                        : "none"));
+        setLabel(canvas, best, std::format("Best: {}", records.finishedRuns > 0 ? timeText(records.bestSeconds) : "none"));
 
         // Read every time: a new binding is in the map from the next frame on
         std::string names;
@@ -144,15 +137,15 @@ private:
             for (const auto& source : *sources)
                 names += std::format("{}{}", names.empty() ? "" : ", ", platform::inputSourceName(source));
         }
-        setLabel(tree, inputs, std::format("{}: {}", action, names.empty() ? "no input" : names));
+        setLabel(canvas, inputs, std::format("{}: {}", action, names.empty() ? "no input" : names));
     }
 
     // Waits for an input to bind, or shows the menu again
-    void setWaiting(ui::ControlTree& tree, bool waiting)
+    void setWaiting(aegis::Entity canvas, bool waiting)
     {
         m_waiting = waiting;
-        setVisible(tree, items, !waiting);
-        setVisible(tree, prompt, waiting);
+        setVisible(canvas, items, !waiting);
+        setVisible(canvas, prompt, waiting);
     }
 
     void readInput(aegis::scripting::ScriptContext& context, ui::ControlTree& tree)
@@ -160,8 +153,8 @@ private:
         const auto pressed = context.input().firstPressed();
         if (!pressed)
             return;
-        setWaiting(tree, false);
-        tree.setFocus(tree.find(rebind)); // It lost the focus while it was hidden
+        setWaiting(context.entity(), false);
+        tree.setFocus(ui::find(context.entity(), rebind)); // It lost the focus while it was hidden
         if (*pressed == platform::InputSource{ platform::Key::Escape })
             return;
 
@@ -210,8 +203,7 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        if (auto* tree = canvasTree(context))
-            setLabel(*tree, label, timeText(context.gameState<examples::RunState>().seconds));
+        setLabel(context.entity(), label, timeText(context.gameState<examples::RunState>().seconds));
     }
 
 private:
@@ -273,41 +265,31 @@ public:
     {
         if (!context.has<aegis::UiCanvas>())
             return;
-        auto& canvas = context.get<aegis::UiCanvas>();
+        const auto canvas = context.entity();
         // A modal canvas keeps every key from scripts, so this sees no Escape while the menu shows
-        if (!canvas.visible)
+        if (!canvas.get<aegis::UiCanvas>().visible)
         {
             if (context.input().action(action).pressed())
-                show(context, canvas, true);
+                show(context, true);
             return;
         }
 
-        for (const auto& pressed : context.events<aegis::ControlPressed>())
-        {
-            if (pressed.canvas != context.entity())
-                continue;
-            if (pressed.path == resume)
-                show(context, canvas, false);
-            else if (pressed.path == quitToMenu)
-                context.loadScene(menu); // A scene change brings the time scale back to 1
-            else if (const auto scene = context.scene(); scene && pressed.path == restart)
-                context.loadScene(*scene);
-        }
-        for (const auto& cancelled : context.events<aegis::CanvasCancelled>())
-        {
-            if (cancelled.canvas == context.entity())
-                show(context, canvas, false);
-        }
+        if (ui::pressed(canvas, resume) || ui::cancelled(canvas))
+            show(context, false);
+        if (ui::pressed(canvas, quitToMenu))
+            context.loadScene(menu); // A scene change brings the time scale back to 1
+        if (const auto scene = context.scene(); scene && ui::pressed(canvas, restart))
+            context.loadScene(*scene);
     }
 
 private:
-    void show(aegis::scripting::ScriptContext& context, aegis::UiCanvas& canvas, bool visible) const
+    void show(aegis::scripting::ScriptContext& context, bool visible) const
     {
-        canvas.visible = visible;
+        const auto canvas = context.entity();
+        canvas.get<aegis::UiCanvas>().visible = visible;
         context.setTimeScale(visible ? 0.0f : 1.0f);
         // A world a save game was loaded into has no scene to start again
-        if (auto* tree = canvas.tree())
-            setVisible(*tree, restart, context.scene().has_value());
+        setVisible(canvas, restart, context.scene().has_value());
     }
 };
 }
