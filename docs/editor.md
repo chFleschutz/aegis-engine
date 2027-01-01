@@ -506,7 +506,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   does it at once.
 - **Asset editors** ([#1176]): an asset opens in a window of its own, one per asset ID, titled by its file's name as
   written (not in capitals, as file names differ by case), a part's
-  followed by its key ("Fox.gltf · Skeleton/#0"), with a `*` while it has unsaved edits. Opening an open asset focuses
+  followed by its key ("Fox.gltf · Skeleton/Fox"), with a `*` while it has unsaved edits. Opening an open asset focuses
   its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
