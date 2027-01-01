@@ -135,7 +135,7 @@ struct AnimationSystem::Impl
         std::vector<world::Entity> nodes;
         // One for each loaded clip the Animator plays or fades from
         std::vector<Binding> bindings;
-        // The blend that the Animator's time counted in the last update, and whether it counted its blendClip
+        // The blend the Animator played in the last update, and whether its time was moved in seconds into blendClip
         assets::AssetRef<assets::AnimationClip> clip;
         assets::AssetRef<assets::AnimationClip> blendClip;
         bool countedBlendClip{ false };

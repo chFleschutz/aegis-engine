@@ -394,7 +394,7 @@ void AnimationSystem::Impl::carryTime(Animator& animator, const PlayedClips& pla
         animator.time *= played.duration() / played.blendClip->duration;
     bound.clip = animator.clip;
     bound.blendClip = animator.blendClip;
-    bound.countedBlendClip = countsBlendClip;
+    bound.countedBlendClip = bound.countedBlendClip && sameBlend && countsBlendClip;
 }
 
 void AnimationSystem::Impl::sample(const Bound& bound, const AnimationClip& clip, float seconds, Scratch& scratch)
@@ -513,6 +513,7 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         }
 
         Impl::carryTime(animator, played, bound);
+        const float timeBefore = animator.time;
 
         // A start waited for the clip's duration (in edit mode too, so a paused play world shows the clip's start)
         if (animator.startPending)
@@ -537,6 +538,10 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
                 animator.fadeElapsed += std::abs(deltaSeconds);
             }
         }
+
+        // A time that nothing moved yet, such as a save game's, is still in seconds into 'clip'
+        if (animator.time != timeBefore)
+            bound.countedBlendClip = played.countsBlendClip();
 
         if (fadeFrom && animator.fadeElapsed >= animator.fadeDuration)
         {

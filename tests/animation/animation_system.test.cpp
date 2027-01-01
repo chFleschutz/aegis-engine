@@ -953,6 +953,23 @@ TEST_SUITE("animation")
         CHECK(fixture.hipX(neither) == doctest::Approx(5.0f + 2.5f * 0.25f));
     }
 
+    TEST_CASE("Animator blend stopped where a save game left it keeps its time while its clips load")
+    {
+        Fixture fixture;
+        const auto pendingWalk = pendingClip(110);
+        const auto root = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        auto& animator = fixture.registry().get<Animator>(root);
+        animator.time = 0.5f;
+        animator.playing = false;
+        animator.stateSet = true;
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.25f);
+        CHECK(animator.time == doctest::Approx(0.5f));
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+    }
+
     TEST_CASE("Animator blend shows in edit mode at its time")
     {
         Fixture fixture;
