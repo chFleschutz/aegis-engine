@@ -323,6 +323,14 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # About 3200 frames, at a quarter of the gameplay test's pixels
     set_tests_properties(aegis-test-movement PROPERTIES TIMEOUT 600)
 
+    # The locomotion scene (#1268) from scripted input, 7 s of simulation at frame times of 1/30, 1/60 and 1/144 s: the Fox
+    # stands, walks, runs and stops with its blend following its speed, and each footstep marker its script reads plays one
+    # sound and bursts the dust at its foot. A fourth run, at 1/60 s without the look around, has every joint but the neck
+    # and the head in the same place in each frame, and those two once the look is over.
+    aegis_add_device_test(aegis-test-locomotion ARGS --headless --locomotion LABELS long)
+    # About 2100 frames at the movement test's size
+    set_tests_properties(aegis-test-locomotion PROPERTIES TIMEOUT 600)
+
     # The firing range (#1099): the Weapon script fires 14 shots by the Fire action, and each leaves one impact and one
     # tracer. An impact on the moving target moves with it and one on the wall stays, its sparks live and die, and after ten
     # shots and a wait the world has as many entities as before. The last frame shows the muzzle flash, a tracer, sparks and

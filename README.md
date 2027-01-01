@@ -235,6 +235,7 @@ concepts in depth.
 ## Documentation
 
 - [GLOSSARY.md](GLOSSARY.md) - the engine's terms
+- [docs/animation.md](docs/animation.md) - clips, blends, layers, footsteps and things on a joint, for a character in a game
 - [docs/asset-system.md](docs/asset-system.md) - assets, IDs, the import cache and scene files
 - [docs/effects.md](docs/effects.md) - flashes, sparks, bullet holes, a held weapon and glowing materials in a game
 - [docs/editor.md](docs/editor.md) - the editor's architecture and plan
