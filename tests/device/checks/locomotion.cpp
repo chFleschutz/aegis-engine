@@ -26,6 +26,9 @@ constexpr double lookSeconds{ 6.0 * tick }; // When Look goes down
 // the same joint's in the run without: rounding
 constexpr float blendTolerance{ 0.01f };
 constexpr float jointTolerance{ 1e-4f }; // In the model's units, centimeters
+// The fastest a clip may play while the Fox stands still and the walk fades out: the speed it has before its last update of
+// slowing down, and some room
+constexpr float stoppedClipSpeed{ 0.2f };
 // How far the look must turn the head at least, in radians
 constexpr float headTurn{ 0.7f };
 // How far from the joint of its foot a particle of dust may be born, in meters: less than the feet are apart
@@ -133,7 +136,8 @@ struct Sample
     float speed{ 0.0f }; // Measured: how far it came in the update
     Gait gait{ Gait::Other };
     float blend{ 0.0f };
-    float fadeLeft{ 0.0f }; // Of a running cross-fade, in seconds
+    float fadeLeft{ 0.0f };  // Of a running cross-fade, in seconds
+    float clipSpeed{ 0.0f }; // Animator::speed
     float lookLevel{ 0.0f };
     std::vector<math::Float4x4> joints; // In the Pose's space
 };
@@ -251,6 +255,7 @@ private:
             .gait = gaitOf(animator),
             .blend = animator.blend,
             .fadeLeft = animator.fadeFrom.id().valid() ? animator.fadeDuration - animator.fadeElapsed : 0.0f,
+            .clipSpeed = animator.speed,
             .lookLevel = registry.get<animation::AnimationLayer>(m_runner).level,
             .joints = pose.matrices,
         });
@@ -394,6 +399,16 @@ auto checkRun(const LocomotionRun& run) -> std::vector<std::string>
         if (after.fadeLeft > before.fadeLeft && before.fadeLeft > 1.5f / static_cast<float>(run.rate))
             errors.push_back("a cross-fade started while another ran");
     }
+
+    // The walk it fades from takes no steps on the spot
+    float stepping{ 0.0f };
+    for (const auto& sample : run.samples)
+    {
+        if (sample.gait == Gait::Stand && sample.fadeLeft > 0.0f && sample.speed == 0.0f)
+            stepping = std::max(stepping, sample.clipSpeed);
+    }
+    if (!(stepping <= stoppedClipSpeed))
+        errors.push_back(std::format("its clips play at a speed of {:.2f} while it has stopped and the walk fades out", stepping));
 
     for (const auto gait : { Gait::Walk, Gait::Run })
     {

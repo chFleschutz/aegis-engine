@@ -97,8 +97,12 @@ private:
         }
         else if (!standing)
         {
-            animator.speed = 1.0f;
+            // At the speed it slowed down to, which the clip faded from shares: at 1 the feet would step on the spot
             animation::crossFade(registry, context.entity(), stand, fadeSeconds);
+        }
+        else if (!fading)
+        {
+            animator.speed = 1.0f;
         }
     }
 
