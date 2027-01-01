@@ -19,6 +19,11 @@ void drawCenteredHint(std::string_view text);
 /// @brief The lock icon and 'reason', dimmed and wrapped: why an asset editor's contents can't be edited.
 void drawReadOnlyNote(const std::string& reason);
 
+/// @brief Draws 'first' and 'second' into the window's free space, each in a child window, side by side or, unless
+///        'beside', one above the other, with a line between them that a drag moves. 'share' is the first one's share of
+///        the space, which the drag changes; 'secondFlags' are the second child's ImGuiWindowFlags.
+void drawSplit(bool beside, float& share, const std::function<void()>& first, const std::function<void()>& second, int secondFlags = 0);
+
 /// @brief A text field with the search icon inside its left end and 'hint' while empty; returns what
 ///        ImGui::InputTextWithHint returns. 'flags' are ImGuiInputTextFlags.
 auto searchField(const char* id, const char* hint, std::string& text, int flags = 0) -> bool;
