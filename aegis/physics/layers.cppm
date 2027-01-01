@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 export module aegis.physics:layers;
 
 import std;
@@ -64,5 +68,39 @@ public:
 private:
     std::vector<std::string> m_names;
     std::array<LayerMask, MAX_LAYERS> m_collides; // Row i: the layers that layer i collides with
+};
+
+/// @brief The collision layers a physics query meets, as its caller writes them: layer names (`{ "Enemy", "Default" }`)
+///        or a LayerMask; every layer by default. The query looks the names up in its world's CollisionLayers.
+/// @note It allocates nothing and doesn't copy the names: each must live until the query returns, as a literal does. An
+///       unknown one matches nothing, with a warning once per world; the others still count.
+class LayerFilter
+{
+public:
+    /// @brief Every layer
+    constexpr LayerFilter() = default;
+    /// @brief The layers of 'mask'
+    constexpr LayerFilter(LayerMask mask) :
+        m_mask{ mask }
+    {
+    }
+    /// @brief The named layers, CollisionLayers::MAX_LAYERS of them at most
+    constexpr LayerFilter(std::initializer_list<std::string_view> names) :
+        m_mask{},
+        m_nameCount{ std::min<std::size_t>(names.size(), CollisionLayers::MAX_LAYERS) }
+    {
+        assert(names.size() <= CollisionLayers::MAX_LAYERS && "Cannot filter by more names than a project has layers");
+        std::ranges::copy_n(names.begin(), static_cast<std::ptrdiff_t>(m_nameCount), m_names.begin());
+    }
+
+    /// @brief The layers it was given as a mask: all of them by default, none when it was given names
+    [[nodiscard]] constexpr auto mask() const -> LayerMask { return m_mask; }
+    /// @brief The names it was given
+    [[nodiscard]] constexpr auto names() const -> std::span<const std::string_view> { return std::span{ m_names }.first(m_nameCount); }
+
+private:
+    LayerMask m_mask{ LayerMask::all() };
+    std::size_t m_nameCount{ 0 };
+    std::array<std::string_view, CollisionLayers::MAX_LAYERS> m_names;
 };
 }

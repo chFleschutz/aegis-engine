@@ -1,50 +1,38 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
-namespace
+namespace examples
 {
 /// @brief Starts its entity's AudioSource once, the first time its entity's body starts touching a dynamic body
-///        (physics::ContactBegin)
 /// @note Give the AudioSource playOnBegin false.
-class ContactSound : public aegis::scripting::Script
+class ContactSound : public aegis::Script
 {
 public:
-    bool played{ false }; // It played: a state field, so a restored save game, whose bodies begin their contacts again,
-                          // doesn't play it again
+    // It played. State, so a restored save game, whose bodies begin their contacts again, doesn't play it again.
+    AEGIS_FIELD(played, .state = true) bool played{ false };
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::audio::AudioSource>())
-            aegis::log::warn("ContactSound on '{}' has no AudioSource to play", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::AudioSource>(); }
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (played)
             return;
-        auto& registry = context.registry();
-        for (const auto& contact : context.events<aegis::physics::ContactBegin>())
+        for (const auto& contact : aegis::physics::contactsBegan(entity()))
         {
-            if (contact.a != context.entity() && contact.b != context.entity())
+            const auto* body = contact.other.tryGet<aegis::RigidBody>();
+            if (!body || body->motionType != aegis::MotionType::Dynamic)
                 continue;
-            const auto other = contact.a == context.entity() ? contact.b : contact.a;
-            if (!registry.valid(other) || !registry.has<aegis::physics::RigidBody>(other) || registry.get<aegis::physics::RigidBody>(other).motionType != aegis::physics::MotionType::Dynamic)
-                continue;
-            if (auto started = aegis::audio::play(registry, context.entity()); !started)
-                aegis::log::warn("ContactSound on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
+            aegis::audio::play(entity());
             played = true;
             return;
         }
     }
 };
-}
 
-namespace examples
+void registerContactSound(aegis::GameTypes& types)
 {
-auto registerContactSound(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<ContactSound>(types, "ContactSound").and_then([](auto builder) {
-        return builder.field("played", &ContactSound::played).state().status();
-    });
+    types.script<ContactSound>("ContactSound");
 }
 }

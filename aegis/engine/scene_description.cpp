@@ -6,6 +6,6 @@ namespace aegis
 {
 auto instantiate(SceneContext& context, assets::AssetId scene, world::Entity parent) -> std::expected<world::Entity, AssetLibraryError>
 {
-    return context.assets.instantiateScene(context.scene, scene, parent);
+    return context.assets.instantiateScene(context.world, scene, parent);
 }
 }

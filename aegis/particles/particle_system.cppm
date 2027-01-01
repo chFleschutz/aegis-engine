@@ -22,22 +22,26 @@ struct EmitterState
 /// @brief The pose a Simulation takes for an entity with this global transform
 [[nodiscard]] auto poseOf(const GlobalTransform& transform) -> EmitterPose;
 
-/// @brief Starts the entity's ParticleEmitter in the world of 'registry', or starts it over, without the particles it had.
-///        Its particles are born from the next update on. Nothing without a ParticleEmitter or a ParticleSystem.
-void play(world::Registry& registry, world::Entity entity);
+// For scripts: play, stop and burst report their own failures
+// (docs/adr/0026-calls-for-scripts-report-their-own-failures.md). For an entity that is null, gone or without a
+// ParticleEmitter each does nothing, logs one warning that names the entity and the reason (world::warnOnce) and returns
+// false; without a ParticleSystem the world warns once, whatever is asked of it.
 
-/// @brief The entity's ParticleEmitter emits no more; its live particles live on. Nothing without a ParticleEmitter or a
-///        ParticleSystem.
+/// @brief Starts the entity's ParticleEmitter, or starts it over, without the particles it had. Its particles are born from
+///        the next update on.
+auto play(Entity entity) -> bool;
+
+/// @brief The entity's ParticleEmitter emits no more; its live particles live on.
 /// @note With ParticleEmitter::destroyWhenDone the entity goes with the last of them.
-void stop(world::Registry& registry, world::Entity entity);
+auto stop(Entity entity) -> bool;
 
 /// @brief Gives birth to 'count' particles of the entity's ParticleEmitter with the next update, or as many as its budget
-///        has room for, whether it emits or not. Nothing without a ParticleEmitter or a ParticleSystem.
-void burst(world::Registry& registry, world::Entity entity, std::uint32_t count);
+///        has room for, whether it emits or not. A count of 0 changes nothing, and is no failure.
+auto burst(Entity entity, std::uint32_t count) -> bool;
 
 /// @brief Whether the entity's ParticleEmitter emits (one that starts with the next update included), or a particle of it
 ///        still lives or is about to be born; false without a ParticleEmitter or a ParticleSystem.
-[[nodiscard]] auto isAlive(const world::Registry& registry, world::Entity entity) -> bool;
+[[nodiscard]] auto isAlive(Entity entity) -> bool;
 
 /// @brief Steps a world's ParticleEmitter components by the world's frame delta, so a time scale of 0 freezes their
 ///        particles. An emitter with playOnBegin starts with the first update that sees it, another waits for play. One
@@ -62,14 +66,15 @@ public:
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
 
 private:
-    friend void play(world::Registry& registry, world::Entity entity);
-    friend void stop(world::Registry& registry, world::Entity entity);
-    friend void burst(world::Registry& registry, world::Entity entity, std::uint32_t count);
+    friend auto play(Entity entity) -> bool;
+    friend auto stop(Entity entity) -> bool;
+    friend auto burst(Entity entity, std::uint32_t count) -> bool;
 
     // The state of the entity's emitter, added if it has none yet; null without an emitter
     auto findState(world::Registry& registry, world::Entity entity) -> EmitterState*;
-    // findState of the registry's ParticleSystem; null without one
-    static auto findStateIn(world::Registry& registry, world::Entity entity) -> EmitterState*;
+    // findState for a script's 'call' ("play"), of the ParticleSystem of the entity's world; null after a warning that says
+    // why there is no state
+    static auto findStateOrWarn(Entity entity, std::string_view call) -> EmitterState*;
     auto makeSimulation(const ParticleEmitter& emitter) -> Simulation;
     // Starts the emitter over if it is done or its component changed since the last update in Edit
     void preview(const ParticleEmitter& emitter, EmitterState& state);

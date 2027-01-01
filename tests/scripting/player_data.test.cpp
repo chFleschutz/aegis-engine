@@ -30,14 +30,20 @@ struct RunState
 };
 
 // What Asker does in its next update, once
-std::function<void(ScriptContext&)> g_ask;
+struct Asker;
+std::function<void(const Asker&)> g_ask;
 
 struct Asker : Script
 {
-    void onUpdate(ScriptContext& context, float) override
+    // For what g_ask calls
+    using Script::events;
+    using Script::playerData;
+    using Script::savePlayerData;
+
+    void onUpdate(float) override
     {
         if (auto ask = std::exchange(g_ask, {}))
-            ask(context);
+            ask(*this);
     }
 };
 
@@ -64,7 +70,7 @@ struct ScriptFixture
 
     void connect() { scene.registry().setContext<PlayerDataSaves>(saves); }
 
-    void ask(std::function<void(ScriptContext&)> what)
+    void ask(std::function<void(const Asker&)> what)
     {
         g_ask = std::move(what);
         scene.update(0.016f);
@@ -114,7 +120,7 @@ TEST_SUITE("scripting::GameState player data")
         GameState state{ types };
         CHECK(state.getPlayerData<Progress>() == state.get<Progress>());
         CHECK(state.playerDataType(typeid(Progress)) == types.find<Progress>());
-        // What ScriptContext::playerData and savePlayerData assert on
+        // What Script::playerData and savePlayerData assert on
         CHECK(state.getPlayerData<RunState>() == nullptr);
         CHECK(state.playerDataType(typeid(RunState)) == nullptr);
         CHECK(state.getPlayerData<int>() == nullptr);
@@ -206,12 +212,12 @@ TEST_SUITE("scripting::PlayerDataSaves")
     }
 }
 
-TEST_SUITE("scripting::ScriptContext player data")
+TEST_SUITE("scripting::Script player data")
 {
     TEST_CASE("a script reads and changes the one instance")
     {
         ScriptFixture f;
-        f.ask([](ScriptContext& context) { context.playerData<Progress>().level += 2; });
+        f.ask([](const Asker& script) { script.playerData<Progress>().level += 2; });
         CHECK(f.state.get<Progress>()->level == 3);
     }
 
@@ -219,7 +225,7 @@ TEST_SUITE("scripting::ScriptContext player data")
     {
         ScriptFixture f;
         f.connect();
-        f.ask([](ScriptContext& context) { context.savePlayerData<Progress>(); });
+        f.ask([](const Asker& script) { script.savePlayerData<Progress>(); });
         const auto requests = f.saves.take();
         REQUIRE(requests.size() == 1);
         CHECK(requests[0].type == f.types.find<Progress>());
@@ -229,9 +235,9 @@ TEST_SUITE("scripting::ScriptContext player data")
     TEST_CASE("in a world without PlayerDataSaves savePlayerData is answered as failed")
     {
         ScriptFixture f;
-        f.ask([](ScriptContext& context) { context.savePlayerData<Progress>(); });
+        f.ask([](const Asker& script) { script.savePlayerData<Progress>(); });
         std::vector<PlayerDataSaved> answers;
-        f.ask([&answers](ScriptContext& context) { answers.assign_range(context.events<PlayerDataSaved>()); });
+        f.ask([&answers](const Asker& script) { answers.assign_range(script.events<PlayerDataSaved>()); });
         REQUIRE(answers.size() == 1);
         CHECK(answers[0].type == "Progress");
         CHECK_FALSE(answers[0].ok);

@@ -4,10 +4,11 @@
 //
 // Partitions:
 //   :components      RigidBody, Collider and its shapes, and registerComponents.
-//   :layers          CollisionLayers, the project's named layers and the pairs that don't collide, and LayerMask.
-//   :queries         Ray casts and overlap tests against a playing world's bodies.
+//   :layers          CollisionLayers, the project's named layers and the pairs that don't collide, and the LayerMask and
+//                    LayerFilter that pick some of them.
+//   :queries         Ray casts, sweeps and overlap tests against a playing world's bodies, and what a character touches.
 //   :forces          Velocities, forces and impulses that scripts give a playing world's dynamic bodies.
-//   :contacts        ContactBegin and ContactEnd, the events of bodies that touch.
+//   :contacts        ContactBegin and ContactEnd, the events of bodies that touch, and one entity's contacts.
 //   :physics_system  PhysicsSystem: the world's Jolt physics, its bodies and the poses written back.
 export module aegis.physics;
 

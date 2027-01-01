@@ -46,10 +46,10 @@ auto flipY(G projection) -> G
 }
 
 // The axes and directions are usable in constant expressions.
-static_assert(math::world::right<float> == Float3{ 1.0f, 0.0f, 0.0f });
-static_assert(math::world::forward<float> == Float3{ 0.0f, 1.0f, 0.0f });
-static_assert(math::world::up<float> == Float3{ 0.0f, 0.0f, 1.0f });
-static_assert(math::forward(Quat::identity()) == math::world::forward<float>);
+static_assert(math::worldRight == Float3{ 1.0f, 0.0f, 0.0f });
+static_assert(math::worldForward == Float3{ 0.0f, 1.0f, 0.0f });
+static_assert(math::worldUp == Float3{ 0.0f, 0.0f, 1.0f });
+static_assert(math::forward(Quat::identity()) == math::worldForward);
 static_assert(math::transformMatrix(Float3{}, Quat::identity(), Float3{ 1.0f }) == Float4x4::identity());
 }
 
@@ -102,8 +102,8 @@ TEST_SUITE("math::decomposeTRS")
 
     TEST_CASE("keeps a mirror as a negative x scale")
     {
-        const Quat rotation = Quat::fromAxisAngle(math::world::up<float>, math::radians(30.0f)) *
-                              Quat::fromAxisAngle(math::world::right<float>, math::radians(50.0f));
+        const Quat rotation = Quat::fromAxisAngle(math::worldUp, math::radians(30.0f)) *
+                              Quat::fromAxisAngle(math::worldRight, math::radians(50.0f));
         const Float3 location{ 1.0f, -2.0f, 3.0f };
 
         SUBCASE("mirrored x axis")
@@ -123,7 +123,7 @@ TEST_SUITE("math::decomposeTRS")
 
     TEST_CASE("a zero scale gives the identity rotation and no NaN")
     {
-        const Quat rotation = Quat::fromAxisAngle(math::world::up<float>, math::radians(30.0f));
+        const Quat rotation = Quat::fromAxisAngle(math::worldUp, math::radians(30.0f));
         const Float3 location{ 1.0f, -2.0f, 3.0f };
         const auto [t, q, s] = math::decomposeTRS(math::transformMatrix(location, rotation, Float3{ 0.0f, 2.0f, 1.0f }));
         CHECK(t == location);

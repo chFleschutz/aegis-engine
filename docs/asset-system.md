@@ -519,7 +519,7 @@ What a game keeps between its runs (a best time, the player's settings, which th
 itself as `PlayerSettings`): one file per type registered with `scripting::registerPlayerData`,
 `<type>.json` beside the save games. `serialize::writePlayerData` and `readPlayerData` turn one object
 into this file and back; the engine reads the files when a run or a play in the editor starts and
-writes one when a script asks (`ScriptContext::savePlayerData`).
+writes one when a script asks (`Script::savePlayerData`).
 - **Written like a component in a save game,** state fields included, with its own type and layout
   version (`playerDataVersion`) and the one type in the types table. The ID is zero.
 - **Lenient, so a player keeps their file across versions of the game:** a field the file lacks keeps
@@ -558,7 +558,7 @@ project file's `input` object (`writeInputBindings`, `readInput` in `aegis.proje
   doesn't read otherwise is ignored with a warning, and stays until the next change or reset. Its
   dead zone, if someone writes one, is ignored: that stays the project's.
 - **The runtime's alone:** it is read at the start and written at the safe point after a script changes a binding
-  (`ScriptContext::setActionBindings`, `setAxisBindings`, `resetInputBindings`), but not in the editor (`editor.md`,
+  (`Script::setActionBindings`, `setAxisBindings`, `resetInputBindings`), but not in the editor (`editor.md`,
   "Worlds and play-in-editor").
 
 ## Values

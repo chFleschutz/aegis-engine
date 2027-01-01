@@ -13,18 +13,23 @@ using namespace aegis::scripting;
 using aegis::world::World;
 
 // What Asker does in its next update, once; and the SaveGameFinished events it read, in order.
-std::function<void(ScriptContext&)> g_ask;
+struct Asker;
+std::function<void(const Asker&)> g_ask;
 std::vector<SaveGameFinished> g_finished;
 
 // Runs g_ask in its update, and records the SaveGameFinished events it reads
 struct Asker : Script
 {
-    void onUpdate(ScriptContext& context, float) override
+    // For what g_ask calls
+    using Script::loadGame;
+    using Script::saveGame;
+
+    void onUpdate(float) override
     {
-        for (const auto& finished : context.events<SaveGameFinished>())
+        for (const auto& finished : events<SaveGameFinished>())
             g_finished.push_back(finished);
         if (auto ask = std::exchange(g_ask, {}))
-            ask(context);
+            ask(*this);
     }
 };
 
@@ -98,13 +103,13 @@ TEST_SUITE("scripting::checkSlotName")
     }
 }
 
-TEST_SUITE("scripting::ScriptContext save games")
+TEST_SUITE("scripting::Script save games")
 {
     TEST_CASE("saveGame saves at the start of the next update and answers in the one after")
     {
         SaveFixture f;
         f.update(); // Creates the script
-        g_ask = [](ScriptContext& context) { context.saveGame("quick"); };
+        g_ask = [](const Asker& script) { script.saveGame("quick"); };
         f.update();
         CHECK(f.saves.saves.empty());
         CHECK(f.saves.queuedSaves(f.scene) == 1);
@@ -127,12 +132,12 @@ TEST_SUITE("scripting::ScriptContext save games")
     TEST_CASE("a save runs after the changes the script queued before it")
     {
         SaveFixture f;
-        const auto doomed = f.scene.registry().create("Doomed");
+        const aegis::Entity doomed{ f.scene.registry(), f.scene.registry().create("Doomed") };
         f.update();
         const auto before = f.scene.registry().entityCount();
-        g_ask = [doomed](ScriptContext& context) {
-            context.destroy(doomed);
-            context.saveGame("quick");
+        g_ask = [doomed](const Asker& script) {
+            doomed.destroy();
+            script.saveGame("quick");
         };
         f.update();
         f.update();
@@ -145,7 +150,7 @@ TEST_SUITE("scripting::ScriptContext save games")
         SaveFixture f;
         f.saves.failure = "disk full";
         f.update();
-        g_ask = [](ScriptContext& context) { context.saveGame("quick"); };
+        g_ask = [](const Asker& script) { script.saveGame("quick"); };
         f.update();
         f.update();
         f.update();
@@ -158,9 +163,9 @@ TEST_SUITE("scripting::ScriptContext save games")
     {
         SaveFixture f;
         f.update();
-        g_ask = [](ScriptContext& context) {
-            context.saveGame("../outside");
-            context.loadGame("");
+        g_ask = [](const Asker& script) {
+            script.saveGame("../outside");
+            script.loadGame("");
         };
         f.update();
         CHECK(f.saves.queuedSaves(f.scene) == 0);
@@ -181,9 +186,9 @@ TEST_SUITE("scripting::ScriptContext save games")
         SaveFixture f;
         f.scene.registry().eraseContext<SaveGames>();
         f.update();
-        g_ask = [](ScriptContext& context) {
-            context.saveGame("quick");
-            context.loadGame("quick");
+        g_ask = [](const Asker& script) {
+            script.saveGame("quick");
+            script.loadGame("quick");
         };
         f.update();
         f.update();
@@ -198,9 +203,9 @@ TEST_SUITE("scripting::ScriptContext save games")
         SaveFixture f;
         World other;
         f.update();
-        g_ask = [](ScriptContext& context) {
-            context.loadGame("first");
-            context.loadGame("second");
+        g_ask = [](const Asker& script) {
+            script.loadGame("first");
+            script.loadGame("second");
         };
         f.update();
         f.saves.requestLoad(other, "elsewhere");
@@ -219,9 +224,9 @@ TEST_SUITE("scripting::ScriptContext save games")
     {
         SaveFixture f;
         f.update();
-        g_ask = [](ScriptContext& context) {
-            context.saveGame("quick");
-            context.loadGame("quick");
+        g_ask = [](const Asker& script) {
+            script.saveGame("quick");
+            script.loadGame("quick");
         };
         f.update();
 
@@ -245,9 +250,9 @@ TEST_SUITE("scripting::ScriptContext save games")
     {
         SaveFixture f;
         f.update();
-        g_ask = [](ScriptContext& context) {
-            context.saveGame("quick");
-            context.loadGame("quick");
+        g_ask = [](const Asker& script) {
+            script.saveGame("quick");
+            script.loadGame("quick");
         };
         f.update();
         f.saves.forget(f.scene);

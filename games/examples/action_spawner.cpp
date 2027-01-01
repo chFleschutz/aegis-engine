@@ -1,36 +1,30 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
-import aegis.serialize; // The prefab is a scene asset
 
 namespace math = aegis::math;
 
-namespace
+namespace examples
 {
 /// @brief Spawns its prefab, a scene, each time the input action 'action' is pressed: a root entity at the spawner's
 ///        location plus 'offset' holds each copy
-class ActionSpawner : public aegis::scripting::Script
+class ActionSpawner : public aegis::Script
 {
 public:
-    aegis::assets::AssetRef<aegis::serialize::Scene> prefab; // A registered field
-    std::string action{ "Spawn" };                           // A registered field
-    math::Float3 offset{ 0.0f };                             // From the spawner's location, a registered field
+    AEGIS_FIELD(prefab) aegis::AssetRef<aegis::Scene> prefab;
+    AEGIS_FIELD(action) std::string action{ "Spawn" };
+    AEGIS_FIELD(offset) math::Float3 offset{ 0.0f }; // From the spawner's location
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        if (!context.input().action(action).pressed())
-            return;
-        const auto location = context.get<aegis::GlobalTransform>().location() + offset;
-        context.spawn(prefab, {}, aegis::Transform{ .location = location }); // Logs why if it can't
+        if (input().action(action).pressed())
+            spawn(prefab, {}, { .location = entity().get<aegis::GlobalTransform>().location() + offset });
     }
 };
-}
 
-namespace examples
+void registerActionSpawner(aegis::GameTypes& types)
 {
-auto registerActionSpawner(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<ActionSpawner>(types, "ActionSpawner").and_then([](auto builder) {
-        return builder.field("prefab", &ActionSpawner::prefab).field("action", &ActionSpawner::action).field("offset", &ActionSpawner::offset).status();
-    });
+    types.script<ActionSpawner>("ActionSpawner");
 }
 }

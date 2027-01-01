@@ -1,47 +1,38 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
-namespace
+namespace ui = aegis::ui;
+
+namespace examples
 {
 /// @brief Counts the presses of the Button at 'button' on its entity's canvas, and writes "Pressed: <n>" into the
-///        Label at 'label' after each (ControlPressed, read in the update after the press)
-class PressCounter : public aegis::scripting::Script
+///        Label at 'label' after each, in the update after the press (several in one update count as one)
+class PressCounter : public aegis::Script
 {
 public:
-    std::string button{ "Panel/Press" }; // A control path, a registered field
-    std::string label{ "Panel/Count" };  // A control path, a registered field
+    // Control paths
+    AEGIS_FIELD(button) std::string button{ "Panel/Press" };
+    AEGIS_FIELD(label) std::string label{ "Panel/Count" };
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::UiCanvas>())
-            aegis::log::warn("PressCounter on '{}' has no UiCanvas to count on", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::UiCanvas>(); }
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        for (const auto& pressed : context.events<aegis::ControlPressed>())
-        {
-            if (pressed.canvas != context.entity() || pressed.path != button)
-                continue;
-            ++m_count;
-            // The tree of this frame: another document, or a hot reload, makes a new one
-            auto* tree = context.has<aegis::UiCanvas>() ? context.get<aegis::UiCanvas>().tree() : nullptr;
-            if (auto* count = tree ? tree->find<aegis::ui::Label>(label) : nullptr)
-                count->setText(std::format("Pressed: {}", m_count));
-        }
+        if (!ui::pressed(entity(), button))
+            return;
+        ++m_count;
+        if (auto* count = ui::find<ui::Label>(entity(), label))
+            count->setText(std::format("Pressed: {}", m_count));
     }
 
 private:
     std::uint32_t m_count{ 0 };
 };
-}
 
-namespace examples
+void registerPressCounter(aegis::GameTypes& types)
 {
-auto registerPressCounter(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<PressCounter>(types, "PressCounter").and_then([](auto builder) {
-        return builder.field("button", &PressCounter::button).field("label", &PressCounter::label).status();
-    });
+    types.script<PressCounter>("PressCounter");
 }
 }
