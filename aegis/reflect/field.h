@@ -48,7 +48,9 @@
 
 // Brings in the declared fields of the base class `Base`, before the class's own. Write `AEGIS_FIELDS_OF(Base);` before
 // the first AEGIS_FIELD of a class whose base has declared fields too; registering the type fails to compile without
-// it. Only one base's fields come in this way. A class that declares no field of its own needs nothing.
+// it. The exception is a class template whose base depends on its parameters (`struct D : Base<T>`): the compiler doesn't
+// look into such a base, so without this line the base's fields are missing in silence. Only one base's fields come in
+// this way. A class that declares no field of its own needs nothing.
 #define AEGIS_FIELDS_OF(...)                                                                                            \
     friend struct ::aegis::reflect::FieldAccess;                                                                        \
     using AegisFieldsBase = __VA_ARGS__;                                                                                \

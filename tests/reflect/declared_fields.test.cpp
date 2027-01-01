@@ -199,6 +199,13 @@ struct Generic
     AEGIS_FIELD(count) int count{ 0 };
 };
 
+template<class Value>
+struct DerivedGeneric : Generic<Value>
+{
+    AEGIS_FIELDS_OF(Generic<Value>);
+    AEGIS_FIELD(own) int own{ 0 };
+};
+
 struct NoFields
 {
     int value{ 0 };
@@ -370,6 +377,13 @@ TEST_SUITE("reflect::AEGIS_FIELDS_OF")
         TypeRegistry types;
         REQUIRE(types.component<InheritsAll>("InheritsAll").value().status().has_value());
         CHECK(fieldNames(*types.find<InheritsAll>()) == Names{ "gait", "stride", "energy" });
+    }
+
+    TEST_CASE("a class template names a base that depends on its parameter")
+    {
+        TypeRegistry types;
+        REQUIRE(types.component<DerivedGeneric<float>>("DerivedGeneric").value().status().has_value());
+        CHECK(fieldNames(*types.find("DerivedGeneric")) == Names{ "value", "count", "own" });
     }
 
     TEST_CASE("a base's private fields come in too")

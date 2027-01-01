@@ -31,6 +31,6 @@ matches its member is a compile error, which is where the author decides about t
   expands to (`FieldAccess`, `FieldRank`) is exported by `aegis.reflect` only for it.
 - It is standard C++ and adds no data: overloads whose result types count the fields, so a class has a limit (250).
 - C++ has no list of a class's bases, so a class with fields whose base has some too names it (`AEGIS_FIELDS_OF`). Leaving
-  it out is a compile error.
+  it out is a compile error, except in a class template whose base depends on its parameters, where nothing can tell.
 - A misspelt name or a missing `AEGIS_FIELDS_OF` shows when the type is registered, not where it is declared.
 - What an option can't say (a condition on another field, a migration) goes in the type's static `describe`.
