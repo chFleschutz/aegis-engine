@@ -1,39 +1,31 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
-namespace
+namespace examples
 {
 /// @brief Plays its clip each time the input action 'action' is pressed (audio::play), heard the same everywhere:
 ///        a press starts a sound of its own, so quick presses overlap, and the variations keep them from sounding alike
-class SoundPad : public aegis::scripting::Script
+class SoundPad : public aegis::Script
 {
 public:
-    aegis::assets::AssetRef<aegis::assets::AudioClip> clip; // A registered field
-    std::string action{ "Shot" };                           // A registered field
-    aegis::audio::Bus bus{ aegis::audio::Bus::Effects };    // A registered field
-    float pitchVariation{ 0.0f };                           // SoundDesc's, a registered field
-    float volumeVariation{ 0.0f };                          // SoundDesc's, a registered field
+    AEGIS_FIELD(clip) aegis::AssetRef<aegis::AudioClip> clip;
+    AEGIS_FIELD(action) std::string action{ "Shot" };
+    AEGIS_FIELD(bus) aegis::AudioBus bus{ aegis::AudioBus::Effects };
+    // SoundDesc's
+    AEGIS_FIELD(pitchVariation, .min = 0.0, .max = 0.95, .step = 0.01) float pitchVariation{ 0.0f };
+    AEGIS_FIELD(volumeVariation, .min = 0.0, .max = 0.95, .step = 0.01) float volumeVariation{ 0.0f };
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        if (!context.input().action(action).pressed())
-            return;
-        aegis::audio::play(context.registry(), clip, { .bus = bus, .pitchVariation = pitchVariation, .volumeVariation = volumeVariation });
+        if (input().action(action).pressed())
+            aegis::audio::play(world(), clip, { .bus = bus, .pitchVariation = pitchVariation, .volumeVariation = volumeVariation });
     }
 };
-}
 
-namespace examples
+void registerSoundPad(aegis::GameTypes& types)
 {
-auto registerSoundPad(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<SoundPad>(types, "SoundPad").and_then([](auto builder) {
-        return builder.field("clip", &SoundPad::clip)
-            .field("action", &SoundPad::action)
-            .field("bus", &SoundPad::bus)
-            .field("pitchVariation", &SoundPad::pitchVariation, { .min = 0.0, .max = 0.95, .step = 0.01 })
-            .field("volumeVariation", &SoundPad::volumeVariation, { .min = 0.0, .max = 0.95, .step = 0.01 })
-            .status();
-    });
+    types.script<SoundPad>("SoundPad");
 }
 }

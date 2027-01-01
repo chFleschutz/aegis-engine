@@ -1,41 +1,38 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
-namespace
+namespace examples
 {
 /// @brief Starts its entity's AudioSource once, the first time its entity's body starts touching a dynamic body
 /// @note Give the AudioSource playOnBegin false.
-class ContactSound : public aegis::scripting::Script
+class ContactSound : public aegis::Script
 {
 public:
-    bool played{ false }; // It played: a state field, so a restored save game, whose bodies begin their contacts again,
-                          // doesn't play it again
+    // It played. State, so a restored save game, whose bodies begin their contacts again, doesn't play it again.
+    AEGIS_FIELD(played, .state = true) bool played{ false };
 
-    static void describe(auto& type) { type.template needs<aegis::audio::AudioSource>(); }
+    static void describe(auto& type) { type.template needs<aegis::AudioSource>(); }
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (played)
             return;
-        for (const auto& contact : aegis::physics::contactsBegan(context.entity()))
+        for (const auto& contact : aegis::physics::contactsBegan(entity()))
         {
-            const auto* body = contact.other.tryGet<aegis::physics::RigidBody>();
-            if (!body || body->motionType != aegis::physics::MotionType::Dynamic)
+            const auto* body = contact.other.tryGet<aegis::RigidBody>();
+            if (!body || body->motionType != aegis::MotionType::Dynamic)
                 continue;
-            aegis::audio::play(context.entity());
+            aegis::audio::play(entity());
             played = true;
             return;
         }
     }
 };
-}
 
-namespace examples
+void registerContactSound(aegis::GameTypes& types)
 {
-auto registerContactSound(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<ContactSound>(types, "ContactSound").and_then([](auto builder) {
-        return builder.field("played", &ContactSound::played).state().status();
-    });
+    types.script<ContactSound>("ContactSound");
 }
 }

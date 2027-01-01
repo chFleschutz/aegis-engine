@@ -1,41 +1,37 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
 namespace math = aegis::math;
 
-namespace
+namespace examples
 {
 /// @brief Walks its entity's CharacterController by the input axes MoveX (along the world's right axis) and MoveY
 ///        (along its forward axis), and jumps on the input action Jump while grounded
-class CharacterInput : public aegis::scripting::Script
+class CharacterInput : public aegis::Script
 {
 public:
-    float speed{ 4.0f };     // Meters per second, a registered field
-    float jumpSpeed{ 5.0f }; // The take-off speed in meters per second, a registered field
+    AEGIS_FIELD(speed) float speed{ 4.0f };         // Meters per second
+    AEGIS_FIELD(jumpSpeed) float jumpSpeed{ 5.0f }; // The take-off speed in meters per second
 
-    static void describe(auto& type) { type.template needs<aegis::physics::CharacterController>(); }
+    static void describe(auto& type) { type.template needs<aegis::CharacterController>(); }
 
-    void onFixedUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
-        const auto& input = context.input();
-        auto walk = math::worldRight * input.axis("MoveX") + math::worldForward * input.axis("MoveY");
+        auto walk = math::worldRight * input().axis("MoveX") + math::worldForward * input().axis("MoveY");
         if (math::length(walk) > 1.0f)
             walk = math::normalize(walk); // A diagonal is no faster
 
-        auto& controller = context.get<aegis::physics::CharacterController>();
+        auto& controller = entity().get<aegis::CharacterController>();
         controller.desiredVelocity = walk * speed;
-        if (input.action("Jump").pressed() && controller.grounded)
+        if (input().action("Jump").pressed() && controller.grounded)
             controller.desiredVelocity += math::worldUp * jumpSpeed;
     }
 };
-}
 
-namespace examples
+void registerCharacterInput(aegis::GameTypes& types)
 {
-auto registerCharacterInput(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<CharacterInput>(types, "CharacterInput").and_then([](auto builder) {
-        return builder.field("speed", &CharacterInput::speed).field("jumpSpeed", &CharacterInput::jumpSpeed).status();
-    });
+    types.script<CharacterInput>("CharacterInput");
 }
 }

@@ -1,50 +1,39 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
-namespace
+namespace audio = aegis::audio;
+
+namespace examples
 {
 /// @brief Plays the world's music (audio::playMusic): 'trackA' from the start, and at each press of the input action
 ///        'action' a cross-fade to the other track over 'fadeSeconds'
 /// @note The world's music says which track plays, so the script keeps no state: a loaded save game, whose music plays
 ///       on through the reset, keeps its track and switches from it.
-class MusicSwitch : public aegis::scripting::Script
+class MusicSwitch : public aegis::Script
 {
 public:
-    aegis::assets::AssetRef<aegis::assets::AudioClip> trackA; // A registered field
-    aegis::assets::AssetRef<aegis::assets::AudioClip> trackB; // A registered field
-    std::string action{ "Music" };                            // A registered field
-    float fadeSeconds{ 2.0f };                                // A registered field
+    AEGIS_FIELD(trackA) aegis::AssetRef<aegis::AudioClip> trackA;
+    AEGIS_FIELD(trackB) aegis::AssetRef<aegis::AudioClip> trackB;
+    AEGIS_FIELD(action) std::string action{ "Music" };
+    AEGIS_FIELD(fadeSeconds, .min = 0.0, .step = 0.1, .unit = "s") float fadeSeconds{ 2.0f };
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
+    void onCreate() override
     {
-        if (!aegis::audio::music(context.registry()))
-            play(context, trackA);
+        if (!audio::music(world()))
+            audio::playMusic(world(), trackA, { .fadeSeconds = fadeSeconds });
     }
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        if (context.input().action(action).pressed())
-            play(context, aegis::audio::music(context.registry()) == trackA.id() ? trackB : trackA);
-    }
-
-private:
-    void play(aegis::scripting::ScriptContext& context, const aegis::assets::AssetRef<aegis::assets::AudioClip>& track) const
-    {
-        aegis::audio::playMusic(context.registry(), track, { .fadeSeconds = fadeSeconds });
+        if (input().action(action).pressed())
+            audio::playMusic(world(), audio::music(world()) == trackA.id() ? trackB : trackA, { .fadeSeconds = fadeSeconds });
     }
 };
-}
 
-namespace examples
+void registerMusicSwitch(aegis::GameTypes& types)
 {
-auto registerMusicSwitch(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<MusicSwitch>(types, "MusicSwitch").and_then([](auto builder) {
-        return builder.field("trackA", &MusicSwitch::trackA)
-            .field("trackB", &MusicSwitch::trackB)
-            .field("action", &MusicSwitch::action)
-            .field("fadeSeconds", &MusicSwitch::fadeSeconds, { .min = 0.0, .step = 0.1, .unit = "s" })
-            .status();
-    });
+    types.script<MusicSwitch>("MusicSwitch");
 }
 }
