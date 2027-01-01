@@ -97,7 +97,9 @@ the **legacy** rest, which keeps older conventions until it is rewritten: `aegis
   std::string message}` plus an optional copy of the lower module's error that caused it
   (`std::optional<rhi::Error> rhi`; rhi's own is `{code, debug location}`), built with
   `makeError(code, msg)` / `makeError(lowerError, msg)` and printed only through the module's
-  `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies.
+  `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies. Only
+  the calls made for scripts (`physics::addImpulse`, `audio::play`) return no error: they warn once
+  themselves ([`docs/adr/0026-calls-for-scripts-report-their-own-failures.md`](docs/adr/0026-calls-for-scripts-report-their-own-failures.md)).
 - *Modules:* one module per folder, a `.cppm` interface and `.cpp` implementation units, split into
   partitions (`import :partition;`), never into dotted submodules; importers write one import per
   module. A sub-folder's module (`aegis.assets.data`, `aegis.assets.store`) is a module of its own:
