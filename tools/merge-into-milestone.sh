@@ -7,10 +7,11 @@
 #
 # The gate: the PR's base is a milestone/* branch, it is not a draft, it merges cleanly, its branch
 # contains the milestone branch's head (GitHub doesn't require that and calls a PR that is behind
-# CLEAN), every check on its head commit passed, its body has the **Real GPU:** and **Spec check:**
-# lines of the implement skill's template, and the issue has no needs-design label. Every point that
-# fails is reported. Agents never merge into main (AGENTS.md); `gh pr merge` stays denied in
-# .claude/settings.json, and this script is the narrow way around it.
+# CLEAN), it contains no commit of an open PR below it, every check on its head commit passed, its
+# body has the **Real GPU:** and **Spec check:** lines of the implement skill's template, and the
+# issue has no needs-design label. Every point that fails is reported. Agents never merge into main
+# (AGENTS.md); `gh pr merge` stays denied in .claude/settings.json, and this script is the narrow way
+# around it.
 
 set -euo pipefail
 
@@ -26,9 +27,9 @@ fi
 pr=$1
 issue=$2
 
-read -r base head draft state commit < <(gh pr view "$pr" \
-    --json baseRefName,headRefName,isDraft,mergeStateStatus,headRefOid \
-    --jq '"\(.baseRefName) \(.headRefName) \(.isDraft) \(.mergeStateStatus) \(.headRefOid)"')
+read -r number base head draft state commit < <(gh pr view "$pr" \
+    --json number,baseRefName,headRefName,isDraft,mergeStateStatus,headRefOid \
+    --jq '"\(.number) \(.baseRefName) \(.headRefName) \(.isDraft) \(.mergeStateStatus) \(.headRefOid)"')
 
 failures=0
 fail() {
@@ -49,6 +50,20 @@ behind=$(gh api "repos/{owner}/{repo}/compare/$base...$commit" --jq .behind_by)
 if [[ "$behind" != 0 ]]; then
     fail "PR #$pr's branch $head lacks $behind commits of $base, so its checks didn't build what the merge makes: gh pr update-branch $pr"
 fi
+# A stacked PR would bring the PR below it in with it, past that one's own gate. Both PRs of a stack
+# list the shared commits, so the older one (the lower number) counts as the one below. All of its
+# commits are compared, not only its head, which moves when a fix is pushed.
+commits=$(gh pr view "$pr" --json commits --jq '.commits[].oid')
+others=$(gh pr list --base "$base" --state open --limit 100 --json number --jq '.[].number')
+for other in $others; do
+    if ((other >= number)); then
+        continue
+    fi
+    other_commits=$(gh pr view "$other" --json commits --jq '.commits[].oid')
+    if grep -qxFf <(echo "$other_commits") <<<"$commits"; then
+        fail "PR #$pr contains commits of PR #$other, which is still open: merge #$other first"
+    fi
+done
 # Exit status 0 only when every check passed (8: still pending).
 if ! gh pr checks "$pr" >/dev/null; then
     fail "PR #$pr has checks that are failing or pending"

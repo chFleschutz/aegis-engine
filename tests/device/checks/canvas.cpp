@@ -411,7 +411,7 @@ auto runCanvas(const Options& options) -> int
                 }
                 if (!options.compare.empty())
                 {
-                    if (auto matched = compareToReference(options, *pixels, extent); !matched)
+                    if (auto matched = compareToReference(options, *pixels, extent, (*device)->isSoftware()); !matched)
                     {
                         std::println("Canvas check failed: {}", matched.error());
                         result = 1;

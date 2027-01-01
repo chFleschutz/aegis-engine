@@ -172,6 +172,11 @@ public:
     [[nodiscard]] auto headless() const noexcept -> bool { return !m_presentQueue; }
     [[nodiscard]] auto properties() const noexcept -> const Properties& { return m_properties; }
     [[nodiscard]] auto capabilities() const noexcept -> const Capabilities& { return m_capabilities; }
+    /// @brief Whether the driver renders on the CPU (lavapipe), so its images differ from a GPU's in more than rounding.
+    [[nodiscard]] auto isSoftware() const noexcept -> bool
+    {
+        return m_properties.core.properties.deviceType == vk::PhysicalDeviceType::eCpu;
+    }
     [[nodiscard]] auto bindlessHeap() const noexcept -> const BindlessHeap& { return m_bindlessHeap; }
 
     /// @brief The layout every pipeline uses: set 0 is the bindless heap, plus

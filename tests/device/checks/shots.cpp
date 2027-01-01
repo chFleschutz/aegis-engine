@@ -50,7 +50,8 @@ constexpr std::string_view sparksName{ "Sparks" };
 
 struct ShotsRun
 {
-    bool skipped{ false };       // --gpu-driven without mesh shaders
+    bool skipped{ false }; // --gpu-driven without mesh shaders
+    bool softwareDevice{ false };
     std::uint32_t onTarget{ 0 }; // Impacts on the moving target
     std::uint32_t onWall{ 0 };
     float carried{ 0.0f }; // The farthest a mark moved with the target
@@ -103,7 +104,10 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
+        {
+            m_run.softwareDevice = frame.frameGraph.pool().device().isSoftware();
             find(registry);
+        }
         else
             watch(registry);
 
@@ -330,7 +334,7 @@ private:
 
 auto runShots(const Options& options) -> int
 {
-    // The run saves its last frame: to --screenshot, or for --compare to a file of its own.
+    // The run saves its last frame: to --screenshot, or for --reference to a file of its own.
     std::filesystem::path frameFile{ options.screenshot };
     if (frameFile.empty() && !options.compare.empty())
         frameFile = std::filesystem::temp_directory_path() / std::format("aegis-test-shots-{:016x}.png", std::random_device{}() * 0x100000001ull);
@@ -365,13 +369,11 @@ auto runShots(const Options& options) -> int
 
     if (!options.compare.empty() && run.finished)
     {
-        if (auto matched = compareFrame(options, frameFile, shotsExtent); !matched)
+        if (auto matched = compareFrame(options, frameFile, shotsExtent, run.softwareDevice); !matched)
         {
             std::println("Shots frame check failed: {}", matched.error());
             exitCode = exitFailure;
         }
-        else
-            std::println("Shots frame verified: the last frame matches '{}'", options.compare);
     }
     if (!options.compare.empty() && options.screenshot.empty())
     {

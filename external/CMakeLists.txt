@@ -35,6 +35,14 @@ add_subdirectory(glm)
 # fills through the RHI's instance (ImGui_ImplVulkan_LoadFunctions).
 add_subdirectory(imgui)
 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
+# Debug and Development: ImGui reports its items to glue/imgui_test_hooks.cpp, by which aegis-test --editor finds them by
+# their labels (tests/README.md, "Editor scripts"). PUBLIC, as the definition changes what imgui_internal.h declares.
+target_compile_definitions(imgui PUBLIC $<$<CONFIG:Debug,Development>:IMGUI_ENABLE_TEST_ENGINE>)
+target_sources(
+    imgui
+    PRIVATE $<$<CONFIG:Debug,Development>:${CMAKE_CURRENT_SOURCE_DIR}/glue/imgui_test_hooks.cpp>
+)
+target_include_directories(imgui SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/glue)
 
 add_subdirectory(imguizmo)
 # Its CMakeLists.txt asks for C++20; CMake would then build a second std module just for it, with

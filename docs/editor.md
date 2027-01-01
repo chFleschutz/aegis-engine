@@ -129,6 +129,9 @@ through commands and actions. An open asset's window is no panel but an `AssetEd
 asset, and no menu lists it. Menus, toolbar buttons and keyboard shortcuts all trigger the same
 `Action`, so each behavior is written once, and the command palette lists them.
 
+A new panel or command comes with an editor script, which clicks and types its way through it and checks what it did to the
+world (`aegis-test --editor`, [`tests/README.md`](../tests/README.md), "Editor scripts").
+
 ### The runtime-to-editor contract: `Shell`
 
 The engine has one extension point (R4, [#83]). A **shell** decides, each frame, what the app shows around
@@ -769,7 +772,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
     table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)). It
     lists the previews' views too, since they cost memory and time, but their textures can't be clicked.
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
-15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
+15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)), and scripted
+    input that checks the commands ([#1281](https://github.com/chFleschutz/aegis-engine/issues/1281)).
 
 ### Nice to have (after M10, mostly backlog)
 
@@ -788,7 +792,6 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   there is no `--project`.
 - User-defined shortcuts.
 - Camera bookmarks; the editor camera remembered per scene.
-- UI automation tests with Dear ImGui Test Engine (check its license first; it is not MIT).
 
 ### Avoid
 
