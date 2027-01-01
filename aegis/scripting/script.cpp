@@ -257,6 +257,10 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
     if (info->category != reflect::TypeCategory::Script)
         return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' is not a script", name));
 
+    const auto needed = types.neededComponents(*info);
+    if (!needed)
+        return std::unexpected{ needed.error() };
+
     auto created = info->create();
     if (!created)
         return std::unexpected{ created.error() };
@@ -267,7 +271,10 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
     auto script = std::shared_ptr<Script>{ *created, base };
     Script* result = script.get();
     result->m_entity = Entity{ registry, entity };
-    registry.getOrAdd<Scripts>(entity).entries.push_back({ .name = info->name, .script = std::move(script), .object = created->get() });
+    ScriptEntry entry{ .name = info->name, .script = std::move(script), .object = created->get() };
+    for (const auto* component : *needed)
+        entry.needs.push_back({ .component = component->name, .find = component->attachment<world::ComponentStorage>()->find });
+    registry.getOrAdd<Scripts>(entity).entries.push_back(std::move(entry));
     return result;
 }
 }

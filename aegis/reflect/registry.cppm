@@ -238,6 +238,33 @@ public:
         return *this;
     }
 
+    // Records the components C... as needed by T, a script, on its entity (TypeInfo::needs). Each may be registered later:
+    // TypeRegistry::validate checks them. A second call adds to the first, so a derived class's `describe` can call its
+    // base's. Fails with InvalidMeta for a type that is no script. In a `describe(auto& type)` the call is
+    // `type.template needs<C>()`.
+    template<class... C>
+        requires(sizeof...(C) > 0)
+    auto needs() -> TypeBuilder&
+    {
+        if (m_info->category != TypeCategory::Script)
+            return fail(ErrorCode::InvalidMeta, std::format("type '{}' is no script: only a script needs components", m_info->name));
+        for (const auto component : { std::type_index{ typeid(C) }... })
+        {
+            if (!std::ranges::contains(m_info->needs, component))
+                m_info->needs.push_back(component);
+        }
+        return *this;
+    }
+
+    // Makes TypeRegistry::neededComponents refuse a needed component without an attachment X: what the code that runs the
+    // scripts reaches it through (registerScript in aegis.scripting names the world's ComponentStorage).
+    template<class X>
+    auto neededAttachment() -> TypeBuilder&
+    {
+        m_info->neededAttachment = std::type_index{ typeid(X) };
+        return *this;
+    }
+
     // Ok while every call so far succeeded.
     [[nodiscard]] auto status() const -> const std::expected<void, Error>& { return m_status; }
 
@@ -439,10 +466,15 @@ public:
     [[nodiscard]] auto types() const -> std::span<const TypeInfo* const> { return m_ordered; }
 
     // Checks every registered type, in registration order, and returns the first problem, naming the type: the first
-    // error its builders recorded, a migration from its version or later, or a gap in its migrations (they must run
-    // without one from the lowest up to version - 1; a type may drop its oldest versions). Call it once registration
-    // is finished; TypeBuilder::status still reports a builder's own error as it happens.
+    // error its builders recorded, a migration from its version or later, a gap in its migrations (they must run
+    // without one from the lowest up to version - 1; a type may drop its oldest versions), or a needed component that is
+    // none (neededComponents). Call it once registration is finished; TypeBuilder::status still reports a builder's own
+    // error as it happens.
     [[nodiscard]] auto validate() const -> std::expected<void, Error>;
+
+    // The components the script `script` needs (TypeBuilder::needs), in the order it names them. Fails with UnknownType,
+    // naming both, when one isn't registered, isn't a component or lacks the attachment TypeInfo::neededAttachment.
+    [[nodiscard]] auto neededComponents(const TypeInfo& script) const -> std::expected<std::vector<const TypeInfo*>, Error>;
 
 private:
     template<class T>
