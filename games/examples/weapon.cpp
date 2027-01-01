@@ -52,7 +52,7 @@ public:
 private:
     void shoot(aegis::scripting::ScriptContext& context)
     {
-        const auto& registry = context.registry();
+        auto& registry = context.registry();
         const auto camera = registry.first<aegis::MainCamera, aegis::GlobalTransform>();
         if (!camera)
         {

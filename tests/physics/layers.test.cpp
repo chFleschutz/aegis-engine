@@ -249,7 +249,7 @@ TEST_SUITE("physics queries by layer")
         const auto debrisOnly = LayerMask::of(2);
 
         CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f).size() == 2);
-        CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f, {}, debrisOnly) == std::vector{ debris });
-        CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, math::Float3{ 2.0f }, math::Quat::identity(), {}, ~debrisOnly) == std::vector{ plain });
+        CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f, {}, debrisOnly) == std::vector{ Entity{ fixture.registry(), debris } });
+        CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, math::Float3{ 2.0f }, math::Quat::identity(), {}, ~debrisOnly) == std::vector{ Entity{ fixture.registry(), plain } });
     }
 }

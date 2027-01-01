@@ -23,24 +23,24 @@ struct Fixture
 
     auto registry() -> world::Registry& { return world.registry(); }
 
-    auto addBox(const math::Float3& location, const math::Float3& halfExtents, std::optional<RigidBody> body = std::nullopt) -> world::Entity
+    auto addBox(const math::Float3& location, const math::Float3& halfExtents, std::optional<RigidBody> body = std::nullopt) -> Entity
     {
-        const auto entity = registry().create("Box", location);
+        const Entity entity{ registry(), registry().create("Box", location) };
         registry().add<Collider>(entity, Collider{ .shape = BoxShape{ .halfExtents = halfExtents } });
         if (body)
             registry().add<RigidBody>(entity, *body);
         return entity;
     }
 
-    auto addBall(const math::Float3& location, float radius) -> world::Entity
+    auto addBall(const math::Float3& location, float radius) -> Entity
     {
-        const auto entity = registry().create("Ball", location);
+        const Entity entity{ registry(), registry().create("Ball", location) };
         registry().add<Collider>(entity, Collider{ .shape = SphereShape{ .radius = radius } });
         return entity;
     }
 
     // One mesh with a square of 10 m to each side of the origin at each height: two triangles that face up.
-    auto addFloorMesh(std::initializer_list<float> heights) -> world::Entity
+    auto addFloorMesh(std::initializer_list<float> heights) -> Entity
     {
         auto mesh = std::make_shared<assets::CollisionMesh>();
         for (const float z : heights)
@@ -49,7 +49,7 @@ struct Fixture
             mesh->positions.append_range(std::array<math::Float3, 4>{ { { -10.0f, -10.0f, z }, { 10.0f, -10.0f, z }, { 10.0f, 10.0f, z }, { -10.0f, 10.0f, z } } });
             mesh->indices.append_range(std::array{ first, first + 1, first + 2, first, first + 2, first + 3 });
         }
-        const auto entity = registry().create("Floor");
+        const Entity entity{ registry(), registry().create("Floor") };
         auto asset = assets::AssetRef<assets::CollisionMesh>::ready(assets::AssetId::generate(), std::move(mesh));
         registry().add<Collider>(entity, Collider{ .shape = physics::MeshShape{ .mesh = std::move(asset) } });
         return entity;
@@ -61,14 +61,14 @@ auto near(const math::Float3& a, const math::Float3& b, float tolerance) -> bool
     return math::length(a - b) <= tolerance;
 }
 
-auto entitiesOf(const std::vector<physics::RayHit>& hits) -> std::vector<world::Entity>
+auto entitiesOf(const std::vector<physics::RayHit>& hits) -> std::vector<Entity>
 {
     return hits | std::views::transform(&physics::RayHit::entity) | std::ranges::to<std::vector>();
 }
 
-auto sorted(std::vector<world::Entity> entities) -> std::vector<world::Entity>
+auto sorted(std::vector<Entity> entities) -> std::vector<Entity>
 {
-    std::ranges::sort(entities, [](world::Entity a, world::Entity b) { return std::to_underlying(a.id()) < std::to_underlying(b.id()); });
+    std::ranges::sort(entities, [](Entity a, Entity b) { return std::to_underlying(a.id().id()) < std::to_underlying(b.id().id()); });
     return entities;
 }
 }
@@ -449,7 +449,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         Fixture fixture;
         fixture.addBox(math::Float3{ 0.0f }, math::Float3{ 1.0f });
         world::World bare;
-        for (const auto* registry : { &fixture.registry(), &bare.registry() })
+        for (auto* registry : { &fixture.registry(), &bare.registry() })
         {
             const math::Float3 origin{ 0.0f, 0.0f, 5.0f };
             const auto down = -math::world::up<float>;
