@@ -32,12 +32,8 @@ struct GraphResourceRow
 enum class GraphResourceColumn
 {
     Name,
-    Kind,
     Format,
     Extent,
-    Mips,
-    Layers,
-    Lifetime,
     Size,
 };
 
@@ -49,17 +45,34 @@ void sortGraphResources(std::span<GraphResourceRow> rows, GraphResourceColumn co
 ///        for every row).
 [[nodiscard]] auto graphResourcesSize(std::span<const GraphResourceRow> rows) -> std::uint64_t;
 
+/// @brief What a scope's passes render, in the order the Renderer panel's pass list shows them.
+enum class PassSection
+{
+    View,    ///< A main view of the shown world, or a scope that is no view
+    Shadow,  ///< A shadow view
+    Shared,  ///< The passes outside any scope: what the views share, and the output
+    Preview, ///< A view with a world of its own, an asset editor's preview
+};
+
+/// @brief The scope a pass was declared in, and its section.
+struct PassScope
+{
+    std::string_view name; ///< Empty for an unscoped pass
+    PassSection section{ PassSection::View };
+};
+
 /// @brief The passes of one scope, as the Renderer panel's pass list groups them.
 struct PassGroup
 {
     /// @brief The scope's name; empty for the unscoped passes (the shared and the output ones).
     std::string scope;
+    PassSection section{ PassSection::View };
     /// @brief Indices into the scopes given to groupPassesByScope, in their order.
     std::vector<std::size_t> passes;
 };
 
-/// @brief Groups passes by scope. 'scopes' holds each pass's scope in execution order (empty: unscoped). A group per
-///        scope, the unscoped passes in one too, in the order of each group's first pass; in a group, the passes keep
-///        their order.
-[[nodiscard]] auto groupPassesByScope(std::span<const std::string_view> scopes) -> std::vector<PassGroup>;
+/// @brief Groups passes by scope. 'scopes' holds each pass's scope in execution order. A group per scope, the unscoped
+///        passes in one too, by section and then in the order of each group's first pass: the view looked at comes before
+///        the many shadow views that run ahead of it. In a group, the passes keep their order.
+[[nodiscard]] auto groupPassesByScope(std::span<const PassScope> scopes) -> std::vector<PassGroup>;
 }
