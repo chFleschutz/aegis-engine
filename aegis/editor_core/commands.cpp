@@ -807,8 +807,39 @@ auto attachScript(const EditWorld& world, UndoStack& history, world::Entity enti
     auto values = defaultValues(type);
     if (!values)
         return std::unexpected{ values.error() };
+    const auto needed = world.types.neededComponents(type);
+    if (!needed)
+        return makeError(needed.error(), std::format("cannot attach '{}'", type.name));
+
+    // The components come first, so the script finds them
+    const auto id = registry.get<StableId>(entity);
+    std::vector<Edit> edits;
+    for (const auto* component : *needed)
+    {
+        if (findObject(world, entity, *component, std::nullopt))
+            continue;
+        if (auto allowed = checkAddable(*component); !allowed)
+            return allowed;
+        // A second one would be dropped when the scene loads
+        const auto* storage = component->attachment<world::ComponentStorage>();
+        if (storage->singleton && storage->first(registry))
+            return makeError(ErrorCode::DuplicateComponent, std::format("'{}' needs '{}', which another entity has and a world holds only one of", type.name, component->name));
+        auto componentValues = defaultValues(*component);
+        if (!componentValues)
+            return std::unexpected{ componentValues.error() };
+        edits.push_back(AddComponentEdit{ .entity = id, .type = component->name, .values = std::move(*componentValues) });
+    }
     const auto index = registry.has<scripting::Scripts>(entity) ? registry.get<scripting::Scripts>(entity).entries.size() : 0;
-    return perform(world, history, AttachScriptEdit{ .entity = registry.get<StableId>(entity), .type = type.name, .index = index, .values = std::move(*values) });
+    edits.push_back(AttachScriptEdit{ .entity = id, .type = type.name, .index = index, .values = std::move(*values) });
+
+    if (auto failures = applyEdits(world, edits, EditSide::New); !failures.empty())
+        return std::unexpected{ std::move(failures.front().error) };
+    std::optional<UndoGroup> group;
+    if (edits.size() > 1)
+        group.emplace(history, editTitle(edits.back(), registry));
+    for (auto& edit : edits)
+        history.record(std::move(edit));
+    return {};
 }
 
 auto detachScript(const EditWorld& world, UndoStack& history, world::Entity entity, std::size_t index)
