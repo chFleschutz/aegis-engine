@@ -22,19 +22,21 @@ struct CubeSpawned
 // check asks.
 struct CubeSpawner : scripting::Script
 {
-    world::Entity holder;
+    Entity holder;
+    bool spawned{ false }; // An Entity says only whether it still exists
     bool destroyNow{ false };
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        if (!holder)
+        if (!spawned)
         {
-            holder = context.spawn(assets::engine::cube, context.entity(), Transform{ .location = { 0.9f, 0.0f, 0.0f }, .scale = math::Float3{ 0.3f } });
-            context.emit(CubeSpawned{ holder });
+            spawned = true;
+            holder = spawn(assets::engine::cube, entity(), Transform{ .location = { 0.9f, 0.0f, 0.0f }, .scale = math::Float3{ 0.3f } });
+            emit(CubeSpawned{ holder });
         }
         if (destroyNow)
         {
-            context.destroy(holder);
+            holder.destroy();
             destroyNow = false;
         }
     }

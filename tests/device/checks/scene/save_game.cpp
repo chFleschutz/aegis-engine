@@ -27,17 +27,17 @@ std::vector<scripting::SaveGameFinished> g_saveGameFinished;
 // Saves or loads the slot g_saveGameSlot when the shell asks, and records the answers.
 struct SaveGameAsker : scripting::Script
 {
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        for (const auto& finished : context.events<scripting::SaveGameFinished>())
+        for (const auto& finished : events<scripting::SaveGameFinished>())
             g_saveGameFinished.push_back(finished);
         switch (std::exchange(g_saveGameAsk, SaveGameAsk::None))
         {
         case SaveGameAsk::Save:
-            context.saveGame(g_saveGameSlot);
+            saveGame(g_saveGameSlot);
             break;
         case SaveGameAsk::Load:
-            context.loadGame(g_saveGameSlot);
+            loadGame(g_saveGameSlot);
             break;
         case SaveGameAsk::None:
             break;
