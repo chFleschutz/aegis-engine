@@ -206,8 +206,8 @@ relations; an open issue with no milestone is in the backlog (there is no backlo
 file them. **The assignee is the status:** whoever starts an item assigns it (`gh issue edit <n>
 --add-assignee @me`), and an assigned issue is taken. Leave `needs-design` (an open decision) and
 `idea` issues alone unless the owner asks; never run two items with the same `area/*` label in
-parallel. Before starting an item, read its issue and the ADRs it cites, then re-check them against
-the current code. Each milestone's description gives its goal and sums up its
+parallel when their PRs target the same branch. Before starting an item, read its issue and the ADRs
+it cites, then re-check them against the current code. Each milestone's description gives its goal and sums up its
 waits; the wait itself is a "Blocked by" relation.
 
 **Decisions are ADRs** in `docs/adr/`, indexed in its README; the `domain-modeling` skill writes
