@@ -364,25 +364,17 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
 
         if (!edit && animator.playing)
         {
-            const float step = deltaSeconds * animator.speed;
-            animator.time += step;
-            if (animator.loop)
-                animator.time = clipTime(animator.time, clip->duration, true);
-            else
+            const auto step = advanceClip(animator.time, deltaSeconds, animator.speed, clip->duration, animator.loop);
+            animator.time = step.time;
+            if (step.ended)
             {
-                // Stops at the end it plays towards (the start, backwards)
-                const bool ended = animator.speed >= 0.0f ? animator.time >= clip->duration : animator.time <= 0.0f;
-                animator.time = std::clamp(animator.time, 0.0f, clip->duration);
-                if (ended)
-                {
-                    // A fade longer than what was left of the clip ends with it, rather than hold half-way
-                    animator.playing = false;
-                    animator.fadeElapsed = animator.fadeDuration;
-                }
+                // A fade longer than what was left of the clip ends with it, rather than hold half-way
+                animator.playing = false;
+                animator.fadeElapsed = animator.fadeDuration;
             }
             if (fadeFrom)
             {
-                animator.fadeFromTime = clipTime(animator.fadeFromTime + step, fadeFrom->duration, animator.loop);
+                animator.fadeFromTime = advanceClip(animator.fadeFromTime, deltaSeconds, animator.speed, fadeFrom->duration, animator.loop).time;
                 animator.fadeElapsed += std::abs(deltaSeconds);
             }
         }
