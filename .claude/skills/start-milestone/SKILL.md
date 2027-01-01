@@ -125,7 +125,8 @@ brief in c, with "merge origin/main into the milestone branch, resolve, build an
 **c. Start the issue session**: one fresh session per issue (fresh context, `use_worktree: true`:
 its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>` or,
 stacked, from the lower PR's branch, and which the app removes when it archives the session), titled
-after the issue, with this brief:
+after the issue and on the newest Opus model, whatever model you run on (`model`; so is every other
+session you start), with this brief:
 
 > Read `.claude/skills/implement/SKILL.md` and follow it with the arguments `<n> auto --base
 > milestone/<slug>` (the Skill tool runs it only for the owner). You are one issue of milestone
