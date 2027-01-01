@@ -71,7 +71,7 @@ A game's sources import only `aegis.game`: its game context (`GameContext`), the
 - **The nouns a script names are in `aegis::`**: the world's (`Entity`, `Transform`, `Camera`) and those that
   `aegis/engine/names.cppm` lists from other modules, such as `Script`, `RigidBody`, `AudioSource`, `Animator`, `AssetRef`,
   `Scene` and `Key`. So a source needs no import of `aegis.platform` for a key or of `aegis.serialize` for a prefab's type
-  (`AssetRef<Scene>`). A type that isn't listed keeps its module's namespace (`scripting::ScriptContext`).
+  (`AssetRef<Scene>`). A type that isn't listed keeps its module's namespace (`world::Registry`).
 - **What a script calls is grouped** by what it acts on, with its options and results: `physics::raycast` and `RayHit`,
   `audio::play`, `animation::crossFade`, `particles::play`, `ui::pressed`. So are the controls (`ui::Label`) and `math::`.
 
@@ -101,7 +101,7 @@ void registerTypes(aegis::GameTypes& types)
 
 While its entity has no `AudioSource`, none of the script's hooks is called, and a warning says so once; the editor adds the
 component when it attaches the script. A wrong type ends the start with an error that names it. For what the calls
-don't cover, `types.registry()` is the engine's `TypeRegistry`, and `types.check` takes the result.
+don't cover, `types.registry()` is the engine's `TypeRegistry`; the start doesn't see what its calls return.
 
 A headless run (`--headless`) waits for its startup scene's assets before its first frame
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
@@ -131,8 +131,8 @@ Its `fields`:
 A volume is a slider's position from 0 to 1, and one the file lacks is 1 ([`docs/audio.md`](../docs/audio.md),
 "Volumes").
 
-A game's options menu changes `context.playerData<PlayerSettings>()` in a script, applies it with
-`context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor never applies
+A game's options menu changes `playerData<PlayerSettings>()` in a script, applies it with
+`applyPlayerSettings()` and keeps it with `savePlayerData<PlayerSettings>()`. The editor never applies
 the settings, and a headless run only the volumes.
 
 A game's script also lets the player choose the inputs of the project's actions and axes: `input().map()` lists them
@@ -140,8 +140,8 @@ A game's script also lets the player choose the inputs of the project's actions 
 keyboard, and `setActionBindings` takes the action's new list from the next frame on:
 
 ```cpp
-if (const auto pressed = context.input().firstPressed())
-    context.setActionBindings("Jump", { *pressed, aegis::platform::GamepadButton::A });
+if (const auto pressed = input().firstPressed())
+    setActionBindings("Jump", { *pressed, aegis::GamepadButton::A });
 ```
 
 `setAxisBindings` does the same for an axis, and `resetInputBindings` brings back the project's. The game doesn't save

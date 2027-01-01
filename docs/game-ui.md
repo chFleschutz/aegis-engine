@@ -529,7 +529,7 @@ the root, joined by `/` (`"Menu/Items/Resume"`; the root itself is `""`). `ui::f
 control, and the other calls tell what it did:
 
 ```cpp
-const auto menu = context.entity();
+const auto menu = entity();
 if (auto* slider = aegis::ui::find<aegis::ui::Slider>(menu, "Menu/Items/TimeScale"))
     speed = slider->value();
 if (aegis::ui::pressed(menu, "Menu/Items/Resume") || aegis::ui::cancelled(menu))
@@ -553,7 +553,7 @@ for what is no control's: the focus.
 What the controls did is told in the update after the one it happened in, once in `onUpdate` and once
 in `onFixedUpdate`. These calls don't warn about a wrong path; `ui::find` does. They read the canvas's
 world events, which a script that needs every one of them, or `ControlTextChanged`, reads itself
-(`context.events<aegis::ControlValueChanged>()`):
+(`events<aegis::ControlValueChanged>()`):
 
 - `ControlPressed {canvas, control, path}`: a Button was pressed (a click released over it, or
   pressed on it with `actionMode` `"Press"`, or Enter or Space while it has the focus).
@@ -596,7 +596,7 @@ open; no event tells a script that it closed (by a press outside it or Escape), 
 cares checks `isOpen()`.
 
 ```cpp
-const auto menu = context.entity();
+const auto menu = entity();
 if (aegis::ui::pressed(menu, "Menu/Sort"))
     if (auto* choices = aegis::ui::find<aegis::ui::Popup>(menu, "Menu/Sort/Choices"))
         choices->open(choices->parent()->rect());
@@ -607,17 +607,17 @@ script that takes the text and gives the game its keys back drops the focus, as 
 does:
 
 ```cpp
-if (const auto line = aegis::ui::textSubmitted(context.entity(), "Chat/Line"))
+if (const auto line = aegis::ui::textSubmitted(entity(), "Chat/Line"))
 {
     send(*line);
-    if (auto* tree = context.get<aegis::UiCanvas>().tree())
+    if (auto* tree = entity().get<aegis::UiCanvas>().tree())
         tree->setFocus(nullptr);                      // the game reads its keys again
 }
 ```
 
-**Pausing:** `context.setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
+**Pausing:** `setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
 still run, with a delta of 0, and what must keep moving while paused (a menu's animation) reads
-`context.time().unscaledDeltaSeconds`. The samples' `PauseMenu` (`games/examples/pause_menu.cpp`)
+`time().unscaledDeltaSeconds`. The samples' `PauseMenu` (`games/examples/pause_menu.cpp`)
 shows a hidden modal canvas on an input action, sets the time scale to 0, and on Resume or Escape
 hides it and restores the scale from its Slider.
 

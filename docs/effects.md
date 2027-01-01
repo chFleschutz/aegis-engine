@@ -93,7 +93,7 @@ hit's normal.
 - **`angleFade`** fades it out on surfaces that turn away from it, such as the target's edge.
 
 **On something that moves** a decal is a child of it and moves with it: `Weapon` gives
-`ScriptContext::spawn` the entity it hit as the parent. It does so for an entity with a `DynamicTag`,
+`Script::spawn` the entity it hit as the parent. It does so for an entity with a `DynamicTag`,
 which the physics system gives every body that moves. Any other mark stays in the world, also when a
 script moves the entity of a static body: give such an entity a kinematic `RigidBody`.
 

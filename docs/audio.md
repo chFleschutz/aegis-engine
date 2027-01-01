@@ -41,7 +41,7 @@ audio::play(world(), clip, { .pitchVariation = 0.15f, .volumeVariation = 0.3f })
 ## Buses and the pause
 
 Every sound plays on one of six buses (`Bus`), chosen when it starts. A paused game, one whose world
-has a time scale of 0 (`ScriptContext::setTimeScale`), pauses three of them:
+has a time scale of 0 (`Script::setTimeScale`), pauses three of them:
 
 | Bus | For | While the time scale is 0 |
 |---|---|---|
@@ -64,9 +64,9 @@ choice: `PlayerSettings` has one for each bus (`masterVolume`, `effectsVolume`, 
 `ambienceVolume`, `voiceVolume`, `uiVolume`), which an options menu's script changes, applies and saves:
 
 ```cpp
-context.playerData<PlayerSettings>().musicVolume = 0.5f; // The slider's position, from 0 to 1
-context.applyPlayerSettings();                           // Heard from the next safe point on
-context.savePlayerData<PlayerSettings>();                // The next run starts with it
+playerData<PlayerSettings>().musicVolume = 0.5f; // The slider's position, from 0 to 1
+applyPlayerSettings();                           // Heard from the next safe point on
+savePlayerData<PlayerSettings>();                // The next run starts with it
 ```
 
 The bus gets the square of the slider's position, 0.25 here. A volume scales the samples, so 0.5 still
@@ -76,7 +76,7 @@ bus stays at 1 unless game code sets it. For a first run with other volumes, cha
 the game's `onStartup` when `gameState().playerDataRead<PlayerSettings>()` says no file was read.
 
 Game code can also set a bus directly, with `AudioEngine::setBusVolume` on the engine that
-`GameContext::audio()` returns (a script's `ScriptContext` doesn't reach it). Such a volume isn't saved,
+`GameContext::audio()` returns (a script doesn't reach it). Such a volume isn't saved,
 and the player's settings replace it at the start, after `onStartup`, and at every apply. Any bus volume
 belongs to the engine, not to a world, so it stays through a scene change.
 
@@ -98,7 +98,7 @@ track before fades out; it loops unless `MusicDesc::loop` is false. `stopMusic(w
 ends it, and `music(world)` says which clip plays.
 
 **It outlasts the world's reset:** a scene change (`GameContext::loadScene`, or a script's
-`ScriptContext::loadScene`) and the load of a save game (`ScriptContext::loadGame`) end every other
+`Script::loadScene`) and the load of a save game (`Script::loadGame`) end every other
 sound, but the music plays on without a gap. So:
 
 - A level's script calls `playMusic` in `onCreate` without a check. If that clip plays already,
