@@ -160,8 +160,8 @@ auto runShots(const Options& options) -> int;
 // checks/locomotion.cpp: --locomotion, the locomotion scene played with the Examples game's Runner script from scripted input
 // at three frame rates: the Fox stands, walks, runs and stops with its blend following its speed, and each footstep marker
 // its script reads plays one sound and bursts the dust at its foot. A fourth run without the look around shows that the
-// look moves the neck and the head alone. --screenshot saves a frame shortly after a step in the middle of the
-// look.
+// look moves the neck and the head alone. --screenshot saves a frame shortly after a step in
+// the middle of the look.
 auto runLocomotion(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
 // (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout

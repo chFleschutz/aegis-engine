@@ -54,11 +54,11 @@ Its limits:
 - **A cross-fade that starts during another drops the clip the first one came from,** and the pose
   jumps. `Runner` starts none while `Animator::fadeFrom` is set, so a key pressed in that quarter of a
   second takes effect when the fade is over.
-- **The clip it fades from plays at `Animator::speed` too.** `Runner` slows the walk down with the Fox and sets the
-  speed back to 1 only once it stands, or its feet would step on the spot during the fade.
+- **The clip it fades from plays at `Animator::speed` too.** `Runner` sets it to 0 as it fades to standing and
+  back to 1 once the fade is over, or the feet would step on the spot.
 - A clip without `loop` holds its last pose. `ClipFinished` tells the scripts that it got there.
-- A clip only moves the joints. The sample's script moves the character's `Transform`, and nothing
-  takes that motion from a clip.
+- A clip moves the joints, and the entities below the `Animator` that it names, but not the character over the
+  ground: the sample's script moves its `Transform`.
 
 ## Blending by a value
 

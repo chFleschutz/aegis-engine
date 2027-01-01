@@ -26,9 +26,6 @@ constexpr double lookSeconds{ 6.0 * tick }; // When Look goes down
 // the same joint's in the run without: rounding
 constexpr float blendTolerance{ 0.01f };
 constexpr float jointTolerance{ 1e-4f }; // In the model's units, centimeters
-// The fastest a clip may play while the Fox stands still and the walk fades out: the speed it has before its last update of
-// slowing down, and some room
-constexpr float stoppedClipSpeed{ 0.2f };
 // How far the look must turn the head at least, in radians
 constexpr float headTurn{ 0.7f };
 // How far from the joint of its foot a particle of dust may be born, in meters: less than the feet are apart
@@ -407,7 +404,7 @@ auto checkRun(const LocomotionRun& run) -> std::vector<std::string>
         if (sample.gait == Gait::Stand && sample.fadeLeft > 0.0f && sample.speed == 0.0f)
             stepping = std::max(stepping, sample.clipSpeed);
     }
-    if (!(stepping <= stoppedClipSpeed))
+    if (stepping != 0.0f)
         errors.push_back(std::format("its clips play at a speed of {:.2f} while it has stopped and the walk fades out", stepping));
 
     for (const auto gait : { Gait::Walk, Gait::Run })
