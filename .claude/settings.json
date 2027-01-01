@@ -1,4 +1,14 @@
 {
+  "env": {
+    "BASH_DEFAULT_TIMEOUT_MS": "600000",
+    "BASH_MAX_TIMEOUT_MS": "1800000"
+  },
+  "bashOutputMaxChars": 60000,
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "permissions": {
     "deny": [
       "Bash(gh pr merge*)",
@@ -32,20 +42,29 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-heredoc.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-heredoc.sh\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
         "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
+            "if": "Bash(git *commit*)",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\"",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh pr *)",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\"",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(git *commit*)",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\"",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(gh pr *)",
             "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\"",
             "timeout": 60
           }

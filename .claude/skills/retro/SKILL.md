@@ -20,7 +20,9 @@ in the repo let the struggle happen.
    `$ARGUMENTS` is `recent [N]`: the subject is the last N sessions (default 60), for gotchas that
    recur, which one session can't show. Run `python tools/session-errors.py --sessions N` (`python3`
    on Linux): it lists failed tool calls by error, most sessions first. Each error that hit three
-   sessions or more is a candidate; open one session it hit and find the moment, as below.
+   sessions or more is a candidate; open one session it hit and find the moment, as below. When the
+   error is a refusal by one of our own hooks, first retest the problem that hook guards against: a
+   workaround for a Claude Code bug outlives the bug, so a new one names the version it was seen in.
 
 3. Look for candidates in these categories. Every candidate traces to a specific moment in the
    session; drop any you can't trace, so no category gets filled with generic advice.
