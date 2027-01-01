@@ -731,7 +731,8 @@ private:
         return skeleton;
     }
 
-    // An animation of the model file, found by its key.
+    // An animation of the model file, found by its key, with the markers its sidecar gives the part, read here like a
+    // skeleton's sockets: sorted by time, without those past its end.
     auto prepareAnimationClip(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::AnimationClip>>
     {
         auto imported = importParts(source);
@@ -741,7 +742,20 @@ private:
         const auto found = std::ranges::find(clipKeys, source.part.key);
         if (found == clipKeys.end())
             return makeError(AssetLibraryErrorCode::NotFound, std::format("'{}' has no animation clip '{}'", source.part.path, source.part.key));
-        return std::make_shared<assets::AnimationClip>(std::move(imported->model.animations[static_cast<std::size_t>(found - clipKeys.begin())]));
+        auto clip = std::make_shared<assets::AnimationClip>(std::move(imported->model.animations[static_cast<std::size_t>(found - clipKeys.begin())]));
+        if (const auto markers = source.sidecar.partMarkers.find(source.part.key); markers != source.sidecar.partMarkers.end())
+        {
+            for (const auto& marker : markers->second)
+            {
+                if (marker.time <= clip->duration)
+                    clip->markers.push_back(marker);
+                else
+                    log::warn("'{}' / {}: the marker '{}' at {} s is past the clip's end at {} s and is left out", source.part.path, source.part.key,
+                        marker.name, marker.time, clip->duration);
+            }
+            std::ranges::stable_sort(clip->markers, {}, &assets::ClipMarker::time);
+        }
+        return clip;
     }
 
     // A scene file, or a model file's scene, read against the types.
