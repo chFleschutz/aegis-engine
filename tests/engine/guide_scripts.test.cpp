@@ -353,7 +353,13 @@ TEST_SUITE("the scripting guide's trial")
             game.run(0.5f);
             CHECK(heightOf(door) == doctest::Approx(1.5f));
 
-            physics::teleport(player, { 0.5f, -1.0f, 0.5f });
+            physics::teleport(player, { 0.0f, -2.5f, 0.5f });
+            game.run(0.2f);
+            game.press(platform::Key::E); // Just too far away
+            game.run(0.5f);
+            CHECK(heightOf(door) == doctest::Approx(1.5f));
+
+            physics::teleport(player, { 0.5f, -1.5f, 0.5f });
             game.run(0.5f); // Near it, without a press
             CHECK(heightOf(door) == doctest::Approx(1.5f));
 
