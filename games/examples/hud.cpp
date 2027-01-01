@@ -3,8 +3,8 @@ import aegis.game;
 
 namespace
 {
-/// @brief Counts the times the entity 'ball' names starts touching the one 'goal' names (physics::ContactBegin), and
-///        writes "Score: <n>" into the Label at 'label' on its entity's canvas: the gameplay scene's HUD
+/// @brief Counts the times the entity 'ball' names starts touching the one 'goal' names, and writes "Score: <n>" into the
+///        Label at 'label' on its entity's canvas: the gameplay scene's HUD
 class ScoreCounter : public aegis::scripting::Script
 {
 public:
@@ -20,16 +20,11 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        const auto ballEntity = context.find(ball);
         const auto goalEntity = context.find(goal);
-        if (ballEntity && goalEntity)
+        for (const auto& contact : aegis::physics::contactsBegan(context.find(ball)))
         {
-            // A contact's 'a' is the entity with the lower ID, so the ball may be either
-            for (const auto& contact : context.events<aegis::physics::ContactBegin>())
-            {
-                if ((contact.a == ballEntity && contact.b == goalEntity) || (contact.a == goalEntity && contact.b == ballEntity))
-                    ++m_score;
-            }
+            if (contact.other == goalEntity)
+                ++m_score;
         }
 
         // Into this frame's tree, also after a hot reload has made a new one with the document's text

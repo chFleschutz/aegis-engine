@@ -70,7 +70,7 @@ struct Fixture
     // What it stands on, which every character has once it is made.
     auto ground(world::Entity entity) -> CharacterGround
     {
-        const auto ground = physics::characterGround(registry(), entity);
+        const auto ground = physics::characterGround(Entity{ registry(), entity });
         REQUIRE(ground.has_value());
         CHECK(controller(entity).grounded == (ground->state == GroundState::OnGround));
         return *ground;
@@ -78,7 +78,7 @@ struct Fixture
     // Its contacts with 'other' in the last step.
     auto contactsWith(world::Entity entity, world::Entity other) -> std::vector<CharacterContact>
     {
-        return physics::characterContacts(registry(), entity) | std::views::filter([other](const CharacterContact& c) { return c.entity == other; }) | std::ranges::to<std::vector>();
+        return physics::characterContacts(Entity{ registry(), entity }) | std::views::filter([other](const CharacterContact& c) { return c.entity == other; }) | std::ranges::to<std::vector>();
     }
 
     // Updates the world 'frames' times by one fixed step each and keeps the events it can read.
@@ -534,11 +534,11 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
         CHECK(fixture.touches(character, box) == 1);
 
-        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, 10.0f);
+        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, { .maxDistance = 10.0f });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == character);
         CHECK(hit->distance == doctest::Approx(3.0f - 0.3f).epsilon(0.01));
-        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::world::up<float>, 10.0f, character);
+        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::world::up<float>, { .maxDistance = 10.0f, .ignore = character });
         REQUIRE(past.has_value());
         CHECK(past->entity == floor);
     }
@@ -687,7 +687,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(air.normal == math::Float3{ 0.0f });
         CHECK(air.velocity == math::Float3{ 0.0f });
         CHECK_FALSE(air.entity);
-        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+        CHECK(physics::characterContacts(Entity{ fixture.registry(), character }).empty());
 
         fixture.run(120);
         const auto ground = fixture.ground(character);
@@ -695,7 +695,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(math::length(ground.normal - math::world::up<float>) < 1.0e-3f);
         CHECK(ground.velocity == math::Float3{ 0.0f });
         CHECK(ground.entity == floor);
-        const auto contacts = physics::characterContacts(fixture.registry(), character);
+        const auto contacts = physics::characterContacts(Entity{ fixture.registry(), character });
         REQUIRE(contacts.size() == 1);
         CHECK(contacts[0].entity == floor);
         CHECK(math::length(contacts[0].normal - math::world::up<float>) < 1.0e-3f);
@@ -827,7 +827,7 @@ TEST_SUITE("physics::CharacterController")
 
         REQUIRE(fixture.location(above).z > 1.7f);
         CHECK(fixture.ground(above).entity == below);
-        CHECK(physics::characterContacts(fixture.registry(), above).empty());
+        CHECK(physics::characterContacts(Entity{ fixture.registry(), above }).empty());
         CHECK(fixture.ground(below).entity == floor);
         CHECK(fixture.contactsWith(below, above).empty());
         CHECK(fixture.touches(above, below) == 1);
@@ -880,7 +880,7 @@ TEST_SUITE("physics::CharacterController")
             CHECK(ground.state == GroundState::OnGround);
             CHECK(math::length(ground.normal - saved.normal) < 1.0e-3f);
             CHECK(ground.entity == platformCopy);
-            CHECK(physics::characterContacts(restored.registry(), copy).empty());
+            CHECK(physics::characterContacts(Entity{ restored.registry(), copy }).empty());
 
             restored.run(1);
             CHECK(restored.contactsWith(copy, platformCopy).size() == 1);
@@ -893,8 +893,8 @@ TEST_SUITE("physics::CharacterController")
         const auto floor = fixture.addFloor();
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
         const auto has = [&](world::Entity entity) {
-            const bool ground = physics::characterGround(fixture.registry(), entity).has_value();
-            const bool contacts = !physics::characterContacts(fixture.registry(), entity).empty();
+            const bool ground = physics::characterGround(Entity{ fixture.registry(), entity }).has_value();
+            const bool contacts = !physics::characterContacts(Entity{ fixture.registry(), entity }).empty();
             CHECK(ground == contacts);
             return ground;
         };
@@ -910,8 +910,8 @@ TEST_SUITE("physics::CharacterController")
 
         world::World without; // Without a PhysicsSystem
         const auto entity = without.registry().create("Character");
-        CHECK_FALSE(physics::characterGround(without.registry(), entity).has_value());
-        CHECK(physics::characterContacts(without.registry(), entity).empty());
+        CHECK_FALSE(physics::characterGround(Entity{ without.registry(), entity }).has_value());
+        CHECK(physics::characterContacts(Entity{ without.registry(), entity }).empty());
     }
 
     TEST_CASE("teleported into the air, it is there at once and falls from there")
@@ -934,9 +934,9 @@ TEST_SUITE("physics::CharacterController")
         CHECK(rotation() == turn);
         CHECK(fixture.ground(character).state == GroundState::InAir);
         CHECK_FALSE(fixture.ground(character).entity);
-        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+        CHECK(physics::characterContacts(Entity{ fixture.registry(), character }).empty());
         const auto feet = physics::overlapSphere(fixture.registry(), destination + 0.5f * math::world::up<float>, 0.1f);
-        CHECK(feet == std::vector{ character }); // Its inner body is there too
+        CHECK(feet == std::vector{ Entity{ fixture.registry(), character } }); // Its inner body is there too
 
         // No frame between the two places, halfway through a step or after it
         fixture.world.update(0.5f * STEP);
@@ -967,7 +967,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.velocity(character) == falling);
         CHECK(fixture.ground(character).entity == platform);
         CHECK(fixture.controller(character).grounded);
-        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+        CHECK(physics::characterContacts(Entity{ fixture.registry(), character }).empty());
 
         fixture.run(2);
         CHECK(fixture.controller(character).grounded);
@@ -1103,7 +1103,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(30);
         const auto top = [&] {
             const auto feet = fixture.location(character);
-            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, 10.0f);
+            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, { .maxDistance = 10.0f });
             REQUIRE(hit.has_value());
             CHECK(hit->entity == character);
             return 5.0f - hit->distance;

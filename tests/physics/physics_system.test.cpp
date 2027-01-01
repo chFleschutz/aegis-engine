@@ -553,17 +553,17 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.world.begin();
         CHECK(near(*physics::linearVelocity(registry, box), velocity, 1.0e-4f));
         fixture.run(1);
-        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ box });
+        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ Entity{ registry, box } });
         // Its other side moved along too
         CHECK(physics::overlapSphere(registry, start - math::Float3{ 0.0f, 0.4f, 0.0f }, 0.01f).empty());
         fixture.run(59);
-        CHECK(physics::overlapSphere(registry, start + velocity, 0.01f) == std::vector{ box }); // 20 m in a second
+        CHECK(physics::overlapSphere(registry, start + velocity, 0.01f) == std::vector{ Entity{ registry, box } }); // 20 m in a second
 
         // One that comes while the world plays starts with it too
         const auto late = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
         fixture.run(1);
         CHECK(near(*physics::linearVelocity(registry, late), velocity, 1.0e-4f));
-        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ late });
+        CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ Entity{ registry, late } });
     }
 
     TEST_CASE("limits an initial velocity above the physics' maximum")
@@ -588,7 +588,7 @@ TEST_SUITE("physics::PhysicsSystem")
             fixture.world.begin();
             fixture.run(30);
             CHECK(fixture.location(box) == start);
-            CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ box });
+            CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ Entity{ fixture.registry(), box } });
             CHECK(physics::overlapSphere(fixture.registry(), start + math::Float3{ 0.0f, 1.0f, 0.0f }, 0.1f).empty());
         }
     }
@@ -843,13 +843,13 @@ TEST_SUITE("physics::PhysicsSystem")
         const math::Float3 destination{ 5.0f, 0.0f, 0.6f };
         REQUIRE(physics::teleport(fixture.registry(), platform, destination));
         const auto overlapping = [&](const math::Float3& center) { return physics::overlapSphere(fixture.registry(), center, 0.1f); };
-        CHECK(overlapping(destination) == std::vector{ platform });
+        CHECK(overlapping(destination) == std::vector{ Entity{ fixture.registry(), platform } });
         CHECK(overlapping({ -5.0f, 0.0f, 0.6f }).empty());
 
         fixture.run(30);
         CHECK(near(fixture.location(platform), destination, 1.0e-5f));
         CHECK(std::abs(math::dot(fixture.registry().get<Transform>(platform).rotation, turn)) == doctest::Approx(1.0f).epsilon(1.0e-5));
-        CHECK(overlapping(destination) == std::vector{ platform });
+        CHECK(overlapping(destination) == std::vector{ Entity{ fixture.registry(), platform } });
         CHECK(near(fixture.location(between), rested, 1.0e-3f));
     }
 
@@ -877,7 +877,7 @@ TEST_SUITE("physics::PhysicsSystem")
             CHECK(near(fixture.location(child), local, 1.0e-4f));
             CHECK(near(fixture.registry().get<GlobalTransform>(child).location(), destination, 1.0e-4f));
             CHECK(near(fixture.registry().get<Transform>(child).scale, math::Float3{ 1.0f }, 1.0e-6f));
-            CHECK(physics::overlapSphere(fixture.registry(), destination, 0.1f) == std::vector{ child });
+            CHECK(physics::overlapSphere(fixture.registry(), destination, 0.1f) == std::vector{ Entity{ fixture.registry(), child } });
         }
     }
 
@@ -895,7 +895,7 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.world.begin();
         CHECK_FALSE(physics::teleport(fixture.registry(), wall, destination));
         CHECK(fixture.location(wall) == start);
-        CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ wall });
+        CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ Entity{ fixture.registry(), wall } });
         CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
         CHECK(fixture.location(bare) == start);
 

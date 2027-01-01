@@ -16,14 +16,10 @@ public:
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        auto& registry = context.registry();
-        for (const auto& contact : context.events<physics::ContactBegin>())
+        for (const auto& contact : physics::contactsBegan(context.entity()))
         {
-            if (contact.a != context.entity() && contact.b != context.entity())
-                continue;
-            const auto other = contact.a == context.entity() ? contact.b : contact.a;
-            if (registry.valid(other) && registry.has<physics::CharacterController>(other))
-                physics::setLinearVelocity(registry, other, launch);
+            if (contact.other.has<physics::CharacterController>())
+                physics::setLinearVelocity(context.registry(), contact.other, launch);
         }
     }
 };

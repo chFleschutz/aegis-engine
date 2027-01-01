@@ -167,7 +167,7 @@ TEST_SUITE("physics waiting bodies")
                 fixture.runToStep(frameRate);
                 CHECK(near(fixture.velocity(ball), velocity));
                 const auto steps = static_cast<float>(fixture.world.time().steps);
-                CHECK(physics::overlapSphere(fixture.registry(), from + velocity * (steps * STEP), 0.01f) == std::vector{ ball });
+                CHECK(physics::overlapSphere(fixture.registry(), from + velocity * (steps * STEP), 0.01f) == std::vector{ Entity{ fixture.registry(), ball } });
 
                 // It is thrown once
                 fixture.runToStep(frameRate);
@@ -308,7 +308,7 @@ TEST_SUITE("physics waiting bodies")
         restored.runToStep();
         CHECK(near(restored.velocity(ballCopy), velocity));
         CHECK(near(restored.velocity(characterCopy), velocity));
-        CHECK(physics::overlapSphere(restored.registry(), elsewhere + velocity * STEP, 0.01f) == std::vector{ ballCopy });
+        CHECK(physics::overlapSphere(restored.registry(), elsewhere + velocity * STEP, 0.01f) == std::vector{ Entity{ restored.registry(), ballCopy } });
         CHECK(near(restored.location(characterCopy), beside, 0.1f));
     }
 
@@ -352,7 +352,7 @@ TEST_SUITE("physics waiting bodies")
 
             fixture.runToStep();
             CHECK(near(fixture.velocity(ball), velocity));
-            CHECK(physics::overlapSphere(fixture.registry(), elsewhere + velocity * STEP, 0.01f) == std::vector{ ball });
+            CHECK(physics::overlapSphere(fixture.registry(), elsewhere + velocity * STEP, 0.01f) == std::vector{ Entity{ fixture.registry(), ball } });
         }
     }
 
@@ -376,7 +376,7 @@ TEST_SUITE("physics waiting bodies")
         CHECK(takers(fixture.registry(), platform) == 0);
         CHECK(physics::teleport(fixture.registry(), platform, elsewhere));
         fixture.runToStep();
-        CHECK(physics::overlapSphere(fixture.registry(), elsewhere, 0.01f) == std::vector{ platform });
+        CHECK(physics::overlapSphere(fixture.registry(), elsewhere, 0.01f) == std::vector{ Entity{ fixture.registry(), platform } });
 
         // A dynamic body that lost its RigidBody becomes a static one
         const auto ball = fixture.addBall();
