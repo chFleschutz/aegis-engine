@@ -868,6 +868,25 @@ auto editMaterial(const EditWorld& world, UndoStack& history, std::uint64_t mate
         continuous);
 }
 
+auto changeImportSetting(const EditWorld& world, UndoStack& history, std::uint64_t file, std::string_view part, ImportSetting setting,
+    std::optional<bool> value) -> std::expected<void, Error>
+{
+    const auto* document = world.importSettings ? world.importSettings->find(file) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingSettings, std::format("the import settings of {:016x} are not open in the editor", file));
+    if (!document->removed() && !document->editable())
+        return makeError(ErrorCode::NotEditable, std::format("the import settings of '{}' are read-only: {}", document->fileName(), document->readOnlyReason()));
+    return perform(world, history,
+        ImportSettingsEdit{
+            .asset = file,
+            .file = std::string{ document->fileName() },
+            .part = std::string{ part },
+            .setting = setting,
+            .oldValue = document->value(part, setting),
+            .newValue = value,
+        });
+}
+
 auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t material, assets::AlphaMode alphaMode,
     rhi::CullMode cullMode) -> std::expected<void, Error>
 {

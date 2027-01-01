@@ -12,6 +12,7 @@ import aegis.assets;
 import aegis.math;
 import aegis.serialize;
 import aegis.world;
+import :import_settings;
 import :panels;
 import :preview_scene;
 import :theme;
@@ -40,6 +41,14 @@ struct MeshCounts
     std::uint64_t triangles{ 0 };
     std::uint64_t meshlets{ 0 };
 };
+
+// The cause of a failed AssetLibrary::checkStrictNames, which names the part or the node; the row says what was checked.
+auto strictNamesProblem(const AssetLibraryError& error) -> std::string
+{
+    if (error.assets)
+        return error.assets->message;
+    return error.serialize ? error.serialize->message : error.message;
+}
 
 auto countsOf(const assets::StaticMesh& mesh) -> MeshCounts
 {
@@ -95,7 +104,7 @@ public:
         return m_key.empty() ? file : std::format("{} · {}", file, m_key);
     }
 
-    [[nodiscard]] auto dirty(const EditorContext&) const -> bool override { return false; } // They edit nothing
+    [[nodiscard]] auto dirty(const EditorContext&) const -> bool override { return false; } // The mesh's edits nothing
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
@@ -273,7 +282,8 @@ private:
 };
 
 // The editor of a model file: a preview of its scene as a game instantiates it, in the bind pose, and below it what is in
-// the file: its counts, its meshes, materials, skeletons and animation clips. It edits nothing.
+// the file: its counts, its import settings with those of the textures embedded in it, its meshes, materials, skeletons and
+// animation clips. It edits only the import settings, which Save writes before it reimports the file.
 class ModelEditor final : public ModelFileEditor
 {
 public:
@@ -284,6 +294,12 @@ public:
     }
 
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::model; }
+
+    [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
+    {
+        const auto* document = editor.importSettings().find(asset());
+        return document && document->dirty();
+    }
 
 private:
     struct Part
@@ -302,6 +318,11 @@ private:
     {
         Part part;
         assets::AssetRef<assets::Skeleton> skeleton;
+    };
+    struct TexturePart
+    {
+        Part part;
+        assets::AssetRef<assets::Texture> texture; // Only if a reimport removed one (listParts)
     };
 
     [[nodiscard]] auto loading(FrameContext& frame) -> Loading override
@@ -334,6 +355,9 @@ private:
             ImGui::TextWrapped("%s", std::format("{} vertices, {} triangles, {} meshlets", m_total.vertices, m_total.triangles, m_total.meshlets).c_str());
             ImGui::SetItemTooltip("Of its meshes, each counted once however many nodes draw it");
         }
+        if (changed)
+            m_strictNamesProblem.clear(); // The file may have other names now
+        drawImportSettings(editor, frame, ready);
         drawMeshes(editor);
         drawNames("Materials", theme::icons::material, m_materials);
         drawSkeletons(editor);
@@ -348,6 +372,7 @@ private:
         const auto hasSkeleton = [loaded](AssetId id) {
             return std::ranges::contains(loaded->skeletons, id, [](const assets::ModelGpuSkeleton& skeleton) { return skeleton.skeleton.id(); });
         };
+        m_textures.clear();
         m_meshes.clear();
         m_materials.clear();
         m_skeletons.clear();
@@ -369,6 +394,8 @@ private:
                     .counts = mesh ? std::optional{ countsOf(*mesh) } : std::nullopt,
                 });
             }
+            else if (entry.type == assets::Texture::assetType)
+                m_textures.push_back({ .part = std::move(part), .texture = {} });
             else if (entry.type == assets::Material::assetType)
                 m_materials.push_back(std::move(part));
             else if (entry.type == assets::Skeleton::assetType)
@@ -379,6 +406,7 @@ private:
             else if (entry.type == assets::AnimationClip::assetType)
                 m_clips.push_back(std::move(part));
         }
+        std::ranges::sort(m_textures, {}, [](const TexturePart& texture) -> const std::string& { return texture.part.key; });
         std::ranges::sort(m_meshes, {}, [](const MeshPart& mesh) -> const std::string& { return mesh.part.key; });
         std::ranges::sort(m_materials, {}, &Part::key);
         std::ranges::sort(m_skeletons, {}, [](const SkeletonPart& skeleton) -> const std::string& { return skeleton.part.key; });
@@ -395,9 +423,54 @@ private:
         // After the loop: a request may import the model, which moves the database's entries
         for (auto& skeleton : m_skeletons)
             skeleton.skeleton = frame.assets.request<assets::Skeleton>(skeleton.part.id);
+        // The project keeps the ID of a texture a reimport removed: the model has fewer then, and the removed one's slot fails
+        if (loaded && loaded->textures.size() != m_textures.size())
+        {
+            for (auto& texture : m_textures)
+                texture.texture = frame.assets.request<assets::Texture>(texture.part.id);
+        }
         m_listedReady = loaded != nullptr;
         m_listedSize = database.size();
         m_listedVersion = editor.assetsVersion();
+    }
+
+    // Strict Names, then the color space of each embedded texture.
+    void drawImportSettings(EditorContext& editor, FrameContext& frame, bool ready)
+    {
+        const auto* document = openImportSettings(editor, frame, asset());
+        if (!document || !beginImportSettings(*document))
+            return;
+        drawStrictNames(editor, frame, *document, ready);
+        for (const auto& [part, texture] : m_textures)
+        {
+            if (texture.slot() && texture.state() == assets::AssetState::Failed) // A reimport removed it
+                continue;
+            drawColorSpaceRow(editor, *document, part.key, std::format("{} {}", theme::icons::texture, part.name),
+                std::format("{}\nHow the pixels of the embedded texture are read: as colors (sRGB), or as data such as normals and roughness "
+                            "(Linear). Default is what the model's materials use it for",
+                    part.key));
+        }
+        endImportSettings();
+    }
+
+    // Turned on only for a model that loads with it, else the row shows the first name in the way.
+    void drawStrictNames(EditorContext& editor, FrameContext& frame, const ImportSettingsDocument& document, bool ready)
+    {
+        bool on = document.value({}, ImportSetting::StrictNames).value_or(false);
+        importSettingLabel("Strict Names", "Refuses to import the file while a part or a node has no name or another one's, so references by name stay "
+                                           "right when the file changes",
+            on);
+        ImGui::BeginDisabled(!document.editable() || (!on && !ready)); // Checked against the loaded model
+        if (ImGui::Checkbox("##strictNames", &on))
+        {
+            const auto checked = on ? frame.assets.checkStrictNames(AssetId{ asset() }) : std::expected<void, AssetLibraryError>{};
+            m_strictNamesProblem = checked ? std::string{} : strictNamesProblem(checked.error());
+            if (checked)
+                editImportSetting(editor, document, {}, ImportSetting::StrictNames, on ? std::optional{ true } : std::nullopt);
+        }
+        ImGui::EndDisabled();
+        if (!m_strictNamesProblem.empty())
+            drawWarning(std::format("It can't be turned on: {}", m_strictNamesProblem));
     }
 
     // A list's header with how many it holds; whether it is open. None for an empty list.
@@ -469,11 +542,13 @@ private:
         }
     }
 
-    std::vector<MeshPart> m_meshes; // The file's parts by key, as they were listed last
+    std::vector<TexturePart> m_textures; // The file's parts by key, as they were listed last
+    std::vector<MeshPart> m_meshes;
     std::vector<Part> m_materials;
     std::vector<SkeletonPart> m_skeletons;
     std::vector<Part> m_clips;
     MeshCounts m_total;                 // Of m_meshes
+    std::string m_strictNamesProblem;   // Why Strict Names can't be turned on, as last tried
     bool m_listedReady{ false };        // Whether the model had loaded as they were listed
     std::size_t m_listedSize{ 0 };      // The database's size as they were listed
     std::uint64_t m_listedVersion{ 0 }; // EditorContext::assetsVersion as they were listed

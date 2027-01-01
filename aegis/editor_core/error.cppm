@@ -36,6 +36,7 @@ enum class ErrorCode
     TakenControlId,     // A control ID an edit restores is zero or in its UI document already
     UiFailed,           // The control tree refused a change, or a control could not be created; the cause is in Error::ui
     MissingSkeleton,    // A skeleton an edit names is not open in the editor (SkeletonDocuments), or a reimport removed it
+    MissingSettings,    // The import settings an edit names are not open in the editor (ImportSettingsDocuments), or their file is gone
     MissingSocket,      // A socket an edit names by its name is not in its skeleton
 };
 

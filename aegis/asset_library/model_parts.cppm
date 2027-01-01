@@ -6,10 +6,10 @@ import aegis.assets.store;
 
 export namespace aegis
 {
-/// @brief The sidecar of a model file as the library reads it, and why writing it back would lose something (empty if
+/// @brief The sidecar of a foreign file as the library reads it, and why writing it back would lose something (empty if
 ///        it would not): the engine content's sidecars and those not in the exact form assets::writeSidecar gives (line
 ///        endings aside: comments, unknown keys, hand edits) are never written.
-struct ModelSidecar
+struct FileSidecar
 {
     assets::Sidecar sidecar;
     std::string keepReason;
@@ -58,19 +58,19 @@ struct ModelPartKeys
 [[nodiscard]] auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& shape, assets::SubAssetKeys& keys)
     -> std::expected<ModelPartKeys, assets::Error>;
 
-/// @brief Reads the sidecar of the model file 'entry' of 'store', to add new parts to. It is rewritten only when it is in
+/// @brief Reads the sidecar of the foreign file 'entry' of 'store', to change it. It is rewritten only when it is in
 ///        the exact form assets::writeSidecar gives (line endings aside): comments, keys this version does not know and
 ///        hand edits are never lost, and an unreadable sidecar is never replaced by a fresh one. 'project' is 'store' if
 ///        that is the development store, else null: then nothing is ever written.
-[[nodiscard]] auto readModelSidecar(const assets::AssetStore& store, const assets::ProjectStore* project, const assets::AssetEntry& entry)
-    -> ModelSidecar;
+[[nodiscard]] auto readFileSidecar(const assets::AssetStore& store, const assets::ProjectStore* project, const assets::AssetEntry& entry)
+    -> FileSidecar;
 
-/// @brief Writes back the sidecar of the model file 'entry', which got new IDs (of parts or entities). The database then
-///        reads it again, so a rescan does not take the library's own write for a change of the source. That moves the
+/// @brief Writes back the sidecar of the foreign file 'entry', which got new IDs (of parts or entities) or settings. The
+///        database then reads it again, so a rescan does not take the library's own write for a change of the source. That moves the
 ///        database's entries: 'entry' must not be one of them.
 /// @return ErrorCode::InvalidData with the keep reason of a sidecar that must stay as it is, or the errors of
 ///         assets::ProjectStore::writeSidecar.
-[[nodiscard]] auto saveModelSidecar(assets::ProjectStore* project, const assets::AssetEntry& entry, const ModelSidecar& sidecar)
+[[nodiscard]] auto saveFileSidecar(assets::ProjectStore* project, const assets::AssetEntry& entry, const FileSidecar& sidecar)
     -> std::expected<void, assets::Error>;
 
 /// @brief The IDs of a model's parts (see recordModelParts).
@@ -78,14 +78,14 @@ struct RecordedParts
 {
     std::map<std::string, assets::AssetId> ids; // Every part's, by its key
     std::vector<std::string> added;             // The keys the sidecar lacked
-    std::expected<void, assets::Error> saved;   // Whether the sidecar holds the added ones now (saveModelSidecar)
+    std::expected<void, assets::Error> saved;   // Whether the sidecar holds the added ones now (saveFileSidecar)
 };
 
-/// @brief Gives the parts 'keys' of the model file 'entry' their IDs from its sidecar 'sidecar' (readModelSidecar): a part
+/// @brief Gives the parts 'keys' of the model file 'entry' their IDs from its sidecar 'sidecar' (readFileSidecar): a part
 ///        it lacks gets its derived ID, recorded in it. Then adds the parts to the database of 'project' (null for another
 ///        store, which has every part already), whether or not the sidecar could be saved. Needs no device. It moves the
 ///        database's entries: 'entry' must not be one of them.
 /// @return The errors of assets::AssetDatabase::addSubAssets.
-[[nodiscard]] auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& entry, ModelSidecar sidecar, const ModelPartKeys& keys)
+[[nodiscard]] auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& entry, FileSidecar sidecar, const ModelPartKeys& keys)
     -> std::expected<RecordedParts, assets::Error>;
 }

@@ -38,6 +38,9 @@ public:
 
     /// @brief Also binds the bindless set, the first time a pipeline of its bind point is bound.
     auto bindPipeline(const Pipeline& pipeline) const -> void;
+    /// @brief For whoever recorded through handle() with a pipeline layout of its own (ImGuiBackend), which unbinds the
+    ///        bindless set: the next bindPipeline binds it again.
+    auto forgetBoundSets() const -> void;
     auto setViewport(Extent2D extent) const -> void;
     auto setScissor(Extent2D extent) const -> void;
     /// @brief The viewport and scissor covering only 'rect' (a tile of an atlas, say).

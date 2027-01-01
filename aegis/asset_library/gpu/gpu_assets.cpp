@@ -196,7 +196,7 @@ private:
         if (!AssetLoaderContext::isModelFile(entry))
             return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", entry.path));
 
-        auto sidecar = std::make_shared<AssetLoaderContext::ModelSidecar>(m_context.modelSidecar(entry));
+        auto sidecar = std::make_shared<AssetLoaderContext::FileSidecar>(m_context.fileSidecar(entry));
         std::vector<TypedAssetId> parts;
         const auto reserve = [&]<class T>(AssetId part) {
             (void)m_context.cache().reserve<T>(part);
@@ -395,7 +395,7 @@ private:
     }
 
     // Uploads what is left of a prepared model file, whose sidecar is 'sidecar' (modelUpload), and registers its parts.
-    auto uploadModel(const assets::AssetEntry& entry, PreparedModelFile& prepared, AssetLoaderContext::ModelSidecar sidecar) -> Loaded<assets::Model>
+    auto uploadModel(const assets::AssetEntry& entry, PreparedModelFile& prepared, AssetLoaderContext::FileSidecar sidecar) -> Loaded<assets::Model>
     {
         auto model = modelUpload(prepared).finish();
         if (!model)

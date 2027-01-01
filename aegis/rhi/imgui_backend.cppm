@@ -36,6 +36,8 @@ public:
     /// @brief Sets the format of the color attachment record draws onto; the backend's pipeline is rebuilt when it
     ///        changes and kept otherwise. The GPU must not be using the old pipeline.
     [[nodiscard]] auto setTargetFormat(Format format) -> std::expected<void, Error>;
+    /// @return The format set last: what a pipeline for addDraw draws onto.
+    [[nodiscard]] auto targetFormat() const -> std::optional<Format> { return m_targetFormat; }
     /// @return Whether the caller ended an ImGui frame (ImGui::Render) whose draw data record can draw.
     [[nodiscard]] auto hasDrawData() const -> bool;
     /// @brief Draws the draw data of the frame the caller ended into the command buffer's current rendering, which
@@ -46,6 +48,10 @@ public:
     /// @brief Registers 'view', sampled through 'sampler' in the layout every shader read state has, for ImGui::Image.
     /// @return The ImTextureID, or 0 when the backend is out of descriptor sets.
     [[nodiscard]] auto addTexture(Device& device, SamplerHandle sampler, ImageViewHandle view) -> std::uint64_t;
+    /// @brief Adds a draw of 'vertexCount' vertices with 'pipeline', one of the rhi's for the target's format, to the
+    ///        current ImGui window's draw list: record draws it between what the window drew before and after, over the
+    ///        whole target and clipped as the draw list is now. 'constants' are copied; 'pipeline' must outlive the frame.
+    auto addDraw(const Pipeline& pipeline, std::span<const std::byte> constants, std::uint32_t vertexCount) -> void;
     /// @brief Releases a texture addTexture returned. The GPU must be done with it.
     auto removeTexture(std::uint64_t texture) -> void;
 
@@ -53,5 +59,6 @@ private:
     ImGuiBackend() = default;
 
     std::optional<Format> m_targetFormat;
+    const CommandBuffer* m_recording{ nullptr }; // During record, for the draws addDraw added
 };
 }

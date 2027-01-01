@@ -112,13 +112,14 @@ if(AEGIS_SAMPLES)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)
 endif()
 
-# accumulate.slang reaches storage images through the engine's bindless module.
+# accumulate.slang and swizzle.slang reach images through the engine's bindless module.
 aegis_add_shaders(
     test-shaders
     SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/shader.slang
         ${CMAKE_CURRENT_SOURCE_DIR}/accumulate.slang
         ${CMAKE_CURRENT_SOURCE_DIR}/readback.slang
+        ${CMAKE_CURRENT_SOURCE_DIR}/swizzle.slang
     MODULES ${CMAKE_SOURCE_DIR}/shaders/modules/bindless.slang
     INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/shaders
 )
@@ -131,6 +132,7 @@ target_compile_definitions(
         AEGIS_TEST_SHADER_PATH="${SHADER_SPIRV}"
         AEGIS_TEST_ACCUMULATE_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/accumulate.slang.spv"
         AEGIS_TEST_READBACK_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/readback.slang.spv"
+        AEGIS_TEST_SWIZZLE_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/swizzle.slang.spv"
 )
 
 # The scene checks register themselves (scene_check.cppm), so CTest learns of them from aegis-test: each link writes their

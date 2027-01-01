@@ -6,6 +6,7 @@ import aegis.assets;
 import aegis.core;
 import aegis.engine;
 import aegis.render_passes;
+import aegis.rhi;
 import aegis.world;
 
 // --hot-reload: a texture changed on disk reaches the running engine (AssetLibrary::rescan and reload, what the editor
@@ -16,8 +17,10 @@ import aegis.world;
 // and black), and writing it back brings the blue back. A glTF of two meshes, A and B, each drawn by an entity, then loses
 // B: its part falls back to the engine's cube with one warning while A gets its new contents, and B comes back with its
 // ID once the file has it again. Moving the texture with its sidecar reloads nothing and warns about nothing: the cube
-// stays blue through the same object. Last, rewriting only the external buffer of a second glTF gives its mesh C the
-// new geometry.
+// stays blue through the same object. Then rewriting only the external buffer of a second glTF gives its mesh C the
+// new geometry. Last, new import settings saved through the library (AssetLibrary::saveSidecar) reimport their file: the
+// swatch read as linear keeps its texture object with the new format, and the second glTF's embedded texture gets a new
+// object that its material then shows.
 namespace aegis::test
 {
 namespace
@@ -137,7 +140,8 @@ auto bufferBytes(float scale) -> std::string
     return { reinterpret_cast<const char*>(bytes.data()), bytes.size() };
 }
 
-// A glTF of one mesh, C, whose triangle is in the external buffer file (bufferFile).
+// A glTF of one mesh, C, whose triangle is in the external buffer file (bufferFile), with a material that shows an
+// embedded 4x4 image as its emissive map, which the import reads as sRGB.
 auto bufferedGltfText() -> std::string
 {
     return R"({
@@ -145,7 +149,10 @@ auto bufferedGltfText() -> std::string
   "scene": 0,
   "scenes": [ { "nodes": [0] } ],
   "nodes": [ { "name": "C", "mesh": 0 } ],
-  "meshes": [ { "name": "C", "primitives": [ { "attributes": { "POSITION": 0 } } ] } ],
+  "meshes": [ { "name": "C", "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0 } ] } ],
+  "materials": [ { "name": "Painted", "emissiveFactor": [1, 1, 1], "emissiveTexture": { "index": 0 } } ],
+  "textures": [ { "source": 0 } ],
+  "images": [ { "name": "Paint", "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR42mNocFCAIwbiOAByQw4BRINaMgAAAABJRU5ErkJggg==" } ],
   "buffers": [ { "byteLength": 36, "uri": "buffered.bin" } ],
   "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
   "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, 0, 0], "max": [1, 0, 1] } ]
@@ -308,7 +315,7 @@ auto colourPixels(std::span<const std::byte> pixels, const Colour& colour) -> st
 constexpr Colour magenta{ 255, 0, 255 }; // The checker's bright squares
 
 // The steps of the run, by frame: each reads the frame before it, then changes the texture's file and reloads it; the
-// next two change the model's, then the texture moves and the buffered model's buffer changes.
+// next two change the model's, then the texture moves, the buffered model's buffer changes and the import settings do.
 constexpr std::uint32_t blueFrame{ 4 };
 constexpr std::uint32_t removeFrame{ 8 };
 constexpr std::uint32_t restoreFrame{ 12 };
@@ -316,8 +323,9 @@ constexpr std::uint32_t partRemoveFrame{ 16 };
 constexpr std::uint32_t partRestoreFrame{ 20 };
 constexpr std::uint32_t moveFrame{ 24 };
 constexpr std::uint32_t bufferFrame{ 28 };
-constexpr std::uint32_t lastFrame{ bufferFrame };
-constexpr std::size_t steps{ 8 };
+constexpr std::uint32_t settingsFrame{ 32 };
+constexpr std::uint32_t lastFrame{ settingsFrame };
+constexpr std::size_t steps{ 10 };
 
 // Reads the main view each step, and writes, deletes and rewrites the texture's file, reloading after each.
 class HotReloadShell final : public Shell
@@ -371,6 +379,8 @@ private:
             return changeModel(frame);
         if (m_frame == moveFrame)
             return moveTexture(frame);
+        if (m_frame == settingsFrame)
+            return changeTextureSettings(frame).and_then([&] { return changeEmbeddedSettings(frame); });
         if (m_frame != blueFrame && m_frame != removeFrame && m_frame != restoreFrame && m_frame != partRemoveFrame - 1 && m_frame != bufferFrame)
             return {};
 
@@ -487,6 +497,72 @@ private:
             return std::unexpected{ std::format("the mesh C did not get the new buffer's triangle (radius {} before, {} after)", radiusBefore,
                 c->bounds().radius) };
         m_counts.push_back("C reloaded");
+        return {};
+    }
+
+    // Writes the sidecar of 'file' with the settings 'change' makes, as the editor's Save does, and waits for the reimport.
+    static auto saveSettings(FrameContext& frame, assets::AssetId file, const std::function<void(assets::Sidecar&)>& change) -> std::expected<void, std::string>
+    {
+        auto sidecar = frame.assets.fileSidecar(file);
+        if (!sidecar)
+            return std::unexpected{ std::format("reading the sidecar failed: {}", describe(sidecar.error())) };
+        change(sidecar->sidecar);
+        if (const auto saved = frame.assets.saveSidecar(file, *sidecar); !saved)
+            return std::unexpected{ std::format("saving the sidecar failed: {}", describe(saved.error())) };
+        frame.engine.waitForAssets();
+        const auto published = frame.assets.takeReloaded();
+        if (!std::ranges::contains(published.reloaded, file))
+            return std::unexpected{ std::format("saving the sidecar did not reload {}", file) };
+        if (published.resync)
+            frame.world.registry().invalidateStatic(); // As the editor does
+        const auto changes = frame.assets.rescan();
+        if (!changes || !changes->empty())
+            return std::unexpected{ "a rescan after saving the sidecar failed or reported the library's own write" };
+        return {};
+    }
+
+    [[nodiscard]] static auto formatOf(FrameContext& frame, const assets::AssetRef<assets::Texture>& texture) -> rhi::Format
+    {
+        return frame.frameGraph.pool().device().get(texture->image()).format();
+    }
+
+    // The swatch is read as linear: the loaded texture, which the material shows, gets an image of the other format.
+    auto changeTextureSettings(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        const auto texture = frame.assets.loadTexture(textureId);
+        if (formatOf(frame, texture) != rhi::Format::RGBA8_SRGB)
+            return std::unexpected{ "the texture is not sRGB before its settings change" };
+        if (auto saved = saveSettings(frame, textureId, [](assets::Sidecar& sidecar) { sidecar.settings.srgb = false; }); !saved)
+            return saved;
+        if (texture.state() != assets::AssetState::Ready || texture.get() != m_texture || formatOf(frame, texture) != rhi::Format::RGBA8_UNORM)
+            return std::unexpected{ "the texture saved as linear did not get a linear image in the same object" };
+        m_counts.push_back("the swatch became linear");
+        return {};
+    }
+
+    // The second glTF's embedded texture is read as linear: its slot gets a new texture, which the model's material shows.
+    auto changeEmbeddedSettings(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        const auto model = frame.assets.loadModel(bufferedId);
+        const auto paintId = frame.assets.find(bufferedFile, "Texture/Paint");
+        const auto materialId = frame.assets.find(bufferedFile, "Material/Painted");
+        if (model.state() != assets::AssetState::Ready || !paintId || !materialId)
+            return std::unexpected{ "the model has no embedded texture and material" };
+        const auto paint = frame.assets.loadTexture(*paintId);
+        const auto material = frame.assets.loadMaterial(*materialId);
+        const auto shows = [&] {
+            const auto* shown = material->parameter<std::shared_ptr<assets::Texture>>(assets::pbr::emissiveMap);
+            return shown && shown->get() == paint.get();
+        };
+        if (paint.state() != assets::AssetState::Ready || formatOf(frame, paint) != rhi::Format::RGBA8_SRGB || !shows())
+            return std::unexpected{ "the embedded texture is not an sRGB one its material shows before its settings change" };
+        if (auto saved = saveSettings(frame, bufferedId, [](assets::Sidecar& sidecar) { sidecar.partSettings["Texture/Paint"].srgb = false; }); !saved)
+            return saved;
+        if (paint.state() != assets::AssetState::Ready || formatOf(frame, paint) != rhi::Format::RGBA8_UNORM)
+            return std::unexpected{ "the embedded texture saved as linear did not get a linear image" };
+        if (material.state() != assets::AssetState::Ready || !shows())
+            return std::unexpected{ "the model's material does not show the reimported embedded texture" };
+        m_counts.push_back("the embedded texture became linear");
         return {};
     }
 
@@ -638,7 +714,8 @@ auto runHotReload(const Options& options) -> int
         return fail(std::format("the run took {} of its {} steps; it needs at least {} frames", counts.size(), steps, lastFrame + 1));
     std::println("Hot reload verified: the cube showed {}, then {} after a reload, {} once the texture was deleted and {} once it was back; "
                  "a glTF's removed part fell back with one warning and came back with its ID; the texture moved with its sidecar still showed "
-                 "{} with no reload or warning; a glTF reloaded when only its buffer changed",
+                 "{} with no reload or warning; a glTF reloaded when only its buffer changed; a texture and an embedded one became "
+                 "linear once their import settings were saved",
         counts[0], counts[1], counts[2], counts[3], counts[6]);
     return exitSuccess;
 }

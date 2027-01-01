@@ -72,12 +72,17 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->noTimings);
     }
 
-    TEST_CASE("reads an asset ID as --editor-edit-asset's asset")
+    TEST_CASE("--editor-edit-asset takes a path or an asset ID, the last one given")
     {
-        const auto options = parse({ valued("--editor-edit-asset", "1d1f535706f76af1") });
-        REQUIRE(options.has_value());
-        CHECK(options->editAsset == "1d1f535706f76af1");
-        CHECK(options->editAssetId == std::optional<std::uint64_t>{ 0x1d1f535706f76af1 });
+        const auto byId = parse({ valued("--editor-edit-asset", "materials/textures/painting.png"), valued("--editor-edit-asset", "35e129819b99264f") });
+        REQUIRE(byId.has_value());
+        CHECK(byId->editAsset == "35e129819b99264f");
+        CHECK(byId->editAssetId == std::optional<std::uint64_t>{ 0x35e129819b99264f });
+
+        const auto byPath = parse({ valued("--editor-edit-asset", "35e129819b99264f"), valued("--editor-edit-asset", "materials/textures/painting.png") });
+        REQUIRE(byPath.has_value());
+        CHECK(byPath->editAsset == "materials/textures/painting.png");
+        CHECK_FALSE(byPath->editAssetId);
     }
 
     TEST_CASE("reads the panels --editor-panels names")

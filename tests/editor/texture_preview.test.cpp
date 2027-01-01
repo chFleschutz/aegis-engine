@@ -51,6 +51,34 @@ TEST_SUITE("editor::TexturePreview")
         CHECK(formatChannels(Format::Unknown) == InspectChannels::None);
     }
 
+    TEST_CASE("one channel alone shows as opaque grey, alpha too")
+    {
+        using aegis::editor::channelSwizzle;
+        using aegis::rhi::Swizzle;
+        using enum aegis::rhi::ComponentSwizzle;
+        CHECK(channelSwizzle(InspectChannels::Red) == Swizzle{ Red, Red, Red, One });
+        CHECK(channelSwizzle(InspectChannels::Green) == Swizzle{ Green, Green, Green, One });
+        CHECK(channelSwizzle(InspectChannels::Blue) == Swizzle{ Blue, Blue, Blue, One });
+        CHECK(channelSwizzle(InspectChannels::Alpha) == Swizzle{ Alpha, Alpha, Alpha, One });
+    }
+
+    TEST_CASE("several channels show as their colors, transparent only with alpha among them")
+    {
+        using aegis::editor::channelSwizzle;
+        using aegis::rhi::Swizzle;
+        using enum aegis::rhi::ComponentSwizzle;
+        CHECK(channelSwizzle(InspectChannels::Rgb) == Swizzle{ Red, Green, Blue, One });
+        CHECK(channelSwizzle(InspectChannels::Rgb | InspectChannels::Alpha) == Swizzle{ Red, Green, Blue, Alpha });
+        CHECK(channelSwizzle(InspectChannels::Red | InspectChannels::Blue) == Swizzle{ Red, Zero, Blue, One });
+        CHECK(channelSwizzle(InspectChannels::Green | InspectChannels::Alpha) == Swizzle{ Zero, Green, Zero, Alpha });
+    }
+
+    TEST_CASE("no channel shows as opaque black")
+    {
+        using enum aegis::rhi::ComponentSwizzle;
+        CHECK(aegis::editor::channelSwizzle(InspectChannels::None) == aegis::rhi::Swizzle{ Zero, Zero, Zero, One });
+    }
+
     TEST_CASE("a texture starts at its colors in 0 to 1 and depth at 0 to 0.1, alone as grey")
     {
         aegis::render_passes::TextureInspection inspection{ .name = "Main/Depth", .mip = 3, .layer = 2, .channels = InspectChannels::Alpha, .rangeMin = 0.5f, .rangeMax = 0.6f };

@@ -48,6 +48,7 @@ target_sources(
                 edits.cppm
                 editor.cppm
                 editor_shell.cppm
+                import_settings.cppm
                 launch.cppm
                 lucide.cppm
                 options.cppm
@@ -68,12 +69,14 @@ target_sources(
         asset_editors/material_editor.cpp
         asset_editors/model_editor.cpp
         asset_editors/skeleton_editor.cpp
+        asset_editors/texture_editor.cpp
         asset_editors/ui_document_editor.cpp
         control_image.cpp
         create_menu.cpp
         edits.cpp
         editor_shell.cpp
         hint.cpp
+        import_settings.cpp
         launch.cpp
         options.cpp
         palette.cpp

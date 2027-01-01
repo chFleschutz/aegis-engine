@@ -469,6 +469,14 @@ struct TextureInspectConstants
     float rangeMax;                     // Shown as white
 };
 
+/// @brief ui/linear_image.slang (Presentation::drawLinearImage)
+struct LinearImageConstants
+{
+    math::Float4 rect; // Left, top, right and bottom in normalized device coordinates
+    rhi::SampledImageDescriptor image;
+    rhi::SamplerDescriptor sampler;
+};
+
 /// @brief sky_box.slang
 struct SkyBoxConstants
 {

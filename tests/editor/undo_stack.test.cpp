@@ -66,10 +66,11 @@ TEST_SUITE("editor::UndoStack")
 
         aegis::ui::ThemeStates overrides;
         overrides[aegis::ui::ControlState::Normal].fontSize = 20.0f;
-        const std::array<Edit, 8> documentEdits{
+        const std::array<Edit, 9> documentEdits{
             aegis::editor::MaterialEdit{ .material = 1, .parameter = "roughness", .newValue = aegis::reflect::Node::makeNumber(0.5) },
             aegis::editor::MaterialModeEdit{ .material = 1, .newCullMode = aegis::rhi::CullMode::None },
             aegis::editor::SocketEdit{ .skeleton = 1, .newSockets = { { .name = "hand" } } },
+            aegis::editor::ImportSettingsEdit{ .asset = 1, .newValue = false },
             aegis::editor::ControlFieldEdit{ .document = 1, .field = "value", .oldValue = Value{ 1.0f }, .newValue = Value{ 2.0f } },
             aegis::editor::ControlRenameEdit{ .document = 1, .oldName = "Score", .newName = "Points" },
             aegis::editor::ControlSubtreeEdit{ .document = 1 },

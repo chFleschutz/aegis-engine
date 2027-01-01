@@ -1,5 +1,6 @@
 module aegis.editor;
 import std;
+import aegis.core;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.rhi;
@@ -34,6 +35,28 @@ auto formatChannels(rhi::Format format) -> render_passes::InspectChannels
     case rhi::Format::RGBA32_SFLOAT: return Channels::Rgb | Channels::Alpha;
     }
     return Channels::None;
+}
+
+auto channelSwizzle(render_passes::InspectChannels shown) -> rhi::Swizzle
+{
+    using Channels = render_passes::InspectChannels;
+    using Component = rhi::ComponentSwizzle;
+    const auto grey = [](Component component) { return rhi::Swizzle{ component, component, component, Component::One }; };
+    if (shown == Channels::Red)
+        return grey(Component::Red);
+    if (shown == Channels::Green)
+        return grey(Component::Green);
+    if (shown == Channels::Blue)
+        return grey(Component::Blue);
+    if (shown == Channels::Alpha)
+        return grey(Component::Alpha);
+    const auto component = [shown](Channels channel, Component read, Component hidden) { return core::hasFlag(shown, channel) ? read : hidden; };
+    return {
+        .r = component(Channels::Red, Component::Red, Component::Zero),
+        .g = component(Channels::Green, Component::Green, Component::Zero),
+        .b = component(Channels::Blue, Component::Blue, Component::Zero),
+        .a = component(Channels::Alpha, Component::Alpha, Component::One),
+    };
 }
 
 void resetInspection(render_passes::TextureInspection& inspection, rhi::Format format)

@@ -20,10 +20,14 @@ auto ImageView::storageDescriptor() const noexcept -> std::optional<StorageImage
 auto ImageView::create(const Device& device, vk::Image imageSrc, ImageType imageType, Extent3D extent,
     Format format, const Desc& desc) -> std::expected<ImageView, Error>
 {
+    if (!detail::allowsSwizzle(desc.usage, desc.swizzle))
+        return makeError(ErrorCode::InvalidArgument);
+
     vk::ImageViewCreateInfo viewInfo{
         .image = imageSrc,
         .viewType = toVulkan(desc.type.value_or(detail::defaultViewType(imageType, desc.range.arrayLayerCount))),
         .format = toVulkan(format),
+        .components = toVulkan(desc.swizzle),
         .subresourceRange = vk::ImageSubresourceRange{
             .aspectMask = deriveImageAspectFlags(format),
             .baseMipLevel = desc.range.baseMipLevel,

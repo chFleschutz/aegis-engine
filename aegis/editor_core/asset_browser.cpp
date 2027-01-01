@@ -42,6 +42,8 @@ auto assetEditorKind(std::string_view type, std::string_view key, std::string_vi
         return AssetEditorKind::Material;
     if (type == "Skeleton" && !key.empty())
         return AssetEditorKind::Skeleton;
+    if (type == "Texture")
+        return AssetEditorKind::Texture;
     if (type == "StaticMesh" && !key.empty())
         return AssetEditorKind::Mesh;
     if (key.empty() && assetKind(type, path) == AssetKind::Model)
