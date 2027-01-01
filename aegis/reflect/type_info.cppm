@@ -11,7 +11,7 @@ enum class FieldWidget
 {
     Default,       // The kind's widget: a checkbox, a drag, a text field, a combo
     Color,         // A color picker (Vec3, Vec4; the value is linear)
-    Angle,         // Radians shown as degrees (Float, Double); min and max stay in radians
+    Angle,         // Radians shown as degrees (Float, Double); min, max and step stay in radians
     Slider,        // A slider between min and max, which it needs (Int, UInt, Float, Double)
     MultilineText, // A text edited over several lines (String)
 };

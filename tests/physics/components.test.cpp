@@ -295,7 +295,7 @@ TEST_SUITE("physics::components")
         original.add<CharacterController>(hero, CharacterController{
                                                     .radius = 0.4f,
                                                     .height = 2.0f,
-                                                    .maxSlope = 35.0f,
+                                                    .maxSlope = math::radians(35.0f),
                                                     .stepHeight = 0.25f,
                                                     .pushStrength = 250.0f,
                                                     .gravityFactor = 0.5f,
@@ -313,12 +313,49 @@ TEST_SUITE("physics::components")
         const auto& controller = loaded.get<CharacterController>(named(loaded, "Hero"));
         CHECK(controller.radius == 0.4f);
         CHECK(controller.height == 2.0f);
-        CHECK(controller.maxSlope == 35.0f);
+        CHECK(controller.maxSlope == math::radians(35.0f));
         CHECK(controller.stepHeight == 0.25f);
         CHECK(controller.pushStrength == 250.0f);
         CHECK(controller.gravityFactor == 0.5f);
         CHECK(controller.layer == "Player");
         CHECK(controller.desiredVelocity == math::Float3{ 0.0f });
         CHECK_FALSE(controller.grounded);
+    }
+
+    TEST_CASE("shows a CharacterController's maxSlope as an angle, and turns the degrees of version 1 into radians")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        const auto* type = types.find<CharacterController>();
+        REQUIRE(type);
+        const auto* slope = type->findField("maxSlope");
+        REQUIRE(slope);
+        CHECK(slope->meta.widget == reflect::FieldWidget::Angle);
+        CHECK(slope->meta.max == math::radians(90.0));
+        CHECK(slope->meta.unit.empty());
+
+        // A hero whose CharacterController, saved at 'version', has the fields 'fields'
+        auto heroText = [](int version, std::string_view fields) {
+            return std::format(R"({{ "type": "Scene", "id": "5e3a91c4d07b2f68", "version": 1, "types": {{ "CharacterController": {} }},
+  "entities": [
+    {{ "id": "0000000000000001", "name": "Hero", "children": [], "components": {{ "CharacterController": {{
+      {} }} }} }} ] }})",
+                version, fields);
+        };
+        auto maxSlope = [&](int version, std::string_view fields) {
+            world::Registry registry;
+            load(heroText(version, fields), types, registry);
+            return registry.get<CharacterController>(named(registry, "Hero")).maxSlope;
+        };
+        CHECK(maxSlope(1, R"("maxSlope": 45)") == math::radians(45.0f));
+        CHECK(maxSlope(1, R"("radius": 0.5)") == CharacterController{}.maxSlope); // Without it, the default of today
+        CHECK(maxSlope(2, R"("maxSlope": 0.75)") == 0.75f);
+
+        const auto wrong = serialize::parseScene(heroText(1, R"("maxSlope": "steep")"), types);
+        REQUIRE_FALSE(wrong.has_value());
+        const auto message = serialize::describe(wrong.error());
+        CAPTURE(message);
+        CHECK(message.contains("maxSlope"));
+        CHECK(message.contains('4')); // Its line
     }
 }

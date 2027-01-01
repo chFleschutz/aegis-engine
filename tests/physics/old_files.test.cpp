@@ -88,7 +88,7 @@ void checkValues(world::Registry& registry)
     CHECK(camera->mousePanSpeed == 0.05f);
 
     const auto& hero = component<CharacterController>(registry, HERO);
-    CHECK(hero.maxSlope == 35.0f);
+    CHECK(hero.maxSlope == math::radians(35.0f));
     CHECK(hero.radius == 0.25f);
     CHECK(hero.stepHeight == 0.4f);
     const auto& sword = component<JointAttachment>(registry, SWORD);
@@ -99,7 +99,7 @@ void checkValues(world::Registry& registry)
     // The prefab's own radius and joint, with the scene's overrides of the slope (60 degrees) and the offset
     const auto& guard = component<CharacterController>(registry, serialize::deriveEntityId(HOLDER, GUARD));
     CHECK(guard.radius == 0.35f);
-    CHECK(guard.maxSlope == 60.0f);
+    CHECK(guard.maxSlope == math::radians(60.0f));
     const auto& shield = component<JointAttachment>(registry, serialize::deriveEntityId(HOLDER, SHIELD));
     CHECK(shield.joint == "arm");
     CHECK(shield.translation == math::Float3{ 0.0f, 0.5f, 0.125f });
@@ -133,7 +133,7 @@ TEST_SUITE("physics golden files with old names and units")
         REQUIRE(prefab.has_value());
         world::Registry registry;
         REQUIRE(serialize::instantiate(registry, files.types, *prefab).has_value());
-        CHECK(component<CharacterController>(registry, GUARD).maxSlope == 40.0f);
+        CHECK(component<CharacterController>(registry, GUARD).maxSlope == math::radians(40.0f));
         CHECK(component<JointAttachment>(registry, SHIELD).translation == math::Float3{ 1.0f, 2.0f, 3.0f });
     }
 

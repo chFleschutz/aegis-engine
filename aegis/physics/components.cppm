@@ -163,8 +163,8 @@ struct CharacterController
     /// @brief The capsule's whole height in meters, feet to top: more than twice the radius. A playing character changes
     ///        it with physics::resizeCharacter.
     float height{ 1.8f };
-    /// @brief The steepest slope it walks up, in degrees from level; steeper ground counts as a wall
-    float maxSlope{ 50.0f };
+    /// @brief The steepest slope it walks up, in radians from level; steeper ground counts as a wall
+    float maxSlope{ math::radians(50.0f) };
     /// @brief The highest step it climbs, and how far down it follows the floor, in meters
     float stepHeight{ 0.3f };
     /// @brief The most force it pushes a dynamic body with, in newtons

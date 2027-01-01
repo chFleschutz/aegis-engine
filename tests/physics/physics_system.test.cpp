@@ -467,7 +467,7 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
     }
 
-    TEST_CASE("keeps loading the golden save game of a flying box and a falling character, and writes its fields back unchanged")
+    TEST_CASE("keeps loading the golden save game of a flying box and a falling character, and writes the same text again")
     {
         std::ifstream file{ std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "moving_bodies.save", std::ios::binary };
         REQUIRE(file.good());
@@ -475,26 +475,67 @@ TEST_SUITE("physics::PhysicsSystem")
         reflect::TypeRegistry types;
         REQUIRE(world::registerComponents(types).has_value());
         REQUIRE(physics::registerComponents(types).has_value());
-        auto parsed = serialize::parseSaveGame(text, types);
-        REQUIRE(parsed.has_value());
+        auto restore = [&types](const std::string& saved, world::World& world) {
+            auto parsed = serialize::parseSaveGame(saved, types);
+            REQUIRE(parsed.has_value());
+            REQUIRE(serialize::restore(world, types, *parsed).has_value());
+        };
+        auto save = [&types](world::World& world) {
+            auto saveGame = serialize::snapshot(world, types);
+            REQUIRE(saveGame.has_value());
+            return serialize::writeSaveGame(*saveGame).value();
+        };
 
         Fixture fixture;
         auto& registry = fixture.registry();
-        REQUIRE(serialize::restore(fixture.world, types, *parsed).has_value());
-        auto again = serialize::snapshot(fixture.world, types);
-        REQUIRE(again.has_value());
-        auto written = serialize::writeSaveGame(*again).value();
-        // RigidBody::initialVelocity came after the file was written: the one line it adds
-        const std::string_view added{ "          \"initialVelocity\": [0, 0, 0],\n" };
-        const auto at = written.find(added);
-        REQUIRE(at != std::string::npos);
-        written.erase(at, added.size());
-        CHECK(written == text);
+        restore(text, fixture.world);
+        // The file is of an older version, so its text differs from a save of today, which comes back the same
+        const auto written = save(fixture.world);
+        Fixture second;
+        restore(written, second.world);
+        CHECK(save(second.world) == written);
 
         const auto crate = registry.find(StableId{ 0x1cdc00fcfc7c07cd });
         const auto hero = registry.find(StableId{ 0x787d50bb40f23dc2 });
+        const auto box = registry.find(StableId{ 0xb76d01220dc9874e });
         REQUIRE(crate);
         REQUIRE(hero);
+        REQUIRE(box);
+
+        const auto& body = registry.get<RigidBody>(crate);
+        CHECK(body.motionType == MotionType::Dynamic);
+        CHECK(body.mass == 4.0f);
+        CHECK(body.friction == 0.5f);
+        CHECK(body.restitution == 0.0f);
+        CHECK(body.linearDamping == 0.0f);
+        CHECK(body.angularDamping == 0.05f);
+        CHECK(body.gravityFactor == 1.0f);
+        CHECK(body.initialVelocity == math::Float3{ 0.0f }); // Came after the file was written
+        const auto& controller = registry.get<physics::CharacterController>(hero);
+        CHECK(controller.radius == 0.3f);
+        CHECK(controller.height == 1.8f);
+        CHECK(controller.maxSlope == math::radians(50.0f)); // In degrees in the file
+        CHECK(controller.stepHeight == 0.3f);
+        CHECK(controller.pushStrength == 100.0f);
+        CHECK(controller.gravityFactor == 1.0f);
+        CHECK(controller.layer.empty());
+        CHECK_FALSE(controller.physicsState.empty());
+        for (const auto& [entity, halfExtents] : { std::pair{ crate, math::Float3{ 0.5f, 0.25f, 0.75f } }, std::pair{ box, math::Float3{ 10.0f, 10.0f, 0.5f } } })
+        {
+            const auto& collider = registry.get<Collider>(entity);
+            const auto* shape = std::get_if<BoxShape>(&collider.shape);
+            REQUIRE(shape);
+            CHECK(shape->halfExtents == halfExtents);
+            CHECK(collider.offset == math::Float3{ 0.0f });
+            CHECK_FALSE(collider.sensor);
+            CHECK(collider.layer.empty());
+            CHECK_FALSE(collider.physicsState.empty());
+        }
+        CHECK(fixture.location(crate) == math::Float3{ 1.9666657f, 1.5166671f, 6.2646246f });
+        CHECK(registry.get<Transform>(crate).rotation == math::Quat::fromXyzw(0.10072937f, 0.80583495f, 0.20145874f, 0.5476295f));
+        CHECK(fixture.location(hero) == math::Float3{ -2.2749972f, 0.0f, 3.8146248f });
+        CHECK(fixture.location(box) == math::Float3{ 0.0f, 0.0f, -0.5f });
+
         const auto crateMotion = registry.get<RigidBody>(crate).saved;
         CHECK(crateMotion.set);
         CHECK(near(crateMotion.velocity, { 2.0f, -1.0f, -1.905f }, 1.0e-3f));

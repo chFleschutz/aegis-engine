@@ -100,6 +100,22 @@ void savedMotionField(reflect::TypeBuilder<Component>& type, std::string_view na
             std::move(meta))
         .state();
 }
+
+// CharacterController's version 1 had maxSlope in degrees. An override of a prefab may hold it alone or not at all.
+auto maxSlopeToRadians(reflect::Node& fields) -> std::expected<void, reflect::Error>
+{
+    auto* slope = fields.find("maxSlope");
+    if (!slope)
+        return {};
+    const auto degrees = reflect::fromNode(reflect::FieldKind::Float, *slope);
+    if (!degrees)
+        return {}; // No number: reading the field reports it, with its name and line
+    auto radians = reflect::toNode(reflect::FieldKind::Float, math::radians(std::get<float>(*degrees)));
+    if (!radians)
+        return std::unexpected{ radians.error() };
+    slope->text = std::move(radians->text);
+    return {};
+}
 }
 
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -155,9 +171,11 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         return std::unexpected{ character.error() };
     character->displayName("Character Controller")
         .category("Physics")
+        .version(2)
+        .migration(1, maxSlopeToRadians)
         .field("radius", &CharacterController::radius, { .min = 0.01, .step = 0.05, .unit = "m" })
         .field("height", &CharacterController::height, { .min = 0.03, .step = 0.05, .unit = "m", .tooltip = "Feet to top: more than twice the radius" })
-        .field("maxSlope", &CharacterController::maxSlope, { .min = 0.0, .max = 90.0, .step = 1.0, .unit = "deg", .tooltip = "The steepest slope it walks up" })
+        .field("maxSlope", &CharacterController::maxSlope, { .widget = reflect::FieldWidget::Angle, .min = 0.0, .max = math::radians(90.0), .step = math::radians(1.0), .tooltip = "The steepest slope it walks up" })
         .field("stepHeight", &CharacterController::stepHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "The highest step it climbs" })
         .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" })
         .field("gravityFactor", &CharacterController::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })

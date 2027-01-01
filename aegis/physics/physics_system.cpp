@@ -1516,7 +1516,7 @@ struct PhysicsSystem::Impl
         settings->mShape = *shape;
         settings->mUp = toJolt(math::worldUp);
         settings->mSupportingVolume = supportingVolume(controller.radius);
-        settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
+        settings->mMaxSlopeAngle = controller.maxSlope;
         settings->mMaxStrength = controller.pushStrength;
         settings->mInnerBodyShape = *shape;
         settings->mInnerBodyLayer = objectLayer(layerIndex(collisionLayers, registry, entity, controller.layer), true);
@@ -1595,7 +1595,7 @@ struct PhysicsSystem::Impl
             auto& virtualCharacter = *character.character;
             const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
-            virtualCharacter.SetMaxSlopeAngle(math::radians(controller.maxSlope));
+            virtualCharacter.SetMaxSlopeAngle(controller.maxSlope);
             virtualCharacter.SetMaxStrength(controller.pushStrength);
             const auto gravity = worldGravity * controller.gravityFactor;
 
