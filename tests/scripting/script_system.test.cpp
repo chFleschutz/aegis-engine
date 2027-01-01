@@ -15,7 +15,6 @@ namespace
 using namespace aegis;
 using namespace aegis::scripting;
 using aegis::reflect::TypeRegistry;
-using aegis::world::Entity;
 using aegis::world::World;
 
 // What the test scripts did, in order: "<tag>.<hook>".
@@ -179,14 +178,14 @@ struct Fixture
         scene.addSystem<ScriptSystem>();
     }
 
-    auto spawn(std::string_view script, const std::string& name = "Entity") -> Entity
+    auto spawn(std::string_view script, const std::string& name = "Entity") -> world::Entity
     {
         const auto entity = scene.registry().create(name);
         REQUIRE(attachScript(scene.registry(), types, entity, script));
         return entity;
     }
 
-    auto spawnRecorder(const std::string& tag) -> Entity
+    auto spawnRecorder(const std::string& tag) -> world::Entity
     {
         const auto entity = scene.registry().create(tag);
         auto script = attachScript(scene.registry(), types, entity, "Recorder");
@@ -843,7 +842,7 @@ struct Destroyer : Script
 // Tries to spawn in its first update; a world without a Spawner refuses
 struct LonelySpawner : Script
 {
-    std::optional<Entity> result;
+    std::optional<world::Entity> result;
     void onUpdate(ScriptContext& context, float) override
     {
         if (!result)
@@ -874,7 +873,7 @@ struct Pauser : Script
 };
 
 template<typename T>
-auto scriptOf(world::Registry& registry, Entity entity) -> T*
+auto scriptOf(world::Registry& registry, world::Entity entity) -> T*
 {
     return dynamic_cast<T*>(registry.get<Scripts>(entity).entries[0].script.get());
 }
@@ -904,7 +903,7 @@ public:
     {
     }
 
-    auto spawn(World& world, assets::AssetId scene, Entity parent) -> std::expected<Entity, std::string> override
+    auto spawn(World& world, assets::AssetId scene, world::Entity parent) -> std::expected<world::Entity, std::string> override
     {
         if (scene != propScene)
             return std::unexpected{ std::string{ "not the prop's scene" } };
@@ -934,8 +933,8 @@ struct PropThrower : Script
         Destroy,
     };
     When when{ When::Update };
-    Entity parent;
-    Entity prop;
+    world::Entity parent;
+    world::Entity prop;
 
     void onCreate(ScriptContext& context) override { spawnIn(When::Create, context); }
     void onFixedUpdate(ScriptContext& context, float) override { spawnIn(When::FixedUpdate, context); }
@@ -987,7 +986,7 @@ struct SpawnFixture : ContextFixture
     auto script() -> PropThrower& { return *scriptOf<PropThrower>(scene.registry(), thrower); }
 
     PropSpawner spawner{ types };
-    Entity thrower;
+    world::Entity thrower;
 };
 }
 
