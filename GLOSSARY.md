@@ -661,7 +661,7 @@ A control's identity within its UI document (`ControlId`): a 64-bit value that t
 _Avoid_: node ID, stable ID (an entity's)
 
 **Control path**:
-The names of a control and of its ancestors below the document's root, joined by `/`, as scripts look it up: `"Hud/Score"`.
+The names of a control and of its ancestors below the document's root, joined by `/`, by which scripts name it with its canvas's entity (`ui::find(canvas, "Hud/Score")`, `ui::pressed`).
 _Avoid_: node path, selector
 
 **Container**:

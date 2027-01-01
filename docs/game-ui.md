@@ -524,19 +524,36 @@ a document with a ScrollContainer or an ItemList) and one for each `themeVariati
 
 ## Scripts
 
-A script reaches a canvas's controls through its component and their **control path**: the names
-below the root, joined by `/` (`"Menu/Items/Resume"`; the root itself is `""`).
+A script names a control by the entity that has the canvas and the **control path**: the names below
+the root, joined by `/` (`"Menu/Items/Resume"`; the root itself is `""`). `ui::find` gives the
+control, and the other calls tell what it did:
 
 ```cpp
-auto& canvas = context.get<aegis::UiCanvas>();
-if (auto* tree = canvas.tree())                       // null until the document is loaded
-    if (auto* slider = tree->find<aegis::ui::Slider>("Menu/Items/TimeScale"))
-        speed = slider->value();
+const auto menu = context.entity();
+if (auto* slider = aegis::ui::find<aegis::ui::Slider>(menu, "Menu/Items/TimeScale"))
+    speed = slider->value();
+if (aegis::ui::pressed(menu, "Menu/Items/Resume") || aegis::ui::cancelled(menu))
+    close = true;
 ```
 
-The tree is made from the document and changing a control changes only it, never the file; a new
-document or a hot reload makes a new tree. What the controls did arrives as world events, read in the
-update after the one they happened in:
+- `ui::find<T>(canvas, path)`: the control as a `T`, or null; `ui::find(canvas, path)` gives a control
+  of any type. It warns once for a path without a control, a control of another type and an entity
+  without a `UiCanvas`, and is silent while the document is still loading.
+- `ui::pressed(canvas, path)`: whether the Button was pressed.
+- `ui::valueChanged(canvas, path)`: the new value as `std::optional<float>`, the last one of several.
+- `ui::textSubmitted(canvas, path)`: the submitted text as `std::optional<std::string>`.
+- `ui::itemActivated(canvas, path)`: the activated item's index as `std::optional<std::int32_t>`.
+- `ui::cancelled(canvas)`: whether Escape went to the canvas, a modal one.
+
+The canvas makes its controls from the document, and changing one never changes the file. A new
+document or a hot reload makes new ones, so ask `ui::find` again each time the script runs instead of
+keeping its pointer. `UiCanvas::tree()` is the control tree itself, null until the document is loaded,
+for what is no control's: the focus.
+
+What the controls did is told in the update after the one it happened in, once in `onUpdate` and once
+in `onFixedUpdate`. These calls don't warn about a wrong path; `ui::find` does. They read the canvas's
+world events, which a script that needs every one of them, or `ControlTextChanged`, reads itself
+(`context.events<aegis::ControlValueChanged>()`):
 
 - `ControlPressed {canvas, control, path}`: a Button was pressed (a click released over it, or
   pressed on it with `actionMode` `"Press"`, or Enter or Space while it has the focus).
@@ -548,12 +565,6 @@ update after the one they happened in:
 - `ControlTextSubmitted {canvas, control, path, text}`: a text field's text was confirmed (Enter).
 - `ControlItemActivated {canvas, control, path, index}`: an item of a list was activated (a double
   click or Enter); `index` is the item's.
-
-```cpp
-for (const auto& pressed : context.events<aegis::ControlPressed>())
-    if (pressed.canvas == context.entity() && pressed.path == "Menu/Items/Resume")
-        close = true;
-```
 
 A `ScrollContainer` is scrolled from a script in UI units: `scrollOffset()` and
 `setScrollOffset({x, y})` (kept as given until the next layout brings it inside the content, so it
@@ -585,11 +596,10 @@ open; no event tells a script that it closed (by a press outside it or Escape), 
 cares checks `isOpen()`.
 
 ```cpp
-for (const auto& pressed : context.events<aegis::ControlPressed>())
-    if (pressed.canvas == context.entity() && pressed.path == "Menu/Sort")
-        if (auto* tree = context.get<aegis::UiCanvas>().tree())
-            if (auto* choices = tree->find<aegis::ui::Popup>("Menu/Sort/Choices"))
-                choices->open(tree->find("Menu/Sort")->rect());
+const auto menu = context.entity();
+if (aegis::ui::pressed(menu, "Menu/Sort"))
+    if (auto* choices = aegis::ui::find<aegis::ui::Popup>(menu, "Menu/Sort/Choices"))
+        choices->open(choices->parent()->rect());
 ```
 
 A text field keeps the text focus after Enter, and with it every key (see "Focus and keys"). A
@@ -597,20 +607,19 @@ script that takes the text and gives the game its keys back drops the focus, as 
 does:
 
 ```cpp
-for (const auto& submitted : context.events<aegis::ControlTextSubmitted>())
-    if (submitted.canvas == context.entity() && submitted.path == "Chat/Line")
-    {
-        send(submitted.text);
-        if (auto* tree = context.get<aegis::UiCanvas>().tree())
-            tree->setFocus(nullptr);                  // the game reads its keys again
-    }
+if (const auto line = aegis::ui::textSubmitted(context.entity(), "Chat/Line"))
+{
+    send(*line);
+    if (auto* tree = context.get<aegis::UiCanvas>().tree())
+        tree->setFocus(nullptr);                      // the game reads its keys again
+}
 ```
 
 **Pausing:** `context.setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
 still run, with a delta of 0, and what must keep moving while paused (a menu's animation) reads
 `context.time().unscaledDeltaSeconds`. The samples' `PauseMenu` (`games/examples/pause_menu.cpp`)
-shows a hidden modal canvas on an input action, sets the time scale to 0, and on Resume or
-`CanvasCancelled` hides it and restores the scale from its Slider.
+shows a hidden modal canvas on an input action, sets the time scale to 0, and on Resume or Escape
+hides it and restores the scale from its Slider.
 
 ## Focus and keys
 
