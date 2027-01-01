@@ -69,10 +69,11 @@ public:
     AEGIS_FIELD(gravityFactor, .state = true) float gravityFactor{ 1.0f };   // The controller's before the wall run
     AEGIS_FIELD(standingHeight, .state = true) float standingHeight{ 0.0f }; // The controller's before the slide
 
-    static void describe(auto& type) { type.template needs<aegis::CharacterController>(); }
-
+    // No `needs`: without its CharacterController it still has to give the cursor back in onDestroy
     void onCreate() override
     {
+        if (!entity().has<aegis::CharacterController>())
+            aegis::log::warn("FirstPersonController on '{}' has no CharacterController to drive", entity().name());
         if (!cameraTransform())
             aegis::log::warn("FirstPersonController on '{}' has no camera with a Transform to look with", entity().name());
         captureCursor(true);
@@ -103,6 +104,8 @@ public:
 
     void onFixedUpdate(float stepSeconds) override
     {
+        if (!entity().has<aegis::CharacterController>())
+            return;
         auto& controller = entity().get<aegis::CharacterController>();
         const auto ground = physics::characterGround(entity());
         const auto velocity = physics::linearVelocity(entity());
