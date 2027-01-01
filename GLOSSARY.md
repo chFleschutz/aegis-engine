@@ -470,18 +470,18 @@ An entity the `PhysicsSystem` walks through the world for its `CharacterControll
 _Avoid_: player controller, character body
 
 **Contact event**:
-`ContactBegin` or `ContactEnd`, the event the `PhysicsSystem` emits after a fixed step when two entities' bodies (a character's too) start or stop touching. A pair that stays in contact sends one begin, also while its bodies sleep.
+`ContactBegin` or `ContactEnd`, the event the `PhysicsSystem` emits after a fixed step when two entities' bodies (a character's too) start or stop touching. A pair that stays in contact sends one begin, also while its bodies sleep. A script asks for its own entity's contacts with `physics::contactsBegan`, which gives each *contact* as that entity sees it (the other entity, the point, and the normal toward the entity), and with `physics::contactsEnded`, which gives the others; the events themselves, whose two entities are in the order of their IDs, are for systems that look at every pair.
 _Avoid_: collision event, collision callback
 
 **Sensor**:
 A body whose `Collider` has `sensor` set: it sends contact events for the moving bodies and characters that enter and leave its shape, but nothing collides with it. Static or kinematic.
 
 **Collision layer**:
-One of up to 16 named groups of bodies, `Default` first, listed in the project file's `"physics"` section with the pairs that don't collide (`physics::CollisionLayers`). A `Collider` or `CharacterController` names its layer; a physics query takes a `LayerMask` of the layers it meets.
+One of up to 16 named groups of bodies, `Default` first, listed in the project file's `"physics"` section with the pairs that don't collide (`physics::CollisionLayers`). A `Collider` or `CharacterController` names its layer; a physics query takes the layers it meets by name or as a `LayerMask` (`physics::LayerFilter`).
 _Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
 
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume. Its last argument, which may be left out, says what it ignores, which collision layers it meets and, for a ray or sweep, how far it goes (`physics::CastOptions`, `physics::OverlapOptions`). Its hits name their entities as `aegis::Entity`. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:

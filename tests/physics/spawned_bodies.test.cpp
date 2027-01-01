@@ -141,7 +141,7 @@ TEST_SUITE("physics spawned bodies")
                     REQUIRE(velocity.has_value());
                     CHECK(math::length(*velocity - THROW) < 1.0e-4f);
                     const auto flown = static_cast<float>(world.time().steps - script.stepsBefore) * STEP;
-                    CHECK(physics::overlapSphere(registry, START + THROW * flown, 0.01f) == std::vector{ script.ball });
+                    CHECK(physics::overlapSphere(registry, START + THROW * flown, 0.01f) == std::vector{ Entity{ registry, script.ball } });
                     world.update(1.0f / frameRate);
                 }
             }

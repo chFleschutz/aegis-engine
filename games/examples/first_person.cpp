@@ -107,7 +107,7 @@ public:
             return;
         auto& registry = context.registry();
         auto& controller = context.get<physics::CharacterController>();
-        const auto ground = physics::characterGround(registry, context.entity());
+        const auto ground = physics::characterGround(context.entity());
         const auto velocity = physics::linearVelocity(registry, context.entity());
         if (!ground || !velocity)
             return;
@@ -223,7 +223,7 @@ private:
     {
         if (controller.grounded || wallRunTime >= wallRunSeconds)
             return std::nullopt;
-        for (const auto& contact : physics::characterContacts(context.registry(), context.entity()))
+        for (const auto& contact : physics::characterContacts(context.entity()))
         {
             if (std::abs(math::dot(contact.normal, up)) > wallTilt)
                 continue;

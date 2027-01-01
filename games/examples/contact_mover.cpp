@@ -6,7 +6,7 @@ namespace math = aegis::math;
 namespace
 {
 /// @brief Moves the entity 'target' names by 'offset' once, the first time its entity's body starts touching a dynamic
-///        body (physics::ContactBegin): a sensor that opens a gate
+///        body: a sensor that opens a gate
 class ContactMover : public aegis::scripting::Script
 {
 public:
@@ -18,13 +18,10 @@ public:
     {
         if (moved)
             return;
-        auto& registry = context.registry();
-        for (const auto& contact : context.events<aegis::physics::ContactBegin>())
+        for (const auto& contact : aegis::physics::contactsBegan(context.entity()))
         {
-            if (contact.a != context.entity() && contact.b != context.entity())
-                continue;
-            const auto other = contact.a == context.entity() ? contact.b : contact.a;
-            if (!registry.valid(other) || !registry.has<aegis::physics::RigidBody>(other) || registry.get<aegis::physics::RigidBody>(other).motionType != aegis::physics::MotionType::Dynamic)
+            const auto* body = contact.other.tryGet<aegis::physics::RigidBody>();
+            if (!body || body->motionType != aegis::physics::MotionType::Dynamic)
                 continue;
             moved = true;
             move(context);

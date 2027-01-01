@@ -236,11 +236,7 @@ public:
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
         const auto entity = context.find(player);
-        // A contact's 'a' is the entity with the lower ID, so the player may be either
-        const auto touched = entity && std::ranges::any_of(context.events<aegis::physics::ContactBegin>(), [&](const auto& contact) {
-            return (contact.a == context.entity() && contact.b == entity) || (contact.a == entity && contact.b == context.entity());
-        });
-        if (reached || !touched)
+        if (reached || !std::ranges::contains(aegis::physics::contactsBegan(context.entity()), entity, &aegis::physics::Contact::other))
             return;
         reached = true;
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prepares the checkout a new Claude Code session starts in (the SessionStart hook in
-# .claude/settings.json runs it): moves a fresh checkout to origin/main, checks out missing
-# submodules, deletes merged local branches once a day (tools/prune-branches.sh), then configures
-# the preset if it has no build directory yet. It does not build; that is left to the session.
+# .claude/settings.json runs it): moves a fresh checkout and the main checkout to origin/main, checks
+# out missing submodules, deletes merged local branches once a day (tools/prune-branches.sh), then
+# configures the preset if it has no build directory yet. It does not build; that is left to the session.
 #
 #   tools/session-start.sh
 #
@@ -20,7 +20,18 @@
 
 set -euo pipefail
 
-tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Moving the main checkout rewrites this file while bash still reads it: run from a copy.
+if [[ -z "${AEGIS_SESSION_START_TOOLS:-}" ]]; then
+    tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    copy=$(mktemp)
+    cp "${BASH_SOURCE[0]}" "$copy"
+    AEGIS_SESSION_START_TOOLS=$tools exec bash "$copy" "$@"
+fi
+tools=$AEGIS_SESSION_START_TOOLS
+unset AEGIS_SESSION_START_TOOLS
+self=$0
+log=
+trap 'rm -f "$self" "$log"' EXIT
 
 # Only a hook has CLAUDE_PROJECT_DIR set and its JSON input on stdin. No jq on Git Bash, so sed
 # reads the field and undoes JSON's backslash escaping (Windows paths).
@@ -50,8 +61,11 @@ cd "$(git rev-parse --show-toplevel)"
 # the app's throwaway claude/... branches move, and only without changes; others get a note. The
 # fetch leaves the submodules out: fetching them too outlasts the timeout.
 branch=$(git symbolic-ref --short -q HEAD || true)
-if [[ -z "$(git log --oneline -1 origin/main..HEAD 2>/dev/null)" ]] &&
-    timeout 15 git fetch --quiet --no-recurse-submodules origin main 2>/dev/null; then
+fetched=0
+if timeout 15 git fetch --quiet --no-recurse-submodules origin main 2>/dev/null; then
+    fetched=1
+fi
+if [[ $fetched -eq 1 && -z "$(git log --oneline -1 origin/main..HEAD 2>/dev/null)" ]]; then
     behind=$(git rev-list --count HEAD..origin/main)
     if [[ "$behind" -gt 0 ]]; then
         if [[ "$branch" == main || "$branch" == claude/* ]] &&
@@ -62,6 +76,23 @@ if [[ -z "$(git log --oneline -1 origin/main..HEAD 2>/dev/null)" ]] &&
             echo "HEAD is $behind commits behind origin/main and has none of its own: run"
             echo "\`git merge --ff-only origin/main\` before the first edit."
         fi
+    fi
+fi
+
+# The desktop app reads the hooks, the skills and the project settings from the main checkout, also for
+# a session in a worktree, so an old main checkout runs old ones. Move it along under the same
+# conditions; when it can't move, say so only if the harness files differ.
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+if [[ $fetched -eq 1 && "$main" != "$(git rev-parse --show-toplevel)" ]] &&
+    ! git -C "$main" merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+    if [[ "$(git -C "$main" symbolic-ref --short -q HEAD)" == main ]] &&
+        [[ -z "$(git -C "$main" status --porcelain --untracked-files=no --ignore-submodules=all)" ]] &&
+        git -C "$main" merge --quiet --ff-only origin/main >/dev/null 2>&1; then
+        echo "Moved the main checkout forward to origin/main."
+        (cd "$main" && "$tools/init-submodules.sh" --quiet) || true
+    elif ! git -C "$main" diff --quiet HEAD origin/main -- .claude tools; then
+        echo "The main checkout ($main) lacks commits of origin/main and could not be moved (it has changes,"
+        echo "commits of its own or another branch), so this session runs its older hooks and skills. Tell the owner."
     fi
 fi
 
@@ -82,7 +113,6 @@ fi
 
 start=$(date +%s)
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
 if cmake --preset "$AEGIS_PRESET" >"$log" 2>&1; then
     echo "Configured preset $AEGIS_PRESET in $(($(date +%s) - start)) s; not built yet."
 else

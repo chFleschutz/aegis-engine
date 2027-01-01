@@ -52,7 +52,7 @@ public:
 private:
     void shoot(aegis::scripting::ScriptContext& context)
     {
-        const auto& registry = context.registry();
+        auto& registry = context.registry();
         const auto camera = registry.first<aegis::MainCamera, aegis::GlobalTransform>();
         if (!camera)
         {
@@ -61,7 +61,7 @@ private:
         }
         ++shots;
         const auto& eye = registry.get<aegis::GlobalTransform>(camera);
-        const auto hit = physics::raycast(registry, eye.location(), eye.forward(), range);
+        const auto hit = physics::raycast(registry, eye.location(), eye.forward(), { .maxDistance = range });
         if (hit)
             spawnImpact(context, *hit);
         spawnTracer(context, hit ? hit->point : eye.location() + eye.forward() * range);

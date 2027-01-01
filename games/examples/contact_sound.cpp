@@ -4,7 +4,6 @@ import aegis.game;
 namespace
 {
 /// @brief Starts its entity's AudioSource once, the first time its entity's body starts touching a dynamic body
-///        (physics::ContactBegin)
 /// @note Give the AudioSource playOnBegin false.
 class ContactSound : public aegis::scripting::Script
 {
@@ -18,15 +17,12 @@ public:
     {
         if (played)
             return;
-        auto& registry = context.registry();
-        for (const auto& contact : context.events<aegis::physics::ContactBegin>())
+        for (const auto& contact : aegis::physics::contactsBegan(context.entity()))
         {
-            if (contact.a != context.entity() && contact.b != context.entity())
+            const auto* body = contact.other.tryGet<aegis::physics::RigidBody>();
+            if (!body || body->motionType != aegis::physics::MotionType::Dynamic)
                 continue;
-            const auto other = contact.a == context.entity() ? contact.b : contact.a;
-            if (!registry.valid(other) || !registry.has<aegis::physics::RigidBody>(other) || registry.get<aegis::physics::RigidBody>(other).motionType != aegis::physics::MotionType::Dynamic)
-                continue;
-            if (auto started = aegis::audio::play(registry, context.entity()); !started)
+            if (auto started = aegis::audio::play(context.registry(), context.entity()); !started)
                 aegis::log::warn("ContactSound on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
             played = true;
             return;

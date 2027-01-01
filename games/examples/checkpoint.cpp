@@ -16,11 +16,9 @@ struct RespawnPoint
 namespace
 {
 // Whether the last update began a contact between the script's entity and 'other'
-auto touched(aegis::scripting::ScriptContext& context, aegis::world::Entity other) -> bool
+auto touched(aegis::scripting::ScriptContext& context, aegis::Entity other) -> bool
 {
-    return other && std::ranges::any_of(context.events<physics::ContactBegin>(), [&](const auto& contact) {
-        return (contact.a == context.entity() && contact.b == other) || (contact.a == other && contact.b == context.entity());
-    });
+    return std::ranges::contains(physics::contactsBegan(context.entity()), other, &physics::Contact::other);
 }
 
 /// @brief On a sensor: makes its entity's location the player's respawn place, the first time the player touches it
