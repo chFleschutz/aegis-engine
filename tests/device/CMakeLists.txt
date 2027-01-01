@@ -2,16 +2,22 @@ add_executable(aegis-test)
 
 target_sources(
     aegis-test
-    PRIVATE FILE_SET CXX_MODULES FILES test.cppm
+    PRIVATE
+        FILE_SET CXX_MODULES
+            FILES test.cppm scene_check.cppm checks/editor/driver.cppm checks/scene/helpers.cppm
     PRIVATE
         main.cpp
         harness.cpp
         loaders.cpp
+        scene_check.cpp
         checks/assets.cpp
         checks/canvas.cpp
         checks/controls.cpp
         checks/debug_lines.cpp
         checks/depth_pyramid.cpp
+        checks/editor/driver.cpp
+        checks/editor/run.cpp
+        checks/editor/scripts.cpp
         checks/game_flow.cpp
         checks/game_flow_sample.cpp
         checks/gameplay.cpp
@@ -29,6 +35,39 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/scene/auto_exposure.cpp
+        checks/scene/billboards.cpp
+        checks/scene/blend.cpp
+        checks/scene/blend_additive.cpp
+        checks/scene/blend_swap.cpp
+        checks/scene/cascades.cpp
+        checks/scene/color_grading.cpp
+        checks/scene/color_lut.cpp
+        checks/scene/color_lut_neutral.cpp
+        checks/scene/culling.cpp
+        checks/scene/decals.cpp
+        checks/scene/double_sided.cpp
+        checks/scene/emissive.cpp
+        checks/scene/fog.cpp
+        checks/scene/graph_revision.cpp
+        checks/scene/helpers.cpp
+        checks/scene/late_ready.cpp
+        checks/scene/mirrored.cpp
+        checks/scene/moving_camera.cpp
+        checks/scene/mutation.cpp
+        checks/scene/particles.cpp
+        checks/scene/post_process.cpp
+        checks/scene/post_process_volume.cpp
+        checks/scene/reset_during_load.cpp
+        checks/scene/save_game.cpp
+        checks/scene/shadow_atlas.cpp
+        checks/scene/spawn.cpp
+        checks/scene/unlit.cpp
+        checks/scene/unload.cpp
+        checks/scene/view.cpp
+        checks/scene/view_model.cpp
+        checks/scene/views.cpp
+        checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp
         checks/ui.cpp
@@ -48,9 +87,10 @@ target_link_libraries(
         aegis-assets-store
         aegis-audio # --gameplay plays music through a load, --flow through scene changes
         aegis-core
+        aegis-editor # --editor plays its scripts on the editor's shell
         aegis-engine # --scene runs through the app
         aegis-math
-        aegis-particles # --particles's emitters, --shots's sparks
+        aegis-particles # The emitters of the check "particles", --shots's sparks
         aegis-paths
         aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
         aegis-platform
@@ -60,9 +100,10 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script, --flow's scene changes and player data
-        aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
+        aegis-scripting # The script of the check "spawn", --flow's scene changes and player data
+        aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
+        aegis-test-support # --reference's rule
         aegis-ui # --canvas's draw list
         aegis-ui-render # --canvas's pass
         aegis-world
@@ -99,3 +140,30 @@ target_compile_definitions(
         AEGIS_TEST_READBACK_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/readback.slang.spv"
         AEGIS_TEST_SWIZZLE_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/swizzle.slang.spv"
 )
+
+# The scene checks register themselves (scene_check.cppm), so CTest learns of them from aegis-test: each link writes their
+# registrations into a file that ctest includes. Without the shaders there are no device tests (tests/CMakeLists.txt).
+if(TARGET compile_shaders)
+    set(checks_file "${CMAKE_CURRENT_BINARY_DIR}/scene-checks.cmake")
+    set(checks_script "${CMAKE_CURRENT_SOURCE_DIR}/list_checks.cmake")
+    add_custom_command(
+        TARGET aegis-test
+        POST_BUILD
+        COMMAND
+            "${CMAKE_COMMAND}" -DPROGRAM=$<TARGET_FILE:aegis-test> -DOUTPUT=${checks_file}
+            -DBUILD_TYPE=${CMAKE_BUILD_TYPE} -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/golden
+            -DSAMPLES=${AEGIS_SAMPLES} -P "${checks_script}"
+        VERBATIM
+    )
+    set_property(TARGET aegis-test APPEND PROPERTY LINK_DEPENDS "${checks_script}")
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${checks_file}")
+    # Until the first link, one test that fails. Only then: rewriting the file would lose the checks until the next link.
+    # The label `device` keeps it out of the runs that build no aegis-test (CI's sanitizers).
+    if(NOT EXISTS "${checks_file}")
+        file(
+            WRITE "${checks_file}"
+            "add_test(aegis-test-checks_NOT_BUILT [==[${CMAKE_COMMAND}]==] -E false)\n"
+            "set_tests_properties(aegis-test-checks_NOT_BUILT PROPERTIES LABELS device)\n"
+        )
+    endif()
+endif()

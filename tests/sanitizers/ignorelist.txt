@@ -1,0 +1,14 @@
+# Faults in external/ that the sanitizer build (AEGIS_SANITIZE) leaves unchecked, each with its reason: README.md,
+# "Sanitizers". Clang reads it at compile time (-fsanitize-ignorelist). A section names the check it turns off.
+
+[function]
+# libktx calls its class functions through a table that casts ktxTexture2* parameters to ktxTexture*, the same pointer.
+src:*/external/ktx/lib/*
+
+[shift-base]
+# createdfd.c shifts a channel's flags into the sign bit of an int, which every compiler we use defines.
+src:*/external/ktx/external/dfdutils/createdfd.c
+
+[shift-exponent]
+# mikktspace.c's quicksort rotates its random seed by 0 to 31 bits, so by 0 it shifts by 32: only the pivot depends on it.
+src:*/external/mikktspace/mikktspace.c

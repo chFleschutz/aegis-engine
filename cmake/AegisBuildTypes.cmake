@@ -100,6 +100,30 @@ endif()
 set(CMAKE_MAP_IMPORTED_CONFIG_SHIPPING Release)
 add_compile_definitions($<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
 
+# AEGIS_SANITIZE: AddressSanitizer and UndefinedBehaviorSanitizer in every target, external/ and `import std` included:
+# Clang refuses a module built with other sanitizers than its importer. A report ends the run (tests/README.md).
+option(AEGIS_SANITIZE "Build with the address and undefined behaviour sanitizers (Linux only)" OFF)
+if(AEGIS_SANITIZE)
+    if(WIN32)
+        message(
+            FATAL_ERROR
+            "AEGIS_SANITIZE is Linux only: AddressSanitizer on Windows doesn't support the debug C++ runtime that "
+            "Debug builds use. Use the linux-clang-asan preset on Linux"
+        )
+    endif()
+    set(aegis_sanitize_options
+        -fsanitize=address,undefined
+        -fno-sanitize-recover=all
+        -fno-omit-frame-pointer
+    )
+    add_compile_options(
+        ${aegis_sanitize_options}
+        "-fsanitize-ignorelist=${CMAKE_CURRENT_LIST_DIR}/../tests/sanitizers/ignorelist.txt"
+    )
+    add_link_options(${aegis_sanitize_options})
+    unset(aegis_sanitize_options)
+endif()
+
 # UTF-8 is the code page of every Windows executable, through a manifest the linker embeds. Without it
 # std::filesystem::path::string() gives text in the system's ANSI code page and throws for a character it lacks, and
 # std::getenv and main's arguments lose such characters. Windows before 10 1903 ignores the manifest.

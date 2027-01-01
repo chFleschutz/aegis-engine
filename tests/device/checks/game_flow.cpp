@@ -892,7 +892,7 @@ void checkNoSaveFolder(std::vector<std::string>& errors)
 }
 }
 
-auto runFlow() -> int
+auto runFlow(const Options& /*options*/) -> int
 {
     const SavesGuard savesGuard;
     FlowRun run;
