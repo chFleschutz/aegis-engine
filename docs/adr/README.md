@@ -29,3 +29,4 @@ issues and commits still resolve through the last column.
 | [0021](0021-clang-is-the-compiler.md) | Clang is the engine's compiler; MSVC is not supported | Accepted | |
 | [0022](0022-depth-is-reversed.md) | Depth runs from 1 at the near plane to 0 at the far plane, in every view | Accepted | |
 | [0023](0023-global-transforms-follow-by-comparison.md) | Writing a Transform moves the entity and what is below it, found by comparing; DynamicTag only picks the instance set | Accepted | |
+| [0025](0025-scripts-drive-animation.md) | Scripts drive animation through the Animator, without an animation graph | Accepted | |

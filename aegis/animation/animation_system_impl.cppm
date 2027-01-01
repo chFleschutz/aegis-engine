@@ -21,11 +21,33 @@ struct JointTarget
     std::uint32_t joint;
 };
 
-// An entity whose Transform one channel of a clip drives (node animation)
+// An entity whose Transform one channel of a clip drives (node animation), one of Bound::nodes
 struct NodeTarget
 {
     std::uint32_t channel;
-    world::Entity entity;
+    std::uint32_t node;
+};
+
+// The loaded clips an Animator plays or fades from: one alone, or two in step, each at the same share of its length. Their
+// time is in seconds into one of them, the counted clip: 'clip', or 'blendClip' while 'clip' isn't loaded or has no length.
+struct PlayedClips
+{
+    std::shared_ptr<assets::AnimationClip> clip;
+    std::shared_ptr<assets::AnimationClip> blendClip;
+    float blend{ 0.0f }; // blendClip's share: 0 to 1, the end of the one clip there is
+
+    // The clips of two references that are loaded, and 'blend' clamped
+    static auto loaded(const assets::AssetRef<assets::AnimationClip>& clip, const assets::AssetRef<assets::AnimationClip>& blendClip, float blend) -> PlayedClips;
+
+    explicit operator bool() const { return clip || blendClip; }
+
+    auto countsBlendClip() const -> bool;
+    // The length of the counted clip
+    auto duration() const -> float;
+    // The seconds of the counted clip that one second of the cycle plays, at speed 1
+    auto rate() const -> float;
+    // The time in one of the two at 'time', as clipTime gives it
+    auto secondsInto(const assets::AnimationClip& either, float time, bool loop) const -> float;
 };
 
 // A clip's channels bound to the Poses and entities of one Animator
@@ -34,6 +56,13 @@ struct Binding
     std::shared_ptr<assets::AnimationClip> clip;
     std::vector<JointTarget> joints;
     std::vector<NodeTarget> nodes;
+};
+
+// A joint's or node's transform while clips are sampled and blended, with which of its properties those clips drive
+struct DrivenTransform
+{
+    JointTransform transform;
+    std::bitset<3> driven; // By AnimationProperty
 };
 
 // The joints of one Animator's Poses while its clips are sampled and blended, with which of their properties those clips
@@ -56,12 +85,6 @@ public:
     void write(world::Registry& registry) const;
 
 private:
-    struct Joint
-    {
-        JointTransform transform;
-        std::bitset<3> driven; // By AnimationProperty
-    };
-
     // A Pose's joints in m_joints
     struct Range
     {
@@ -70,10 +93,27 @@ private:
         std::size_t count;
     };
 
-    static void blendDriven(JointTransform& joint, const JointTransform& to, std::bitset<3> driven, float weight);
-
     std::vector<Range> m_poses;
-    std::vector<Joint> m_joints;
+    std::vector<DrivenTransform> m_joints;
+};
+
+// The entities one Animator's clips drive (Bound::nodes) while a clip is sampled. A Transform has no bind value, so an
+// entity no clip drives has no value here and is not written. Kept and started over as a ScratchPose is.
+class ScratchNodes
+{
+public:
+    // Starts over with that many nodes, driving none
+    void start(std::size_t count);
+    // Sets the nodes the clip drives to its values at 'seconds'
+    void sample(const Binding& binding, float seconds);
+    // Blends the nodes that both drive towards the other's by 'weight', and takes the value of those only the other drives
+    void blend(const ScratchNodes& other, float weight);
+    // Blends the driven properties into the entities' Transforms by 'weight' (1 replaces them), tagging or marking those
+    // it moved (moved)
+    void write(world::Registry& registry, std::span<const world::Entity> nodes, float weight, bool edit) const;
+
+private:
+    std::vector<DrivenTransform> m_nodes;
 };
 
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
@@ -91,16 +131,34 @@ struct AnimationSystem::Impl
     {
         // The Poses at or below the Animator whose skeleton is built; the bindings' joint targets index them
         std::vector<world::Entity> poses;
-        Binding current;
-        Binding fadeFrom;
+        // The entities below the Animator that a clip drove since the last rebind; the bindings' node targets index them
+        std::vector<world::Entity> nodes;
+        // One for each loaded clip the Animator plays or fades from
+        std::vector<Binding> bindings;
+        // The blend the Animator played in the last update, and whether its time was moved in seconds into blendClip
+        assets::AssetRef<assets::AnimationClip> clip;
+        assets::AssetRef<assets::AnimationClip> blendClip;
+        bool countedBlendClip{ false };
         std::uint64_t hierarchyVersion{ 0 };
         std::uint64_t poseVersion{ 0 };
+
+        // The binding of a clip that bindClips was given
+        auto binding(const assets::AnimationClip& clip) const -> const Binding&;
+    };
+
+    // The joints and nodes that clips are sampled into
+    struct Scratch
+    {
+        ScratchPose pose;
+        ScratchNodes nodes;
     };
 
     std::unordered_map<entt::entity, Bound> bound;
     // What the Animator being updated shows, and during a cross-fade the clip it fades to
-    ScratchPose sampled;
-    ScratchPose fadedTo;
+    Scratch shown;
+    Scratch fadedTo;
+    // The second clip of a blend
+    Scratch blendedIn;
     // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
     std::uint64_t poseVersion{ 0 };
     // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
@@ -135,17 +193,27 @@ struct AnimationSystem::Impl
     // lower than its child's
     static void computeMatrices(Pose& pose);
 
-    // Binds the clip's channels below the Animator's entity: to the joints of that name in 'poses' (Bound::poses), else to
-    // the first entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a
-    // warning (its entity may arrive with a scene instance still loading).
-    auto bind(world::Registry& registry, world::Entity animator, std::span<const world::Entity> poses, std::shared_ptr<assets::AnimationClip> clip, bool warnMissing) -> Binding;
+    // Keeps a binding of each of the clips the Animator on 'animator' shows (the null ones are left out) and drops the
+    // others. A clip keeps its binding until the hierarchy or the Poses change.
+    void bindClips(world::Registry& registry, world::Entity animator, Bound& bound, std::initializer_list<std::shared_ptr<assets::AnimationClip>> clips);
 
-    // Shows the bound clip at 'seconds' alone: its joints in the Poses, its node targets by sampleNodes
-    void sample(world::Registry& registry, const Bound& bound, const Binding& binding, float seconds, bool edit);
+    // Binds the clip's channels below the Animator's entity: to the joints of that name in Bound::poses, else to the first
+    // entity below it of that name, which joins Bound::nodes. Without 'warnMissing' a channel that names neither is left
+    // out without a warning (its entity may arrive with a scene instance still loading).
+    auto bind(world::Registry& registry, world::Entity animator, Bound& bound, std::shared_ptr<assets::AnimationClip> clip, bool warnMissing) -> Binding;
 
-    // Blends the bound clip at 'seconds' into its node targets' Transforms by 'weight', tagging or marking those it moved.
-    // A Transform has no bind value, so a cross-fade writes the old clip and then blends the new one over it.
-    static void sampleNodes(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit);
+    // Keeps the Animator at its share of the cycle when its time counts 'clip' from now on, which has loaded, and counted
+    // 'blendClip' until now
+    static void carryTime(Animator& animator, const PlayedClips& played, Bound& bound);
+
+    // Samples the bound clip at 'seconds' into the scratch, whose pose has been started
+    static void sample(const Bound& bound, const assets::AnimationClip& clip, float seconds, Scratch& scratch);
+    // The same for the clips played at 'time', blended. In a blend, a joint property only one of them drives is blended
+    // with what the scratch's pose started at, or with its bind value, as in a cross-fade.
+    void sample(const world::Registry& registry, const Bound& bound, const PlayedClips& played, float time, bool loop, Scratch& scratch);
+
+    // Shows what was sampled into 'shown' alone
+    void show(world::Registry& registry, const Bound& bound, bool edit) const;
 
     // What the attachment follows, for a warning: its socket when it names one, else its joint
     static auto followed(const JointAttachment& attachment) -> std::string;

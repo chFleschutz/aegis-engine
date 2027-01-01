@@ -8,8 +8,9 @@ import :components;
 
 export namespace aegis::animation
 {
-/// @brief Plays each Animator's clip on the Poses at or below its entity and on the entities below it that the clip's
-///        channels name, in Phase::PreUpdate with the world's scaled delta (a paused world or a time scale of 0 holds).
+/// @brief Plays each Animator's clip, or its blend of two, on the Poses at or below its entity and on the entities below
+///        it that the clips' channels name, in Phase::PreUpdate with the world's scaled delta (a paused world or a time
+///        scale of 0 holds).
 ///
 /// - Once per clip (again when the hierarchy or the set of Poses changes) it binds each of the clip's channels: to the
 ///   joint of the channel's name in every Pose at or below the Animator's entity, else to the first entity below the
@@ -23,8 +24,15 @@ export namespace aegis::animation
 ///   It samples the clip at that time into the bound joints and the bound entities' Transforms; during a cross-fade it
 ///   samples the clip it fades from first and blends towards the new one (lerp, slerp for rotations), by the share of
 ///   the fade gone. A joint property that only the clip faded from drives fades to its bind value the same way. A fade to
-///   a clip still loading holds the clip it fades from and starts once the new clip has loaded. Then it computes every
-///   Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+///   a clip still loading holds the clip it fades from and starts once the new clip has loaded (both clips, for a fade to
+///   a blend). Then it computes every Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+/// - An Animator with a blendClip plays its two clips in step: both at the same share of their length, which moves by the
+///   delta times the speed over the two lengths mixed by Animator::blend, so without looping both stop at their ends
+///   together. It blends the first clip's values towards the second's by that share; a joint property that only one of
+///   them drives blends with its bind value as in a cross-fade, a property of an entity takes that clip's value. At
+///   either end of the blend the one clip is sampled alone, as it is while the other isn't loaded. Once Animator::clip
+///   loads after its blendClip, Animator::time goes on at the same share, now in its seconds. A cross-fade fades from the
+///   whole blend, which plays on with the share it had.
 /// - While a scene instance below an Animator loads (PendingInstance), or a Pose's skeleton there, it binds the targets
 ///   that exist and leaves out a channel that names nothing yet without a warning; the instance's targets and the
 ///   skeleton's joints join once they are there (a placed instance's Pose may wait for its skeleton).
@@ -44,8 +52,8 @@ export namespace aegis::animation
 ///   (Animator::stateSet); an Animator added to a world whose last begin was a playing one's (a paused one's included)
 ///   starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
-///       setClip or crossFade writes the Animator and shows from the next update: the system runs before scripts
-///       (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
+///       setClip, crossFade or blendClips writes the Animator and shows from the next update: the system runs before
+///       scripts (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
 ///       rebinds only at the next change of the hierarchy.
 class AnimationSystem : public world::System
 {
@@ -80,20 +88,40 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-// For scripts: each writes the entity's Animator, which the AnimationSystem reads at its next update, and needs no
-// AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
+// For scripts: each function writes the entity's Animator, which the AnimationSystem reads at its next update, and needs
+// no AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
 
 /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
 ///        loaded clip, else once it has loaded)
 auto play(world::Registry& registry, world::Entity entity) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
 auto stop(world::Registry& registry, world::Entity entity) -> bool;
-/// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
+/// @brief Gives the Animator another clip, from its start, ending any blend and cross-fade; it keeps playing or not
 auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
-/// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without a
-///        clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
-///        from its new clip, dropping the old one.
+/// @brief Fades the Animator from the clip or blend it plays to another clip alone, from its start, over 'seconds', and
+///        plays it. Without a clip to fade from, or with no time to fade, it's setClip and play. A fade that starts
+///        during another fades from its new clip, dropping the old one.
 auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
+
+/// @brief A clip and the value blendClips plays it alone at, such as a run and the speed it was made for
+struct ClipPoint
+{
+    assets::AssetRef<assets::AnimationClip> clip;
+    float at{ 0.0f };
+};
+
+/// @brief Blends the Animator between the clips of 'points', in rising order of ClipPoint::at, by 'value', and sets it
+///        playing: it plays the two around the value in step, or the first or last alone beyond them. For a script to call
+///        every update with a value that changes smoothly, such as a character's speed.
+/// @details It sets Animator::clip, blendClip and blend, and Animator::time when it changes the clips.
+/// - When the value moves between two other points, the time carries over as the share of the cycle, so the feet go on
+///   where they were. That needs the clips' lengths: until both new clips have loaded, it holds the nearer end of the two
+///   the Animator plays.
+/// - An Animator that plays none of the points' clips cross-fades to the blend from its start over 'fadeSeconds', as
+///   crossFade does.
+/// - Without Animator::loop, clips that reached their ends stay there: play starts them over.
+/// @return False, doing nothing, for an entity without an Animator or for no points
+auto blendClips(world::Registry& registry, world::Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
 
 /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such
