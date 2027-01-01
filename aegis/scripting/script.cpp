@@ -27,30 +27,31 @@ void requestBindings(world::Registry& registry, InputBindingRequests::Request re
 }
 }
 
-auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> world::Entity
+auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> Entity
 {
+    const Entity none{ m_registry, {} };
     auto* owner = m_registry.context<world::World>();
     auto* spawner = m_registry.context<Spawner>();
     if (!owner || !spawner)
     {
         log::warn("Cannot spawn scene {}: the world has no spawner", scene);
-        return {};
+        return none;
     }
     if (parent && !m_registry.valid(parent))
     {
         log::warn("Cannot spawn scene {}: its parent is not alive", scene);
-        return {};
+        return none;
     }
 
     const auto holder = spawner->spawn(*owner, scene, parent);
     if (!holder)
     {
         log::warn("Cannot spawn scene {}: {}", scene, holder.error());
-        return {};
+        return none;
     }
     m_registry.get<Transform>(*holder) = transform;
     m_registry.markStaticDirty(*holder);
-    return *holder;
+    return Entity{ m_registry, *holder };
 }
 
 auto ScriptContext::saveGame(std::string_view slot) const -> void
@@ -163,16 +164,7 @@ auto ScriptContext::setTimeScale(float scale) const -> void
 
 auto ScriptContext::destroy(world::Entity entity) const -> void
 {
-    auto* owner = m_registry.context<world::World>();
-    if (!owner)
-    {
-        log::warn("Cannot destroy an entity: the registry belongs to no world");
-        return;
-    }
-    owner->defer([entity](world::Registry& registry) {
-        if (registry.valid(entity))
-            registry.destroy(entity);
-    });
+    Entity{ m_registry, entity }.destroy();
 }
 
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)
