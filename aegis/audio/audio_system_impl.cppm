@@ -38,7 +38,8 @@ struct AudioSystem::Impl
     void begin(world::Registry& registry);
     void update(world::Registry& registry);
 
-    // The free functions of the same name, on this world
+    // The free functions of the same name, on this world, whose caller logs the error. play takes an entity with an
+    // AudioSource.
     auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
     void stop(world::Entity entity, float fadeSeconds = 0.0f);
     [[nodiscard]] auto isPlaying(world::Entity entity) const -> bool;
@@ -54,6 +55,8 @@ struct AudioSystem::Impl
     [[nodiscard]] auto takeMusic() -> CarriedMusic;
     void giveMusic(CarriedMusic& carried); // Empties it, unless it plays on another engine
 
+    // Plays 'clip' on the engine; the error names it.
+    auto startSound(const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc, bool paused) -> std::expected<SoundId, Error>;
     // Starts 'clip' as the music and fades out the track before; an error leaves that as it is.
     auto startMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
         -> std::expected<void, Error>;
@@ -98,6 +101,15 @@ struct SystemAccess
     {
         const auto* system = registry.context<AudioSystem>();
         return system ? system->m_impl.get() : nullptr;
+    }
+
+    // The same for a call that starts a sound: null after a warning that the world has none
+    static inline auto implOrWarn(world::Registry& registry) -> AudioSystem::Impl*
+    {
+        auto* found = impl(registry);
+        if (!found)
+            world::warnOnce(registry, {}, "This world plays no sound: it has no AudioSystem");
+        return found;
     }
 };
 }

@@ -30,8 +30,7 @@ public:
 private:
     void play(aegis::scripting::ScriptContext& context, const aegis::assets::AssetRef<aegis::assets::AudioClip>& track) const
     {
-        if (auto played = aegis::audio::playMusic(context.registry(), track, { .fadeSeconds = fadeSeconds }); !played)
-            aegis::log::warn("MusicSwitch on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(played.error()));
+        aegis::audio::playMusic(context.registry(), track, { .fadeSeconds = fadeSeconds });
     }
 };
 }

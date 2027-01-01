@@ -144,8 +144,6 @@ void AudioSystem::Impl::update(world::Registry& registry)
 
 auto AudioSystem::Impl::play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
 {
-    if (!registry.valid(entity) || !registry.has<AudioSource>(entity))
-        return makeError(ErrorCode::NotLoaded, "The entity has no AudioSource");
     const auto& source = registry.get<AudioSource>(entity);
     if (source.clip.slot() && source.clip.state() == assets::AssetState::Pending)
     {
@@ -153,15 +151,22 @@ auto AudioSystem::Impl::play(world::Registry& registry, world::Entity entity) ->
         m_waiting.push_back(entity);
         return {};
     }
-    if (!source.clip)
-        return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded", source.clip.id()));
-
-    stop(entity);
-    auto sound = m_engine->play(source.clip.shared(), soundDesc(source, positionOf(registry, entity)), pauses(registry, source.bus));
+    auto sound = startSound(source.clip, soundDesc(source, positionOf(registry, entity)), pauses(registry, source.bus));
     if (!sound)
         return std::unexpected{ std::move(sound.error()) };
+    stop(entity);
     m_sounds.push_back({ .entity = entity, .sound = *sound, .bus = source.bus });
     return {};
+}
+
+auto AudioSystem::Impl::startSound(const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc, bool paused) -> std::expected<SoundId, Error>
+{
+    if (!clip)
+        return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded: {}", clip.id(), assets::loadFailure(clip).value_or("it is still loading")));
+    auto sound = m_engine->play(clip.shared(), desc, paused);
+    if (!sound)
+        return makeError(sound.error().code, std::format("The clip {} doesn't play: {}", clip.id(), sound.error().message));
+    return sound;
 }
 
 void AudioSystem::Impl::stop(world::Entity entity, float fadeSeconds)
@@ -186,13 +191,10 @@ auto AudioSystem::Impl::isPlaying(world::Entity entity) const -> bool
 auto AudioSystem::Impl::play(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
     -> std::expected<SoundId, Error>
 {
-    if (!clip)
-        return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded", clip.id()));
-    auto sound = m_engine->play(clip.shared(), desc, pauses(registry, desc.bus));
-    if (!sound)
-        return std::unexpected{ std::move(sound.error()) };
-    m_unowned.push_back({ .sound = *sound, .bus = desc.bus });
-    return *sound;
+    auto sound = startSound(clip, desc, pauses(registry, desc.bus));
+    if (sound)
+        m_unowned.push_back({ .sound = *sound, .bus = desc.bus });
+    return sound;
 }
 
 void AudioSystem::Impl::set(SoundId sound, const SoundDesc& desc)
@@ -294,14 +296,21 @@ void AudioSystem::onSourceAdded(entt::registry&, entt::entity entity)
         m_impl->m_added.emplace_back(entity);
 }
 
-auto play(Entity entity) -> std::expected<void, Error>
+auto play(Entity entity) -> bool
 {
+    const auto refuse = [entity](std::string_view why) {
+        entity.warnOnce(std::format("Cannot play the entity's sound: {}", why));
+        return false;
+    };
     if (!entity)
-        return makeError(ErrorCode::NotLoaded, "The entity is null or gone");
-    auto* impl = SystemAccess::impl(entity.registry());
+        return refuse("the entity is null or gone");
+    auto* impl = SystemAccess::implOrWarn(entity.registry());
     if (!impl)
-        return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return impl->play(entity.registry(), entity);
+        return false;
+    if (!entity.has<AudioSource>())
+        return refuse("it has no AudioSource");
+    const auto played = impl->play(entity.registry(), entity);
+    return played ? true : refuse(describe(played.error()));
 }
 
 void stop(Entity entity, float fadeSeconds)
@@ -316,12 +325,16 @@ auto isPlaying(Entity entity) -> bool
     return impl && impl->isPlaying(entity.id());
 }
 
-auto play(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
+auto play(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> SoundId
 {
-    auto* impl = SystemAccess::impl(registry);
-    if (!impl)
-        return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return impl->play(registry, clip, desc);
+    auto* impl = SystemAccess::implOrWarn(registry);
+    const bool loading = !clip && !assets::loadFailure(clip);
+    if (!impl || loading)
+        return {};
+    const auto sound = impl->play(registry, clip, desc);
+    if (!sound)
+        world::warnOnce(registry, {}, std::format("Cannot play a sound: {}", describe(sound.error())));
+    return sound.value_or(SoundId{});
 }
 
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc)
@@ -342,11 +355,8 @@ auto isPlaying(const world::Registry& registry, SoundId sound) -> bool
     return impl && impl->isPlaying(sound);
 }
 
-auto playAt(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& location, float volume)
-    -> std::expected<void, Error>
+auto playAt(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& location, float volume) -> bool
 {
-    if (auto sound = play(registry, clip, { .volume = volume, .spatial = true, .position = location }); !sound)
-        return std::unexpected{ std::move(sound.error()) };
-    return {};
+    return static_cast<bool>(play(registry, clip, { .volume = volume, .spatial = true, .position = location }));
 }
 }

@@ -18,9 +18,7 @@ public:
     {
         if (!context.input().action(action).pressed())
             return;
-        const aegis::audio::SoundDesc desc{ .bus = bus, .pitchVariation = pitchVariation, .volumeVariation = volumeVariation };
-        if (auto started = aegis::audio::play(context.registry(), clip, desc); !started)
-            aegis::log::warn("SoundPad on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
+        aegis::audio::play(context.registry(), clip, { .bus = bus, .pitchVariation = pitchVariation, .volumeVariation = volumeVariation });
     }
 };
 }

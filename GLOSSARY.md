@@ -427,7 +427,7 @@ What an `AudioEngine` plays, named by its `SoundId`: one play of an `AudioClip`,
 _Avoid_: sound instance
 
 **One-shot**:
-A sound with no entity behind it, which a script starts with `audio::playSound`, or with `audio::playOneShot` for one heard once at a position. Despite the name, one may loop.
+A sound a script starts at a place and forgets, with `audio::playAt`: it is heard once and belongs to no entity. Any other sound without an entity (one that loops, has no place, or is moved or stopped later) starts with `audio::play(world, clip, desc)`, which gives its `SoundId`, and is no one-shot.
 
 **AudioEngine**:
 The engine's one mixer, `audio::AudioEngine`, that every world's `AudioSystem` plays through. Headless it has no device and advances by frame time.
@@ -485,7 +485,7 @@ A question to a playing world's physics through its registry: `physics::raycast`
 _Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
-How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then.
+How a script pushes an entity's dynamic body (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body. Asked of an entity whose body the next fixed step makes, both are kept until then; asked of one without a dynamic body, they return false and log one warning with the reason.
 _Avoid_: push, kick
 
 ### Animation

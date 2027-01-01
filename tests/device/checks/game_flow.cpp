@@ -637,8 +637,7 @@ private:
     void keepMusic()
     {
         step([this](FrameContext& frame) {
-            const auto played = audio::playMusic(frame.world.registry(), frame.assets.load<assets::AudioClip>(m_music));
-            check(played.has_value(), std::format("The music does not play: {}", played ? "" : audio::describe(played.error())));
+            check(audio::playMusic(frame.world.registry(), frame.assets.load<assets::AudioClip>(m_music)), "The music does not play");
             m_soundsStarted = frame.engine.audio().stats().started;
             scriptContext(frame.engine, frame.world).loadScene(m_first); // The clip may still be loading
         });

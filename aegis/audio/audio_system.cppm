@@ -5,33 +5,37 @@ import aegis.assets.data;
 import aegis.math;
 import aegis.world;
 import :audio_engine;
-import :error;
 
 namespace aegis::audio
 {
-// How the free functions (an entity's sound, the sounds of play and the music) reach an AudioSystem's state
+// How the free functions (an entity's sound, those of a clip and the music) reach an AudioSystem's state
 struct SystemAccess;
 }
 
 export namespace aegis::audio
 {
-/// @brief Starts the entity's AudioSource in the world of 'registry' from the beginning, ending the sound it played
-///        before. One whose clip slot is pending waits for it instead: each update tries again, starting it once the
-///        clip is ready or logging why it doesn't play (the clip failed). stop, a destroyed entity, a removed AudioSource
-///        and a reset end the wait.
-/// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the entity has no AudioSource or
-///         its clip is not loaded (and not pending), or AudioEngine::play's errors.
-auto play(Entity entity) -> std::expected<void, Error>;
+// For scripts: a call that starts a sound reports its own failure (docs/adr/0026-calls-for-scripts-report-their-own-failures.md).
+// When it can't, it logs one warning with the reason (world::warnOnce: play(entity)'s names the entity, the others' the clip)
+// and returns something false. Without an AudioSystem the world warns once, whatever is asked of it. The other calls do
+// nothing then, and say nothing.
 
-/// @brief Stops the sound of the entity's AudioSource in the world of 'registry', or its wait for a pending clip;
-///        nothing if it plays none or the world has no AudioSystem. With 'fadeSeconds' the sound fades to silence over that
+/// @brief Starts the entity's AudioSource from the beginning, ending the sound it played before. One whose clip slot is
+///        pending waits for it instead: each update tries again, starting it once the clip is ready or logging why it
+///        doesn't play (the clip failed). stop, a destroyed entity, a removed AudioSource and a reset end the wait.
+/// @return Whether it plays or waits; false after a warning, with a sound it played before going on, for an entity that is
+///         null, gone or without an AudioSource, a clip that failed to load, was never loaded or is none, one the
+///         AudioEngine can't play, and in a world without an AudioSystem.
+auto play(Entity entity) -> bool;
+
+/// @brief Stops the sound of the entity's AudioSource, or its wait for a pending clip; nothing if it plays none, without a
+///        warning. With 'fadeSeconds' the sound fades to silence over that
 ///        time (AudioEngine::stop) but is no longer the entity's: isPlaying is false at once, the sound stays where it was,
 ///        and play starts a new one beside it, which with AudioSource::fadeInSeconds is a cross-fade. Neither destroying
 ///        the entity nor a second stop ends it, only a reset or destroyed world.
 void stop(Entity entity, float fadeSeconds = 0.0f);
 
-/// @brief Whether the entity's AudioSource in the world of 'registry' is playing (not while it waits for its clip),
-///        paused included; false if the world has no AudioSystem.
+/// @brief Whether the entity's AudioSource is playing (not while it waits for its clip), paused included; false for an
+///        entity that is null or gone, and in a world without an AudioSystem.
 [[nodiscard]] auto isPlaying(Entity entity) -> bool;
 
 /// @brief Plays 'clip' in the world of 'registry' as 'desc' says, owned by no entity: for a sound that is not placed (a
@@ -39,30 +43,30 @@ void stop(Entity entity, float fadeSeconds = 0.0f);
 ///        SoundId. For a shot or a hit that is only heard at a place, playAt is shorter; for a sound that follows an
 ///        entity, use an AudioSource. The sound ends with its clip unless it loops, on stop, and when the world is reset
 ///        or destroyed. Several plays of one clip overlap.
-/// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the clip is not loaded, pending
-///         included (a one-shot doesn't wait), or AudioEngine::play's errors.
+/// @return The sound, or none (false): without a warning for a clip that is still loading, which it doesn't wait for, as a
+///         shot heard seconds late is worse than none; after one where play(entity) fails for a clip, and in a world
+///         without an AudioSystem.
 /// @note A SoundId names nothing after a save game is loaded: a script that holds a loop starts it again in onCreate.
-auto play(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>;
+auto play(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> SoundId;
 
-/// @brief Changes how a 'sound' that play started in the world of 'registry' plays, as AudioEngine::set does: a script
+/// @brief Changes how a 'sound' that play(registry, clip, desc) started in the world of 'registry' plays, as AudioEngine::set does: a script
 ///        moves a spatial one this way. Nothing for any other ID: an ended sound's, another world's or the default.
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
 
-/// @brief Stops a 'sound' that play started in the world of 'registry'; nothing for any other ID. With 'fadeSeconds'
+/// @brief Stops a 'sound' that play(registry, clip, desc) started in the world of 'registry'; nothing for any other ID. With 'fadeSeconds'
 ///        it fades to silence over that time first, as AudioEngine::stop does: until then isPlaying is true and a stop
 ///        without a fade cuts it.
 void stop(world::Registry& registry, SoundId sound, float fadeSeconds = 0.0f);
 
-/// @brief Whether 'sound' was started by play in the world of 'registry' and still plays, paused included; false for
+/// @brief Whether 'sound' was started by play(registry, clip, desc) in the world of 'registry' and still plays, paused included; false for
 ///        any other ID.
 [[nodiscard]] auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
 
 /// @brief Plays 'clip' once at 'location' in the world of 'registry' (spatial, with SoundDesc's distances, on Bus::Effects),
-///        owned by no entity: for a shot or a hit that a script starts and forgets. play plays one any other way, or
-///        one to move or stop.
-/// @return play's errors.
-auto playAt(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& location, float volume = 1.0f)
-    -> std::expected<void, Error>;
+///        owned by no entity: for a shot or a hit that a script starts and forgets. play with a SoundDesc plays one
+///        any other way, or one to move or stop.
+/// @return Whether it plays; false as for play, which warns but for a clip still loading.
+auto playAt(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& location, float volume = 1.0f) -> bool;
 
 /// @brief How playMusic plays a track.
 struct MusicDesc
@@ -81,11 +85,12 @@ struct MusicDesc
 ///
 ///        One whose clip slot is pending waits: the track before plays on until an update finds the clip ready, or stays if
 ///        the clip failed, which logs a warning. A later call replaces the track that waits.
-/// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the clip is not loaded (and not
-///         pending), or AudioEngine::play's errors; the music is then what it was.
+/// @return Whether it is the music now, or waits for its clip; false after a warning, with the music what it was, for a clip
+///         that failed to load, was never loaded or is none, one the AudioEngine can't play, and in a world without an
+///         AudioSystem.
 /// @note The music outlasts a scene change and the load of a save game: the engine takes it before it resets the world and
 ///       gives it back after (takeMusic). What the old scene's scripts ask of the music in their onDestroy is lost.
-auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc = {}) -> std::expected<void, Error>;
+auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc = {}) -> bool;
 
 /// @brief Ends the music of the world of 'registry', and a track's wait for its clip. The track fades to silence over
 ///        'fadeSeconds', but is no longer the world's music: music is none at once. 0 cuts it, and what still fades out from

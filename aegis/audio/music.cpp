@@ -76,10 +76,8 @@ auto AudioSystem::Impl::playMusic(const world::Registry& registry, const assets:
 auto AudioSystem::Impl::startMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
     -> std::expected<void, Error>
 {
-    if (!clip)
-        return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded", clip.id()));
     const SoundDesc soundDesc{ .bus = Bus::Music, .volume = desc.volume, .fadeInSeconds = desc.fadeSeconds, .loop = desc.loop };
-    auto sound = m_engine->play(clip.shared(), soundDesc, pausesMusic(registry));
+    auto sound = startSound(clip, soundDesc, pausesMusic(registry));
     if (!sound)
         return std::unexpected{ std::move(sound.error()) };
     m_music.waiting.reset();
@@ -165,12 +163,15 @@ void AudioSystem::Impl::applyMusicPause(const world::Registry& registry)
         m_engine->resume(m_music.playing->sound);
 }
 
-auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc) -> std::expected<void, Error>
+auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
+    auto* impl = SystemAccess::implOrWarn(registry);
     if (!impl)
-        return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return impl->playMusic(registry, clip, desc);
+        return false;
+    const auto played = impl->playMusic(registry, clip, desc);
+    if (!played)
+        world::warnOnce(registry, {}, std::format("Cannot play the music: {}", describe(played.error())));
+    return played.has_value();
 }
 
 void stopMusic(world::Registry& registry, float fadeSeconds)
