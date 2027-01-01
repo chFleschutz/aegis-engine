@@ -534,11 +534,11 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
         CHECK(fixture.touches(character, box) == 1);
 
-        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, 10.0f);
+        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, { .maxDistance = 10.0f });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == character);
         CHECK(hit->distance == doctest::Approx(3.0f - 0.3f).epsilon(0.01));
-        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::world::up<float>, 10.0f, character);
+        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::world::up<float>, { .maxDistance = 10.0f, .ignore = character });
         REQUIRE(past.has_value());
         CHECK(past->entity == floor);
     }
@@ -1103,7 +1103,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(30);
         const auto top = [&] {
             const auto feet = fixture.location(character);
-            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, 10.0f);
+            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, { .maxDistance = 10.0f });
             REQUIRE(hit.has_value());
             CHECK(hit->entity == character);
             return 5.0f - hit->distance;

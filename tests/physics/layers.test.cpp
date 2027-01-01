@@ -212,10 +212,10 @@ TEST_SUITE("physics::PhysicsSystem collision layers")
         fixture.world.begin();
 
         const auto& layers = fixture.registry().context<physics::PhysicsSystem>()->collisionLayers();
-        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, 10.0f, {}, *layers.mask({ "Player" }));
+        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, { .maxDistance = 10.0f, .layers = *layers.mask({ "Player" }) });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == character);
-        CHECK_FALSE(physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, 10.0f, {}, *layers.mask({ "Default", "Debris" })).has_value());
+        CHECK_FALSE(physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, { .maxDistance = 10.0f, .layers = *layers.mask({ "Default", "Debris" }) }).has_value());
     }
 }
 
@@ -229,15 +229,15 @@ TEST_SUITE("physics queries by layer")
         fixture.world.begin();
         const auto& layers = fixture.registry().context<physics::PhysicsSystem>()->collisionLayers();
 
-        const auto all = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, 100.0f);
+        const auto all = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, { .maxDistance = 100.0f });
         REQUIRE(all.has_value());
         CHECK(all->entity == debris);
 
-        const auto masked = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, 100.0f, {}, ~*layers.mask({ "Debris" }));
+        const auto masked = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, { .maxDistance = 100.0f, .layers = ~*layers.mask({ "Debris" }) });
         REQUIRE(masked.has_value());
         CHECK(masked->entity == floor);
 
-        CHECK_FALSE(physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, 100.0f, {}, *layers.mask({ "Player" })).has_value());
+        CHECK_FALSE(physics::raycast(fixture.registry(), { 0.0f, 0.0f, 5.0f }, -math::world::up<float>, { .maxDistance = 100.0f, .layers = *layers.mask({ "Player" }) }).has_value());
     }
 
     TEST_CASE("a filter by names meets the bodies on any of the named layers")
@@ -318,7 +318,7 @@ TEST_SUITE("physics queries by layer")
         const auto debrisOnly = LayerMask::of(2);
 
         CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f).size() == 2);
-        CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f, {}, debrisOnly) == std::vector{ Entity{ fixture.registry(), debris } });
-        CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, math::Float3{ 2.0f }, math::Quat::identity(), {}, ~debrisOnly) == std::vector{ Entity{ fixture.registry(), plain } });
+        CHECK(physics::overlapSphere(fixture.registry(), math::Float3{ 0.0f }, 2.0f, { .layers = debrisOnly }) == std::vector{ Entity{ fixture.registry(), debris } });
+        CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, math::Float3{ 2.0f }, math::Quat::identity(), { .layers = ~debrisOnly }) == std::vector{ Entity{ fixture.registry(), plain } });
     }
 }
