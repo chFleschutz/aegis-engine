@@ -955,28 +955,28 @@ TEST_SUITE("assets::importModel")
 
     TEST_CASE("rejects an unknown extension")
     {
-        const auto path = std::filesystem::temp_directory_path() / "aegis_model_import_test.xyz";
+        const test_support::TempFolder folder{ "aegis-model-import" };
+        const auto path = folder.path() / "model.xyz";
         {
             std::ofstream file{ path };
             file << "x";
         }
         const auto model = assets::importModel(path);
-        std::filesystem::remove(path);
         REQUIRE(!model.has_value());
         CHECK(model.error().code == ErrorCode::UnsupportedFormat);
     }
 
     TEST_CASE("imports a file by its extension")
     {
-        const auto path = std::filesystem::temp_directory_path() / "aegis_model_import_test.OBJ";
+        const test_support::TempFolder folder{ "aegis-model-import" };
+        const auto path = folder.path() / "triangle.OBJ";
         {
             std::ofstream file{ path };
             file << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n";
         }
         const auto model = assets::importModel(path);
-        std::filesystem::remove(path);
         REQUIRE(model.has_value());
-        CHECK(model->name == "aegis_model_import_test");
+        CHECK(model->name == "triangle");
     }
 }
 

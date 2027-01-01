@@ -53,6 +53,15 @@ public:
         return queue ? std::span<const T>{ queue->readable }.first(queue->stepCount) : std::span<const T>{};
     }
 
+    /// @brief The events of type T that whatever is running should see: what readStep() gives while the world runs its
+    ///        fixed steps, else what read() gives. So a free function that reads events is right in every hook.
+    /// @note The span stays valid until the next swap(), as theirs do.
+    template<Event T>
+    [[nodiscard]] auto readCurrent() const -> std::span<const T>
+    {
+        return m_inStep ? readStep<T>() : read<T>();
+    }
+
     /// @brief Makes the pending events of every type readable and drops those of the last frame, but for the ones no
     ///        fixed step has read yet (World::update)
     /// @param reachSteps Whether the pending events reach a fixed step; false for those of a pause
@@ -62,9 +71,13 @@ public:
             queue->swap(reachSteps);
     }
 
+    /// @brief Begins a fixed step: until endStep(), readCurrent() gives the step's events (World::update)
+    void beginStep() { m_inStep = true; }
+
     /// @brief Ends a fixed step: the next one's readStep() gives only what becomes readable after this (World::update)
     void endStep()
     {
+        m_inStep = false;
         for (auto& [type, queue] : m_queues)
             queue->stepCount = 0;
     }
@@ -136,5 +149,6 @@ private:
     }
 
     std::unordered_map<std::type_index, std::unique_ptr<QueueBase>> m_queues;
+    bool m_inStep{ false }; // Between beginStep() and endStep()
 };
 }

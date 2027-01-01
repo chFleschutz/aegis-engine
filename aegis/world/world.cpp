@@ -96,6 +96,7 @@ void World::update(float deltaSeconds, UpdateMode mode)
             for (std::uint32_t step = 0; step < steps; ++step)
             {
                 ++time.steps;
+                m_registry.m_events.beginStep();
                 for (auto& attached : m_systems)
                 {
                     if (runs(*attached.system, mode))

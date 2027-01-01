@@ -116,7 +116,7 @@ auto release(platform::Key released) -> platform::KeyEvent
 // Ctrl+C, End, Ctrl+V and Enter fill and submit the Name field, a click, PageDown and Enter activate an item, and Space,
 // Down and Enter pick a quality from the dropdown. The scene's ControlsGallery script writes each event into the Status
 // Label, with the count of the W presses it saw. The last frame shows the dropdown open again, for --screenshot and
-// --compare.
+// --reference.
 class ControlsShell final : public Shell
 {
 public:
@@ -134,6 +134,7 @@ public:
 
     [[nodiscard]] auto finished() const -> bool { return m_next == m_steps.size(); }
     [[nodiscard]] auto lastFrame() const -> const Pixels& { return m_lastFrame; }
+    [[nodiscard]] auto softwareDevice() const -> bool { return m_softwareDevice; }
 
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
@@ -146,6 +147,7 @@ public:
 
     void onFrame(FrameContext& frame) override
     {
+        m_softwareDevice = frame.frameGraph.pool().device().isSoftware();
         frame.update(frame.world, world::UpdateMode::Play);
         auto& events = frame.world.registry().events();
         for (const auto& submitted : events.read<ControlTextSubmitted>())
@@ -588,8 +590,9 @@ private:
     float m_wheelStep{ 0.0f };    // The settings' offset after one wheel step
     std::size_t m_belowFold{ 0 }; // The first row below the fold at the offset 0
     bool m_tabHeld{ false };
-    std::int32_t m_paged{ -1 };                    // The item PageDown selected
-    Pixels m_lastFrame;                            // The last step's frame, the list open
+    std::int32_t m_paged{ -1 }; // The item PageDown selected
+    Pixels m_lastFrame;         // The last step's frame, the list open
+    bool m_softwareDevice{ false };
     std::vector<ControlTextSubmitted> m_submitted; // Every one the world's scripts could read so far
     std::vector<ControlItemActivated> m_activated;
     std::vector<ControlValueChanged> m_valueChanges;
@@ -601,6 +604,7 @@ auto runControls([[maybe_unused]] const Options& options) -> int
 #ifdef AEGIS_TEST_EXAMPLES
     std::vector<std::string> errors;
     Pixels lastFrame;
+    bool softwareDevice{ false };
     {
         auto shell = std::make_unique<ControlsShell>(errors);
         auto* controls = shell.get();
@@ -635,6 +639,7 @@ auto runControls([[maybe_unused]] const Options& options) -> int
         else if (errors.empty() && !controls->finished())
             errors.push_back("the run ended before the check's last step");
         lastFrame = controls->lastFrame();
+        softwareDevice = controls->softwareDevice();
     }
     for (const auto& error : errors)
         std::println(stderr, "--controls: {}", error);
@@ -654,13 +659,11 @@ auto runControls([[maybe_unused]] const Options& options) -> int
     }
     if (!options.compare.empty())
     {
-        if (auto matched = compareToReference(options, lastFrame, controlsExtent); !matched)
+        if (auto matched = compareToReference(options, lastFrame, controlsExtent, softwareDevice); !matched)
         {
             std::println(stderr, "--controls: the frame with the dropdown open: {}", matched.error());
             exitCode = 1;
         }
-        else
-            std::println("--controls: the frame with the dropdown open matches '{}'", options.compare);
     }
     return exitCode;
 #else

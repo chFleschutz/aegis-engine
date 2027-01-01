@@ -233,6 +233,10 @@ _Avoid_: quality level, quality tier
 
 ### World
 
+**Entity**:
+An object of a world: a Name, a Transform, a place in the hierarchy, and whatever components and scripts it is given. A game holds one as an `aegis::Entity`, a value that knows its world and answers by itself (`get<T>()`, `script<T>()`, `parent()`), and reads as false once the entity is gone. The engine's own code passes the registry and the bare ID, `world::Entity`. Neither is saved: a stable ID or an entity reference is.
+_Avoid_: entity handle, game object, actor, node
+
 **Stable ID**:
 An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
 _Avoid_: entity ID, GUID, UUID
@@ -266,7 +270,7 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`; `Events::readCurrent`, which gives a step or a frame its own, whichever runs); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
@@ -351,6 +355,10 @@ _Avoid_: thumbnail, preview world
 **Editor action**:
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.
 _Avoid_: command, key binding
+
+**Editor script**:
+The clicks, drags and keys of a user at the editor, with what must come of them, that `aegis-test --editor` plays on an EditorShell (`EditorScript`). It is a test, no script of a game.
+_Avoid_: UI test, macro
 
 **Command palette**:
 The editor's search popup that finds and runs editor actions, opens panels and scenes, selects entities and reveals assets.
@@ -743,12 +751,12 @@ A CTest test labelled `device`, which needs a live `rhi::Device`.
 _Avoid_: GPU test, integration test
 
 **Golden test**:
-A device test labelled `golden`, which compares the last frame with a reference image generated on the dev GPU in a Debug build.
+A device test labelled `golden`, which compares its last frame with a reference image generated on the dev GPU in a Debug build; on a software driver it renders and compares nothing.
 _Avoid_: screenshot test, reference test
 
-**Scene variant**:
-One of `aegis-test`'s runs of the test scene, named by the flag that picks it (`--culling`), with the check that flag adds.
-_Avoid_: scene mode, scene test
+**Scene check**:
+A device test that runs one scene with one check in it, a class in a file of its own, by the name it registers (`aegis-test --check culling`).
+_Avoid_: scene variant, scene mode, scene test
 
 **Smoke test**:
 A game's headless device test, which fails only on a startup, render, validation or asset-load error.

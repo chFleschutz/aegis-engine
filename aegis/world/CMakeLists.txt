@@ -9,6 +9,7 @@ target_sources(
                 components.cppm
                 entity.cppm
                 events.cppm
+                game_entity.cppm
                 registry.cppm
                 render_components.cppm
                 types.cppm
@@ -19,6 +20,7 @@ target_sources(
                 systems/camera_system.cppm
                 systems/transform_system.cppm
     PRIVATE
+        game_entity.cpp
         registry.cpp
         time.cpp
         types.cpp

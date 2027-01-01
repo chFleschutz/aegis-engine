@@ -55,7 +55,7 @@ public:
     }
 
     /// @brief The entity the script is attached to
-    [[nodiscard]] auto entity() const -> world::Entity { return m_entity; }
+    [[nodiscard]] auto entity() const -> Entity { return Entity{ m_registry, m_entity }; }
     /// @brief The registry of the entity's world: spawn, destroy and find other entities here
     [[nodiscard]] auto registry() const -> world::Registry& { return m_registry; }
 
@@ -81,11 +81,11 @@ public:
     /// @note Does nothing, with a warning, in a registry without a World.
     auto setTimeScale(float scale) const -> void;
 
-    /// @brief The entity with this StableId, or a null Entity
-    [[nodiscard]] auto find(StableId id) const -> world::Entity { return m_registry.find(id); }
+    /// @brief The entity with this StableId, or a null Entity of the world
+    [[nodiscard]] auto find(StableId id) const -> Entity { return Entity{ m_registry, m_registry.find(id) }; }
 
-    /// @brief The entity 'ref' names, or a null Entity for none or for an ID no entity has
-    [[nodiscard]] auto find(EntityRef ref) const -> world::Entity { return m_registry.find(ref); }
+    /// @brief The entity 'ref' names, or a null Entity of the world for none or for an ID no entity has
+    [[nodiscard]] auto find(EntityRef ref) const -> Entity { return Entity{ m_registry, m_registry.find(ref) }; }
 
     /// @brief Instantiates the scene or model asset 'scene' at once: a new entity, the holder, holds the instance, as a
     ///        child of 'parent' (a root entity for a null 'parent'), with 'transform' as its local transform. A model
@@ -95,25 +95,25 @@ public:
     ///        The instance's scripts get onCreate the next time the scripts run (the next fixed step or onUpdate), so
     ///        what the caller sets on its entities before its hook returns is there by then. A script that spawns its
     ///        own scene in onCreate therefore spawns one more each time the scripts run.
-    /// @return The holder, or a null Entity after a warning if it created nothing: the world cannot spawn (no World or
-    ///         no Spawner in the registry's context), 'parent' is not alive or the scene doesn't load. A reference to
-    ///         it that must survive a save game is `EntityRef{ registry.get<StableId>(holder) }`.
+    /// @return The holder, or a null Entity of the world after a warning if it created nothing: the world cannot spawn
+    ///         (no World or no Spawner in the registry's context), 'parent' is not alive or the scene doesn't load. A
+    ///         reference to it that must survive a save game is `EntityRef{ holder.get<StableId>() }`.
     /// @note References to components stay valid across the call. The GlobalTransforms of the instance are the identity
     ///       until the TransformSystem's next update, and what the systems before the scripts make (a Pose's joints, the
     ///       Transforms an Animator or a JointAttachment moves, a canvas's controls) comes with the world's next update.
     /// @note It works in onDestroy too: a holder spawned below the dying entity ends up a root entity, and one spawned
     ///       while the world is reset goes with the rest.
-    auto spawn(assets::AssetId scene, world::Entity parent = {}, const Transform& transform = {}) const -> world::Entity;
+    auto spawn(assets::AssetId scene, world::Entity parent = {}, const Transform& transform = {}) const -> Entity;
 
     /// @brief spawn() with the ID of an asset reference: a script's AssetRef field
     template<typename T>
-    auto spawn(const assets::AssetRef<T>& scene, world::Entity parent = {}, const Transform& transform = {}) const -> world::Entity
+    auto spawn(const assets::AssetRef<T>& scene, world::Entity parent = {}, const Transform& transform = {}) const -> Entity
     {
         return spawn(scene.id(), parent, transform);
     }
 
     /// @brief Destroys the entity and its descendants at the start of the next update (their scripts get onDestroy
-    ///        then); an entity that is gone by then is skipped. Registry::destroy does it at once.
+    ///        then); an entity that is gone by then is skipped (Entity::destroy). Registry::destroy does it at once.
     /// @note Does nothing, with a warning, in a registry without a World.
     auto destroy(world::Entity entity) const -> void;
 
@@ -354,6 +354,23 @@ struct Scripts
 
     std::vector<ScriptEntry> entries;
 };
+
+/// @brief What Entity::script<T>() calls, which finds it by argument-dependent lookup: the first script attached to
+///        'entity' that is a T or derives from it, or null
+template<class T>
+    requires std::derived_from<T, Script>
+[[nodiscard]] auto findScript(const Entity& entity, std::type_identity<T>) -> T*
+{
+    if (const auto* scripts = entity.tryGet<Scripts>())
+    {
+        for (const auto& entry : scripts->entries)
+        {
+            if (auto* found = dynamic_cast<T*>(entry.script.get()))
+                return found;
+        }
+    }
+    return nullptr;
+}
 }
 
 export namespace aegis::scripting

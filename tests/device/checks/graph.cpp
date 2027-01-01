@@ -726,7 +726,7 @@ namespace aegis::test
 // two-view graph, all with one pipeline library: the second view's passes and the rebuilt graph's find every
 // pipeline and the BRDF LUT in it, so they create none and submit no IBL work. The graphs record no frame, so this
 // covers the pipelines passes take when compiled; the draw batches' pipelines, taken in prepare, are covered by the
-// --views scene run.
+// scene check "views".
 auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::string>
 {
     const render_passes::FrameSceneSource scene; // Never bound: no frame is recorded
