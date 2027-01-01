@@ -1,7 +1,8 @@
 {
   "env": {
     "BASH_DEFAULT_TIMEOUT_MS": "600000",
-    "BASH_MAX_TIMEOUT_MS": "1800000"
+    "BASH_MAX_TIMEOUT_MS": "1800000",
+    "MSYS2_ARG_CONV_EXCL": "origin/"
   },
   "bashOutputMaxChars": 60000,
   "attribution": {

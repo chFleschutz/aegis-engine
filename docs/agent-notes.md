@@ -42,6 +42,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   paths only), and it beats `--compile-commands-dir`. Set `CompileFlags: CompilationDatabase:
   <absolute path>/build/linux-clang-debug` in `~/.config/clangd/config.yaml`, which wins over
   `.clangd` (not tried yet).
+- **`git show origin/<branch>:.claude/...` needs `MSYS2_ARG_CONV_EXCL=origin/`.** Git Bash takes a
+  revision with a slash, followed by a path that starts with a dot, for a list of Unix paths and hands git
+  `origin\main;.claude\...` ("ambiguous argument"). `.claude/settings.json` sets the variable for
+  Claude Code's shells; for another revision with a slash, put `MSYS_NO_PATHCONV=1` before the command.
 - **A `cd` in a Bash call carries into the next call.** Later commands then run in that folder; use
   `git -C <dir>` or absolute paths instead.
 
