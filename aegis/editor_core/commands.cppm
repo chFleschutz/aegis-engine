@@ -332,7 +332,11 @@ auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity ho
 /// @return The first failure
 auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const world::Entity> holders) -> std::expected<void, Error>;
 
-/// @brief Attaches a new script of type 'type' to 'entity', after its other scripts.
+/// @brief Attaches a new script of type 'type' to 'entity', after its other scripts, and adds the components it needs
+///        (reflect::TypeBuilder::needs) that the entity lacks, as default instances. One undo entry.
+/// @return An error (nothing changed) for an entity whose scripts are not the editor's to change, a type that is no
+///         script, or a needed component that is not registered, that addComponent refuses or that is a singleton another
+///         entity has
 auto attachScript(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type)
     -> std::expected<void, Error>;
 

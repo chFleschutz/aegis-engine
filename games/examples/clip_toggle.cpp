@@ -1,44 +1,34 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
-import aegis.platform; // The keys, which aegis.game doesn't name
 
-namespace
+namespace examples
 {
 /// @brief Space cross-fades its entity's Animator between two clips (animation::crossFade): to 'second' while it plays
 ///        'first', to 'first' from any other clip or none
 /// @note The Animator's clip says which one plays, so the script keeps no state: a restored save game toggles from the
 ///       clip it shows. A 'fadeSeconds' of 0 or below switches at once.
-class ClipToggle : public aegis::scripting::Script
+class ClipToggle : public aegis::Script
 {
 public:
-    aegis::assets::AssetRef<aegis::assets::AnimationClip> first;  // A registered field
-    aegis::assets::AssetRef<aegis::assets::AnimationClip> second; // A registered field
-    float fadeSeconds{ 0.3f };                                    // A registered field
+    AEGIS_FIELD(first) aegis::AssetRef<aegis::AnimationClip> first;
+    AEGIS_FIELD(second) aegis::AssetRef<aegis::AnimationClip> second;
+    AEGIS_FIELD(fadeSeconds) float fadeSeconds{ 0.3f };
 
-    void onCreate(aegis::scripting::ScriptContext& context) override
-    {
-        if (!context.has<aegis::animation::Animator>())
-            aegis::log::warn("ClipToggle on '{}' has no Animator to switch", context.get<aegis::Name>().name);
-    }
+    static void describe(auto& type) { type.template needs<aegis::Animator>(); }
 
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        if (!context.input().keyPressed(aegis::platform::Key::Space))
+        if (!input().keyPressed(aegis::Key::Space))
             return;
-
-        const bool playsFirst = context.has<aegis::animation::Animator>() && context.get<aegis::animation::Animator>().clip == first;
-        if (!aegis::animation::crossFade(context.registry(), context.entity(), playsFirst ? second : first, fadeSeconds))
-            aegis::log::warn("ClipToggle on '{}' can't switch the clip: it has no Animator", context.get<aegis::Name>().name);
+        const bool playsFirst = entity().get<aegis::Animator>().clip == first;
+        aegis::animation::crossFade(entity(), playsFirst ? second : first, fadeSeconds);
     }
 };
-}
 
-namespace examples
+void registerClipToggle(aegis::GameTypes& types)
 {
-auto registerClipToggle(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
-{
-    return aegis::scripting::registerScript<ClipToggle>(types, "ClipToggle").and_then([](auto builder) {
-        return builder.field("first", &ClipToggle::first).field("second", &ClipToggle::second).field("fadeSeconds", &ClipToggle::fadeSeconds).status();
-    });
+    types.script<ClipToggle>("ClipToggle");
 }
 }

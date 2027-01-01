@@ -285,7 +285,7 @@ auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::Typ
             animation::JointAttachment attachment{ .joint = jointNode.name };
             if (!node.joint)
             {
-                attachment.translation = node.translation;
+                attachment.location = node.translation;
                 attachment.rotation = node.rotation;
                 attachment.scale = node.scale;
             }

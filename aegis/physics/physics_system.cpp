@@ -339,7 +339,7 @@ public:
     [[nodiscard]] auto ShouldCollideLocked(const JPH::Body& body) const -> bool override { return !body.IsSensor(); }
 };
 
-// Turns Jolt's capsule, whose cylinder runs along its Y axis, to stand along math::world::up (Z).
+// Turns Jolt's capsule, whose cylinder runs along its Y axis, to stand along math::worldUp (Z).
 auto uprightCapsule() -> JPH::Quat
 {
     return JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI);
@@ -350,22 +350,42 @@ auto byEntity(world::Entity a, world::Entity b) -> bool
     return std::to_underlying(a.id()) < std::to_underlying(b.id());
 }
 
+// The layers a query's filter asks for, its names looked up in the world's layers.
+auto maskOf(const LayerFilter& filter, world::Registry& registry, const CollisionLayers& layers) -> LayerMask
+{
+    auto mask = filter.mask();
+    for (const auto name : filter.names())
+    {
+        if (const auto layer = layers.index(name))
+            mask = mask | LayerMask::of(*layer);
+        else
+            world::warnOnce(registry, {}, std::format("A physics query names the unknown collision layer '{}', which matches nothing", name));
+    }
+    return mask;
+}
+
+// Half the length of the cylinder between the capsule's caps, as Jolt takes it; not above 0 for one that is too low.
+auto cylinderHalfHeight(const Capsule& capsule) -> float
+{
+    return 0.5f * capsule.height - capsule.radius;
+}
+
 // The entities of the bodies a shape overlaps, ordered by entity, each once.
-auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg transform, world::Entity ignore, LayerMask layers)
-    -> std::vector<world::Entity>
+auto overlappingEntities(world::Registry& registry, const JPH::PhysicsSystem& physics, const CollisionLayers& layers, const JPH::Shape& shape,
+    JPH::RMat44Arg transform, const OverlapOptions& options) -> std::vector<Entity>
 {
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
-    const LayerMaskFilter layerFilter{ layers };
-    const IgnoreEntityFilter filter{ ignore };
+    const LayerMaskFilter layerFilter{ maskOf(options.layers, registry, layers) };
+    const IgnoreEntityFilter filter{ options.ignore };
     JPH::CollideShapeSettings settings;
     settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces; // Or it misses a mesh whose triangles face away from its center
     physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, settings, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
 
-    std::vector<world::Entity> entities;
+    std::vector<Entity> entities;
     entities.reserve(collector.mHits.size());
     const auto& bodyInterface = physics.GetBodyInterface();
     for (const auto& hit : collector.mHits)
-        entities.push_back(entityOf(bodyInterface.GetUserData(hit.mBodyID2)));
+        entities.emplace_back(registry, entityOf(bodyInterface.GetUserData(hit.mBodyID2)));
     std::ranges::sort(entities, byEntity);
     const auto [first, last] = std::ranges::unique(entities);
     entities.erase(first, last);
@@ -382,7 +402,8 @@ auto castPath(const math::Float3& direction, float maxDistance) -> std::optional
 }
 
 // What the ray hit, or none when the body is gone.
-auto rayHit(const JPH::PhysicsSystem& physics, const JPH::RRayCast& ray, const JPH::RayCastResult& result, float maxDistance) -> std::optional<RayHit>
+auto rayHit(world::Registry& registry, const JPH::PhysicsSystem& physics, const JPH::RRayCast& ray, const JPH::RayCastResult& result, float maxDistance)
+    -> std::optional<RayHit>
 {
     const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), result.mBodyID };
     if (!lock.Succeeded())
@@ -390,7 +411,7 @@ auto rayHit(const JPH::PhysicsSystem& physics, const JPH::RRayCast& ray, const J
     const auto& body = lock.GetBody();
     const auto point = ray.GetPointOnRay(result.mFraction);
     return RayHit{
-        .entity = entityOf(body.GetUserData()),
+        .entity = Entity{ registry, entityOf(body.GetUserData()) },
         .point = fromJolt(point),
         .normal = fromJolt(JPH::RVec3{ body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point) }),
         .distance = result.mFraction * maxDistance,
@@ -398,9 +419,10 @@ auto rayHit(const JPH::PhysicsSystem& physics, const JPH::RRayCast& ray, const J
 }
 
 // The first body the shape meets when moved from 'start' along 'direction'.
-auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg start, const math::Float3& direction, float maxDistance, world::Entity ignore,
-    LayerMask layers) -> std::optional<SweepHit>
+auto sweep(world::Registry& registry, const JPH::PhysicsSystem& physics, const CollisionLayers& layers, const JPH::Shape& shape, JPH::RMat44Arg start,
+    const math::Float3& direction, const CastOptions& options) -> std::optional<SweepHit>
 {
+    const float maxDistance = options.maxDistance;
     if (!(maxDistance > 0.0f))
         return std::nullopt;
     // Jolt sweeps at least 1 m, as a sphere moved a few mm passes through a mesh's short edges, and not so far that its
@@ -418,8 +440,8 @@ auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat
     settings.mReturnDeepestPoint = true;        // Without it, the normal of a hit at distance 0 can be the sweep's direction
     const auto origin = start.GetTranslation(); // Hits are relative to it, for precision far from the world's origin
     JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
-    const LayerMaskFilter layerFilter{ layers };
-    const IgnoreEntityFilter filter{ ignore };
+    const LayerMaskFilter layerFilter{ maskOf(options.layers, registry, layers) };
+    const IgnoreEntityFilter filter{ options.ignore };
     physics.GetNarrowPhaseQuery().CastShape(
         JPH::RShapeCast::sFromWorldTransform(&shape, JPH::Vec3::sOne(), start, *path), settings, origin, collector, {}, layerFilter, filter);
     if (!collector.HadHit())
@@ -438,7 +460,7 @@ auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat
     const bool startsOnSurface = hit.mFraction == 0.0f && hit.mContactPointOn2.IsNearZero();
     const auto normal = startsOnSurface ? body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : -hit.mPenetrationAxis.Normalized();
     return SweepHit{
-        .entity = entityOf(body.GetUserData()),
+        .entity = Entity{ registry, entityOf(body.GetUserData()) },
         .point = fromJolt(point),
         .normal = fromJolt(JPH::RVec3{ normal }),
         .distance = distance,
@@ -622,7 +644,7 @@ auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& 
     return result.Get();
 }
 
-// A character's capsule standing on its origin (the feet) along math::world::up, or why it can't be made.
+// A character's capsule standing on its origin (the feet) along math::worldUp, or why it can't be made.
 auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC, std::string>
 {
     const float halfCylinder = 0.5f * height - radius;
@@ -630,7 +652,7 @@ auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC,
         return std::unexpected{ std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", radius, height) };
     const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, radius };
     const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{
-        toJolt(math::world::up<float> * (0.5f * height)), uprightCapsule(), capsule
+        toJolt(math::worldUp * (0.5f * height)), uprightCapsule(), capsule
     };
     const auto result = placed->Create();
     if (result.HasError())
@@ -665,7 +687,7 @@ auto liveFields(const RigidBody& rigidBody) -> LiveFields
 // The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
 auto supportingVolume(float radius) -> JPH::Plane
 {
-    return JPH::Plane{ toJolt(math::world::up<float>), -radius };
+    return JPH::Plane{ toJolt(math::worldUp), -radius };
 }
 
 auto nameOf(world::Registry& registry, world::Entity entity) -> std::string
@@ -1214,6 +1236,42 @@ struct PhysicsSystem::Impl
         return Awaited::Nothing;
     }
 
+    // Why the next step makes no body or character of an entity that is alive and has none
+    [[nodiscard]] auto whyNoBody(const world::Registry& registry, world::Entity entity) const -> std::string_view
+    {
+        if (registry.has<CharacterController>(entity))
+            return "its character could not be made, as an earlier warning says";
+        if (!registry.has<Collider>(entity))
+            return "it has neither a Collider nor a CharacterController";
+        if (waitsForMesh(registry.get<Collider>(entity)))
+            return "its collision mesh is still loading";
+        return "its body could not be made, as an earlier warning says";
+    }
+
+    // Why ask or teleport refused an entity that is alive, now that the system has begun
+    [[nodiscard]] auto whyRefused(const world::Registry& registry, world::Entity entity) const -> std::string_view
+    {
+        constexpr std::string_view character{ "it is a character, which takes only a linear velocity" };
+        constexpr std::string_view kinematic{ "its body is kinematic, and only a dynamic one takes forces and velocities" };
+        const std::string_view stationary = registry.has<RigidBody>(entity) ? "its body is static" : "its body is static, as it has no RigidBody";
+        if (const auto next = awaited(registry, entity))
+        {
+            switch (*next)
+            {
+            case Awaited::Character: return character;
+            case Awaited::KinematicBody: return kinematic;
+            case Awaited::StaticBody: return stationary;
+            case Awaited::DynamicBody: // Never refused
+            case Awaited::Nothing: return whyNoBody(registry, entity);
+            }
+        }
+        if (characters.contains(entity.id()))
+            return character;
+        if (const auto found = bodies.find(entity.id()); found != bodies.end())
+            return found->second.motionType == MotionType::Kinematic ? kinematic : stationary;
+        return whyNoBody(registry, entity);
+    }
+
     // Does what a script asked with the entity's dynamic body or character, waking the body; false when it has neither, or
     // a character, which takes only a linear velocity.
     auto apply(world::Entity entity, const MotionRequest& request) -> bool
@@ -1456,9 +1514,9 @@ struct PhysicsSystem::Impl
 
         const JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings{};
         settings->mShape = *shape;
-        settings->mUp = toJolt(math::world::up<float>);
+        settings->mUp = toJolt(math::worldUp);
         settings->mSupportingVolume = supportingVolume(controller.radius);
-        settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
+        settings->mMaxSlopeAngle = controller.maxSlope;
         settings->mMaxStrength = controller.pushStrength;
         settings->mInnerBodyShape = *shape;
         settings->mInnerBodyLayer = objectLayer(layerIndex(collisionLayers, registry, entity, controller.layer), true);
@@ -1513,18 +1571,19 @@ struct PhysicsSystem::Impl
             .state = fromJolt(virtualCharacter.GetGroundState()),
             .normal = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundNormal() }),
             .velocity = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundVelocity() }),
+            .entity = Entity{ *registry, {} },
         };
         // From the body: Jolt restores the ground without its user data
         const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), virtualCharacter.GetGroundBodyID() };
         if (lock.Succeeded())
-            character.ground.entity = entityOf(lock.GetBody().GetUserData());
+            character.ground.entity = Entity{ *registry, entityOf(lock.GetBody().GetUserData()) };
         controller.grounded = character.ground.state == GroundState::OnGround;
     }
 
     // Moves each character by its desired velocity and gravity for a step, and keeps and reports what it touches.
     void moveCharacters(world::Registry& registry, float stepSeconds)
     {
-        const auto up = toJolt(math::world::up<float>);
+        const auto up = toJolt(math::worldUp);
         const auto worldGravity = physics.GetGravity();
         const SolidBodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
@@ -1536,7 +1595,7 @@ struct PhysicsSystem::Impl
             auto& virtualCharacter = *character.character;
             const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
-            virtualCharacter.SetMaxSlopeAngle(math::radians(controller.maxSlope));
+            virtualCharacter.SetMaxSlopeAngle(controller.maxSlope);
             virtualCharacter.SetMaxStrength(controller.pushStrength);
             const auto gravity = worldGravity * controller.gravityFactor;
 
@@ -1578,7 +1637,7 @@ struct PhysicsSystem::Impl
                 const auto normal = fromJolt(JPH::RVec3{ contact.mContactNormal });
                 // Another character is met as its inner body: an event, but none of the bodies characterContacts lists
                 if (!characters.contains(static_cast<entt::entity>(other)))
-                    character.contacts.push_back({ .entity = entityOf(other), .point = point, .normal = normal });
+                    character.contacts.push_back({ .entity = Entity{ registry, entityOf(other) }, .point = point, .normal = normal });
                 if (auto report = makeReport(keyOf(entity), other, point, -normal))
                     contacts.add(*report);
             }
@@ -1639,7 +1698,7 @@ struct PhysicsSystem::Impl
             virtualCharacter.SetPosition(toJoltPosition(location));
             // The velocity it reports, but along the up axis no more than Jolt's, which the last step asked for: the
             // slope it climbed lifts it no longer. The other way round, Jolt's still falls after a landing.
-            const auto up = toJolt(math::world::up<float>);
+            const auto up = toJolt(math::worldUp);
             const auto reported = toJolt(character.velocity);
             const float rise = reported.Dot(up);
             const float asked = virtualCharacter.GetLinearVelocity().Dot(up);
@@ -1682,11 +1741,18 @@ struct PhysicsSystem::Impl
         return true;
     }
 
-    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+    // Whether the capsule fits; the error is why it can't be asked.
+    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> std::expected<bool, std::string_view>
     {
         const auto found = characters.find(entity.id());
         if (found == characters.end())
-            return false;
+        {
+            if (!registry.has<CharacterController>(entity))
+                return std::unexpected{ "it has no CharacterController" };
+            if (awaited(registry, entity) == Awaited::Character)
+                return std::unexpected{ "the next fixed step makes its character, at the size its CharacterController holds then" };
+            return std::unexpected{ whyNoBody(registry, entity) };
+        }
         auto& character = found->second;
         auto& controller = registry.get<CharacterController>(entity);
         // A script may ask for its stance's size every step: that wakes nothing
@@ -1697,8 +1763,8 @@ struct PhysicsSystem::Impl
             return true;
         }
         const auto shape = characterShape(radius, height);
-        if (!shape)
-            return false;
+        if (!shape) // Its own text holds the sizes, which may change from call to call
+            return std::unexpected{ "a capsule needs a radius above zero and a height above twice its radius" };
 
         auto& virtualCharacter = *character.character;
         const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
@@ -2042,34 +2108,75 @@ struct SystemAccess
         const auto* system = registry.context<PhysicsSystem>();
         return system ? system->m_impl.get() : nullptr;
     }
+
+    // The simulation of the entity's world, or null for an entity that is null or gone
+    static auto impl(Entity entity) -> PhysicsSystem::Impl* { return entity ? impl(entity.registry()) : nullptr; }
+
+    // The simulation for a call that changes it, or null after a warning that the world has none
+    static auto implOrWarn(world::Registry& registry) -> PhysicsSystem::Impl*
+    {
+        auto* found = impl(registry);
+        if (!found)
+            world::warnOnce(registry, {}, "Nothing moves by physics in this world: it has no PhysicsSystem");
+        return found;
+    }
+
+    // The same for a call that does something to an entity, which also needs bodies; 'call' is what the warning says can't be
+    // done ("add a force")
+    static auto implOrWarn(Entity entity, std::string_view call) -> PhysicsSystem::Impl*
+    {
+        if (!entity)
+        {
+            refuse(entity, call, "the entity is null or gone");
+            return nullptr;
+        }
+        auto* found = implOrWarn(entity.registry());
+        if (found && !entity.registry().context<PhysicsSystem>()->begun())
+        {
+            refuse(entity, call, "the physics has not begun yet, as in the onCreate of a scene's start");
+            return nullptr;
+        }
+        return found;
+    }
+
+    static void refuse(Entity entity, std::string_view call, std::string_view why) { entity.warnOnce(std::format("Cannot {}: {}", call, why)); }
+
+    static auto ask(Entity entity, std::string_view call, const MotionRequest& request) -> bool
+    {
+        auto* found = implOrWarn(entity, call);
+        if (!found)
+            return false;
+        if (found->ask(entity.registry(), entity, request))
+            return true;
+        refuse(entity, call, found->whyRefused(entity.registry(), entity));
+        return false;
+    }
 };
 
-auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
-    -> std::optional<RayHit>
+auto raycast(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, const CastOptions& options) -> std::optional<RayHit>
 {
     const auto* impl = SystemAccess::impl(registry);
     if (!impl)
         return std::nullopt;
-    const auto path = castPath(direction, maxDistance);
+    const auto path = castPath(direction, options.maxDistance);
     if (!path)
         return std::nullopt;
     const JPH::RRayCast ray{ toJoltPosition(origin), *path };
 
     JPH::RayCastResult result;
-    const LayerMaskFilter layerFilter{ layers };
-    const IgnoreEntityFilter filter{ ignore };
+    const LayerMaskFilter layerFilter{ maskOf(options.layers, registry, impl->collisionLayers) };
+    const IgnoreEntityFilter filter{ options.ignore };
     if (!impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, filter))
         return std::nullopt;
-    return rayHit(impl->physics, ray, result, maxDistance);
+    return rayHit(registry, impl->physics, ray, result, options.maxDistance);
 }
 
-auto raycastAll(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
-    -> std::vector<RayHit>
+auto raycastAll(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, const CastOptions& options) -> std::vector<RayHit>
 {
     const auto* impl = SystemAccess::impl(registry);
     if (!impl)
         return {};
-    const auto path = castPath(direction, maxDistance);
+    const auto path = castPath(direction, options.maxDistance);
     if (!path)
         return {};
     const JPH::RRayCast ray{ toJoltPosition(origin), *path };
@@ -2077,55 +2184,56 @@ auto raycastAll(const world::Registry& registry, const math::Float3& origin, con
     JPH::RayCastSettings settings;
     settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces; // As raycast's CastRay always does
     JPH::ClosestHitPerBodyCollisionCollector<JPH::CastRayCollector> collector;
-    const LayerMaskFilter layerFilter{ layers };
-    const IgnoreEntityFilter filter{ ignore };
+    const LayerMaskFilter layerFilter{ maskOf(options.layers, registry, impl->collisionLayers) };
+    const IgnoreEntityFilter filter{ options.ignore };
     impl->physics.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, layerFilter, filter);
 
     std::vector<RayHit> hits;
     hits.reserve(collector.mHits.size());
     for (const auto& result : collector.mHits)
     {
-        if (const auto hit = rayHit(impl->physics, ray, result, maxDistance))
+        if (const auto hit = rayHit(registry, impl->physics, ray, result, options.maxDistance))
             hits.push_back(*hit);
     }
     std::ranges::sort(hits, [](const RayHit& a, const RayHit& b) { return a.distance != b.distance ? a.distance < b.distance : byEntity(a.entity, b.entity); });
     return hits;
 }
 
-auto sweepSphere(const world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance, world::Entity ignore,
-    LayerMask layers) -> std::optional<SweepHit>
+auto sweepSphere(world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, const CastOptions& options)
+    -> std::optional<SweepHit>
 {
     const auto* impl = SystemAccess::impl(registry);
     if (!impl || !(radius > 0.0f))
         return std::nullopt;
     JPH::SphereShape sphere{ radius };
     sphere.SetEmbedded(); // On the stack: no reference may delete it
-    return sweep(impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(origin)), direction, maxDistance, ignore, layers);
+    return sweep(registry, impl->physics, impl->collisionLayers, sphere, JPH::RMat44::sTranslation(toJoltPosition(origin)), direction, options);
 }
 
-auto sweepCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, const math::Float3& direction, float maxDistance,
-    world::Entity ignore, LayerMask layers) -> std::optional<SweepHit>
+auto sweepCapsule(world::Registry& registry, const math::Float3& center, const Capsule& capsule, const math::Float3& direction, const CastOptions& options)
+    -> std::optional<SweepHit>
 {
     const auto* impl = SystemAccess::impl(registry);
-    if (!impl || !(radius > 0.0f && halfHeight > 0.0f))
+    const float halfHeight = cylinderHalfHeight(capsule);
+    if (!impl || !(capsule.radius > 0.0f && halfHeight > 0.0f))
         return std::nullopt;
-    JPH::CapsuleShape capsule{ halfHeight, radius };
-    capsule.SetEmbedded();
-    return sweep(impl->physics, capsule, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), direction, maxDistance, ignore, layers);
+    JPH::CapsuleShape shape{ halfHeight, capsule.radius };
+    shape.SetEmbedded();
+    return sweep(registry, impl->physics, impl->collisionLayers, shape, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), direction, options);
 }
 
-auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<world::Entity>
+auto overlapSphere(world::Registry& registry, const math::Float3& center, float radius, const OverlapOptions& options) -> std::vector<Entity>
 {
     const auto* impl = SystemAccess::impl(registry);
     if (!impl || !(radius > 0.0f))
         return {};
     JPH::SphereShape sphere{ radius };
     sphere.SetEmbedded(); // On the stack: no reference may delete it
-    return overlappingEntities(impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), ignore, layers);
+    return overlappingEntities(registry, impl->physics, impl->collisionLayers, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), options);
 }
 
-auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
-    LayerMask layers) -> std::vector<world::Entity>
+auto overlapBox(world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation,
+    const OverlapOptions& options) -> std::vector<Entity>
 {
     const auto* impl = SystemAccess::impl(registry);
     if (!impl || !(halfExtents.x > 0.0f && halfExtents.y > 0.0f && halfExtents.z > 0.0f))
@@ -2133,48 +2241,48 @@ auto overlapBox(const world::Registry& registry, const math::Float3& center, con
     const float convexRadius = std::min({ JPH::cDefaultConvexRadius, halfExtents.x, halfExtents.y, halfExtents.z });
     JPH::BoxShape box{ toJolt(halfExtents), convexRadius };
     box.SetEmbedded();
-    return overlappingEntities(impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
+    return overlappingEntities(registry, impl->physics, impl->collisionLayers, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), options);
 }
 
-auto overlapCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, world::Entity ignore, LayerMask layers)
-    -> std::vector<world::Entity>
+auto overlapCapsule(world::Registry& registry, const math::Float3& center, const Capsule& capsule, const OverlapOptions& options) -> std::vector<Entity>
 {
     const auto* impl = SystemAccess::impl(registry);
-    if (!impl || !(radius > 0.0f && halfHeight > 0.0f))
+    const float halfHeight = cylinderHalfHeight(capsule);
+    if (!impl || !(capsule.radius > 0.0f && halfHeight > 0.0f))
         return {};
-    JPH::CapsuleShape capsule{ halfHeight, radius };
-    capsule.SetEmbedded();
-    return overlappingEntities(impl->physics, capsule, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), ignore, layers);
+    JPH::CapsuleShape shape{ halfHeight, capsule.radius };
+    shape.SetEmbedded();
+    return overlappingEntities(registry, impl->physics, impl->collisionLayers, shape, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), options);
 }
 
-auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>
+auto characterGround(Entity entity) -> std::optional<CharacterGround>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
-    const auto found = impl->characters.find(entity.id());
+    const auto found = impl->characters.find(entity.id().id());
     if (found == impl->characters.end())
         return std::nullopt;
     return found->second.ground;
 }
 
-auto characterContacts(const world::Registry& registry, world::Entity entity) -> std::span<const CharacterContact>
+auto characterContacts(Entity entity) -> std::span<const CharacterContact>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return {};
-    const auto found = impl->characters.find(entity.id());
+    const auto found = impl->characters.find(entity.id().id());
     if (found == impl->characters.end())
         return {};
     return found->second.contacts;
 }
 
-auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto linearVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
-    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+    if (const auto found = impl->characters.find(entity.id().id()); found != impl->characters.end())
         return found->second.velocity;
     const auto id = impl->dynamicBody(entity);
     if (!id)
@@ -2182,61 +2290,67 @@ auto linearVelocity(const world::Registry& registry, world::Entity entity) -> st
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
 }
 
-auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto angularVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
     if (!id)
         return std::nullopt;
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
 }
 
-auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setLinearVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
+    return SystemAccess::ask(entity, "set the linear velocity", { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
 }
 
-auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setAngularVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
+    return SystemAccess::ask(entity, "set the angular velocity", { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
 }
 
-auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
+auto addForce(Entity entity, const math::Float3& force) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Force, .value = force });
+    return SystemAccess::ask(entity, "add a force", { .kind = MotionRequest::Kind::Force, .value = force });
 }
 
-auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
+auto addTorque(Entity entity, const math::Float3& torque) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Torque, .value = torque });
+    return SystemAccess::ask(entity, "add a torque", { .kind = MotionRequest::Kind::Torque, .value = torque });
 }
 
-auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
+auto addImpulse(Entity entity, const math::Float3& impulse) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Impulse, .value = impulse });
+    return SystemAccess::ask(entity, "add an impulse", { .kind = MotionRequest::Kind::Impulse, .value = impulse });
 }
 
-auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
+auto addImpulseAt(Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
+    return SystemAccess::ask(entity, "add an impulse at a point", { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
 }
 
-auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+auto teleport(Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->teleport(registry, entity, location, rotation);
+    constexpr std::string_view call{ "teleport" };
+    auto* impl = SystemAccess::implOrWarn(entity, call);
+    if (!impl)
+        return false;
+    if (impl->teleport(entity.registry(), entity, location, rotation))
+        return true;
+    SystemAccess::refuse(entity, call, impl->whyRefused(entity.registry(), entity));
+    return false;
 }
 
-auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+auto resizeCharacter(Entity entity, float radius, float height) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->resizeCharacter(registry, entity, radius, height);
+    constexpr std::string_view call{ "resize the character" };
+    auto* impl = SystemAccess::implOrWarn(entity, call);
+    if (!impl)
+        return false;
+    const auto fits = impl->resizeCharacter(entity.registry(), entity, radius, height);
+    if (!fits)
+        SystemAccess::refuse(entity, call, fits.error());
+    return fits.value_or(false);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
@@ -2249,7 +2363,7 @@ auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
 
 auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
+    auto* impl = SystemAccess::implOrWarn(registry);
     if (impl)
         impl->physics.SetGravity(toJolt(gravity));
     return impl != nullptr;

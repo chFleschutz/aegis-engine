@@ -208,7 +208,7 @@ public:
         m_run.end = registry.get<Transform>(m_player).location;
         m_run.endHeight = controller.height;
         m_run.grounded = controller.grounded;
-        m_run.speed = math::length(physics::linearVelocity(registry, m_player).value_or(math::Float3{ std::numeric_limits<float>::infinity() }));
+        m_run.speed = math::length(physics::linearVelocity(Entity{ registry, m_player }).value_or(math::Float3{ std::numeric_limits<float>::infinity() }));
         m_run.forward = registry.get<Transform>(m_player).forward();
         m_run.finished = true;
     }

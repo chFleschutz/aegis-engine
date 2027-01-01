@@ -4,7 +4,7 @@ import std;
 
 export namespace aegis::scripting
 {
-/// @brief What ScriptContext::applyPlayerSettings goes through: keeps that a script asked for it. The engine makes it each
+/// @brief What Script::applyPlayerSettings goes through: keeps that a script asked for it. The engine makes it each
 ///        world's registry context (world::Registry::setContext<PlayerSettingsRequests>) and applies the player's settings
 ///        at the frame's safe point, so aegis.scripting needs no engine.
 class PlayerSettingsRequests

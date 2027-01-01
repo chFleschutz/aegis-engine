@@ -661,10 +661,10 @@ private:
             return;
         }
         const auto clip = registry.get<audio::AudioSource>(hum).clip;
-        if (auto played = audio::playMusic(registry, clip); !played)
-            error(std::format("the music does not play: {}", audio::describe(played.error())));
-        else
+        if (audio::playMusic(registry, clip))
             m_music = clip.id();
+        else
+            error("the music does not play");
     }
 
     void readContacts(world::Registry& registry)

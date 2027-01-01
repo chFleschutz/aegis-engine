@@ -125,7 +125,7 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
 {
     return world::registerComponents(types)
         .and_then([&types] { return serialize::registerComponents(types); })
-        .and_then([&types] { return scripting::registerKinematicMovementController(types); })
+        .and_then([&types] { return scripting::registerFlyCamera(types); })
         .and_then([&types] { return audio::registerComponents(types); })
         .and_then([&types] { return physics::registerComponents(types); })
         .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
@@ -138,8 +138,10 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
 
 auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>
 {
-    auto registered = game.registerTypes ? game.registerTypes(types) : std::expected<void, reflect::Error>{};
-    if (auto validated = registered.and_then([&types] { return types.validate(); }); !validated)
+    GameTypes gameTypes{ types };
+    if (game.registerTypes)
+        game.registerTypes(gameTypes);
+    if (auto validated = gameTypes.status().and_then([&types] { return types.validate(); }); !validated)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the types of {}: {}", game.name, reflect::describe(validated.error()))) };
     return {};
 }

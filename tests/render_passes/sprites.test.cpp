@@ -12,7 +12,7 @@ namespace
 using namespace aegis::render_passes;
 using Sprite = FrameScene::Sprite;
 
-auto cameraAt(const math::Float3& position, const math::Float3& forward, const math::Float3& up = math::world::up<float>) -> FrameScene::Camera
+auto cameraAt(const math::Float3& position, const math::Float3& forward, const math::Float3& up = math::worldUp) -> FrameScene::Camera
 {
     return {
         .view = math::viewMatrix(position, forward, up),

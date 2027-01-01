@@ -6,6 +6,7 @@ import aegis.physics;
 import aegis.reflect;
 import aegis.scripting;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -71,12 +72,39 @@ struct ContactCounter : scripting::Script
 {
     std::vector<std::size_t> counts;
 
-    void onUpdate(scripting::ScriptContext& context, float) override
+    void onUpdate(float) override
     {
-        const auto self = context.entity();
-        counts.push_back(static_cast<std::size_t>(std::ranges::count_if(context.events<ContactBegin>(), [self](const ContactBegin& contact) {
+        const auto self = entity();
+        counts.push_back(static_cast<std::size_t>(std::ranges::count_if(events<ContactBegin>(), [self](const ContactBegin& contact) {
             return contact.a == self || contact.b == self;
         })));
+    }
+};
+
+// Keeps the contacts of its entity that one of its hooks reads.
+struct ContactReader : scripting::Script
+{
+    bool readInStep{ false }; // In onFixedUpdate instead of onUpdate
+    std::vector<physics::Contact> began;
+    std::vector<Entity> ended;
+
+    void onUpdate(float) override
+    {
+        if (!readInStep)
+            read();
+    }
+
+    void onFixedUpdate(float) override
+    {
+        if (readInStep)
+            read();
+    }
+
+private:
+    void read()
+    {
+        began.append_range(physics::contactsBegan(entity()));
+        ended.append_range(physics::contactsEnded(entity()));
     }
 };
 }
@@ -95,7 +123,7 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         const auto& contact = fixture.begins.front();
         CHECK(contact.a == floor); // Created first: the lower ID
         CHECK(contact.b == box);
-        CHECK(near(contact.normal, math::world::up<float>, 1.0e-3f));
+        CHECK(near(contact.normal, math::worldUp, 1.0e-3f));
         CHECK(std::abs(contact.point.z) < 0.05f);
         CHECK(std::abs(contact.point.x) < 0.5f);
         CHECK(fixture.ends.empty());
@@ -122,7 +150,7 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         REQUIRE(fixture.begins.size() == 1);
         CHECK(fixture.begins.front().a == paddle);
         CHECK(fixture.begins.front().b == box);
-        CHECK(near(fixture.begins.front().normal, math::world::right<float>, 1.0e-3f));
+        CHECK(near(fixture.begins.front().normal, math::worldRight, 1.0e-3f));
         REQUIRE(fixture.ends.size() == 1);
         CHECK(fixture.ends.front().a == paddle);
         CHECK(fixture.ends.front().b == box);
@@ -239,5 +267,123 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
 
         // The first update's step finds the contact; the script reads it during the second.
         CHECK(counter.counts == std::vector<std::size_t>{ 0, 1, 0 });
+    }
+}
+
+TEST_SUITE("physics::contactsBegan and physics::contactsEnded")
+{
+    TEST_CASE("give both sides of a contact the other and a normal toward itself, once, in every hook at any frame rate")
+    {
+        for (const int updatesPerSecond : { 30, 144 })
+        {
+            for (const bool readInStep : { false, true })
+            {
+                CAPTURE(updatesPerSecond);
+                CAPTURE(readInStep);
+                reflect::TypeRegistry types;
+                REQUIRE(scripting::registerScript<ContactReader>(types, "ContactReader"));
+                world::World world;
+                world.addSystem<scripting::ScriptSystem>(); // The engine's order: scripts, then physics
+                world.addSystem<physics::PhysicsSystem>();
+                world.addSystem<world::TransformSystem>();
+                auto& registry = world.registry();
+
+                const auto add = [&](const math::Float3& location, const math::Float3& halfExtents) {
+                    const Entity entity{ registry, registry.create("Box", location) };
+                    entity.add<Collider>(Collider{ .shape = BoxShape{ .halfExtents = halfExtents } });
+                    return entity;
+                };
+                const auto attach = [&](Entity entity) -> ContactReader& {
+                    auto script = scripting::attachScript(registry, types, entity, "ContactReader");
+                    REQUIRE(script);
+                    auto& reader = *static_cast<ContactReader*>(*script);
+                    reader.readInStep = readInStep;
+                    return reader;
+                };
+                const auto floor = add({ 0.0f, 0.0f, -0.5f }, { 10.0f, 10.0f, 0.5f }); // Created first: the events' 'a'
+                const auto box = add({ 0.0f, 0.0f, 1.0f }, math::Float3{ 0.5f });
+                box.add<RigidBody>();
+                const auto& floorReader = attach(floor);
+                const auto& boxReader = attach(box);
+
+                const auto runOneSecond = [&] {
+                    for (int update = 0; update < updatesPerSecond; ++update)
+                        world.update(1.0f / static_cast<float>(updatesPerSecond));
+                };
+                world.begin();
+                runOneSecond(); // It falls 0.5 m
+
+                REQUIRE(floorReader.began.size() == 1);
+                CHECK(floorReader.began[0].other == box);
+                CHECK(near(floorReader.began[0].normal, -math::worldUp, 1.0e-3f));
+                REQUIRE(boxReader.began.size() == 1);
+                CHECK(boxReader.began[0].other == floor);
+                CHECK(near(boxReader.began[0].normal, math::worldUp, 1.0e-3f));
+                CHECK(boxReader.began[0].point == floorReader.began[0].point);
+                CHECK(std::abs(boxReader.began[0].point.z) < 0.05f);
+                CHECK(floorReader.ended.empty());
+                CHECK(boxReader.ended.empty());
+
+                REQUIRE(physics::setLinearVelocity(Entity{ registry, box }, { 0.0f, 0.0f, 20.0f })); // In the air for 4 s
+                runOneSecond();
+                CHECK(floorReader.ended == std::vector{ box });
+                CHECK(boxReader.ended == std::vector{ floor });
+                CHECK(floorReader.began.size() == 1);
+                CHECK(boxReader.began.size() == 1);
+            }
+        }
+    }
+
+    TEST_CASE("list an entity destroyed before the read, which is then false, and leave out the contacts of others")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const Entity floor{ registry, fixture.addFloor() };
+        const Entity destroyed{ registry, fixture.addBox({ -2.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{}) }; // Both rest on the floor
+        const Entity kept{ registry, fixture.addBox({ 2.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{}) };
+        fixture.world.begin();
+        fixture.world.update(STEP); // Its step finds the contacts
+        registry.destroy(destroyed);
+        fixture.world.update(STEP);
+
+        const auto contacts = physics::contactsBegan(floor);
+        REQUIRE(contacts.size() == 2);
+        CHECK(contacts[0].other == destroyed);
+        CHECK_FALSE(contacts[0].other);
+        CHECK(near(contacts[0].normal, -math::worldUp, 1.0e-3f));
+        CHECK(contacts[1].other == kept);
+        CHECK(contacts[1].other);
+
+        const auto ended = physics::contactsEnded(floor);
+        REQUIRE(ended.size() == 1);
+        CHECK(ended[0] == destroyed);
+        CHECK_FALSE(ended[0]);
+
+        const auto keptContacts = physics::contactsBegan(kept);
+        REQUIRE(keptContacts.size() == 1);
+        CHECK(keptContacts[0].other == floor);
+        CHECK(physics::contactsEnded(kept).empty());
+    }
+
+    TEST_CASE("give nothing for an entity that is null or gone, without a warning")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        fixture.addFloor();
+        const Entity gone{ registry, fixture.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{}) };
+        fixture.world.begin();
+        fixture.world.update(STEP);
+        registry.destroy(gone);
+        fixture.world.update(STEP);
+        REQUIRE(registry.events().read<ContactBegin>().size() == 1);
+        REQUIRE(registry.events().read<ContactEnd>().size() == 1);
+
+        const test_support::LogCapture capture;
+        for (const auto entity : { gone, Entity{ registry, {} }, Entity{} })
+        {
+            CHECK(physics::contactsBegan(entity).empty());
+            CHECK(physics::contactsEnded(entity).empty());
+        }
+        CHECK(capture.warnings.empty());
     }
 }

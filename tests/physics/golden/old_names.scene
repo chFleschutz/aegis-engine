@@ -1,0 +1,103 @@
+{
+  "type": "Scene",
+  "id": "9d41c7e0a25b6f18",
+  "version": 1,
+  "types": {
+    "CharacterController": 1,
+    "JointAttachment": 1,
+    "KinematicMovementController": 1,
+    "SceneInstance": 1,
+    "Transform": 1
+  },
+  "entities": [
+    {
+      "id": "1c5e09b7f3a8d264",
+      "name": "Camera",
+      "children": [],
+      "components": {
+        "Transform": {
+          "location": [0, -5, 2],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "scripts": [
+        {
+          "KinematicMovementController": {
+            "moveSpeed": 12,
+            "lookSpeed": 0.75,
+            "mouseSensitivity": 0.002,
+            "mousePanSpeed": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": "2a7b6c5d4e3f2011",
+      "name": "Hero",
+      "children": ["2b9d3e7f10426a85"],
+      "components": {
+        "CharacterController": {
+          "radius": 0.25,
+          "height": 1.8,
+          "maxSlope": 35,
+          "stepHeight": 0.4,
+          "pushStrength": 100,
+          "gravityFactor": 1,
+          "layer": ""
+        },
+        "Transform": {
+          "location": [0, 0, 4],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "2b9d3e7f10426a85",
+      "name": "Sword",
+      "children": [],
+      "components": {
+        "JointAttachment": {
+          "joint": "hand",
+          "socket": "",
+          "translation": [0.25, -0.5, 1.5],
+          "rotation": [0, 0, 0, 1],
+          "scale": [2, 2, 2]
+        },
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "3b0f5e2a9c1d4e77",
+      "name": "Guard Prefab",
+      "children": [],
+      "components": {
+        "SceneInstance": {
+          "scene": "5d2c8e41a7f09b36"
+        },
+        "Transform": {
+          "location": [3, 0, 4],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "overrides": {
+        "6e4a1f0b8d2c7395": {
+          "CharacterController": {
+            "maxSlope": 60
+          }
+        },
+        "7a21e4c90d3b5f86": {
+          "JointAttachment": {
+            "translation": [0, 0.5, 0.125]
+          }
+        }
+      }
+    }
+  ]
+}

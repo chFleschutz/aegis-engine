@@ -377,7 +377,7 @@ TEST_SUITE("serialize::modelScene")
         CHECK(registry.get<aegis::Parent>(hat).entity == armature);
         const auto& attachment = registry.get<aegis::animation::JointAttachment>(hat);
         CHECK(attachment.joint == "head");
-        CHECK(same(attachment.translation, math::Float3{ 0.0f, 0.0f, 0.25f }));
+        CHECK(same(attachment.location, math::Float3{ 0.0f, 0.0f, 0.25f }));
         CHECK(same(attachment.scale, math::Float3{ 2.0f, 2.0f, 2.0f }));
         CHECK(childIds(registry, hat) == std::vector{ ids.at("Entity/Brim") });
         CHECK_FALSE(registry.has<aegis::animation::JointAttachment>(entity(registry, ids.at("Entity/Brim"))));
@@ -496,9 +496,9 @@ TEST_SUITE("serialize::modelScene")
         const auto& pose2 = poseOf("Entity/Body2");
         REQUIRE(pose.joints.size() == 2);
         REQUIRE(pose2.joints.size() == 2);
-        CHECK(math::length(pose.joints[0].translation - math::Float3{ 1.0f, 0.0f, 0.0f }) < 1e-4f);
-        CHECK(same(pose2.joints[0].translation, math::Float3{}));
-        CHECK(same(pose2.joints[1].translation, math::Float3{ 0.0f, 0.0f, 0.5f }));
+        CHECK(math::length(pose.joints[0].location - math::Float3{ 1.0f, 0.0f, 0.0f }) < 1e-4f);
+        CHECK(same(pose2.joints[0].location, math::Float3{}));
+        CHECK(same(pose2.joints[1].location, math::Float3{ 0.0f, 0.0f, 0.5f }));
     }
 
     TEST_CASE("draws a joint's mesh from an entity attached to the joint")
@@ -518,7 +518,7 @@ TEST_SUITE("serialize::modelScene")
         const Entity head = entity(registry, ids.at("Entity/head"));
         CHECK(registry.get<aegis::Parent>(head).entity == entity(registry, ids.at("Entity/Armature")));
         CHECK(registry.get<aegis::animation::JointAttachment>(head).joint == "head");
-        CHECK(same(registry.get<aegis::animation::JointAttachment>(head).translation, math::Float3{}));
+        CHECK(same(registry.get<aegis::animation::JointAttachment>(head).location, math::Float3{}));
         CHECK(registry.get<aegis::MeshRenderer>(head).mesh.id() == AssetId{ 0x13 });
     }
 

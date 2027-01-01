@@ -107,7 +107,7 @@ public:
     /// @return Why it can't be opened: no such file, or one that can't be read or parsed (with its line)
     [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>;
 
-    /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene), after
+    /// @brief Creates the play world, whose scene file is the open document's (scripting::Script::scene), after
     ///        an autosave of the edit world; a world that can't be copied is logged and nothing plays. Not while the
     ///        panels draw: play.toggle is deferred, and ends a gizmo drag still going first (Viewport::endGizmoDrag).
     void startPlay(FrameContext& frame);

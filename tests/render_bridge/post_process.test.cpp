@@ -150,7 +150,7 @@ TEST_SUITE("render_bridge::resolvePostProcess")
         // Turned a quarter about up: its local y (6 m long) lies along the world's x, so its face is 3 m from the
         // center there; the camera, 4 m along x, is 1 m out, half the blend distance
         scene.addVolume({ .blendDistance = 2.0f }, volumeSettings, math::Float3{ 10.0f, 0.0f, 0.0f },
-            math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f)), math::Float3{ 2.0f, 6.0f, 4.0f });
+            math::Quat::fromAxisAngle(math::worldUp, math::radians(90.0f)), math::Float3{ 2.0f, 6.0f, 4.0f });
         const auto settings = scene.resolve({ math::Float3{ 14.0f, 0.0f, 0.0f }, math::Float3{ 10.0f, 1.5f, 0.0f } });
         CHECK(settings[0].exposure == doctest::Approx(2.0f));
         // 1.5 m along y meets its local x (2 m long): 0.5 m out, a quarter of the blend distance

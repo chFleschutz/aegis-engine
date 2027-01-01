@@ -11,7 +11,7 @@ export namespace aegis::animation
 ///        or in the Pose entity's space for a root joint
 struct JointTransform
 {
-    math::Float3 translation{ 0.0f };
+    math::Float3 location{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
 };
@@ -71,7 +71,7 @@ struct Animator
     /// @brief The seconds of the fade gone and in all
     float fadeElapsed{ 0.0f };
     float fadeDuration{ 0.0f };
-    /// @brief A start (setClip, crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
+    /// @brief A start (crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
     ///        the AnimationSystem moves a time at the end the Animator plays towards to the other end
     bool startPending{ false };
 };
@@ -93,7 +93,7 @@ struct JointAttachment
     ///        update; when set, it wins over 'joint'
     std::string socket;
     /// @brief The offset from the joint, in the joint's space; with a socket, from the socket, in the socket's space
-    math::Float3 translation{ 0.0f };
+    math::Float3 location{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
 };

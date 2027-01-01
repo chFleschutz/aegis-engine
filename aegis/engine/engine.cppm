@@ -75,7 +75,7 @@ struct AppDesc
     ///        headless game run, a smoke test or a reference image, renders the same frames every time. Each frame then
     ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
     ///        so a material changed or an instance added mid-run draws from the next frame, and a scene change a script
-    ///        asked for (scripting::ScriptContext::loadScene) waits for the new scene's assets. Off, the frames draw while
+    ///        asked for (scripting::Script::loadScene) waits for the new scene's assets. Off, the frames draw while
     ///        the assets arrive and their pipelines are created on jobs (aegis-test's checks
     ///        late-ready and reset-during-load need them late).
     bool waitForStartupAssets{ false };
@@ -180,7 +180,8 @@ inline constexpr int exitUsage{ 2 };
 
 /// @brief Registers the game's components and scripts in 'types' (GameModule::registerTypes; nothing without it), then
 ///        validates them: what Engine::start and the cook (cookGame) do after the engine's (registerEngineTypes).
-/// @return EngineErrorCode::TypesFailed, naming the game and the cause.
+/// @return EngineErrorCode::TypesFailed, naming the game, the type and the cause: the first error of GameTypes::status,
+///         else of TypeRegistry::validate.
 [[nodiscard]] auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>;
 
 class Engine;
@@ -234,7 +235,7 @@ struct DisplaySettings
 ///        Engine::start applies, so --present-mode and --frame-limit win over the player's file.
 [[nodiscard]] auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings;
 
-/// @brief Changes 'map', the input map in effect, as scripts asked (ScriptContext::setActionBindings, setAxisBindings,
+/// @brief Changes 'map', the input map in effect, as scripts asked (Script::setActionBindings, setAxisBindings,
 ///        resetInputBindings), one request after the other; a reset makes it 'project'. A request for a name the map
 ///        lacks, or with a binding `input.json` can't hold (writeInputBindings), is left out with a warning.
 /// @return Whether any request was carried out.
@@ -555,7 +556,7 @@ public:
     ///        game, Edit only the systems that opt in) and reply what the frame does (FrameContext::reply).
     virtual void onFrame(FrameContext& frame) = 0;
     /// @brief Called at the safe point, before onFrame, for each world whose scripts asked to end the game
-    ///        (scripting::ScriptContext::quit), before the scene changes and save game loads the worlds' scripts asked
+    ///        (scripting::Script::quit), before the scene changes and save game loads the worlds' scripts asked
     ///        for run. 'frame' is the one onFrame then gets. The default ends the run after this frame (Engine::quit);
     ///        the editor stops play.
     virtual void onQuitRequested(FrameContext& frame, world::World& world);
@@ -668,14 +669,14 @@ struct EngineStart
     ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
     std::string_view scene;
     /// @brief Whether the player's settings (PlayerSettings) apply: at the start, once the game's onStartup ran, and
-    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode,
+    ///        whenever a script asks (Script::applyPlayerSettings). They replace a window mode, present mode,
     ///        frame limit or bus volume the onStartup set: a game changes PlayerSettings there instead. Headless, only the
     ///        volumes apply. Off, the run's window, timing and volumes stay its host's, whatever the player's file says
     ///        (the editor, and aegis-test but for the headless --flow).
     ///
     ///        It is also whether the inputs the player bound outlast the run: on, `input.json` in the save folder is laid
     ///        over the project's input map with the player data, before the world setup and onStartup, and written when a
-    ///        script changes a binding (ScriptContext::setActionBindings). Off, the file is neither read nor written, and
+    ///        script changes a binding (Script::setActionBindings). Off, the file is neither read nor written, and
     ///        a change lasts until beginPlay.
     bool playerSettings{ false };
 };
@@ -883,8 +884,8 @@ public:
     ///        sizes its first views by it (Shell::onStartup).
     [[nodiscard]] auto targetExtent() const -> rhi::Extent2D;
 
-    /// @brief The cursor in the window's pixels, as of this frame's input; none while the cursor is disabled
-    ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window. Headless,
+    /// @brief The cursor in the window's pixels, as of this frame's input; none while the cursor is captured
+    ///        (platform::CursorMode::Captured, a game's camera control) and while it is outside the window. Headless,
     ///        the headless input's cursor in the offscreen target's pixels, once a check placed one (headlessCursor).
     [[nodiscard]] auto windowCursor() const -> std::optional<math::Float2>;
 
@@ -1058,7 +1059,7 @@ private:
     void updateWorlds(core::FrameClock::Clock::time_point now);
     /// @brief Restarts every clock at 'now', so the time until then (a minimized window) is no part of the next delta.
     void resetClocks(core::FrameClock::Clock::time_point now);
-    /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
+    /// @brief Hands each world whose scripts asked to end the game (Script::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
     auto runQuitRequests(FrameContext& frame) -> std::vector<world::World*>;

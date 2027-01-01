@@ -16,7 +16,7 @@ namespace aegis
 /// @brief The game state with its player data, and the inputs the player bound, in memory and in the save folder
 ///        (`<type>.json`, `input.json`): it reads the player data at the start and for each new play and, where the
 ///        player's settings apply (appliesSettings), `input.json` at the start, and writes what the worlds' scripts ask
-///        for (ScriptContext::savePlayerData; setActionBindings, to `input.json` only where they apply). Every world's
+///        for (Script::savePlayerData; setActionBindings, to `input.json` only where they apply). Every world's
 ///        registry points at its requests and its game state (attach), so it is made before the first world and
 ///        outlives them all.
 class PlayerStore
@@ -69,7 +69,7 @@ public:
     [[nodiscard]] auto savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>;
     /// @brief runPlayerDataSaves and runInputRequests: what must reach its file before a run or a play ends.
     void runSaveRequests();
-    /// @brief Whether a world's script asked to apply the player's settings (ScriptContext::applyPlayerSettings) since
+    /// @brief Whether a world's script asked to apply the player's settings (Script::applyPlayerSettings) since
     ///        the last call.
     [[nodiscard]] auto takeSettingsRequest() -> bool;
     /// @brief Brings back what a new run of the game starts from (Engine::beginPlay): writes what scripts still asked
@@ -82,7 +82,7 @@ private:
     ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
     ///        that file stays until the next save replaces it.
     void readPlayerData();
-    /// @brief Writes the player data the worlds' scripts asked for (ScriptContext::savePlayerData), each answered with a
+    /// @brief Writes the player data the worlds' scripts asked for (Script::savePlayerData), each answered with a
     ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
     ///        ends or changes its scene gets no answer.
     void runPlayerDataSaves();

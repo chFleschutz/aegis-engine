@@ -1,4 +1,4 @@
-export module aegis.scripting:kinematic_movement_controller;
+export module aegis.scripting:fly_camera;
 
 import std;
 import aegis.math;
@@ -10,8 +10,8 @@ import :script;
 export namespace aegis::scripting
 {
 /// @brief Moves its entity with the keyboard and looks around with the mouse (a fly camera)
-/// @note Registered as "KinematicMovementController" (registerKinematicMovementController), its speeds are fields
-class KinematicMovementController : public Script
+/// @note Registered as "FlyCamera" (registerFlyCamera), its speeds are fields
+class FlyCamera : public Script
 {
 public:
     static constexpr float DEFAULT_MOVE_SPEED = 5.0f;
@@ -49,20 +49,20 @@ public:
     float mouseSensitivity{ 0.004f }; // Radians per pixel
     float mousePanSpeed{ 0.02f };     // World units per pixel
 
-    void onUpdate(ScriptContext& context, float deltaSeconds) override;
+    void onUpdate(float deltaSeconds) override;
 
-    void onDestroy(ScriptContext& context) override;
+    void onDestroy() override;
 
 private:
     [[nodiscard]] static auto cursorDelta(const platform::InputState& input) -> math::Float2;
 
-    void applyRotation(ScriptContext& context, float deltaSeconds);
+    void applyRotation(float deltaSeconds);
 
-    void applyMovement(ScriptContext& context, float deltaSeconds);
+    void applyMovement(float deltaSeconds);
 
-    void toggleMouseRotate(ScriptContext& context, bool enabled);
+    void toggleMouseRotate(bool enabled);
 
-    void toogleMousePan(ScriptContext& context, bool enabled);
+    void toogleMousePan(bool enabled);
 
     KeyMappings m_keys{};
     bool m_mouseRotateEnabled{ false };
@@ -72,6 +72,6 @@ private:
 
 export namespace aegis::scripting
 {
-/// @brief Registers KinematicMovementController and its speeds with the type registry
-auto registerKinematicMovementController(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
+/// @brief Registers FlyCamera and its speeds with the type registry
+auto registerFlyCamera(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

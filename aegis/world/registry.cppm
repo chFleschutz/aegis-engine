@@ -124,7 +124,7 @@ public:
 
     /// @brief Destroys the entity and its descendants, the deepest first (their StableIds are gone with them and are
     ///        not reused)
-    /// @note It happens at once; a script's ScriptContext::destroy waits for the start of the next update.
+    /// @note It happens at once; Entity::destroy waits for the start of the next update.
     /// @note The listeners added with addDestroyListener run for each entity while it still has all its components.
     ///       What a listener destroys meanwhile is skipped, and what it puts below a dying entity stays alive as a root.
     ///       An entity whose listeners are running is going already: destroying it again does nothing, and destroying
@@ -312,7 +312,7 @@ public:
 
     /// @brief Makes 'value' reachable through context<T>() by whoever holds the registry: a world's services that
     ///        scripts and free functions find through the registry alone. World::addSystem calls it for every system,
-    ///        so audio::playOneShot finds the world's AudioSystem. One per type; a second call replaces the first.
+    ///        so audio::playAt finds the world's AudioSystem. One per type; a second call replaces the first.
     /// @note The registry stores a pointer: 'value' must outlive it, or be removed with eraseContext<T>() first.
     ///       clear() keeps it.
     template<typename T>
@@ -350,6 +350,7 @@ public:
 
 private:
     friend class World; // Writes the time, swaps and clears the events
+    friend void warnOnce(Registry& registry, Entity entity, std::string_view message);
 
     /// @brief Checks if the entity's destroy listeners are running
     [[nodiscard]] auto isDying(Entity entity) const -> bool;
@@ -377,5 +378,14 @@ private:
     std::uint64_t m_hierarchyVersion{ 0 };
     Time m_time;
     Events m_events;
+    std::map<entt::entity, std::set<std::string, std::less<>>> m_warnings; // What warnOnce logged, by the entity's ID
 };
+
+/// @brief Logs 'message' as a warning about 'entity', once per entity and message until the world is reset
+///        (Registry::clear): for a call that scripts make every frame. "Cannot jump: it has no body" of a live entity
+///        reads "Cannot jump: it has no body (entity 'Crate')", with the entity as the log subject; of a dead one it
+///        ends in "(an entity that is gone)".
+/// @param entity What the message is about; a null one means the world itself: once per world, naming no entity
+/// @param message The same text each time: a value in it that changes from call to call logs a line per value
+void warnOnce(Registry& registry, Entity entity, std::string_view message);
 }

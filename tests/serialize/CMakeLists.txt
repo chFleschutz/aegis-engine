@@ -20,7 +20,6 @@ aegis_add_test(
     LIBS
         aegis-serialize
         aegis-animation
-        aegis-platform
         aegis-scripting
         aegis-ui
         aegis-world
