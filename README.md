@@ -229,12 +229,14 @@ list, with the fields you registered:
 "scripts": [ { "Spin": { "speed": 1 } } ]
 ```
 
-[`games/examples/`](games/examples/) has more scripts, and the glossary and docs below explain the
+[docs/scripting.md](docs/scripting.md) is the guide to writing scripts.
+[`games/examples/`](games/examples/) has more of them, and the glossary and docs below explain the
 concepts in depth.
 
 ## Documentation
 
 - [GLOSSARY.md](GLOSSARY.md) - the engine's terms
+- [docs/scripting.md](docs/scripting.md) - writing a game's scripts: fields, hooks, entities, physics, saving, and what the warnings mean
 - [docs/asset-system.md](docs/asset-system.md) - assets, IDs, the import cache and scene files
 - [docs/effects.md](docs/effects.md) - flashes, sparks, bullet holes, a held weapon and glowing materials in a game
 - [docs/editor.md](docs/editor.md) - the editor's architecture and plan
