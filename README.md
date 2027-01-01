@@ -163,7 +163,7 @@ public:
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
         auto& transform = context.get<aegis::Transform>();
-        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::world::up<float>, speed * deltaSeconds);
+        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::worldUp, speed * deltaSeconds);
     }
 };
 

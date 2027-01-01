@@ -63,7 +63,7 @@ class PhysicsSystem : public world::System
 {
 public:
     /// @brief The engine's down axis times 9.81 m/s²
-    static constexpr math::Float3 DEFAULT_GRAVITY{ math::world::up<float> * -9.81f };
+    static constexpr math::Float3 DEFAULT_GRAVITY{ math::worldUp * -9.81f };
 
     /// @param layers The collision layers that Collider::layer and CharacterController::layer name (the project's)
     explicit PhysicsSystem(CollisionLayers layers = {});

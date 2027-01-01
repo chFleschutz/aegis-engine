@@ -96,8 +96,8 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // Along the right axis at the top: it spins about the axis of up x right
-        const auto top = math::world::up<float> * 0.5f;
-        const auto impulse = math::world::right<float> * 1.0f;
+        const auto top = math::worldUp * 0.5f;
+        const auto impulse = math::worldRight * 1.0f;
         REQUIRE(physics::addImpulseAt(Entity{ fixture.registry(), ball }, impulse, top));
 
         CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), ball }), impulse / 2.0f, 1.0e-5f));
@@ -148,9 +148,9 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // 1 N m on 0.2 kg m²: 5 rad/s² for one step
-        REQUIRE(physics::addTorque(Entity{ fixture.registry(), ball }, math::world::up<float>));
+        REQUIRE(physics::addTorque(Entity{ fixture.registry(), ball }, math::worldUp));
         fixture.run(3);
-        CHECK(near(*physics::angularVelocity(Entity{ fixture.registry(), ball }), math::world::up<float> * (5.0f * STEP), 1.0e-4f));
+        CHECK(near(*physics::angularVelocity(Entity{ fixture.registry(), ball }), math::worldUp * (5.0f * STEP), 1.0e-4f));
     }
 
     TEST_CASE("sets and reads a dynamic body's velocities")
@@ -180,15 +180,15 @@ TEST_SUITE("physics forces")
 
         SUBCASE("by an impulse")
         {
-            REQUIRE(physics::addImpulse(Entity{ fixture.registry(), box }, math::world::up<float> * 5.0f));
+            REQUIRE(physics::addImpulse(Entity{ fixture.registry(), box }, math::worldUp * 5.0f));
         }
         SUBCASE("by a force")
         {
-            REQUIRE(physics::addForce(Entity{ fixture.registry(), box }, math::world::up<float> * 1000.0f));
+            REQUIRE(physics::addForce(Entity{ fixture.registry(), box }, math::worldUp * 1000.0f));
         }
         SUBCASE("by a velocity")
         {
-            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), box }, math::world::up<float> * 5.0f));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), box }, math::worldUp * 5.0f));
         }
         fixture.run(5);
         CHECK(fixture.location(box).z > rested.z + 0.05f);

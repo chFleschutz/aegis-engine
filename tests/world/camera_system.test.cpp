@@ -14,7 +14,7 @@ using aegis::world::Registry;
 
 auto pitched(float degrees) -> math::Quat
 {
-    return math::Quat::fromAxisAngle(math::world::right<float>, math::radians(degrees));
+    return math::Quat::fromAxisAngle(math::worldRight, math::radians(degrees));
 }
 
 // The camera's matrices after its global transform and then the CameraSystem's were computed.
@@ -49,9 +49,9 @@ TEST_SUITE("world::CameraSystem")
 
             const auto matrices = matricesOf(registry, camera);
             const float side = degrees < 0.0f ? 1.0f : -1.0f;
-            CHECK(near(axis(matrices.inverseView, 0), math::world::right<float>));
-            CHECK(near(axis(matrices.inverseView, 1), side * math::world::forward<float>));
-            CHECK(near(axis(matrices.inverseView, 2), side * math::world::up<float>)); // Against the view
+            CHECK(near(axis(matrices.inverseView, 0), math::worldRight));
+            CHECK(near(axis(matrices.inverseView, 1), side * math::worldForward));
+            CHECK(near(axis(matrices.inverseView, 2), side * math::worldUp)); // Against the view
             CHECK(near(axis(matrices.inverseView, 3), { 1.0f, 2.0f, 3.0f }));
             CHECK(math::nearlyEqual(matrices.view * matrices.inverseView, math::Float4x4::identity(), 1e-5f));
         }
@@ -60,13 +60,13 @@ TEST_SUITE("world::CameraSystem")
     TEST_CASE("a camera rolled around its view shows the roll")
     {
         Registry registry;
-        const auto camera = registry.create("Camera", {}, math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(90.0f)));
+        const auto camera = registry.create("Camera", {}, math::Quat::fromAxisAngle(math::worldForward, math::radians(90.0f)));
         registry.add<aegis::Camera>(camera);
 
         const auto matrices = matricesOf(registry, camera);
-        CHECK(near(axis(matrices.inverseView, 0), -math::world::up<float>));
-        CHECK(near(axis(matrices.inverseView, 1), math::world::right<float>));
-        CHECK(near(axis(matrices.inverseView, 2), -math::world::forward<float>));
+        CHECK(near(axis(matrices.inverseView, 0), -math::worldUp));
+        CHECK(near(axis(matrices.inverseView, 1), math::worldRight));
+        CHECK(near(axis(matrices.inverseView, 2), -math::worldForward));
     }
 
     TEST_CASE("a camera sheared by its parent's scale keeps perpendicular axes and its view direction")

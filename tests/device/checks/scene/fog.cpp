@@ -39,8 +39,8 @@ public:
         const auto sun = world.directionalLight();
         if (!sun || !registry.has<DirectionalLight>(sun))
             return std::unexpected{ std::format("{} has no directional light", run().scene) };
-        registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::world::up<float>, -fogSunYaw) *
-                                                math::Quat::fromAxisAngle(math::world::right<float>, fogSunPitch);
+        registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::worldUp, -fogSunYaw) *
+                                                math::Quat::fromAxisAngle(math::worldRight, fogSunPitch);
         registry.markStaticDirty(sun);
         return {};
     }

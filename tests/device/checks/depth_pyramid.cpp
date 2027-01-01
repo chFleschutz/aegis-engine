@@ -169,7 +169,7 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
                 .views = { {
                     .name = "Main",
                     .camera = render_passes::FrameScene::Camera{
-                        .view = math::viewMatrix(position, math::world::forward<float>),
+                        .view = math::viewMatrix(position, math::worldForward),
                         .projection = math::perspective(math::radians(60.0f), static_cast<float>(extent.x) / static_cast<float>(extent.y), 0.1f, 100.0f),
                         .position = position,
                         .cut = true,

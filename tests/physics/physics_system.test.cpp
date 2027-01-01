@@ -258,7 +258,7 @@ TEST_SUITE("physics::PhysicsSystem")
     {
         Fixture fixture;
         // Turned a quarter around X: the child's local Y points down the world's Z, so its fall shows on local Y.
-        const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::right<float>, std::numbers::pi_v<float> / 2.0f));
+        const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::worldRight, std::numbers::pi_v<float> / 2.0f));
         const auto child = fixture.registry().create("Child", { 1.0f, 0.0f, 0.0f });
         REQUIRE(fixture.registry().setParent(child, parent).has_value());
         fixture.registry().add<Collider>(child, Collider{ .shape = SphereShape{} });
@@ -283,7 +283,7 @@ TEST_SUITE("physics::PhysicsSystem")
         // a frame shows the step before the last, so the whole-step world's second and third frames show steps one and two.
         auto drop = [](Fixture& fixture) {
             const auto box = fixture.addBox({ 0.0f, 0.0f, 5.0f }, math::Float3{ 0.5f }, RigidBody{});
-            fixture.registry().get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, 0.3f);
+            fixture.registry().get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::worldForward, 0.3f);
             fixture.registry().get<RigidBody>(box).angularDamping = 0.0f;
             fixture.world.begin();
             return box;
@@ -549,7 +549,7 @@ TEST_SUITE("physics::PhysicsSystem")
         Fixture fixture;
         auto& registry = fixture.registry();
         const auto box = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
-        registry.get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f));
+        registry.get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::worldUp, math::radians(90.0f));
         fixture.world.begin();
         CHECK(near(*physics::linearVelocity(Entity{ registry, box }), velocity, 1.0e-4f));
         fixture.run(1);
@@ -802,7 +802,7 @@ TEST_SUITE("physics::PhysicsSystem")
         REQUIRE(falling->z < -4.0f);
 
         const math::Float3 destination{ 10.0f, -5.0f, 30.0f };
-        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
+        const auto turn = math::Quat::fromAxisAngle(math::worldUp, 1.0f);
         const auto turned = [&](const math::Quat& rotation) { return std::abs(math::dot(rotation, turn)) > 1.0f - 1.0e-5f; };
         REQUIRE(physics::teleport(Entity{ fixture.registry(), box }, destination, turn));
         CHECK(fixture.location(box) == destination);
@@ -816,7 +816,7 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(near(fixture.location(box), destination, 1.0e-5f));
         // It falls on from there
         fixture.run(1);
-        const auto next = destination + (falling->z - 9.81f * STEP) * STEP * math::world::up<float>;
+        const auto next = destination + (falling->z - 9.81f * STEP) * STEP * math::worldUp;
         CHECK(near(fixture.location(box), next, 1.0e-3f));
         CHECK(turned(fixture.registry().get<Transform>(box).rotation));
 
@@ -838,7 +838,7 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto rested = fixture.location(between);
 
         // A script turned it in the same frame: it keeps that rotation
-        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 0.5f);
+        const auto turn = math::Quat::fromAxisAngle(math::worldUp, 0.5f);
         fixture.registry().get<Transform>(platform).rotation = turn;
         const math::Float3 destination{ 5.0f, 0.0f, 0.6f };
         REQUIRE(physics::teleport(Entity{ fixture.registry(), platform }, destination));
@@ -859,7 +859,7 @@ TEST_SUITE("physics::PhysicsSystem")
         {
             CAPTURE(std::to_underlying(type));
             Fixture fixture;
-            const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::right<float>, std::numbers::pi_v<float> / 2.0f));
+            const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::worldRight, std::numbers::pi_v<float> / 2.0f));
             fixture.registry().get<Transform>(parent).scale = math::Float3{ 2.0f };
             const auto child = fixture.registry().create("Child", { 1.0f, 0.0f, 0.0f });
             REQUIRE(fixture.registry().setParent(child, parent).has_value());

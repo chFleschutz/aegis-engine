@@ -13,8 +13,8 @@ constexpr float flashSeconds{ 0.05f };
 // The rotation that faces along 'forward' (unit length), its up side towards the world's up where it can
 auto facing(const math::Float3& forward) -> math::Quat
 {
-    const bool steep = std::abs(math::dot(forward, math::world::up<float>)) > 0.99f;
-    const auto right = math::normalize(math::cross(forward, steep ? math::world::forward<float> : math::world::up<float>));
+    const bool steep = std::abs(math::dot(forward, math::worldUp)) > 0.99f;
+    const auto right = math::normalize(math::cross(forward, steep ? math::worldForward : math::worldUp));
     return math::normalize(math::Quat::fromMatrix(math::Float3x3::fromColumns(right, forward, math::cross(right, forward))));
 }
 

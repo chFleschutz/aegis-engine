@@ -339,7 +339,7 @@ public:
     [[nodiscard]] auto ShouldCollideLocked(const JPH::Body& body) const -> bool override { return !body.IsSensor(); }
 };
 
-// Turns Jolt's capsule, whose cylinder runs along its Y axis, to stand along math::world::up (Z).
+// Turns Jolt's capsule, whose cylinder runs along its Y axis, to stand along math::worldUp (Z).
 auto uprightCapsule() -> JPH::Quat
 {
     return JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI);
@@ -644,7 +644,7 @@ auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& 
     return result.Get();
 }
 
-// A character's capsule standing on its origin (the feet) along math::world::up, or why it can't be made.
+// A character's capsule standing on its origin (the feet) along math::worldUp, or why it can't be made.
 auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC, std::string>
 {
     const float halfCylinder = 0.5f * height - radius;
@@ -652,7 +652,7 @@ auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC,
         return std::unexpected{ std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", radius, height) };
     const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, radius };
     const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{
-        toJolt(math::world::up<float> * (0.5f * height)), uprightCapsule(), capsule
+        toJolt(math::worldUp * (0.5f * height)), uprightCapsule(), capsule
     };
     const auto result = placed->Create();
     if (result.HasError())
@@ -687,7 +687,7 @@ auto liveFields(const RigidBody& rigidBody) -> LiveFields
 // The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
 auto supportingVolume(float radius) -> JPH::Plane
 {
-    return JPH::Plane{ toJolt(math::world::up<float>), -radius };
+    return JPH::Plane{ toJolt(math::worldUp), -radius };
 }
 
 auto nameOf(world::Registry& registry, world::Entity entity) -> std::string
@@ -1514,7 +1514,7 @@ struct PhysicsSystem::Impl
 
         const JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings{};
         settings->mShape = *shape;
-        settings->mUp = toJolt(math::world::up<float>);
+        settings->mUp = toJolt(math::worldUp);
         settings->mSupportingVolume = supportingVolume(controller.radius);
         settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
         settings->mMaxStrength = controller.pushStrength;
@@ -1583,7 +1583,7 @@ struct PhysicsSystem::Impl
     // Moves each character by its desired velocity and gravity for a step, and keeps and reports what it touches.
     void moveCharacters(world::Registry& registry, float stepSeconds)
     {
-        const auto up = toJolt(math::world::up<float>);
+        const auto up = toJolt(math::worldUp);
         const auto worldGravity = physics.GetGravity();
         const SolidBodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
@@ -1698,7 +1698,7 @@ struct PhysicsSystem::Impl
             virtualCharacter.SetPosition(toJoltPosition(location));
             // The velocity it reports, but along the up axis no more than Jolt's, which the last step asked for: the
             // slope it climbed lifts it no longer. The other way round, Jolt's still falls after a landing.
-            const auto up = toJolt(math::world::up<float>);
+            const auto up = toJolt(math::worldUp);
             const auto reported = toJolt(character.velocity);
             const float rise = reported.Dot(up);
             const float asked = virtualCharacter.GetLinearVelocity().Dot(up);

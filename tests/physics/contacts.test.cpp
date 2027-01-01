@@ -123,7 +123,7 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         const auto& contact = fixture.begins.front();
         CHECK(contact.a == floor); // Created first: the lower ID
         CHECK(contact.b == box);
-        CHECK(near(contact.normal, math::world::up<float>, 1.0e-3f));
+        CHECK(near(contact.normal, math::worldUp, 1.0e-3f));
         CHECK(std::abs(contact.point.z) < 0.05f);
         CHECK(std::abs(contact.point.x) < 0.5f);
         CHECK(fixture.ends.empty());
@@ -150,7 +150,7 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         REQUIRE(fixture.begins.size() == 1);
         CHECK(fixture.begins.front().a == paddle);
         CHECK(fixture.begins.front().b == box);
-        CHECK(near(fixture.begins.front().normal, math::world::right<float>, 1.0e-3f));
+        CHECK(near(fixture.begins.front().normal, math::worldRight, 1.0e-3f));
         REQUIRE(fixture.ends.size() == 1);
         CHECK(fixture.ends.front().a == paddle);
         CHECK(fixture.ends.front().b == box);
@@ -315,10 +315,10 @@ TEST_SUITE("physics::contactsBegan and physics::contactsEnded")
 
                 REQUIRE(floorReader.began.size() == 1);
                 CHECK(floorReader.began[0].other == box);
-                CHECK(near(floorReader.began[0].normal, -math::world::up<float>, 1.0e-3f));
+                CHECK(near(floorReader.began[0].normal, -math::worldUp, 1.0e-3f));
                 REQUIRE(boxReader.began.size() == 1);
                 CHECK(boxReader.began[0].other == floor);
-                CHECK(near(boxReader.began[0].normal, math::world::up<float>, 1.0e-3f));
+                CHECK(near(boxReader.began[0].normal, math::worldUp, 1.0e-3f));
                 CHECK(boxReader.began[0].point == floorReader.began[0].point);
                 CHECK(std::abs(boxReader.began[0].point.z) < 0.05f);
                 CHECK(floorReader.ended.empty());
@@ -350,7 +350,7 @@ TEST_SUITE("physics::contactsBegan and physics::contactsEnded")
         REQUIRE(contacts.size() == 2);
         CHECK(contacts[0].other == destroyed);
         CHECK_FALSE(contacts[0].other);
-        CHECK(near(contacts[0].normal, -math::world::up<float>, 1.0e-3f));
+        CHECK(near(contacts[0].normal, -math::worldUp, 1.0e-3f));
         CHECK(contacts[1].other == kept);
         CHECK(contacts[1].other);
 

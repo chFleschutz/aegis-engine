@@ -203,7 +203,7 @@ TEST_SUITE("physics waiting bodies")
         fixture.registry().get<Transform>(pushed).location.x += 10.0f;
         REQUIRE(physics::addForce(Entity{ fixture.registry(), pushed }, { 1.0f, 0.0f, 0.0f }));
         REQUIRE(physics::addForce(Entity{ fixture.registry(), pushed }, { 1.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::addTorque(Entity{ fixture.registry(), pushed }, math::world::up<float>));
+        REQUIRE(physics::addTorque(Entity{ fixture.registry(), pushed }, math::worldUp));
 
         const auto spun = fixture.addBall();
         fixture.registry().get<Transform>(spun).location.x += 20.0f;
@@ -211,8 +211,8 @@ TEST_SUITE("physics waiting bodies")
 
         // At its top, where the step makes it
         const auto hit = fixture.addBall();
-        const auto impulse = math::world::right<float> * 0.2f;
-        const auto top = math::world::up<float> * 0.5f;
+        const auto impulse = math::worldRight * 0.2f;
+        const auto top = math::worldUp * 0.5f;
         REQUIRE(physics::addImpulseAt(Entity{ fixture.registry(), hit }, impulse, math::Float3{ 0.0f, 50.0f, 0.0f } + top));
         REQUIRE(physics::teleport(Entity{ fixture.registry(), hit }, { 0.0f, 50.0f, 0.0f }));
 
@@ -221,7 +221,7 @@ TEST_SUITE("physics waiting bodies")
             fixture.runToStep();
             CHECK(near(fixture.velocity(set), { 3.0f, 0.0f, 0.0f }));
             CHECK(near(fixture.velocity(pushed), { STEP, 0.0f, 0.0f }));
-            CHECK(near(fixture.spin(pushed), math::world::up<float> * (5.0f * STEP), 1.0e-3f));
+            CHECK(near(fixture.spin(pushed), math::worldUp * (5.0f * STEP), 1.0e-3f));
             CHECK(near(fixture.spin(spun), { 0.0f, 0.0f, 2.0f }));
             CHECK(near(fixture.velocity(hit), impulse / 2.0f));
             CHECK(near(fixture.spin(hit), math::cross(top, impulse) / 0.2f, 1.0e-3f));
@@ -231,14 +231,14 @@ TEST_SUITE("physics waiting bodies")
     TEST_CASE("a character is thrown and teleported before it is made, at any frame rate")
     {
         const math::Float3 elsewhere{ 5.0f, 0.0f, 40.0f };
-        const auto rise = math::world::up<float> * 4.0f; // The walk takes the part across the up axis
+        const auto rise = math::worldUp * 4.0f; // The walk takes the part across the up axis
         for (const float frameRate : FRAME_RATES)
         {
             CAPTURE(frameRate);
             Fixture fixture;
             const auto character = fixture.addCharacter();
             REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, rise));
-            REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, elsewhere, math::Quat::fromAxisAngle(math::world::up<float>, 1.0f)));
+            REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, elsewhere, math::Quat::fromAxisAngle(math::worldUp, 1.0f)));
             CHECK(fixture.location(character) == elsewhere);
             CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), character }).has_value());
 
@@ -270,7 +270,7 @@ TEST_SUITE("physics waiting bodies")
 
         const auto ball = fixture.addBall();
         fixture.registry().get<Transform>(ball).location.x += 10.0f;
-        const auto rise = math::world::up<float> * 4.0f;
+        const auto rise = math::worldUp * 4.0f;
         REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), ball }, rise));
         REQUIRE(physics::addImpulse(Entity{ fixture.registry(), ball }, rise));
         fixture.registry().add<CharacterController>(ball, CharacterController{ .gravityFactor = 0.0f });
@@ -284,7 +284,7 @@ TEST_SUITE("physics waiting bodies")
     TEST_CASE("teleports a waiting body or character that has a saved motion, which it keeps")
     {
         const math::Float3 elsewhere{ 5.0f, 0.0f, 40.0f };
-        const auto velocity = math::world::up<float> * 3.0f;
+        const auto velocity = math::worldUp * 3.0f;
         Fixture saved;
         const auto ball = saved.addBall();
         const auto character = saved.addCharacter();

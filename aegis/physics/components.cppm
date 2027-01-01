@@ -87,7 +87,7 @@ struct SphereShape
     float radius{ 0.5f };
 };
 
-/// @brief A cylinder with half-sphere caps, standing along the entity's up axis (math::world::up)
+/// @brief A cylinder with half-sphere caps, standing along the entity's up axis (math::worldUp)
 struct CapsuleShape
 {
     float radius{ 0.5f };
@@ -151,7 +151,7 @@ struct Collider
 ///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone. A location a script
 ///        writes there is overwritten: it puts the character elsewhere with physics::teleport.
 /// @note The entity's location is the capsule's bottom, the character's feet. The capsule stands along the up axis
-///       (math::world::up) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
+///       (math::worldUp) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
 ///       the same entity does nothing (the PhysicsSystem warns). Bodies, ray casts and overlaps meet the character
 ///       through an inner body of its shape, which carries its entity.
 struct CharacterController

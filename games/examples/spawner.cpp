@@ -83,7 +83,7 @@ public:
         for (const auto& [entity, speed] : m_spinning)
         {
             auto& transform = registry.get<aegis::Transform>(entity);
-            transform.rotation *= math::Quat::fromAxisAngle(aegis::math::world::up<float>, speed * deltaSeconds);
+            transform.rotation *= math::Quat::fromAxisAngle(aegis::math::worldUp, speed * deltaSeconds);
         }
     }
 

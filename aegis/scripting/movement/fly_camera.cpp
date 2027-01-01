@@ -69,7 +69,7 @@ void FlyCamera::applyMovement(ScriptContext& context, float deltaSeconds)
     const auto& input = context.input();
     auto forwardDir = transform.forward();
     auto rightDir = transform.right();
-    auto upDir = math::world::up<float>;
+    auto upDir = math::worldUp;
 
     // Speed modifiers
     if (input.keyDown(m_keys.increaseSpeed))

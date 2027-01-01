@@ -80,7 +80,7 @@ auto Harness::verifyScaledMeshlets(bool gpuDriven) -> std::expected<void, std::s
         math::Float3 direction;
     };
     const auto unrotated = math::Quat::identity();
-    const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f)); // The quad faces +x then
+    const auto turned = math::Quat::fromAxisAngle(math::worldUp, math::radians(90.0f)); // The quad faces +x then
     const std::array cases{
         Case{ "unscaled", unrotated, math::Float3{ 1.0f }, { 0.0f, -1.0f, 0.5f } },
         Case{ "stretched up", unrotated, { 1.0f, 1.0f, 5.0f }, { 0.0f, -1.0f, -2.0f } },

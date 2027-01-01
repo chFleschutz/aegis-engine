@@ -7,7 +7,7 @@ namespace physics = aegis::physics;
 
 namespace
 {
-constexpr auto up = math::world::up<float>;
+constexpr auto up = math::worldUp;
 
 // How level a contact's normal is to count as a wall's: the most of it along the up axis
 constexpr float wallTilt{ 0.2f };
@@ -97,7 +97,7 @@ public:
         if (auto* view = cameraTransform(context))
         {
             const float pitch = math::clamp(math::eulerAngles(view->rotation).x + look.y, -maxPitch, maxPitch);
-            view->rotation = math::Quat::fromAxisAngle(math::world::right<float>, pitch);
+            view->rotation = math::Quat::fromAxisAngle(math::worldRight, pitch);
         }
     }
 
