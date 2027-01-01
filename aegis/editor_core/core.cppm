@@ -24,6 +24,7 @@
 //   :inspector      The components and scripts the inspector lists and offers, and edits through the registry.
 //   :hierarchy      HierarchyRow: the rows of the hierarchy panel, in sibling order, with the closed nodes' subtrees left out;
 //                   a Shift+click range over them, and the selected roots the actions act on.
+//   :image_zoom     ImageZoom: where the texture editor's image lies in its window, fitted or zoomed and panned.
 //   :editor_camera  EditorCamera: the viewport's camera (fly, orbit, pan, dolly, focus), never an entity.
 //   :frame_time_history FrameTimeHistory: the last frames' frame, CPU and GPU times and each GPU pass's, for the Profiler
 //                   panel and the status bar.
@@ -33,6 +34,8 @@
 //                   saved state, and new material files' names.
 //   :skeleton_document SkeletonDocuments: the skeletons whose sockets the skeleton editor edits, their saved state, and
 //                   the rules of a socket's name.
+//   :import_settings_document ImportSettingsDocuments: the import settings of foreign files the texture and model editors
+//                   edit, and their saved state.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
 //                   ControlSelection and the rules of a control's name.
 //   :ui_mode        The viewport's UI mode as data: which control a click picks, the resize handles, and what a drag
@@ -40,7 +43,7 @@
 //   :theme_overrides The inspector's Theme Overrides section as data: a control's set overrides, what its Add menu
 //                   offers, and the fields of the values and style boxes as registered types.
 //   :edits          The edits the editor makes (fields, components, scripts, names, hierarchy, subtrees, material
-//                   parameters, controls' fields, names and theme overrides, sockets) and applyEdit.
+//                   parameters, controls' fields, names and theme overrides, sockets, import settings) and applyEdit.
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
 //   :undo_stack     UndoStack: the history of edits (merged drags, the saved marker).
 //   :commands       The structural edits (create, destroy, duplicate, move, ...), applied and recorded.
@@ -76,6 +79,8 @@ export import :frame_time_history;
 export import :graph_resources;
 export import :full_viewport;
 export import :hierarchy;
+export import :image_zoom;
+export import :import_settings_document;
 export import :inspector;
 export import :material_document;
 export import :palette;

@@ -7,7 +7,7 @@ export namespace aegis::editor
 {
 /// @brief One open asset in a window of its own (the glossary's asset editor): its settings and its preview. The
 ///        workspace owns the open ones, one per asset (Workspace::openAsset), and begins and ends their windows; an asset
-///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments, SkeletonDocuments,
+///        editor draws only the contents. Unsaved edits live in the editor context (MaterialDocuments, SkeletonDocuments, ImportSettingsDocuments,
 ///        EditedUiDocuments), so closing the window keeps them.
 class AssetEditor
 {

@@ -50,6 +50,8 @@ constexpr auto toVulkan(PresentMode mode) noexcept -> vk::PresentModeKHR;
 constexpr auto deriveImageAspectFlags(Format format) noexcept -> vk::ImageAspectFlags;
 constexpr auto toVulkan(ImageType type) noexcept -> vk::ImageType;
 constexpr auto toVulkan(ImageViewType type) noexcept -> vk::ImageViewType;
+constexpr auto toVulkan(ComponentSwizzle component) noexcept -> vk::ComponentSwizzle;
+constexpr auto toVulkan(Swizzle swizzle) noexcept -> vk::ComponentMapping;
 constexpr auto deriveImageCreateFlags(ImageType type) noexcept -> vk::ImageCreateFlags;
 constexpr auto deriveVmaInfo(MemoryUsage usage) noexcept -> VmaAllocationCreateInfo;
 
@@ -500,6 +502,33 @@ constexpr auto toVulkan(ImageViewType type) noexcept -> vk::ImageViewType
         return vk::ImageViewType::eCubeArray;
     }
     std::unreachable();
+}
+
+constexpr auto toVulkan(ComponentSwizzle component) noexcept -> vk::ComponentSwizzle
+{
+    switch (component)
+    {
+    case ComponentSwizzle::Identity:
+        return vk::ComponentSwizzle::eIdentity;
+    case ComponentSwizzle::Zero:
+        return vk::ComponentSwizzle::eZero;
+    case ComponentSwizzle::One:
+        return vk::ComponentSwizzle::eOne;
+    case ComponentSwizzle::Red:
+        return vk::ComponentSwizzle::eR;
+    case ComponentSwizzle::Green:
+        return vk::ComponentSwizzle::eG;
+    case ComponentSwizzle::Blue:
+        return vk::ComponentSwizzle::eB;
+    case ComponentSwizzle::Alpha:
+        return vk::ComponentSwizzle::eA;
+    }
+    std::unreachable();
+}
+
+constexpr auto toVulkan(Swizzle swizzle) noexcept -> vk::ComponentMapping
+{
+    return vk::ComponentMapping{ toVulkan(swizzle.r), toVulkan(swizzle.g), toVulkan(swizzle.b), toVulkan(swizzle.a) };
 }
 
 constexpr auto deriveImageCreateFlags(ImageType type) noexcept -> vk::ImageCreateFlags

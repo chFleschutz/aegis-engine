@@ -144,6 +144,13 @@ auto setSocketJoint(const EditWorld& world, UndoStack& history, std::uint64_t sk
 auto setSocketOffset(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, const math::Float3& translation,
     const math::Quat& rotation, const math::Float3& scale, bool continuous = false) -> std::expected<void, Error>;
 
+/// @brief Gives the import setting 'setting' of the foreign file 'file' (open in EditWorld::importSettings), or of the texture
+///        embedded in it under the sub-asset key 'part', the value 'value'; none is the default.
+/// @return MissingSettings if the file is not open or gone, NotEditable if its settings are read-only
+///         (ImportSettingsDocument::editable)
+auto changeImportSetting(const EditWorld& world, UndoStack& history, std::uint64_t file, std::string_view part, ImportSetting setting,
+    std::optional<bool> value) -> std::expected<void, Error>;
+
 /// @brief Gives the field 'field' of each of 'controls' (of the UI document 'document', open in EditWorld::uiDocuments)
 ///        'value', through the setter of the control's own registered type (ControlFieldEdit). Of several controls, only
 ///        the 'elements' of a vector other than a color are written (those the widget edited, All for the whole value),

@@ -193,6 +193,12 @@ auto CommandBuffer::bindPipeline(const Pipeline& pipeline) const -> void
     }
 }
 
+auto CommandBuffer::forgetBoundSets() const -> void
+{
+    m_graphicsSetBound = false;
+    m_computeSetBound = false;
+}
+
 auto CommandBuffer::pushConstants(std::span<const std::byte> data, std::uint32_t offset) const -> void
 {
     assert(offset % 4 == 0 && data.size() % 4 == 0 && "Push constant offset and size must be multiples of 4");

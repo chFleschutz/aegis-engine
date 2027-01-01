@@ -28,7 +28,7 @@ export namespace aegis::editor
 ///        of the edit world in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
-///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor, the sockets edited in the skeleton editor and the UI documents edited in the UI document editor and the inspector), and reopens the project's recent ones (kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the material editor, the sockets edited in the skeleton editor, the import settings edited in the texture and the model editor and the UI documents edited in the UI document editor and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically, and asks first if it changed on disk since it was opened or saved. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to

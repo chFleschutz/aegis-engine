@@ -37,6 +37,7 @@ enum class AssetEditorKind
 {
     Material,   ///< A material file
     Skeleton,   ///< A skeleton, a part of a model file
+    Texture,    ///< A texture file, or a texture embedded in a model file
     Model,      ///< A model file
     Mesh,       ///< A mesh, a part of a model file
     UiDocument, ///< A UI document file

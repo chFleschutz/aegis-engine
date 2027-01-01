@@ -69,7 +69,7 @@ public:
     ///        redoing back to it; always true once the saved state was dropped from the history.
     [[nodiscard]] auto dirty() const -> bool { return m_saved != m_applied; }
     /// @brief Whether the world differs from the saved one: as dirty(), but false while only edits of material files,
-    ///        skeletons and UI documents, which have files of their own, lie between the two states, also once such
+    ///        skeletons, import settings and UI documents, which have files of their own, lie between the two states, also once such
     ///        entries left the history.
     [[nodiscard]] auto worldDirty() const -> bool;
 

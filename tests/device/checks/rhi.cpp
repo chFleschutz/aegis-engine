@@ -218,6 +218,127 @@ auto Harness::verifyComputeRoundTrip() -> std::expected<void, std::string>
     return {};
 }
 
+// A shader reads one image through three views (ImageView::Desc::swizzle): alpha as opaque grey, each component from
+// another place or 0, and the default, the image as it is. A swizzled storage view is refused before Vulkan sees it.
+auto Harness::verifySwizzledViews() -> std::expected<void, std::string>
+{
+    using Component = rhi::ComponentSwizzle;
+    using Texel = std::array<float, 4>;
+    // Every value 0 or 255, which UNORM reads back exactly; no two components are the same in all texels
+    constexpr std::array<std::array<std::uint8_t, 4>, 4> texels{ {
+        { 255, 0, 0, 0 },
+        { 0, 255, 0, 255 },
+        { 0, 0, 255, 255 },
+        { 255, 255, 0, 0 },
+    } };
+    constexpr std::size_t viewCount{ 3 };
+    constexpr std::size_t byteSize{ viewCount * texels.size() * sizeof(Texel) };
+
+    auto image = m_device->createImage({
+        .name = "SwizzleTest",
+        .extent = { 2, 2, 1 },
+        .format = rhi::Format::RGBA8_UNORM,
+        .usage = rhi::ImageUsage::Sampled | rhi::ImageUsage::Storage | rhi::ImageUsage::TransferDst,
+    });
+    auto output = m_device->createBuffer({
+        .name = "SwizzleTestOutput",
+        .size = byteSize,
+        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | rhi::BufferUsage::TransferSrc,
+        .memory = rhi::MemoryUsage::GpuOnly,
+    });
+    auto readback = m_device->createBuffer({
+        .name = "SwizzleTestReadback",
+        .size = byteSize,
+        .usage = rhi::BufferUsage::TransferDst,
+        .memory = rhi::MemoryUsage::CpuRead,
+    });
+    if (!image || !output || !readback)
+        return std::unexpected{ "Failed to create the swizzle test's image and buffers" };
+
+    const std::array<rhi::Swizzle, viewCount> swizzles{ {
+        { Component::Alpha, Component::Alpha, Component::Alpha, Component::One },
+        { Component::Blue, Component::Zero, Component::Red, Component::Green },
+        {},
+    } };
+    const auto refused = m_device->createImageView(*image, { .name = "SwizzleTestStorage", .range = {}, .usage = rhi::ImageUsage::Storage, .swizzle = swizzles[0] });
+    if (refused || refused.error().code != rhi::ErrorCode::InvalidArgument)
+        return std::unexpected{ "A swizzled storage view was not refused as InvalidArgument" };
+
+    // Matches SwizzleConstants in swizzle.slang.
+    struct SwizzleConstants
+    {
+        rhi::DeviceAddress output;
+        std::array<rhi::SampledImageDescriptor, viewCount> views;
+    };
+    SwizzleConstants constants{ .output = m_device->get(*output).deviceAddress(), .views = {} };
+    std::vector<rhi::ImageViewHandle> views;
+    for (std::size_t i = 0; i < viewCount; ++i)
+    {
+        auto view = m_device->createImageView(*image, { .name = "SwizzleTest", .range = {}, .usage = rhi::ImageUsage::Sampled, .swizzle = swizzles[i] });
+        if (!view)
+            return std::unexpected{ std::format("Failed to create the swizzled view {}: {}", i, describe(view.error())) };
+        constants.views[i] = *m_device->get(*view).sampledDescriptor();
+        views.push_back(*view);
+    }
+
+    auto shader = loadSPIRV(AEGIS_TEST_SWIZZLE_SHADER_PATH);
+    if (!shader)
+        return std::unexpected{ shader.error() };
+    auto pipeline = m_device->createPipeline(rhi::Pipeline::ComputeDesc{
+        .name = "SwizzleTestPipeline",
+        .shader = {
+            .name = "SwizzleTestShader",
+            .stage = rhi::ShaderStage::Compute,
+            .code = *shader,
+            .entryPoint = "swizzleMain",
+        },
+    });
+    if (!pipeline)
+        return std::unexpected{ "Failed to create the swizzle test's pipeline" };
+
+    if (!m_device->upload(*image, std::as_bytes(std::span{ texels })))
+        return std::unexpected{ "UploadManager could not stage the swizzle test's image" };
+    if (auto result = flushAndWait(); !result)
+        return result;
+
+    auto ran = submitAndWait("SwizzleTest", [&](const auto& cmd) {
+        cmd.transitionImageLayout(*image, rhi::ResourceState::copyDst, rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute));
+        cmd.bindPipeline(*pipeline);
+        cmd.pushConstants(constants);
+        cmd.dispatch(1);
+        cmd.memoryBarrier(rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute), rhi::ResourceState::copySrc);
+        cmd.copyBuffer(m_device->get(*output), m_device->get(*readback), byteSize);
+    });
+    if (!ran)
+        return ran;
+
+    std::array<Texel, viewCount * texels.size()> read{};
+    m_device->get(*readback).read(reinterpret_cast<std::byte*>(read.data()), byteSize);
+    for (const auto view : views)
+        m_device->free(view);
+    m_device->free(*image);
+    m_device->free(*output);
+    m_device->free(*readback);
+
+    for (std::size_t i = 0; i < texels.size(); ++i)
+    {
+        const auto value = [&](std::size_t component) { return texels[i][component] == 255 ? 1.0f : 0.0f; };
+        const float red = value(0);
+        const float green = value(1);
+        const float blue = value(2);
+        const float alpha = value(3);
+        const std::array<Texel, viewCount> wanted{ { { alpha, alpha, alpha, 1.0f }, { blue, 0.0f, red, green }, { red, green, blue, alpha } } };
+        for (std::size_t view = 0; view < viewCount; ++view)
+        {
+            if (const auto& got = read[view * texels.size() + i]; got != wanted[view])
+                return std::unexpected{ std::format("Swizzled view {} reads texel {} as {}, want {}", view, i, got, wanted[view]) };
+        }
+    }
+
+    std::println("Swizzled views verified: alpha as grey, moved components and the identity");
+    return {};
+}
+
 // A graphics pipeline created on a job (Device::startPipeline, docs/adr/0020-pipelines-compile-on-jobs.md): it is
 // taken once its job is done and draws the test triangle, whose centre pixel is then not the clear color; a second
 // take fails; one dropped untaken waits for its job. Synchronization validation watches the job's shader module and

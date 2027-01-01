@@ -365,7 +365,7 @@ private:
     // lacks and cannot get is a failure: a shipped game could not record it either.
     void recordParts(const AssetEntry& entry, const detail::ModelPartKeys& keys)
     {
-        const auto recorded = detail::recordModelParts(m_project, entry, detail::readModelSidecar(m_store, m_project, entry), keys);
+        const auto recorded = detail::recordModelParts(m_project, entry, detail::readFileSidecar(m_store, m_project, entry), keys);
         if (!recorded)
         {
             m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{}: its parts cannot be recorded: {}", nameOf(entry), assets::describe(recorded.error())));

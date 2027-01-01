@@ -206,6 +206,7 @@ EditorShell::EditorShell() :
         return makeMaterialEditor(entry, editor, frame, m_previewViews);
     });
     m_workspace.addAssetEditor(AssetEditorKind::Skeleton, makeSkeletonEditor);
+    m_workspace.addAssetEditor(AssetEditorKind::Texture, makeTextureEditor);
     m_workspace.addAssetEditor(AssetEditorKind::Model, [this](const assets::AssetEntry& entry, EditorContext& editor, FrameContext& frame) {
         return makeModelEditor(entry, editor, frame, m_previewViews);
     });
@@ -625,16 +626,19 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
         ImGui::OpenPopup("Unsaved Changes");
     if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    // The files Save writes besides the scene: the material files, the skeletons' sidecars, then the UI documents
+    // The files Save writes besides the scene: the material files, the sidecars, then the UI documents
     std::string files;
     for (const auto* document : m_session.context().materials().unsaved())
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
-    std::set<std::uint64_t> models; // A sidecar once, whichever of its skeletons changed
+    std::set<std::uint64_t> sidecars; // Each once, by its file: its skeletons' sockets and its import settings may have changed
+    const auto addSidecar = [&](std::uint64_t file, const std::string& name) {
+        if (sidecars.insert(file).second)
+            files += std::format("{}{}", files.empty() ? "" : ", ", name);
+    };
     for (const auto* document : m_session.context().skeletons().unsaved())
-    {
-        if (models.insert(document->model()).second)
-            files += std::format("{}{}", files.empty() ? "" : ", ", document->sidecarName());
-    }
+        addSidecar(document->model(), document->sidecarName());
+    for (const auto* document : m_session.context().importSettings().unsaved())
+        addSidecar(document->asset(), document->sidecarName());
     for (const auto* document : m_session.context().uiDocuments().unsaved(frame.types))
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
     if (files.empty())
