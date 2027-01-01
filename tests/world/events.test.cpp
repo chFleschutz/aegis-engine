@@ -6,6 +6,7 @@ import aegis.world;
 namespace
 {
 using aegis::world::Events;
+using aegis::world::Phase;
 using aegis::world::Registry;
 using aegis::world::UpdateMode;
 using aegis::world::World;
@@ -81,6 +82,40 @@ private:
     int m_emitted{ 0 };
 };
 
+// What a free function that doesn't know the hook it runs in reads
+auto currentDamages(const Registry& registry, std::vector<int>& seen) -> void
+{
+    for (const auto& hit : registry.events().readCurrent<Hit>())
+        seen.push_back(hit.damage);
+}
+
+// Emits a Hit in each of its first 'emits' updates, damage 0 first, and records the damages currentDamages gives in its
+// fixed steps and in its updates, which run in the phase 'In'
+template<aegis::world::Phase In>
+struct CurrentReader : aegis::world::System
+{
+    explicit CurrentReader(int emits) :
+        m_emits(emits)
+    {
+    }
+
+    [[nodiscard]] auto phase() const -> aegis::world::Phase override { return In; }
+    void onFixedUpdate(Registry& registry, float) override { currentDamages(registry, fixed); }
+    void onUpdate(Registry& registry, float) override
+    {
+        currentDamages(registry, updated);
+        if (m_emitted < m_emits)
+            registry.events().emit(Hit{ m_emitted++ });
+    }
+
+    std::vector<int> fixed;
+    std::vector<int> updated;
+
+private:
+    int m_emits;
+    int m_emitted{ 0 };
+};
+
 // Emits a Hit as the world begins
 struct Starter : aegis::world::System
 {
@@ -144,9 +179,13 @@ TEST_SUITE("world::Events")
         CHECK(damages(events.readStep<Hit>()) == std::vector<int>{ 1, 2 });
         CHECK(damages(events.read<Hit>()) == std::vector<int>{ 2 });
 
+        CHECK(damages(events.readCurrent<Hit>()) == std::vector<int>{ 2 });
+        events.beginStep();
+        CHECK(damages(events.readCurrent<Hit>()) == std::vector<int>{ 1, 2 });
         events.endStep();
         CHECK(events.readStep<Hit>().empty());
         CHECK(damages(events.read<Hit>()) == std::vector<int>{ 2 }); // The frame's read goes on
+        CHECK(damages(events.readCurrent<Hit>()) == std::vector<int>{ 2 });
 
         events.emit(Hit{ 3 });
         events.swap();
@@ -262,6 +301,24 @@ TEST_SUITE("world::World events")
             const auto expected = std::views::iota(0, 100) | std::ranges::to<std::vector>();
             CHECK(counter->fixed == expected);
             CHECK(counter->updated == expected);
+        }
+    }
+
+    TEST_CASE_TEMPLATE("readCurrent gives a fixed step its events and every other hook the frame's, whatever the frame rate", Reader,
+        CurrentReader<Phase::Update>, CurrentReader<Phase::FixedUpdate>)
+    {
+        for (const float framesPerSecond : { 30.0f, 144.0f })
+        {
+            CAPTURE(framesPerSecond);
+            World world;
+            world.addSystem<Reader>(100);
+            for (int frame = 0; frame < 110; ++frame) // The last ones only read
+                world.update(1.0f / framesPerSecond);
+
+            const auto* reader = world.registry().context<Reader>();
+            const auto expected = std::views::iota(0, 100) | std::ranges::to<std::vector>();
+            CHECK(reader->fixed == expected);
+            CHECK(reader->updated == expected);
         }
     }
 

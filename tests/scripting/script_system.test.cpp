@@ -15,7 +15,6 @@ namespace
 using namespace aegis;
 using namespace aegis::scripting;
 using aegis::reflect::TypeRegistry;
-using aegis::world::Entity;
 using aegis::world::World;
 
 // What the test scripts did, in order: "<tag>.<hook>".
@@ -160,6 +159,12 @@ struct MultiBase : Mixin, Script
     void onUpdate(ScriptContext&, float) override { g_log.push_back("multi.update"); }
 };
 
+// A Mover with a brake, to be found as either
+struct BrakingMover : Mover
+{
+    void brake() { speed = 0.0f; }
+};
+
 struct Fixture
 {
     Fixture()
@@ -167,6 +172,7 @@ struct Fixture
         g_log.clear();
         REQUIRE(registerScript<Recorder>(types, "Recorder")->field("tag", &Recorder::tag).status());
         REQUIRE(registerScript<Mover>(types, "Mover")->field("speed", &Mover::speed).status());
+        REQUIRE(registerScript<BrakingMover>(types, "BrakingMover"));
         REQUIRE(registerScript<Stepper>(types, "Stepper"));
         REQUIRE(registerScript<Suicide>(types, "Suicide"));
         REQUIRE(registerScript<ParentDestroyer>(types, "ParentDestroyer"));
@@ -179,14 +185,14 @@ struct Fixture
         scene.addSystem<ScriptSystem>();
     }
 
-    auto spawn(std::string_view script, const std::string& name = "Entity") -> Entity
+    auto spawn(std::string_view script, const std::string& name = "Entity") -> world::Entity
     {
         const auto entity = scene.registry().create(name);
         REQUIRE(attachScript(scene.registry(), types, entity, script));
         return entity;
     }
 
-    auto spawnRecorder(const std::string& tag) -> Entity
+    auto spawnRecorder(const std::string& tag) -> world::Entity
     {
         const auto entity = scene.registry().create(tag);
         auto script = attachScript(scene.registry(), types, entity, "Recorder");
@@ -234,6 +240,56 @@ struct StepInputFixture
     World scene;
     PressCounter* counter{ nullptr };
 };
+}
+
+TEST_SUITE("Entity::script")
+{
+    TEST_CASE("finds a script by its type and by a base of it")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("Recorder") };
+        CHECK(entity.script<Recorder>() == entity.get<Scripts>().entries[0].script.get());
+        CHECK(entity.script<Mover>() == nullptr);
+
+        REQUIRE(attachScript(f.scene.registry(), f.types, entity, "BrakingMover"));
+        auto* mover = entity.script<Mover>();
+        REQUIRE(mover);
+        auto* braking = entity.script<BrakingMover>();
+        CHECK(braking == mover);
+        braking->brake();
+        CHECK(mover->speed == 0.0f);
+        CHECK(entity.script<Script>() == entity.script<Recorder>());
+    }
+
+    TEST_CASE("gives the first attached of two scripts of one type, and a base type isn't the derived one")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("Mover") };
+        REQUIRE(attachScript(f.scene.registry(), f.types, entity, "Mover"));
+        CHECK(entity.script<Mover>() == entity.get<Scripts>().entries[0].script.get());
+        CHECK(entity.script<BrakingMover>() == nullptr);
+    }
+
+    TEST_CASE("finds a script whose Script base is not at the start of the object")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("MultiBase") };
+        const auto* script = entity.script<MultiBase>();
+        REQUIRE(script);
+        CHECK(script->padding[2] == 3);
+    }
+
+    TEST_CASE("is null for an entity without scripts, a dead one and a null one")
+    {
+        Fixture f;
+        auto& registry = f.scene.registry();
+        CHECK(aegis::Entity{ registry, registry.create() }.script<Mover>() == nullptr);
+        const aegis::Entity gone{ registry, f.spawn("Mover") };
+        registry.destroy(gone);
+        CHECK(gone.script<Mover>() == nullptr);
+        CHECK(aegis::Entity{ registry, {} }.script<Mover>() == nullptr);
+        CHECK(aegis::Entity{}.script<Mover>() == nullptr);
+    }
 }
 
 TEST_SUITE("scripting::attachScript")
@@ -843,7 +899,7 @@ struct Destroyer : Script
 // Tries to spawn in its first update; a world without a Spawner refuses
 struct LonelySpawner : Script
 {
-    std::optional<Entity> result;
+    std::optional<world::Entity> result;
     void onUpdate(ScriptContext& context, float) override
     {
         if (!result)
@@ -874,7 +930,7 @@ struct Pauser : Script
 };
 
 template<typename T>
-auto scriptOf(world::Registry& registry, Entity entity) -> T*
+auto scriptOf(world::Registry& registry, world::Entity entity) -> T*
 {
     return dynamic_cast<T*>(registry.get<Scripts>(entity).entries[0].script.get());
 }
@@ -904,7 +960,7 @@ public:
     {
     }
 
-    auto spawn(World& world, assets::AssetId scene, Entity parent) -> std::expected<Entity, std::string> override
+    auto spawn(World& world, assets::AssetId scene, world::Entity parent) -> std::expected<world::Entity, std::string> override
     {
         if (scene != propScene)
             return std::unexpected{ std::string{ "not the prop's scene" } };
@@ -934,8 +990,8 @@ struct PropThrower : Script
         Destroy,
     };
     When when{ When::Update };
-    Entity parent;
-    Entity prop;
+    world::Entity parent;
+    world::Entity prop;
 
     void onCreate(ScriptContext& context) override { spawnIn(When::Create, context); }
     void onFixedUpdate(ScriptContext& context, float) override { spawnIn(When::FixedUpdate, context); }
@@ -987,7 +1043,7 @@ struct SpawnFixture : ContextFixture
     auto script() -> PropThrower& { return *scriptOf<PropThrower>(scene.registry(), thrower); }
 
     PropSpawner spawner{ types };
-    Entity thrower;
+    world::Entity thrower;
 };
 }
 
@@ -1145,7 +1201,10 @@ TEST_SUITE("scripting::ScriptContext")
         const auto entity = f.scene.registry().create("Target");
         const ScriptContext context{ f.scene.registry(), entity, platform::InputState{} };
         CHECK(context.find(f.scene.registry().get<StableId>(entity)) == entity);
-        CHECK_FALSE(context.find(StableId{ f.scene.registry().unusedId() }));
+        const auto unknown = context.find(StableId{ f.scene.registry().unusedId() });
+        CHECK_FALSE(unknown);
+        CHECK(&unknown.registry() == &f.scene.registry());
+        CHECK(&context.find(EntityRef{}).registry() == &f.scene.registry());
     }
 
     TEST_CASE("destroy removes the entity and its children at the start of the next update, with onDestroy")
@@ -1279,7 +1338,9 @@ TEST_SUITE("scripting::ScriptContext")
         const auto before = registry.entityCount();
 
         const test_support::LogCapture log;
-        CHECK_FALSE(context.spawn(propScene, gone));
+        const auto none = context.spawn(propScene, gone);
+        CHECK_FALSE(none);
+        CHECK(&none.registry() == &registry);
         CHECK(log.mentions("its parent is not alive"));
         CHECK_FALSE(context.spawn(assets::AssetId{ 43 }));
         CHECK(log.mentions("not the prop's scene"));

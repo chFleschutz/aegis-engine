@@ -5,13 +5,14 @@ aegis_add_test(
         events.test.cpp
         fixed_step.test.cpp
         frame_phases.test.cpp
+        game_entity.test.cpp
         registry.test.cpp
         world.test.cpp
         stable_id.test.cpp
         transform_system.test.cpp
         types.test.cpp
         view_model.test.cpp
-    LIBS aegis-world aegis-reflect aegis-core aegis-math
+    LIBS aegis-world aegis-reflect aegis-core aegis-math aegis-test-support
 )
 
 # The world and its tests build without the GPU stack (#347): the configure fails if this links it again.

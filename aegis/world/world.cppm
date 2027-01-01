@@ -10,11 +10,12 @@ module;
 // aegis.world: the entities, their components and the systems that run them.
 //
 // Partitions:
-//   :entity            Entity and the EnTT names the world exports.
+//   :entity            world::Entity, an entity's bare ID, and the EnTT names the world exports.
+//   :game_entity       aegis::Entity, the entity that knows its world, which games use.
 //   :events            Events, a world's event queues.
 //   :components        The core components: Name, StableId, Transform, the hierarchy, Camera, the lights and fog.
 //   :render_components MeshRenderer, Billboard, Decal, Sky and PostProcess, which name assets, ViewModel and PostProcessVolume.
-//   :registry          Registry: the entities' storage, the hierarchy and the StableId lookup.
+//   :registry          Registry: the entities' storage, the hierarchy and the StableId lookup; warnOnce.
 //   :system            System, Phase and UpdateMode.
 //   :time              FixedStep, the accumulator of the fixed steps, and Time, a world's time.
 //   :types             The registered components, reachable without naming their type (ComponentStorage).
@@ -30,6 +31,7 @@ export import :camera_system;
 export import :components;
 export import :entity;
 export import :events;
+export import :game_entity;
 export import :registry;
 export import :render_components;
 export import :system;

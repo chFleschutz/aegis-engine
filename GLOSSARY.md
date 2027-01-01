@@ -233,6 +233,10 @@ _Avoid_: quality level, quality tier
 
 ### World
 
+**Entity**:
+An object of a world: a Name, a Transform, a place in the hierarchy, and whatever components and scripts it is given. A game holds one as an `aegis::Entity`, a value that knows its world and answers by itself (`get<T>()`, `script<T>()`, `parent()`), and reads as false once the entity is gone. The engine's own code passes the registry and the bare ID, `world::Entity`. Neither is saved: a stable ID or an entity reference is.
+_Avoid_: entity handle, game object, actor, node
+
 **Stable ID**:
 An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
 _Avoid_: entity ID, GUID, UUID
@@ -266,7 +270,7 @@ The factor a world's frame deltas and fixed steps run at: 0 pauses its simulatio
 _Avoid_: time dilation, pause flag
 
 **Event**:
-A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
+A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`; `ScriptContext::events` in `onFixedUpdate`; `Events::readCurrent`, which gives a step or a frame its own, whichever runs); what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
 
 **Spawn**:
