@@ -86,7 +86,7 @@ TEST_SUITE("physics::raycast")
         CHECK(hit->entity == box);
         CHECK(hit->distance == doctest::Approx(5.0f).epsilon(1.0e-4));
         CHECK(near(hit->point, { 1.5f, 2.5f, 0.0f }, 1.0e-3f));
-        CHECK(near(hit->normal, math::world::up<float>, 1.0e-4f));
+        CHECK(near(hit->normal, math::worldUp, 1.0e-4f));
     }
 
     TEST_CASE("misses a box beyond the maximum distance or behind the origin")
@@ -107,7 +107,7 @@ TEST_SUITE("physics::raycast")
         fixture.world.begin();
 
         const auto from = [](float distance) { return math::Float3{ 0.0f, 0.0f, distance + 1.0f }; };
-        const auto down = -math::world::up<float>;
+        const auto down = -math::worldUp;
         const auto hit = physics::raycast(fixture.registry(), from(physics::MAX_SWEEP_DISTANCE - 10.0f), down);
         REQUIRE(hit.has_value());
         CHECK(hit->entity == box);
@@ -162,7 +162,7 @@ TEST_SUITE("physics::raycastAll")
         {
             CHECK(hit.distance == doctest::Approx(10.0f - z).epsilon(1.0e-4));
             CHECK(near(hit.point, { 0.1f, 0.2f, z }, 1.0e-3f));
-            CHECK(near(hit.normal, math::world::up<float>, 1.0e-4f));
+            CHECK(near(hit.normal, math::worldUp, 1.0e-4f));
         }
 
         CHECK(entitiesOf(physics::raycastAll(fixture.registry(), origin, { 0.0f, 0.0f, -1.0f }, { .maxDistance = 100.0f, .ignore = middle })) == std::vector{ top, bottom });
@@ -182,9 +182,9 @@ TEST_SUITE("physics::raycastAll")
         const auto middle = fixture.addBox({ 10.0f, 0.0f, 0.0f }, math::Float3{ 1.5f });
         fixture.world.begin();
 
-        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), { 1.9f, 0.0f, 5.0f }, -math::world::up<float>, { .maxDistance = 5.0f })) == std::vector{ box, ball });
+        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), { 1.9f, 0.0f, 5.0f }, -math::worldUp, { .maxDistance = 5.0f })) == std::vector{ box, ball });
 
-        const auto inside = physics::raycastAll(fixture.registry(), { 10.0f, 0.0f, 0.0f }, math::world::up<float>, { .maxDistance = 5.0f });
+        const auto inside = physics::raycastAll(fixture.registry(), { 10.0f, 0.0f, 0.0f }, math::worldUp, { .maxDistance = 5.0f });
         CHECK(entitiesOf(inside) == sorted({ large, small, middle }));
         CHECK(std::ranges::all_of(inside, [](const physics::RayHit& hit) { return hit.distance == 0.0f; }));
     }
@@ -197,7 +197,7 @@ TEST_SUITE("physics::raycastAll")
 
         for (const float side : { 1.0f, -1.0f })
         {
-            const auto hits = physics::raycastAll(fixture.registry(), { 1.0f, 2.0f, 1.0f + 4.0f * side }, math::world::up<float> * -side, { .maxDistance = 100.0f });
+            const auto hits = physics::raycastAll(fixture.registry(), { 1.0f, 2.0f, 1.0f + 4.0f * side }, math::worldUp * -side, { .maxDistance = 100.0f });
             REQUIRE(entitiesOf(hits) == std::vector{ floors });
             CHECK(hits.front().distance == doctest::Approx(3.0f).epsilon(1.0e-4));
         }
@@ -216,14 +216,14 @@ TEST_SUITE("physics::raycastAll")
         const auto mask = *fixture.registry().context<physics::PhysicsSystem>()->collisionLayers().mask({ "Debris" });
 
         const math::Float3 origin{ 0.0f, 0.0f, 10.0f };
-        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), origin, -math::world::up<float>, { .maxDistance = 100.0f, .layers = ~mask })) == std::vector{ top, bottom });
-        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), origin, -math::world::up<float>, { .maxDistance = 100.0f, .layers = mask })) == std::vector{ debris });
+        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), origin, -math::worldUp, { .maxDistance = 100.0f, .layers = ~mask })) == std::vector{ top, bottom });
+        CHECK(entitiesOf(physics::raycastAll(fixture.registry(), origin, -math::worldUp, { .maxDistance = 100.0f, .layers = mask })) == std::vector{ debris });
 
         // A sweep and an overlap take the mask the same way.
-        const auto swept = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 3.0f }, 0.25f, -math::world::up<float>, { .maxDistance = 100.0f, .layers = ~mask });
+        const auto swept = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 3.0f }, 0.25f, -math::worldUp, { .maxDistance = 100.0f, .layers = ~mask });
         REQUIRE(swept.has_value());
         CHECK(swept->entity == bottom);
-        const auto capsule = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 3.0f }, { .radius = 0.2f, .height = 0.6f }, -math::world::up<float>, { .maxDistance = 100.0f, .layers = ~mask });
+        const auto capsule = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 3.0f }, { .radius = 0.2f, .height = 0.6f }, -math::worldUp, { .maxDistance = 100.0f, .layers = ~mask });
         REQUIRE(capsule.has_value());
         CHECK(capsule->entity == bottom);
         CHECK(physics::overlapCapsule(fixture.registry(), { 0.0f, 0.0f, 2.0f }, { .radius = 0.25f, .height = 10.5f }, { .layers = mask }) == std::vector{ debris });
@@ -235,10 +235,10 @@ TEST_SUITE("physics::raycastAll")
         const auto floor = fixture.addFloorMesh({ 2.0f });
         fixture.world.begin();
 
-        const auto first = physics::raycast(fixture.registry(), { 1.0f, 2.0f, 0.0f }, math::world::up<float>, { .maxDistance = 10.0f });
+        const auto first = physics::raycast(fixture.registry(), { 1.0f, 2.0f, 0.0f }, math::worldUp, { .maxDistance = 10.0f });
         REQUIRE(first.has_value());
         CHECK(first->entity == floor);
-        const auto hits = physics::raycastAll(fixture.registry(), { 1.0f, 2.0f, 0.0f }, math::world::up<float>, { .maxDistance = 10.0f });
+        const auto hits = physics::raycastAll(fixture.registry(), { 1.0f, 2.0f, 0.0f }, math::worldUp, { .maxDistance = 10.0f });
         REQUIRE(entitiesOf(hits) == std::vector{ floor });
         CHECK(hits.front().distance == doctest::Approx(2.0f).epsilon(1.0e-4));
     }
@@ -257,7 +257,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         CHECK(hit->entity == box);
         CHECK(std::abs(hit->distance - 4.75f) < 1.0e-3f);
         CHECK(near(hit->point, { 1.5f, 2.5f, 0.0f }, 1.0e-3f));
-        CHECK(near(hit->normal, math::world::up<float>, 1.0e-3f));
+        CHECK(near(hit->normal, math::worldUp, 1.0e-3f));
 
         CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 1.5f, 2.5f, 5.0f }, 0.25f, { 0.0f, 0.0f, -1.0f }, { .maxDistance = 4.7f }).has_value());
         CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 1.5f, 2.5f, 5.0f }, 0.25f, { 0.0f, 0.0f, -1.0f }, { .maxDistance = 100.0f, .ignore = box }).has_value());
@@ -270,8 +270,8 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         fixture.world.begin();
 
         const math::Float3 origin{ 0.7f, 0.0f, 5.0f }; // 0.2 m beside the box
-        CHECK_FALSE(physics::raycast(fixture.registry(), origin, -math::world::up<float>, { .maxDistance = 100.0f }).has_value());
-        const auto hit = physics::sweepSphere(fixture.registry(), origin, 0.3f, -math::world::up<float>, { .maxDistance = 100.0f });
+        CHECK_FALSE(physics::raycast(fixture.registry(), origin, -math::worldUp, { .maxDistance = 100.0f }).has_value());
+        const auto hit = physics::sweepSphere(fixture.registry(), origin, 0.3f, -math::worldUp, { .maxDistance = 100.0f });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == box);
         CHECK(near(hit->point, { 0.5f, 0.0f, 0.5f }, 1.0e-3f));
@@ -286,16 +286,16 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         const auto wall = fixture.addBox({ 3.0f, 0.0f, 1.0f }, { 0.5f, 4.0f, 1.0f }); // Its face at x = 2.5, z from 0 to 2
         fixture.world.begin();
 
-        const auto hit = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 1.0f }, { .radius = 0.3f, .height = 1.8f }, math::world::right<float>, { .maxDistance = 10.0f });
+        const auto hit = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 1.0f }, { .radius = 0.3f, .height = 1.8f }, math::worldRight, { .maxDistance = 10.0f });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == wall);
         CHECK(std::abs(hit->distance - 2.2f) < 1.0e-3f);
-        CHECK(near(hit->normal, -math::world::right<float>, 1.0e-3f));
+        CHECK(near(hit->normal, -math::worldRight, 1.0e-3f));
         CHECK(std::abs(hit->point.x - 2.5f) < 1.0e-3f);
 
         // It stands along up: 0.9 m above its center it still meets the wall's top edge, a capsule lying down would not.
-        CHECK(physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 2.7f }, { .radius = 0.3f, .height = 1.8f }, math::world::right<float>, { .maxDistance = 10.0f }).has_value());
-        CHECK_FALSE(physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 3.0f }, { .radius = 0.3f, .height = 1.8f }, math::world::right<float>, { .maxDistance = 10.0f }).has_value());
+        CHECK(physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 2.7f }, { .radius = 0.3f, .height = 1.8f }, math::worldRight, { .maxDistance = 10.0f }).has_value());
+        CHECK_FALSE(physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 3.0f }, { .radius = 0.3f, .height = 1.8f }, math::worldRight, { .maxDistance = 10.0f }).has_value());
     }
 
     TEST_CASE("a sweep that starts inside a body hits it at distance 0, whichever way it moves")
@@ -304,19 +304,19 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         const auto box = fixture.addBox(math::Float3{ 0.0f }, math::Float3{ 1.0f });
         fixture.world.begin();
 
-        for (const auto& direction : { math::world::up<float>, -math::world::up<float>, math::world::right<float> })
+        for (const auto& direction : { math::worldUp, -math::worldUp, math::worldRight })
         {
             // The sphere's center is inside the box, nearest its top; the capsule's is above it
             const auto sphere = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 0.8f }, 0.25f, direction, { .maxDistance = 10.0f });
             REQUIRE(sphere.has_value());
             CHECK(sphere->entity == box);
             CHECK(sphere->distance == 0.0f);
-            CHECK(near(sphere->normal, math::world::up<float>, 0.02f));
+            CHECK(near(sphere->normal, math::worldUp, 0.02f));
             const auto capsule = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 1.5f }, { .radius = 0.25f, .height = 1.5f }, direction, { .maxDistance = 10.0f });
             REQUIRE(capsule.has_value());
             CHECK(capsule->entity == box);
             CHECK(capsule->distance == 0.0f);
-            CHECK(near(capsule->normal, math::world::up<float>, 0.02f));
+            CHECK(near(capsule->normal, math::worldUp, 0.02f));
         }
     }
 
@@ -328,7 +328,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
 
         for (const float side : { 1.0f, -1.0f })
         {
-            const auto toward = math::world::up<float> * -side;
+            const auto toward = math::worldUp * -side;
             const math::Float3 start{ 1.0f, 2.0f, 2.0f + 3.0f * side };
             const auto sphere = physics::sweepSphere(fixture.registry(), start, 0.5f, toward, { .maxDistance = 10.0f });
             REQUIRE(sphere.has_value());
@@ -351,16 +351,16 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
 
         for (const float side : { 1.0f, -1.0f })
         {
-            for (const auto& direction : { math::world::up<float>, -math::world::up<float>, math::world::right<float> })
+            for (const auto& direction : { math::worldUp, -math::worldUp, math::worldRight })
             {
                 const auto sphere = physics::sweepSphere(fixture.registry(), { 1.0f, 2.0f, 0.4f * side }, 0.5f, direction, { .maxDistance = 10.0f });
                 REQUIRE(sphere.has_value());
                 CHECK(sphere->distance == 0.0f);
-                CHECK(near(sphere->normal, math::world::up<float> * side, 0.02f));
+                CHECK(near(sphere->normal, math::worldUp * side, 0.02f));
                 const auto capsule = physics::sweepCapsule(fixture.registry(), { 1.0f, 2.0f, 0.9f * side }, { .radius = 0.5f, .height = 2.0f }, direction, { .maxDistance = 10.0f });
                 REQUIRE(capsule.has_value());
                 CHECK(capsule->distance == 0.0f);
-                CHECK(near(capsule->normal, math::world::up<float> * side, 0.02f));
+                CHECK(near(capsule->normal, math::worldUp * side, 0.02f));
             }
         }
     }
@@ -371,7 +371,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         fixture.addFloorMesh({ 0.0f });
         fixture.world.begin();
 
-        for (const auto& direction : { math::world::up<float>, -math::world::up<float>, math::world::right<float> })
+        for (const auto& direction : { math::worldUp, -math::worldUp, math::worldRight })
         {
             const auto sphere = physics::sweepSphere(fixture.registry(), { 1.0f, 2.0f, 0.0f }, 0.5f, direction, { .maxDistance = 10.0f });
             REQUIRE(sphere.has_value());
@@ -402,22 +402,22 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         for (const float distance : { 1.0e6f, std::numeric_limits<float>::max(), std::numeric_limits<float>::infinity() })
         {
             CAPTURE(distance);
-            const auto sphere = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 5.0f }, 0.5f, -math::world::up<float>, { .maxDistance = distance });
+            const auto sphere = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 5.0f }, 0.5f, -math::worldUp, { .maxDistance = distance });
             REQUIRE(sphere.has_value());
             CHECK(sphere->entity == box);
             CHECK(std::abs(sphere->distance - 4.5f) < 1.0e-2f);
             CHECK(near(sphere->point, math::Float3{ 0.0f }, 1.0e-2f));
-            const auto capsule = physics::sweepCapsule(fixture.registry(), { 5.0f, 0.0f, 0.0f }, { .radius = 0.5f, .height = 2.0f }, -math::world::up<float>, { .maxDistance = distance });
+            const auto capsule = physics::sweepCapsule(fixture.registry(), { 5.0f, 0.0f, 0.0f }, { .radius = 0.5f, .height = 2.0f }, -math::worldUp, { .maxDistance = distance });
             REQUIRE(capsule.has_value());
             CHECK(capsule->entity == floor);
             CHECK(std::abs(capsule->distance - 19.0f) < 1.0e-2f);
         }
 
-        const auto touched = physics::sweepSphere(fixture.registry(), { 19.697f, 0.0f, 0.0f }, 0.3f, math::world::right<float>, { .maxDistance = 0.005f });
+        const auto touched = physics::sweepSphere(fixture.registry(), { 19.697f, 0.0f, 0.0f }, 0.3f, math::worldRight, { .maxDistance = 0.005f });
         REQUIRE(touched.has_value()); // 3 mm away
         CHECK(touched->entity == strip);
         CHECK(std::abs(touched->distance - 0.003f) < 1.0e-4f);
-        CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 19.69f, 0.0f, 0.0f }, 0.3f, math::world::right<float>, { .maxDistance = 0.005f }).has_value()); // 1 cm away
+        CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 19.69f, 0.0f, 0.0f }, 0.3f, math::worldRight, { .maxDistance = 0.005f }).has_value()); // 1 cm away
     }
 
     TEST_CASE("meets sensors and a character's inner body, as a ray does")
@@ -430,13 +430,13 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         fixture.world.begin();
 
         const math::Float3 origin{ 0.0f, 0.0f, 1.0f };
-        const auto first = physics::sweepSphere(fixture.registry(), origin, 0.2f, math::world::right<float>, { .maxDistance = 10.0f });
+        const auto first = physics::sweepSphere(fixture.registry(), origin, 0.2f, math::worldRight, { .maxDistance = 10.0f });
         REQUIRE(first.has_value());
         CHECK(first->entity == sensor);
-        const auto past = physics::sweepCapsule(fixture.registry(), origin, { .radius = 0.2f, .height = 0.8f }, math::world::right<float>, { .maxDistance = 10.0f, .ignore = sensor });
+        const auto past = physics::sweepCapsule(fixture.registry(), origin, { .radius = 0.2f, .height = 0.8f }, math::worldRight, { .maxDistance = 10.0f, .ignore = sensor });
         REQUIRE(past.has_value());
         CHECK(past->entity == character);
-        CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 5.0f, 0.0f, 1.0f }, 0.2f, math::world::right<float>, { .maxDistance = 10.0f, .ignore = character }).has_value());
+        CHECK_FALSE(physics::sweepSphere(fixture.registry(), { 5.0f, 0.0f, 1.0f }, 0.2f, math::worldRight, { .maxDistance = 10.0f, .ignore = character }).has_value());
     }
 
     TEST_CASE("a zero direction or a size or distance not above zero hits nothing")
@@ -447,7 +447,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
 
         auto& registry = fixture.registry();
         const math::Float3 origin{ 0.0f, 0.0f, 5.0f };
-        const auto down = -math::world::up<float>;
+        const auto down = -math::worldUp;
         CHECK_FALSE(physics::sweepSphere(registry, origin, 0.5f, math::Float3{ 0.0f }, { .maxDistance = 10.0f }).has_value());
         CHECK_FALSE(physics::sweepSphere(registry, origin, 0.5f, down, { .maxDistance = 0.0f }).has_value());
         CHECK_FALSE(physics::sweepSphere(registry, origin, 0.0f, down, { .maxDistance = 10.0f }).has_value());
@@ -467,7 +467,7 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         for (auto* registry : { &fixture.registry(), &bare.registry() })
         {
             const math::Float3 origin{ 0.0f, 0.0f, 5.0f };
-            const auto down = -math::world::up<float>;
+            const auto down = -math::worldUp;
             CHECK(physics::raycastAll(*registry, origin, down, { .maxDistance = 10.0f }).empty());
             CHECK_FALSE(physics::sweepSphere(*registry, origin, 0.5f, down, { .maxDistance = 10.0f }).has_value());
             CHECK_FALSE(physics::sweepCapsule(*registry, origin, { .radius = 0.5f, .height = 2.0f }, down, { .maxDistance = 10.0f }).has_value());
@@ -536,7 +536,7 @@ TEST_SUITE("physics::overlapSphere and physics::overlapBox")
 
         // A long thin box along X misses the ball; turned an eighth around up it points through it.
         CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, { 3.0f, 0.2f, 0.2f }, math::Quat::identity()).empty());
-        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, std::numbers::pi_v<float> / 4.0f);
+        const auto turned = math::Quat::fromAxisAngle(math::worldUp, std::numbers::pi_v<float> / 4.0f);
         CHECK(physics::overlapBox(fixture.registry(), math::Float3{ 0.0f }, { 3.0f, 0.2f, 0.2f }, turned) == std::vector{ ball });
     }
 

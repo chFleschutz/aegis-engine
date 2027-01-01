@@ -8,25 +8,25 @@ import aegis.world;
 
 namespace aegis::scripting
 {
-void KinematicMovementController::onUpdate(ScriptContext& context, float deltaSeconds)
+void FlyCamera::onUpdate(ScriptContext& context, float deltaSeconds)
 {
     applyRotation(context, deltaSeconds);
     applyMovement(context, deltaSeconds);
 }
 
-void KinematicMovementController::onDestroy(ScriptContext& context)
+void FlyCamera::onDestroy(ScriptContext& context)
 {
     if (m_mouseRotateEnabled || m_mousePanEnabled) // Give the cursor back
         context.setCursorMode(aegis::platform::CursorMode::Normal);
 }
 
-auto KinematicMovementController::cursorDelta(const platform::InputState& input) -> math::Float2
+auto FlyCamera::cursorDelta(const platform::InputState& input) -> math::Float2
 {
     const auto [x, y] = input.cursorDelta();
     return { static_cast<float>(x), static_cast<float>(y) };
 }
 
-void KinematicMovementController::applyRotation(ScriptContext& context, float deltaSeconds)
+void FlyCamera::applyRotation(ScriptContext& context, float deltaSeconds)
 {
     auto& transform = context.get<Transform>();
     const auto& input = context.input();
@@ -63,13 +63,13 @@ void KinematicMovementController::applyRotation(ScriptContext& context, float de
     }
 }
 
-void KinematicMovementController::applyMovement(ScriptContext& context, float deltaSeconds)
+void FlyCamera::applyMovement(ScriptContext& context, float deltaSeconds)
 {
     auto& transform = context.get<Transform>();
     const auto& input = context.input();
     auto forwardDir = transform.forward();
     auto rightDir = transform.right();
-    auto upDir = math::world::up<float>;
+    auto upDir = math::worldUp;
 
     // Speed modifiers
     if (input.keyDown(m_keys.increaseSpeed))
@@ -121,14 +121,14 @@ void KinematicMovementController::applyMovement(ScriptContext& context, float de
     }
 }
 
-void KinematicMovementController::toggleMouseRotate(ScriptContext& context, bool enabled)
+void FlyCamera::toggleMouseRotate(ScriptContext& context, bool enabled)
 {
     if (m_mousePanEnabled)
         return;
 
     if (!m_mouseRotateEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        context.setCursorMode(aegis::platform::CursorMode::Captured);
         m_mouseRotateEnabled = true;
     }
     else if (m_mouseRotateEnabled && !enabled)
@@ -138,14 +138,14 @@ void KinematicMovementController::toggleMouseRotate(ScriptContext& context, bool
     }
 }
 
-void KinematicMovementController::toogleMousePan(ScriptContext& context, bool enabled)
+void FlyCamera::toogleMousePan(ScriptContext& context, bool enabled)
 {
     if (m_mouseRotateEnabled)
         return;
 
     if (!m_mousePanEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        context.setCursorMode(aegis::platform::CursorMode::Captured);
         m_mousePanEnabled = true;
     }
     else if (m_mousePanEnabled && !enabled)
@@ -155,15 +155,16 @@ void KinematicMovementController::toogleMousePan(ScriptContext& context, bool en
     }
 }
 
-auto registerKinematicMovementController(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+auto registerFlyCamera(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
 {
-    auto builder = registerScript<KinematicMovementController>(types, "KinematicMovementController");
+    auto builder = registerScript<FlyCamera>(types, "FlyCamera");
     if (!builder)
         return std::unexpected{ builder.error() };
-    builder->field("moveSpeed", &KinematicMovementController::moveSpeed)
-        .field("lookSpeed", &KinematicMovementController::lookSpeed)
-        .field("mouseSensitivity", &KinematicMovementController::mouseSensitivity)
-        .field("mousePanSpeed", &KinematicMovementController::mousePanSpeed);
+    builder->alias("KinematicMovementController") // The name older scenes and save games have
+        .field("moveSpeed", &FlyCamera::moveSpeed)
+        .field("lookSpeed", &FlyCamera::lookSpeed)
+        .field("mouseSensitivity", &FlyCamera::mouseSensitivity)
+        .field("mousePanSpeed", &FlyCamera::mousePanSpeed);
     return builder->status();
 }
 }

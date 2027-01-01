@@ -122,7 +122,7 @@ void bindPose(Pose& pose)
     const auto& joints = pose.builtFor->joints;
     pose.joints.resize(joints.size());
     for (std::size_t index = 0; index < joints.size(); ++index)
-        pose.joints[index] = JointTransform{ .translation = joints[index].translation, .rotation = joints[index].rotation, .scale = joints[index].scale };
+        pose.joints[index] = JointTransform{ .location = joints[index].translation, .rotation = joints[index].rotation, .scale = joints[index].scale };
 }
 
 // Blends one property of a joint towards its bind value by 'weight'
@@ -130,7 +130,7 @@ void blendToBind(JointTransform& joint, const assets::Joint& bind, AnimationProp
 {
     switch (property)
     {
-    case AnimationProperty::Translation: joint.translation = blend(joint.translation, bind.translation, weight); break;
+    case AnimationProperty::Translation: joint.location = blend(joint.location, bind.translation, weight); break;
     case AnimationProperty::Rotation: joint.rotation = blend(joint.rotation, bind.rotation, weight); break;
     case AnimationProperty::Scale: joint.scale = blend(joint.scale, bind.scale, weight); break;
     }
@@ -273,7 +273,7 @@ struct AnimationSystem::Impl
         for (std::size_t index = 0; index < pose.joints.size(); ++index)
         {
             const auto& local = pose.joints[index];
-            const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
+            const auto matrix = math::transformMatrix(local.location, local.rotation, local.scale);
             const auto parent = joints[index].parent;
             pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
         }
@@ -357,7 +357,7 @@ struct AnimationSystem::Impl
                 if (target.joint >= pose.joints.size())
                     continue;
                 auto& joint = pose.joints[target.joint];
-                apply(channel, seconds, weight, joint.translation, joint.rotation, joint.scale);
+                apply(channel, seconds, weight, joint.location, joint.rotation, joint.scale);
                 continue;
             }
             auto& transform = registry.get<Transform>(entity);
@@ -508,7 +508,7 @@ struct AnimationSystem::Impl
             if (!followed)
                 continue;
 
-            const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+            const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
             const auto inPose = *followed * offset;
             const auto parent = registry.parent(entity);
             auto& transform = registry.get<Transform>(entity);

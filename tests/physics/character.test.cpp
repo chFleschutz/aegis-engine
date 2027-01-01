@@ -141,7 +141,7 @@ TEST_SUITE("physics::CharacterController")
         Fixture fixture;
         fixture.addFloor();
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
-        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
+        const auto turned = math::Quat::fromAxisAngle(math::worldUp, 1.0f);
         fixture.registry().get<Transform>(character).rotation = turned;
         fixture.world.begin();
         fixture.run(30);
@@ -239,7 +239,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.addBox({ 3.0f, 0.0f, 2.0f }, { 1.0f, 10.0f, 2.0f }); // A wall whose near face is at x = 2
         // A slope of 60 degrees up along -x, steeper than the character climbs
         const auto slope = fixture.addBox({ -4.0f, 0.0f, 0.0f }, { 3.0f, 10.0f, 1.0f });
-        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(60.0f));
+        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::worldForward, math::radians(60.0f));
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
         fixture.world.begin();
         fixture.run(30);
@@ -273,7 +273,7 @@ TEST_SUITE("physics::CharacterController")
         // Ground that rises along x by 30 degrees through the origin
         const auto slope = original.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
         const float angle = math::radians(30.0f);
-        original.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, -angle);
+        original.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::worldForward, -angle);
         const auto character = original.addCharacter({ 0.0f, 0.0f, 0.7f });
         original.world.begin();
         original.run(30);
@@ -346,8 +346,8 @@ TEST_SUITE("physics::CharacterController")
     TEST_CASE("loses the speed into a steep bank beside the ramp it walks up")
     {
         Fixture fixture;
-        const auto rampRotation = math::Quat::fromAxisAngle(math::world::forward<float>, -math::radians(30.0f)); // Rises along x
-        const auto bankRotation = rampRotation * math::Quat::fromAxisAngle(math::world::right<float>, math::radians(60.0f));
+        const auto rampRotation = math::Quat::fromAxisAngle(math::worldForward, -math::radians(30.0f)); // Rises along x
+        const auto bankRotation = rampRotation * math::Quat::fromAxisAngle(math::worldRight, math::radians(60.0f));
         const auto ramp = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
         fixture.registry().get<Transform>(ramp).rotation = rampRotation;
         const auto bank = fixture.addBox({ 0.0f, 2.0f, 0.0f }, { 20.0f, 5.0f, 0.5f }); // Its top faces -y and up
@@ -358,7 +358,7 @@ TEST_SUITE("physics::CharacterController")
 
         fixture.controller(character).desiredVelocity = { 2.0f, 2.0f, 0.0f };
         fixture.run(60);
-        const auto top = bankRotation * math::world::up<float>;
+        const auto top = bankRotation * math::worldUp;
         const auto away = math::normalize(math::Float3{ top.x, top.y, 0.0f });
         const auto before = fixture.location(character);
         float fastestInto = 0.0f;
@@ -376,7 +376,7 @@ TEST_SUITE("physics::CharacterController")
     {
         Fixture fixture;
         const auto slope = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
-        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, -math::radians(30.0f));
+        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::worldForward, -math::radians(30.0f));
         fixture.addBox({ 0.0f, 0.0f, 4.0f }, { 20.0f, 5.0f, 0.5f }); // Its underside at z = 3.5
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 0.7f });
         fixture.world.begin();
@@ -402,7 +402,7 @@ TEST_SUITE("physics::CharacterController")
             fixture.run(1);
         }
         CHECK(fixture.controller(character).grounded);
-        CHECK(math::length(fixture.velocity(character) - math::world::up<float>) < 0.05f);
+        CHECK(math::length(fixture.velocity(character) - math::worldUp) < 0.05f);
     }
 
     TEST_CASE("takes only a linear velocity, and only once the world began")
@@ -534,11 +534,11 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
         CHECK(fixture.touches(character, box) == 1);
 
-        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::world::right<float>, { .maxDistance = 10.0f });
+        const auto hit = physics::raycast(fixture.registry(), { -3.0f, 0.0f, 1.0f }, math::worldRight, { .maxDistance = 10.0f });
         REQUIRE(hit.has_value());
         CHECK(hit->entity == character);
         CHECK(hit->distance == doctest::Approx(3.0f - 0.3f).epsilon(0.01));
-        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::world::up<float>, { .maxDistance = 10.0f, .ignore = character });
+        const auto past = physics::raycast(fixture.registry(), { 0.0f, 0.0f, 1.0f }, -math::worldUp, { .maxDistance = 10.0f, .ignore = character });
         REQUIRE(past.has_value());
         CHECK(past->entity == floor);
     }
@@ -692,13 +692,13 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(120);
         const auto ground = fixture.ground(character);
         CHECK(ground.state == GroundState::OnGround);
-        CHECK(math::length(ground.normal - math::world::up<float>) < 1.0e-3f);
+        CHECK(math::length(ground.normal - math::worldUp) < 1.0e-3f);
         CHECK(ground.velocity == math::Float3{ 0.0f });
         CHECK(ground.entity == floor);
         const auto contacts = physics::characterContacts(Entity{ fixture.registry(), character });
         REQUIRE(contacts.size() == 1);
         CHECK(contacts[0].entity == floor);
-        CHECK(math::length(contacts[0].normal - math::world::up<float>) < 1.0e-3f);
+        CHECK(math::length(contacts[0].normal - math::worldUp) < 1.0e-3f);
         CHECK(math::length(contacts[0].point - math::Float3{ 1.0f, 2.0f, 0.0f }) < 0.05f);
     }
 
@@ -706,7 +706,7 @@ TEST_SUITE("physics::CharacterController")
     {
         Fixture fixture;
         const auto slope = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
-        const auto rotation = math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(60.0f));
+        const auto rotation = math::Quat::fromAxisAngle(math::worldForward, math::radians(60.0f));
         fixture.registry().get<Transform>(slope).rotation = rotation;
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 1.5f });
         fixture.world.begin();
@@ -715,7 +715,7 @@ TEST_SUITE("physics::CharacterController")
         const auto ground = fixture.ground(character);
         CHECK(ground.state == GroundState::OnSteepGround);
         CHECK_FALSE(fixture.controller(character).grounded);
-        CHECK(math::length(ground.normal - rotation * math::world::up<float>) < 1.0e-3f);
+        CHECK(math::length(ground.normal - rotation * math::worldUp) < 1.0e-3f);
         CHECK(ground.entity == slope);
     }
 
@@ -760,7 +760,7 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE_FALSE(contacts.empty());
         for (const auto& contact : contacts)
         {
-            CHECK(math::length(contact.normal + math::world::right<float>) < 1.0e-3f);
+            CHECK(math::length(contact.normal + math::worldRight) < 1.0e-3f);
             CHECK(contact.point.x == doctest::Approx(2.0f).epsilon(0.01));
         }
         CHECK_FALSE(fixture.contactsWith(character, floor).empty());
@@ -786,7 +786,7 @@ TEST_SUITE("physics::CharacterController")
             fixture.run(1);
             const auto contacts = fixture.contactsWith(character, wall);
             REQUIRE_FALSE(contacts.empty());
-            CHECK(math::length(contacts[0].normal + math::world::right<float>) < 1.0e-3f);
+            CHECK(math::length(contacts[0].normal + math::worldRight) < 1.0e-3f);
             const auto ground = fixture.ground(character);
             CHECK(ground.state == GroundState::Unsupported);
             CHECK(ground.entity == wall);
@@ -925,7 +925,7 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE_FALSE(fixture.contactsWith(character, floor).empty());
 
         const math::Float3 destination{ 2.0f, 1.0f, 10.0f };
-        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
+        const auto turn = math::Quat::fromAxisAngle(math::worldUp, 1.0f);
         const auto rotation = [&] { return fixture.registry().get<Transform>(character).rotation; };
         // Its ground is the new place's at once, so a jump asked for doesn't push off the floor it left
         fixture.controller(character).desiredVelocity = { 0.0f, 0.0f, 5.0f };
@@ -935,7 +935,7 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.ground(character).state == GroundState::InAir);
         CHECK_FALSE(fixture.ground(character).entity);
         CHECK(physics::characterContacts(Entity{ fixture.registry(), character }).empty());
-        const auto feet = physics::overlapSphere(fixture.registry(), destination + 0.5f * math::world::up<float>, 0.1f);
+        const auto feet = physics::overlapSphere(fixture.registry(), destination + 0.5f * math::worldUp, 0.1f);
         CHECK(feet == std::vector{ Entity{ fixture.registry(), character } }); // Its inner body is there too
 
         // No frame between the two places, halfway through a step or after it
@@ -998,7 +998,7 @@ TEST_SUITE("physics::CharacterController")
         Fixture fixture;
         fixture.addFloor();
         const auto ramp = fixture.addBox({ 0.0f, 0.0f, 10.0f }, { 10.0f, 10.0f, 0.5f });
-        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, 0.5f);
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::worldRight, 0.5f);
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.7f });
         fixture.world.begin();
         fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
@@ -1033,7 +1033,7 @@ TEST_SUITE("physics::CharacterController")
     TEST_CASE("teleports a child entity's character to a place in the world, also before the character is made")
     {
         Fixture fixture;
-        const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, std::numbers::pi_v<float> / 2.0f));
+        const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::worldUp, std::numbers::pi_v<float> / 2.0f));
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
         REQUIRE(fixture.registry().setParent(character, parent).has_value());
         CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), character }, math::Float3{ 0.0f }));
@@ -1103,7 +1103,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(30);
         const auto top = [&] {
             const auto feet = fixture.location(character);
-            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, { .maxDistance = 10.0f });
+            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::worldUp, { .maxDistance = 10.0f });
             REQUIRE(hit.has_value());
             CHECK(hit->entity == character);
             return 5.0f - hit->distance;
@@ -1123,7 +1123,7 @@ TEST_SUITE("physics::CharacterController")
             CHECK(fixture.ground(character).state == GroundState::OnGround);
             CHECK(fixture.ground(character).entity == floor);
             fixture.run(1);
-            CHECK(math::length(fixture.location(character) - feet - 2.0f * STEP * math::world::forward<float>) < 1.0e-3f);
+            CHECK(math::length(fixture.location(character) - feet - 2.0f * STEP * math::worldForward) < 1.0e-3f);
         }
     }
 
@@ -1180,7 +1180,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.addFloor();
         fixture.addBox({ 3.0f, 0.0f, 2.0f }, { 1.0f, 10.0f, 2.0f }); // A wall whose near face is at x = 2
         const auto ramp = fixture.addBox({ -10.0f, 0.0f, 10.0f }, { 5.0f, 10.0f, 0.5f });
-        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, 0.5f);
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::worldRight, 0.5f);
         const auto standing = fixture.addCharacter({ 0.0f, -5.0f, 0.0f });
         const auto atWall = fixture.addCharacter({ 1.0f, 0.0f, 0.0f });
         const auto onRamp = fixture.addCharacter({ -10.0f, 0.0f, 10.7f });
@@ -1235,7 +1235,7 @@ TEST_SUITE("physics::CharacterController")
     {
         Fixture fixture;
         const auto ramp = fixture.addBox({ 0.0f, 0.0f, 0.0f }, { 10.0f, 10.0f, 0.5f });
-        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(45.0f));
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::worldRight, math::radians(45.0f));
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 4.0f });
         fixture.controller(character).radius = 0.1f;
         fixture.controller(character).height = 2.5f;

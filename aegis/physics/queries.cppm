@@ -30,7 +30,7 @@ struct OverlapOptions
     LayerFilter layers;
 };
 
-/// @brief An upright capsule, standing along the up axis (math::world::up), sized as a CharacterController is
+/// @brief An upright capsule, standing along the up axis (math::worldUp), sized as a CharacterController is
 struct Capsule
 {
     float radius{ 0.3f };

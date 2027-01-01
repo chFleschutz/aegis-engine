@@ -80,6 +80,7 @@ target_sources(
                 game_types.cppm
                 input_capture.cppm
                 input_router.cppm
+                names.cppm
                 player_settings.cppm
                 player_store.cppm
                 project_file.cppm

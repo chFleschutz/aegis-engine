@@ -60,9 +60,9 @@ struct GlobalTransform
     auto scale() const -> math::Float3 { return math::decomposeTRS(matrix).scale; }
 
     // The matrix's normalized axes; an axis scaled to zero falls back to the world's
-    auto forward() const -> math::Float3 { return axis(1, math::world::forward<float>); }
-    auto right() const -> math::Float3 { return axis(0, math::world::right<float>); }
-    auto up() const -> math::Float3 { return axis(2, math::world::up<float>); }
+    auto forward() const -> math::Float3 { return axis(1, math::worldForward); }
+    auto right() const -> math::Float3 { return axis(0, math::worldRight); }
+    auto up() const -> math::Float3 { return axis(2, math::worldUp); }
 
 private:
     auto axis(std::size_t column, math::Float3 fallback) const -> math::Float3

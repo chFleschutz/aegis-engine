@@ -45,7 +45,7 @@ private:
         const bool cut = frame >= cameraCutFrame;
         const math::Float3 position = cut ? math::Float3{ 0.0f, -6.0f, 0.5f }
                                           : math::Float3{ -0.6f + 0.03f * static_cast<float>(frame), -3.0f, 0.0f };
-        const auto forward = cut ? -math::world::forward<float> : math::world::forward<float>;
+        const auto forward = cut ? -math::worldForward : math::worldForward;
         return RenderView::Camera{
             .view = math::viewMatrix(position, forward),
             .projection = projection,

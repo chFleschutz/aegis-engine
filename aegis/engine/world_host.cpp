@@ -135,7 +135,7 @@ auto WorldHost::loadScene(world::World& world, assets::AssetId scene) -> std::ex
 void WorldHost::buildScene(world::World& world, const std::function<void(SceneContext& context)>& initialize)
 {
     resetWorld(world);
-    SceneContext context{ .scene = world, .types = m_types, .assets = m_assets };
+    SceneContext context{ .world = world, .types = m_types, .assets = m_assets };
     initialize(context);
     m_assets.collect(); // After its requests: the assets it shares with the old scene stay loaded
 }

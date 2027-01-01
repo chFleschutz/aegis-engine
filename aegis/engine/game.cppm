@@ -2,9 +2,10 @@
 //
 // The engine as a game sees it (GameContext, GameModule, runGame), the world and its components, scripts, physics,
 // audio, animation, particles, reflection, the asset library, asset data and the asset stores, scene descriptions and
-// their defaults, UI controls and canvases, math and logging. A game's sources write `import aegis.game;`. Nothing here
-// names the device or the frame graph, so an edit to the render modules rebuilds no game: the launcher, the editor and
-// the tests import aegis.engine, which re-exports this module, for the render API.
+// their defaults, UI controls and canvases, math and logging. A game's sources write `import aegis.game;`. The types that
+// scripts name most are in aegis:: itself (:names), those of aegis.platform and aegis.serialize among them, which it
+// doesn't re-export. Nothing here names the device or the frame graph, so an edit to the render modules rebuilds no
+// game: the launcher, the editor and the tests import aegis.engine, which re-exports this module, for the render API.
 export module aegis.game;
 
 import std;
@@ -25,6 +26,7 @@ export import aegis.ui;
 export import aegis.world;
 
 export import :game_types;
+export import :names;
 export import :player_settings;
 export import :ui_canvas;
 

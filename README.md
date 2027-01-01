@@ -163,7 +163,7 @@ public:
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
         auto& transform = context.get<aegis::Transform>();
-        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::world::up<float>, speed * deltaSeconds);
+        transform.rotation *= aegis::math::Quat::fromAxisAngle(aegis::math::worldUp, speed * deltaSeconds);
     }
 };
 
@@ -185,7 +185,7 @@ public:
         auto cube = aegis::instantiate(context, aegis::assets::engine::cube); // The engine's cube.obj
         if (!cube)
             return;
-        auto& registry = context.scene.registry();
+        auto& registry = context.world.registry();
         registry.get<aegis::Transform>(*cube).scale = aegis::math::Float3{ 5.0f };
         registry.add<Health>(*cube);
         [[maybe_unused]] auto spin = aegis::scripting::attachScript(registry, context.types, *cube, "Spin");

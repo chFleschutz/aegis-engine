@@ -274,7 +274,7 @@ private:
         const math::Float3 aimed{ eye.x, onTarget ? registry.get<GlobalTransform>(m_target).location().y + m_targetFront : m_wallFront, eye.z };
         if (!near(location, aimed, markTolerance))
             error(std::format("the mark lies at {}, not at {}", text(location), text(aimed)));
-        if (!near(placed.forward(), math::world::forward<float>, markTolerance))
+        if (!near(placed.forward(), math::worldForward, markTolerance))
             error(std::format("the mark projects along {}, not into the surface", text(placed.forward())));
         if (!particles::isAlive(Entity{ registry, sparks }))
             error("the sparks of a new impact are not alive");

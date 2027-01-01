@@ -884,8 +884,8 @@ public:
     ///        sizes its first views by it (Shell::onStartup).
     [[nodiscard]] auto targetExtent() const -> rhi::Extent2D;
 
-    /// @brief The cursor in the window's pixels, as of this frame's input; none while the cursor is disabled
-    ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window. Headless,
+    /// @brief The cursor in the window's pixels, as of this frame's input; none while the cursor is captured
+    ///        (platform::CursorMode::Captured, a game's camera control) and while it is outside the window. Headless,
     ///        the headless input's cursor in the offscreen target's pixels, once a check placed one (headlessCursor).
     [[nodiscard]] auto windowCursor() const -> std::optional<math::Float2>;
 

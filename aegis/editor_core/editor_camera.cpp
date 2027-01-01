@@ -58,7 +58,7 @@ void EditorCamera::update(const CameraInput& input, float deltaSeconds)
         m_pitch = std::clamp(m_pitch - input.cursorDelta.y * turnRate, -maxPitch, maxPitch);
         if (input.wheel != 0.0f)
             m_speed *= std::pow(1.0f / (1.0f - wheelStep), input.wheel);
-        const math::Float3 move = right() * input.move.x + forward() * input.move.y + math::world::up<float> * input.move.z;
+        const math::Float3 move = right() * input.move.x + forward() * input.move.y + math::worldUp * input.move.z;
         if (math::length(move) > 0.0f)
             m_position += math::normalize(move) * m_speed * deltaSeconds;
         return; // The pivot moves along
@@ -93,7 +93,7 @@ auto EditorCamera::forward() const -> math::Float3
 
 auto EditorCamera::right() const -> math::Float3
 {
-    return math::normalize(math::cross(forward(), math::world::up<float>));
+    return math::normalize(math::cross(forward(), math::worldUp));
 }
 
 auto EditorCamera::up() const -> math::Float3

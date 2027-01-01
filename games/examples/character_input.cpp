@@ -18,14 +18,14 @@ public:
     void onFixedUpdate(aegis::scripting::ScriptContext& context, float) override
     {
         const auto& input = context.input();
-        auto walk = math::world::right<float> * input.axis("MoveX") + math::world::forward<float> * input.axis("MoveY");
+        auto walk = math::worldRight * input.axis("MoveX") + math::worldForward * input.axis("MoveY");
         if (math::length(walk) > 1.0f)
             walk = math::normalize(walk); // A diagonal is no faster
 
         auto& controller = context.get<aegis::physics::CharacterController>();
         controller.desiredVelocity = walk * speed;
         if (input.action("Jump").pressed() && controller.grounded)
-            controller.desiredVelocity += math::world::up<float> * jumpSpeed;
+            controller.desiredVelocity += math::worldUp * jumpSpeed;
     }
 };
 }

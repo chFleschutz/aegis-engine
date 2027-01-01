@@ -87,7 +87,7 @@ struct SphereShape
     float radius{ 0.5f };
 };
 
-/// @brief A cylinder with half-sphere caps, standing along the entity's up axis (math::world::up)
+/// @brief A cylinder with half-sphere caps, standing along the entity's up axis (math::worldUp)
 struct CapsuleShape
 {
     float radius{ 0.5f };
@@ -151,7 +151,7 @@ struct Collider
 ///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone. A location a script
 ///        writes there is overwritten: it puts the character elsewhere with physics::teleport.
 /// @note The entity's location is the capsule's bottom, the character's feet. The capsule stands along the up axis
-///       (math::world::up) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
+///       (math::worldUp) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
 ///       the same entity does nothing (the PhysicsSystem warns). Bodies, ray casts and overlaps meet the character
 ///       through an inner body of its shape, which carries its entity.
 struct CharacterController
@@ -163,8 +163,8 @@ struct CharacterController
     /// @brief The capsule's whole height in meters, feet to top: more than twice the radius. A playing character changes
     ///        it with physics::resizeCharacter.
     float height{ 1.8f };
-    /// @brief The steepest slope it walks up, in degrees from level; steeper ground counts as a wall
-    float maxSlope{ 50.0f };
+    /// @brief The steepest slope it walks up, in radians from level; steeper ground counts as a wall
+    float maxSlope{ math::radians(50.0f) };
     /// @brief The highest step it climbs, and how far down it follows the floor, in meters
     float stepHeight{ 0.3f };
     /// @brief The most force it pushes a dynamic body with, in newtons

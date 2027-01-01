@@ -601,7 +601,7 @@ TEST_SUITE("scripting::Script")
 
         // These do nothing
         CHECK_FALSE(script.input().firstPressed());
-        script.setCursorMode(platform::CursorMode::Disabled);
+        script.setCursorMode(platform::CursorMode::Captured);
         CHECK_FALSE(script.scene());
         CHECK(log.warnings.empty());
 

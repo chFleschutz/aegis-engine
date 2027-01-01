@@ -12,7 +12,8 @@ import :quaternion;
 
 export namespace aegis::math
 {
-/// @brief The engine's world axes: right handed, x right, y forward, z up
+/// @brief The engine's world axes: right handed, x right, y forward, z up. Templates, for generic and double code;
+///        float code names worldRight, worldForward and worldUp.
 namespace world
 {
 template<std::floating_point T>
@@ -24,6 +25,11 @@ inline constexpr Vector<T, 3> forward{ T{ 0 }, T{ 1 }, T{ 0 } };
 template<std::floating_point T>
 inline constexpr Vector<T, 3> up{ T{ 0 }, T{ 0 }, T{ 1 } };
 }
+
+/// @brief The world axes in float
+inline constexpr Vector<float, 3> worldRight = world::right<float>;
+inline constexpr Vector<float, 3> worldForward = world::forward<float>;
+inline constexpr Vector<float, 3> worldUp = world::up<float>;
 
 /// @brief The forward direction of a rotation: world::forward rotated by `rotation`
 template<std::floating_point T>
