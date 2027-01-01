@@ -8,8 +8,6 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 - **Third-party sources are vendored in `external/<name>`** (Jolt at `external/jolt/Jolt/`). Check a
   library's behaviour there, for its pinned version, rather than from memory; a `find` over `build/`
   or `/` takes minutes.
-- **Search with `git grep` or the Grep tool, not `grep -r`.** `build/`, `cmake-build-debug/` and
-  `.claude/worktrees/` are gitignored but present, and `grep -r` returns thousands of hits from them.
 - **PowerShell is 5.1, so there is no `&&`.** Use the Bash tool for git, grep, sed and python. Keep
   PowerShell for Windows-specific work: window capture and long-path deletes.
 - **Long paths:** `git worktree remove` on a worktree under the scratchpad fails with "Filename too
