@@ -130,12 +130,12 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-// For scripts: each function writes the entity's Animator, or its AnimationLayer (playLayer, stopLayer), which the
-// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Those for the Animator, but blendClips, report their own
-// failure (docs/adr/0026-calls-for-scripts-report-their-own-failures.md): for an entity that is null, gone or without an
-// Animator, or for a clip that failed to load, was never loaded or is none, each changes nothing, logs one warning that
+// For scripts: each writes the entity's Animator, or its AnimationLayer (playLayer, stopLayer), which the AnimationSystem
+// reads at its next update, and needs no AnimationSystem itself. Each reports its own failure
+// (docs/adr/0026-calls-for-scripts-report-their-own-failures.md): for an entity that is null, gone or without that
+// component, or for a clip that failed to load, was never loaded or is none, it changes nothing, logs one warning that
 // names the entity and the reason (world::warnOnce) and returns false. A clip still loading is fine: it starts once it has
-// loaded. The others return false, doing nothing, for an entity without their component.
+// loaded.
 
 /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
 ///        loaded clip, else once it has loaded)
@@ -166,7 +166,8 @@ struct ClipPoint
 /// - An Animator that plays none of the points' clips cross-fades to the blend from its start over 'fadeSeconds', as
 ///   crossFade does.
 /// - Without Animator::loop, clips that reached their ends stay there: play starts them over.
-/// @return False, doing nothing, for an entity without an Animator or for no points
+/// @return False for no points too, and of their clips only for one of those around the value: an Animator that plays
+///         others keeps them as they are
 auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
 
 /// @brief Plays a clip from its start on the entity's AnimationLayer. During a layer's clip it starts over at once and

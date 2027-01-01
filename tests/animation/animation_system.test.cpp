@@ -1277,15 +1277,25 @@ TEST_SUITE("animation")
         }
     }
 
-    TEST_CASE("animation calls are refused for an entity without an Animator, one that is gone, a null one and a clip that will not come")
+    TEST_CASE("animation calls are refused for an entity without an Animator or AnimationLayer, one that is gone, a null one and a clip that will not come")
     {
-        // By what the warning says can't be done
+        // By what the warning says can't be done, and the component that takes
         const auto clip = walkClip();
-        const std::vector<std::pair<std::string, std::function<bool(Entity)>>> calls{
-            { "play", [](Entity entity) { return animation::play(entity); } },
-            { "stop", [](Entity entity) { return animation::stop(entity); } },
-            { "play", [&](Entity entity) { return animation::play(entity, clip); } },
-            { "cross-fade", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+        const std::array points{ ClipPoint{ .clip = clip, .at = 1.0f } };
+        struct Call
+        {
+            std::string_view name;
+            std::string_view component;
+            std::function<bool(Entity)> call;
+        };
+        const std::vector<Call> calls{
+            { "play the animation", "Animator", [](Entity entity) { return animation::play(entity); } },
+            { "stop the animation", "Animator", [](Entity entity) { return animation::stop(entity); } },
+            { "play the animation", "Animator", [&](Entity entity) { return animation::play(entity, clip); } },
+            { "cross-fade the animation", "Animator", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+            { "blend the animation", "Animator", [&](Entity entity) { return animation::blendClips(entity, points, 1.0f, 1.0f); } },
+            { "play the animation layer", "AnimationLayer", [&](Entity entity) { return animation::playLayer(entity, clip); } },
+            { "stop the animation layer", "AnimationLayer", [](Entity entity) { return animation::stopLayer(entity); } },
         };
         // Ten calls in a row log the one line
         const auto checkRefused = [](const std::function<bool(Entity)>& call, Entity entity, std::string_view warning) {
@@ -1295,15 +1305,15 @@ TEST_SUITE("animation")
                 CHECK_FALSE(call(entity));
             CHECK(log.warnings == std::vector{ std::string{ warning } });
         };
-        for (const auto& [name, call] : calls)
+        for (const auto& [name, component, call] : calls)
         {
             world::Registry registry; // The calls need no AnimationSystem
             const Entity plain{ registry, registry.create("Plain") };
             const Entity gone{ registry, registry.create("Gone") };
             registry.destroy(gone);
-            checkRefused(call, plain, std::format("Cannot {} the animation: it has no Animator (entity 'Plain')", name));
-            checkRefused(call, gone, std::format("Cannot {} the animation: the entity is null or gone (an entity that is gone)", name));
-            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {} the animation: the entity is null or gone", name));
+            checkRefused(call, plain, std::format("Cannot {}: it has no {} (entity 'Plain')", name, component));
+            checkRefused(call, gone, std::format("Cannot {}: the entity is null or gone (an entity that is gone)", name));
+            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {}: the entity is null or gone", name));
             CHECK_FALSE(call(Entity{}));
 
             const LogCapture log; // The questions never warn
@@ -1322,18 +1332,40 @@ TEST_SUITE("animation")
         world::Registry registry;
         const Entity hero{ registry, registry.create("Hero") };
         hero.add<Animator>(Animator{ .clip = clip, .time = 0.5f });
+        hero.add<AnimationLayer>(AnimationLayer{ .clip = clip, .time = 0.5f, .level = 0.5f });
         for (const auto& [bad, why] : { std::pair{ broken, "loading it failed: no such file" }, { unloaded, "nothing loaded it" }, { {}, "the reference is empty" } })
         {
             checkRefused([&](Entity entity) { return animation::play(entity, bad); }, hero, std::format("Cannot play the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
             checkRefused([&](Entity entity) { return animation::crossFade(entity, bad, 1.0f); }, hero, std::format("Cannot cross-fade the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            checkRefused([&](Entity entity) { return animation::playLayer(entity, bad); }, hero, std::format("Cannot play the animation layer: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            // As either of the two clips around the value
+            const Entity other{ registry, registry.create("Other") };
+            other.add<Animator>(Animator{ .clip = clip });
+            for (const auto& [entity, badAt] : { std::pair{ hero, 2.0f }, std::pair{ other, 0.0f } })
+            {
+                std::array around{ ClipPoint{ .clip = bad, .at = badAt }, ClipPoint{ .clip = clip, .at = 1.0f } };
+                std::ranges::sort(around, {}, &ClipPoint::at);
+                const float value = 0.5f * (badAt + 1.0f);
+                checkRefused([&](Entity blended) { return animation::blendClips(blended, around, value, 1.0f); }, entity, std::format("Cannot blend the animation: the clip {} is not loaded: {} (entity '{}')", bad.id(), why, entity.name()));
+                CHECK_FALSE(entity.get<Animator>().blendClip.id().valid());
+                CHECK_FALSE(entity.get<Animator>().playing);
+            }
         }
         CHECK(hero.get<Animator>().clip == clip); // As it was
         CHECK(hero.get<Animator>().time == 0.5f);
         CHECK_FALSE(hero.get<Animator>().playing);
+        CHECK(hero.get<AnimationLayer>().clip == clip);
+        CHECK(hero.get<AnimationLayer>().time == 0.5f);
+        CHECK(hero.get<AnimationLayer>().level == 0.5f);
+        CHECK_FALSE(hero.get<AnimationLayer>().playing);
+        checkRefused([](Entity entity) { return animation::blendClips(entity, {}, 1.0f, 1.0f); }, hero, "Cannot blend the animation: there are no points to blend between (entity 'Hero')");
 
-        const LogCapture log; // A clip still loading is no failure
+        const LogCapture log; // A clip still loading is no failure, nor is a bad one at a point the value is not near
         CHECK(animation::play(hero, pendingClip(107)));
         CHECK(animation::crossFade(hero, pendingClip(108), 1.0f));
+        CHECK(animation::playLayer(hero, pendingClip(109)));
+        const std::array far{ ClipPoint{ .clip = pendingClip(110), .at = 0.0f }, ClipPoint{ .clip = pendingClip(111), .at = 1.0f }, ClipPoint{ .clip = broken, .at = 2.0f } };
+        CHECK(animation::blendClips(hero, far, 0.5f, 1.0f));
         CHECK(log.warnings.empty());
     }
 

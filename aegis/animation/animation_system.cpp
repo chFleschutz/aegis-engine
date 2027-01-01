@@ -199,6 +199,14 @@ auto startTime(float time, float speed, float duration) -> float
     return time <= 0.0f ? duration : time;
 }
 
+auto clipComesOrWarn(Entity entity, std::string_view call, std::string_view played, const assets::AssetRef<AnimationClip>& clip) -> bool
+{
+    const auto failure = assets::loadFailure(clip);
+    if (failure)
+        entity.warnOnce(std::format("Cannot {} the {}: the clip {} is not loaded: {}", call, played, clip.id(), *failure));
+    return !failure;
+}
+
 void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities)
 {
     std::vector<std::pair<std::size_t, world::Entity>> byDepth;
@@ -662,11 +670,7 @@ auto animatorOrWarn(Entity entity, std::string_view call) -> Animator*
 auto animatorOrWarn(Entity entity, std::string_view call, const assets::AssetRef<AnimationClip>& clip) -> Animator*
 {
     auto* animator = animatorOrWarn(entity, call);
-    const auto failure = assets::loadFailure(clip);
-    if (!animator || !failure)
-        return animator;
-    entity.warnOnce(std::format("Cannot {} the animation: the clip {} is not loaded: {}", call, clip.id(), *failure));
-    return nullptr;
+    return animator && clipComesOrWarn(entity, call, "animation", clip) ? animator : nullptr;
 }
 }
 
@@ -748,8 +752,14 @@ auto crossFade(Entity entity, assets::AssetRef<AnimationClip> clip, float second
 
 auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool
 {
-    if (!entity.has<Animator>() || points.empty())
+    auto* found = animatorOrWarn(entity, "blend");
+    if (!found)
         return false;
+    if (points.empty())
+    {
+        entity.warnOnce("Cannot blend the animation: there are no points to blend between");
+        return false;
+    }
 
     // The two points around the value, or the outer one alone
     const auto above = std::ranges::find_if(points, [&](const ClipPoint& point) { return point.at > value; });
@@ -758,8 +768,10 @@ auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, f
     const auto clip = lower.clip;
     const auto blendClip = alone ? assets::AssetRef<AnimationClip>{} : above->clip;
     const float blend = alone ? 0.0f : (value - lower.at) / (above->at - lower.at);
+    if (!clipComesOrWarn(entity, "blend", "animation", clip) || (!alone && !clipComesOrWarn(entity, "blend", "animation", blendClip)))
+        return false;
 
-    auto& animator = entity.get<Animator>();
+    auto& animator = *found;
     // How far the value is from the nearest point with a clip the Animator plays; none for a clip of no point
     const auto distanceTo = [&](const assets::AssetRef<AnimationClip>& played) {
         std::optional<float> nearest;
@@ -776,8 +788,7 @@ auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, f
 
     if (!toClip && !toBlendClip)
     {
-        if (!crossFade(entity, clip, fadeSeconds))
-            return false;
+        crossFade(entity, clip, fadeSeconds);
         animator.blendClip = blendClip;
         animator.blend = blend;
     }

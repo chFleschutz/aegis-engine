@@ -138,11 +138,24 @@ void AnimationSystem::Impl::bindLayer(const world::Registry& registry, world::En
         std::erase_if(bound.binding.joints, [&](const JointTarget& target) { return !isAtOrBelow(skeletonOf(bound.poses[target.pose]), target.joint, layer.joint); });
 }
 
+namespace
+{
+// The AnimationLayer of an entity a script calls 'call' on ("play"), or null after a warning that says why there is none
+auto layerOrWarn(Entity entity, std::string_view call) -> AnimationLayer*
+{
+    auto* layer = entity.tryGet<AnimationLayer>();
+    if (!layer)
+        entity.warnOnce(std::format("Cannot {} the animation layer: {}", call, entity ? "it has no AnimationLayer" : "the entity is null or gone"));
+    return layer;
+}
+}
+
 auto playLayer(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool
 {
-    if (!entity.has<AnimationLayer>())
+    auto* found = layerOrWarn(entity, "play");
+    if (!found || !clipComesOrWarn(entity, "play", "animation layer", clip))
         return false;
-    auto& layer = entity.get<AnimationLayer>();
+    auto& layer = *found;
     layer.clip = std::move(clip);
     layer.time = 0.0f;
     layer.playing = true;
@@ -156,9 +169,10 @@ auto playLayer(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> b
 
 auto stopLayer(Entity entity) -> bool
 {
-    if (!entity.has<AnimationLayer>())
+    auto* layer = layerOrWarn(entity, "stop");
+    if (!layer)
         return false;
-    entity.get<AnimationLayer>().playing = false;
+    layer->playing = false;
     return true;
 }
 }

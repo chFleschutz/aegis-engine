@@ -171,6 +171,10 @@ auto advance(T& player, float deltaSeconds, float rate, float duration) -> Playe
 // step's times are into this clip
 void emitMarkers(world::Registry& registry, world::Entity entity, const assets::AssetRef<assets::AnimationClip>& clip, const PlayerStep& step);
 
+// For the calls scripts make: whether the clip is loaded or loading. False after a warning that the entity can't 'call'
+// ("play") the 'played' ("animation") with one that failed to load, was never loaded or is none.
+auto clipComesOrWarn(Entity entity, std::string_view call, std::string_view played, const assets::AssetRef<assets::AnimationClip>& clip) -> bool;
+
 // Sorts the entities so that each comes after those above it in the hierarchy
 void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities);
 
