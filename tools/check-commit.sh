@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Refuses commit and pull request commands that break AGENTS.md's commit rules (the PreToolUse hook
-# in .claude/settings.json runs it before every Bash and PowerShell call):
+# in .claude/settings.json runs it before the Bash and PowerShell calls its `if` patterns match):
 #
 #   - an agent or tool attribution ("Co-Authored-By:", "Generated with Claude Code") in a `git
 #     commit` message or a `gh pr create` / `gh pr edit` body, inline or in the file that -F, --file
@@ -22,7 +22,8 @@
 set -euo pipefail
 
 input=$(cat)
-# The hook runs before every call: leave the rest out unless a commit or PR command can be in it.
+# The `if` patterns are wide (`git *commit*`), and a command the matcher can't split runs the hook too:
+# leave the rest out unless a commit or PR command can be in it.
 grep -qE 'commit|pr' <<<"$input" || exit 0
 
 # Prints the decoded JSON string value of the first "<key>": "..." in the input; \uXXXX becomes "?".
