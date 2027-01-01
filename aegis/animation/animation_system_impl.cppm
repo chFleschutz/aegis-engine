@@ -1,7 +1,7 @@
 // aegis.animation:animation_system_impl: an AnimationSystem's state and how it binds and samples its world's Animators and
 // moves its attached entities.
 // An implementation partition: aegis.animation's own, kept out of what games and the engine import, so a change to it
-// rebuilds only aegis.animation. animation_system.cpp imports it.
+// rebuilds only aegis.animation. animation_system.cpp and joint_attachments.cpp import it.
 module aegis.animation:animation_system_impl;
 
 import std;

@@ -12,7 +12,7 @@ target_sources(
                 components.cppm
                 sampling.cppm
                 skinned_mesh_renderer.cppm
-    PRIVATE animation_system.cpp components.cpp sampling.cpp
+    PRIVATE animation_system.cpp components.cpp joint_attachments.cpp sampling.cpp
 )
 
 # PUBLIC: the module interfaces import aegis.assets.data, aegis.math, aegis.reflect and aegis.world.
