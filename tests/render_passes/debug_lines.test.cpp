@@ -228,17 +228,19 @@ TEST_SUITE("render_passes::DebugLines")
 
 TEST_SUITE("render_passes::DebugLinePass")
 {
-    TEST_CASE("a debug-line pass draws onto a main view's Final after its scene passes and before the output passes")
+    TEST_CASE("the ground grid and then the debug lines draw onto a main view's Final after its scene passes and before the output passes")
     {
         for (const bool gpuDriven : { false, true })
         {
             CAPTURE(gpuDriven);
+            const GroundGrid grid;
             const DebugLines lines;
             GraphBuilder builder;
             addDefaultPasses(builder,
                 { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = aegis::rhi::Format::BGRA8_SRGB, .ui = true },
-                [&lines](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+                [&](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
                     addScenePasses(graph, desc, view);
+                    graph.add<GroundGridPass>(grid, desc, view);
                     graph.add<DebugLinePass>(lines, desc, view);
                 });
 
@@ -249,7 +251,8 @@ TEST_SUITE("render_passes::DebugLinePass")
                 names.push_back(builder.declarations().passName(pass));
             const auto position = [&names](std::string_view name) { return std::ranges::find(names, name) - names.begin(); };
             REQUIRE(position("Main/Debug Lines") < std::ssize(names));
-            CHECK(position("Main/Post Processing") < position("Main/Debug Lines"));
+            CHECK(position("Main/Post Processing") < position("Main/Ground Grid"));
+            CHECK(position("Main/Ground Grid") < position("Main/Debug Lines"));
             CHECK(position("Main/Debug Lines") < position("UI"));
             CHECK(builder.declarations().find("Main/DebugLineSegments").has_value());
         }

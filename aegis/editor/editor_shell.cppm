@@ -77,9 +77,9 @@ public:
     void onFrame(FrameContext& frame) override;
     /// @brief A quit from the play world stops play; the editor stays open.
     void onQuitRequested(FrameContext& frame, world::World& world) override;
-    /// @brief On the viewport's view: its shapes in the world (Viewport::drawShapes), one DebugLinePass,
-    ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
-    ///        passes leave it.
+    /// @brief On the viewport's view: the grid (Viewport::groundGrid) in a GroundGridPass, its shapes in the world
+    ///        (Viewport::drawShapes) in a DebugLinePass over it, then the Renderer panel's texture preview
+    ///        (TexturePreview::declare), so it shows the texture as the view's passes leave it.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
@@ -188,6 +188,7 @@ private:
     bool m_demoWindow{ false };  // ImGui's demo window, in the Debug menu
     std::string m_layoutFile;    // UTF-8; ImGui reads and writes the layout there. Empty keeps none.
     Viewport m_viewport;
+    render_passes::GroundGrid m_groundGrid;                   // The viewport's grid, as of this frame; outlives the frame graph
     render_passes::DebugLines m_debugLines;                   // The viewport's shapes, refilled each frame; outlives the frame graph
     TexturePreview m_preview;                                 // The Renderer panel's; outlives the frame graph and the panel
     PreviewViews m_previewViews;                              // The asset editors' previews'; outlives the workspace, which holds them

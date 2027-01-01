@@ -350,6 +350,10 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # front, then a box, a sphere and a grid, which --screenshot shows.
     aegis_add_device_test(aegis-test-debug-lines ARGS --headless --debug-lines PATHS both)
 
+    # The editor's ground grid: seen from 10 m up it shows far ahead of the camera, and its lines fade from one spacing into
+    # the next rather than change at once at that height. It reads only the view's camera and depth, the same on both paths.
+    aegis_add_device_test(aegis-test-ground-grid ARGS --headless --ground-grid)
+
     # Two worlds in one frame (#1178): the test scene in the main view and the animation scene in a view with a world of its
     # own, each as it renders alone, whatever changes in the other.
     aegis_add_device_test(aegis-test-view-worlds ARGS --headless --view-worlds PATHS both)

@@ -22,6 +22,7 @@ target_sources(
         checks/game_flow_sample.cpp
         checks/gameplay.cpp
         checks/graph.cpp
+        checks/ground_grid.cpp
         checks/hot_reload.cpp
         checks/ibl.cpp
         checks/input.cpp
