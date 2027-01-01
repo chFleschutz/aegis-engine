@@ -2,8 +2,8 @@ name: Build
 
 # Docs-only changes (docs/, any *.md, .claude/) are no build or test input. A push of one to main
 # starts no run. A pull request still runs, because every change goes through one (AGENTS.md): its
-# `changes` job finds it docs-only and every other job skips, and `CI passed`, the one required check,
-# passes. A change that also touches any other path runs the whole workflow.
+# `changes` job finds it docs-only, only the check of the ADR numbers runs beside it, and `CI passed`, the
+# one required check, passes. A change that also touches any other path runs the whole workflow.
 on:
   push:
     branches: [main]
@@ -96,6 +96,18 @@ jobs:
           esac
           echo "scope=$scope"
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
+  # Two milestones that run at once can each add an ADR with the next number, and the files don't conflict in git.
+  # Runs for docs-only changes too: an ADR may come alone.
+  adr-numbers:
+    name: ADR numbers
+    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that no two ADRs share a number
+        run: tools/adr-numbers.sh
 
   format:
     name: Format
@@ -420,7 +432,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: ${{ always() }}
-    needs: [changes, format, device-shards, linux, windows]
+    needs: [changes, adr-numbers, format, device-shards, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -438,7 +450,7 @@ jobs:
   report-main:
     name: Report a red main
     if: ${{ failure() && github.event_name == 'push' }}
-    needs: [changes, format, device-shards, linux, windows]
+    needs: [changes, adr-numbers, format, device-shards, linux, windows]
     runs-on: ubuntu-latest
     permissions:
       actions: read # the failed jobs' names
