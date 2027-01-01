@@ -24,7 +24,7 @@ target_sources(
                 scene_changes.cppm
                 script.cppm
                 script_system.cppm
-                movement/kinematic_movement_controller.cppm
+                movement/fly_camera.cppm
     PRIVATE
         game_state.cpp
         player_data.cpp
@@ -32,7 +32,7 @@ target_sources(
         scene_changes.cpp
         script.cpp
         script_system.cpp
-        movement/kinematic_movement_controller.cpp
+        movement/fly_camera.cpp
 )
 
 target_include_directories(aegis-scripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)

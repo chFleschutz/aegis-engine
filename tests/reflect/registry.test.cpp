@@ -195,6 +195,7 @@ TEST_SUITE("reflect::TypeRegistry")
         auto again = types.component<Rotator>("Spinner");
         REQUIRE_FALSE(again.has_value());
         CHECK(again.error().code == ErrorCode::DuplicateType);
+        CHECK(again.error().message.contains("'Spinner'"));
         CHECK(types.find("Spinner") == nullptr);
     }
 
@@ -1288,5 +1289,106 @@ TEST_SUITE("reflect::TypeRegistry::validate")
         const auto validated = types.validate();
         REQUIRE_FALSE(validated.has_value());
         CHECK(validated.error().message.contains("'Derived'"));
+    }
+}
+
+namespace
+{
+// What the world's ComponentStorage is to a real registry
+struct Storage
+{
+};
+
+struct Health
+{
+    float value{ 100.0f };
+};
+
+struct Armor
+{
+};
+
+struct Guard
+{
+    static void describe(auto& type) { type.template needs<Health>(); }
+};
+
+// Adds to what its base needs, which it names once more
+struct Knight : Guard
+{
+    static void describe(auto& type)
+    {
+        Guard::describe(type);
+        type.template needs<Armor, Health>();
+    }
+};
+}
+
+TEST_SUITE("reflect::TypeBuilder::needs")
+{
+    TEST_CASE("gives the needed components in order, each once, whenever they are registered")
+    {
+        TypeRegistry types;
+        REQUIRE(types.script<Knight>("Knight")->neededAttachment<Storage>().status().has_value());
+        types.component<Armor>("Armor")->attach(Storage{});
+        types.component<Health>("Health")->attach(Storage{});
+
+        CHECK(types.validate().has_value());
+        const auto needed = types.neededComponents(*types.find("Knight"));
+        REQUIRE(needed.has_value());
+        CHECK(*needed == std::vector{ types.find("Health"), types.find("Armor") });
+    }
+
+    TEST_CASE("a script without needs has none")
+    {
+        TypeRegistry types;
+        REQUIRE(types.script<Rotator>("Rotator").has_value());
+        const auto needed = types.neededComponents(*types.find("Rotator"));
+        REQUIRE(needed.has_value());
+        CHECK(needed->empty());
+    }
+
+    TEST_CASE("validate rejects a component that is not registered, naming the script and the component")
+    {
+        TypeRegistry types;
+        REQUIRE(types.script<Guard>("Guard").has_value());
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::UnknownType);
+        CHECK(validated.error().message.contains("'Guard'"));
+        CHECK(validated.error().message.contains("Health"));
+    }
+
+    TEST_CASE("validate rejects a component without the attachment the script's runner needs")
+    {
+        TypeRegistry types;
+        REQUIRE(types.script<Guard>("Guard")->neededAttachment<Storage>().status().has_value());
+        auto health = types.component<Health>("Health");
+        REQUIRE(health.has_value());
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::UnknownType);
+        CHECK(validated.error().message.contains("'Health'"));
+
+        health->attach(Storage{});
+        CHECK(types.validate().has_value());
+    }
+
+    TEST_CASE("validate rejects a needed type of another category")
+    {
+        TypeRegistry types;
+        REQUIRE(types.script<Guard>("Guard").has_value());
+        REQUIRE(types.settings<Health>("Health").has_value());
+        CHECK(types.validate().error().code == ErrorCode::UnknownType);
+    }
+
+    TEST_CASE("only a script needs components")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Guard>("Guard");
+        REQUIRE(builder.has_value());
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK(builder->info().needs.empty());
+        CHECK(types.validate().error().code == ErrorCode::InvalidMeta);
     }
 }

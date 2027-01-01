@@ -223,8 +223,9 @@ void addControlFields(reflect::TypeBuilder<T>& builder)
 }
 
 // Registers `T` as a control named `name`: in reflect::TypeCategory::Control, with Control recorded as its base
-// (TypeInfo::as<Control>), a ControlFactory attached when T is default constructible, and Control's own fields
-// first. Chain T's own fields on the builder it returns, as with scripting::registerScript.
+// (TypeInfo::as<Control>), a ControlFactory attached when T is default constructible, and Control's own fields.
+// Chain T's own fields on the builder it returns, as with scripting::registerScript, and they come after Control's; the
+// ones T declares with AEGIS_FIELD come before.
 template<std::derived_from<Control> T>
 [[nodiscard]] auto registerControl(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>
 {

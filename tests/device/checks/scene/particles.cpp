@@ -39,7 +39,7 @@ private:
         if (!texture)
             return std::unexpected{ std::format("no asset at {} in the project's content", texturePath) };
 
-        const auto up = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(90.0f));
+        const auto up = math::Quat::fromAxisAngle(math::worldRight, math::radians(90.0f));
         const auto add = [&](std::string_view name, const math::Float3& location, particles::ParticleEmitter emitter) {
             const auto entity = registry.create(std::string{ name }, location, up);
             registry.add<particles::ParticleEmitter>(entity, std::move(emitter));

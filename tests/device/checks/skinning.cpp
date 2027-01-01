@@ -172,7 +172,7 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
         // From 3 m in front of the quad, looking along +y at it, 60 degrees wide: a metre is about 18 texels.
         const math::Float3 eye{ 0.0f, -3.0f, 0.0f };
         const render_passes::FrameScene::Camera camera{
-            .view = math::viewMatrix(eye, math::world::forward<float>),
+            .view = math::viewMatrix(eye, math::worldForward),
             .projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f),
             .position = eye,
             .cut = true,
@@ -292,7 +292,7 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
             // The camera looks away while the pose changes, so the quad is not skinned, then back (a cut: the camera
             // brings no motion). Its other output buffer holds the pose of two frames ago, not the last frame's: no
             // motion.
-            mainCamera.view = math::viewMatrix(math::Float3{ 100.0f, -3.0f, 0.0f }, math::world::forward<float>);
+            mainCamera.view = math::viewMatrix(math::Float3{ 100.0f, -3.0f, 0.0f }, math::worldForward);
             mainCamera.position = { 100.0f, -3.0f, 0.0f };
             if (auto updated = store.update(id, { .model = translationRows(0.0f, 0.0f, 0.0f), .mesh = *mesh, .material = material, .skeleton = skeleton, .palette = leaning(0.6f) },
                     material->variant());
@@ -323,7 +323,7 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
             // In a shadow view only, as a character off screen casting its shadow onto it: skinned.
             const math::Float3 shadowEye{ 100.0f, -3.0f, 0.0f };
             shadowCamera = render_passes::FrameScene::Camera{
-                .view = math::viewMatrix(shadowEye, math::world::forward<float>),
+                .view = math::viewMatrix(shadowEye, math::worldForward),
                 .projection = camera.projection,
                 .position = shadowEye,
             };
@@ -448,7 +448,7 @@ auto Harness::verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<
         // From 3 m in front of the quad, looking along +y at it.
         const math::Float3 eye{ 0.0f, -3.0f, 0.0f };
         const render_passes::FrameScene::Camera camera{
-            .view = math::viewMatrix(eye, math::world::forward<float>),
+            .view = math::viewMatrix(eye, math::worldForward),
             .projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f),
             .position = eye,
             .cut = true,

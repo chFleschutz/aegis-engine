@@ -329,7 +329,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         const auto camera = registry.create("Camera");
         registry.add<aegis::Camera>(camera).fov = math::radians(90.0f);
         auto& matrices = registry.get<aegis::CameraMatrices>(camera);
-        matrices.view = math::viewMatrix(math::Float3{ 0.0f, -3.0f, 0.0f }, math::world::forward<float>);
+        matrices.view = math::viewMatrix(math::Float3{ 0.0f, -3.0f, 0.0f }, math::worldForward);
         matrices.inverseView = math::inverse(matrices.view);
         matrices.projection = math::perspective(math::radians(90.0f), 1.0f, 0.1f, 100.0f);
         world.setMainCamera(camera);
@@ -346,7 +346,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         // 2 m ahead of the camera, 0.25 m to its right
         const auto place = math::transformMatrix(math::Float3{ 0.25f, -1.0f, 0.0f }, math::Quat::identity(), math::Float3{ 1.0f });
         // Its right axis along the view: the quad faces the camera all the same
-        const auto turned = place * math::transformMatrix(math::Float3{ 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f)), math::Float3{ 1.0f });
+        const auto turned = place * math::transformMatrix(math::Float3{ 0.0f }, math::Quat::fromAxisAngle(math::worldUp, math::radians(90.0f)), math::Float3{ 1.0f });
         registry.get<aegis::GlobalTransform>(flash).matrix = turned;
         registry.get<aegis::GlobalTransform>(tracer).matrix = place;
 

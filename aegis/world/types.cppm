@@ -157,9 +157,10 @@ auto componentStorage(const reflect::TypeInfo& type) -> ComponentStorage
 }
 
 /// @brief Registers T as a component named `name` (see reflect::TypeRegistry::component) and attaches its
-///        ComponentStorage, so a scene file can save and load it. Add the persistent fields and the editor
-///        metadata to the builder it returns (required() for one the editor must not remove). A game registers its
-///        own components the same way, and the editor's inspector and Add menu list them with no editor code.
+///        ComponentStorage, so a scene file can save and load it. T declares its persistent fields with
+///        AEGIS_FIELD (aegis/reflect/field.h), or add them to the builder it returns, like the editor metadata
+///        (required() for one the editor must not remove). A game registers its own components the same way, and the
+///        editor's inspector and Add menu list them with no editor code.
 template<typename T>
 [[nodiscard]] auto registerComponent(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>
 {

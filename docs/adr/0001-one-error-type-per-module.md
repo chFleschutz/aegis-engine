@@ -18,5 +18,8 @@ ui fail for causes that are not the device's, and the same rule holds for them w
 their own. → 3.2
 ([#59](https://github.com/chFleschutz/aegis-engine/issues/59)–[#62](https://github.com/chFleschutz/aegis-engine/issues/62)).
 
+The calls made for scripts are an exception: they return no `Error` but log their own failures
+([0026](0026-calls-for-scripts-report-their-own-failures.md)).
+
 Where an `Error` falls short of this (a cause kept as text, an interface that still returns a
 `std::string`), AGENTS.md's "Known deviations" lists it.

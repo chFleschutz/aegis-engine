@@ -15,7 +15,6 @@ namespace
 using namespace aegis;
 using namespace aegis::scripting;
 using aegis::reflect::TypeRegistry;
-using aegis::world::Entity;
 using aegis::world::World;
 
 // What the test scripts did, in order: "<tag>.<hook>".
@@ -26,12 +25,12 @@ struct Recorder : Script
 {
     std::string tag{ "rec" };
 
-    void onCreate(ScriptContext&) override { g_log.push_back(tag + ".create"); }
-    void onUpdate(ScriptContext&, float) override { g_log.push_back(tag + ".update"); }
-    void onDestroy(ScriptContext& context) override
+    void onCreate() override { g_log.push_back(tag + ".create"); }
+    void onUpdate(float) override { g_log.push_back(tag + ".update"); }
+    void onDestroy() override
     {
         // "!" marks an entity that already lost its components
-        const bool intact = context.has<Transform, Name>() && context.registry().valid(context.entity());
+        const bool intact = entity().has<Transform, Name>();
         g_log.push_back(tag + ".destroy" + (intact ? "" : "!"));
     }
 };
@@ -39,45 +38,45 @@ struct Recorder : Script
 // Writes its creation, fixed steps and updates to g_log
 struct Stepper : Script
 {
-    void onCreate(ScriptContext&) override { g_log.push_back("step.create"); }
-    void onFixedUpdate(ScriptContext& context, float step) override
+    void onCreate() override { g_log.push_back("step.create"); }
+    void onFixedUpdate(float step) override
     {
-        CHECK(step == context.registry().time().fixedStepSeconds);
+        CHECK(step == world().time().fixedStepSeconds);
         g_log.push_back("step.fixed");
     }
-    void onUpdate(ScriptContext&, float) override { g_log.push_back("step.update"); }
+    void onUpdate(float) override { g_log.push_back("step.update"); }
 };
 
 // Moves its entity every update, by a registered speed
 struct Mover : Script
 {
     float speed{ 1.0f };
-    void onUpdate(ScriptContext& context, float deltaSeconds) override
+    void onUpdate(float deltaSeconds) override
     {
-        context.get<Transform>().location.x += speed * deltaSeconds;
+        entity().get<Transform>().location.x += speed * deltaSeconds;
     }
 };
 
 // Destroys its own entity in the first update
 struct Suicide : Script
 {
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         g_log.push_back("suicide.update");
-        context.registry().destroyKeepingChildren(context.entity());
+        world().destroyKeepingChildren(entity());
         g_log.push_back("suicide.after");
     }
-    void onDestroy(ScriptContext&) override { g_log.push_back("suicide.destroy"); }
+    void onDestroy() override { g_log.push_back("suicide.destroy"); }
 };
 
 // Destroys its entity's parent, and so its own entity, when it ends
 struct ParentDestroyer : Script
 {
-    void onDestroy(ScriptContext& context) override
+    void onDestroy() override
     {
         g_log.push_back("parentDestroyer.destroy");
-        if (const auto parent = context.registry().parent(context.entity()))
-            context.registry().destroy(parent);
+        if (const auto parent = entity().parent())
+            world().destroy(parent);
     }
 };
 
@@ -86,23 +85,23 @@ struct EntitySpawner : Script
 {
     const TypeRegistry* types{ nullptr };
     bool spawned{ false };
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (spawned)
             return;
         spawned = true;
-        const auto child = context.registry().create("Spawned");
-        CHECK(attachScript(context.registry(), *types, child, "Recorder"));
+        const auto child = create("Spawned");
+        CHECK(attachScript(world(), *types, child, "Recorder"));
     }
 };
 
 // Logs each hook, to see what its messages are about
 struct Talker : Script
 {
-    void onCreate(ScriptContext&) override { log::info("talk.create"); }
-    void onFixedUpdate(ScriptContext&, float) override { log::info("talk.fixed"); }
-    void onUpdate(ScriptContext&, float) override { log::info("talk.update"); }
-    void onDestroy(ScriptContext&) override { log::info("talk.destroy"); }
+    void onCreate() override { log::info("talk.create"); }
+    void onFixedUpdate(float) override { log::info("talk.fixed"); }
+    void onUpdate(float) override { log::info("talk.update"); }
+    void onDestroy() override { log::info("talk.destroy"); }
 };
 
 // The log messages of its lifetime with their subjects, instead of stderr
@@ -128,15 +127,15 @@ struct PressCounter : Script
     int fixedSteps{ 0 };
     int updatePresses{ 0 };
 
-    void onFixedUpdate(ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
-        const auto jump = context.input().action("Jump");
+        const auto jump = input().action("Jump");
         fixedPresses += jump.pressed() ? 1 : 0;
         fixedReleases += jump.released() ? 1 : 0;
         fixedDown += jump.down() ? 1 : 0;
         ++fixedSteps;
     }
-    void onUpdate(ScriptContext& context, float) override { updatePresses += context.input().action("Jump").pressed() ? 1 : 0; }
+    void onUpdate(float) override { updatePresses += input().action("Jump").pressed() ? 1 : 0; }
 };
 
 struct Orphan : Script
@@ -157,7 +156,13 @@ struct Mixin
 
 struct MultiBase : Mixin, Script
 {
-    void onUpdate(ScriptContext&, float) override { g_log.push_back("multi.update"); }
+    void onUpdate(float) override { g_log.push_back("multi.update"); }
+};
+
+// A Mover with a brake, to be found as either
+struct BrakingMover : Mover
+{
+    void brake() { speed = 0.0f; }
 };
 
 struct Fixture
@@ -167,6 +172,7 @@ struct Fixture
         g_log.clear();
         REQUIRE(registerScript<Recorder>(types, "Recorder")->field("tag", &Recorder::tag).status());
         REQUIRE(registerScript<Mover>(types, "Mover")->field("speed", &Mover::speed).status());
+        REQUIRE(registerScript<BrakingMover>(types, "BrakingMover"));
         REQUIRE(registerScript<Stepper>(types, "Stepper"));
         REQUIRE(registerScript<Suicide>(types, "Suicide"));
         REQUIRE(registerScript<ParentDestroyer>(types, "ParentDestroyer"));
@@ -179,14 +185,14 @@ struct Fixture
         scene.addSystem<ScriptSystem>();
     }
 
-    auto spawn(std::string_view script, const std::string& name = "Entity") -> Entity
+    auto spawn(std::string_view script, const std::string& name = "Entity") -> world::Entity
     {
         const auto entity = scene.registry().create(name);
         REQUIRE(attachScript(scene.registry(), types, entity, script));
         return entity;
     }
 
-    auto spawnRecorder(const std::string& tag) -> Entity
+    auto spawnRecorder(const std::string& tag) -> world::Entity
     {
         const auto entity = scene.registry().create(tag);
         auto script = attachScript(scene.registry(), types, entity, "Recorder");
@@ -234,6 +240,56 @@ struct StepInputFixture
     World scene;
     PressCounter* counter{ nullptr };
 };
+}
+
+TEST_SUITE("Entity::script")
+{
+    TEST_CASE("finds a script by its type and by a base of it")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("Recorder") };
+        CHECK(entity.script<Recorder>() == entity.get<Scripts>().entries[0].script.get());
+        CHECK(entity.script<Mover>() == nullptr);
+
+        REQUIRE(attachScript(f.scene.registry(), f.types, entity, "BrakingMover"));
+        auto* mover = entity.script<Mover>();
+        REQUIRE(mover);
+        auto* braking = entity.script<BrakingMover>();
+        CHECK(braking == mover);
+        braking->brake();
+        CHECK(mover->speed == 0.0f);
+        CHECK(entity.script<Script>() == entity.script<Recorder>());
+    }
+
+    TEST_CASE("gives the first attached of two scripts of one type, and a base type isn't the derived one")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("Mover") };
+        REQUIRE(attachScript(f.scene.registry(), f.types, entity, "Mover"));
+        CHECK(entity.script<Mover>() == entity.get<Scripts>().entries[0].script.get());
+        CHECK(entity.script<BrakingMover>() == nullptr);
+    }
+
+    TEST_CASE("finds a script whose Script base is not at the start of the object")
+    {
+        Fixture f;
+        const aegis::Entity entity{ f.scene.registry(), f.spawn("MultiBase") };
+        const auto* script = entity.script<MultiBase>();
+        REQUIRE(script);
+        CHECK(script->padding[2] == 3);
+    }
+
+    TEST_CASE("is null for an entity without scripts, a dead one and a null one")
+    {
+        Fixture f;
+        auto& registry = f.scene.registry();
+        CHECK(aegis::Entity{ registry, registry.create() }.script<Mover>() == nullptr);
+        const aegis::Entity gone{ registry, f.spawn("Mover") };
+        registry.destroy(gone);
+        CHECK(gone.script<Mover>() == nullptr);
+        CHECK(aegis::Entity{ registry, {} }.script<Mover>() == nullptr);
+        CHECK(aegis::Entity{}.script<Mover>() == nullptr);
+    }
 }
 
 TEST_SUITE("scripting::attachScript")
@@ -753,10 +809,10 @@ struct Ping
 struct Clock : Script
 {
     std::vector<std::uint64_t> frames;
-    void onUpdate(ScriptContext& context, float deltaSeconds) override
+    void onUpdate(float deltaSeconds) override
     {
-        CHECK(context.time().deltaSeconds == deltaSeconds);
-        frames.push_back(context.time().frame);
+        CHECK(time().deltaSeconds == deltaSeconds);
+        frames.push_back(time().frame);
     }
 };
 
@@ -764,13 +820,13 @@ struct Clock : Script
 struct Pinger : Script
 {
     std::vector<std::vector<std::uint64_t>> received;
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         std::vector<std::uint64_t> senders;
-        for (const auto& ping : context.events<Ping>())
+        for (const auto& ping : events<Ping>())
             senders.push_back(ping.from);
         received.push_back(std::move(senders));
-        context.emit(Ping{ context.get<StableId>().value });
+        emit(Ping{ entity().get<StableId>().value });
     }
 };
 
@@ -788,19 +844,19 @@ struct NumberedReader : Script
     std::vector<int> fixed;
     std::vector<int> updated;
 
-    void onCreate(ScriptContext& context) override { read(context, created); }
-    void onFixedUpdate(ScriptContext& context, float) override { read(context, fixed); }
-    void onUpdate(ScriptContext& context, float) override
+    void onCreate() override { read(created); }
+    void onFixedUpdate(float) override { read(fixed); }
+    void onUpdate(float) override
     {
-        read(context, updated);
+        read(updated);
         if (emitted < emits)
-            context.emit(Numbered{ emitted++ });
+            emit(Numbered{ emitted++ });
     }
 
 private:
-    static void read(const ScriptContext& context, std::vector<int>& values)
+    void read(std::vector<int>& values) const
     {
-        for (const auto& event : context.events<Numbered>())
+        for (const auto& event : events<Numbered>())
             values.push_back(event.value);
     }
 };
@@ -811,12 +867,12 @@ struct NumberedCounter : Script
     int last{ 0 };
     std::vector<int> fixed;
 
-    void onFixedUpdate(ScriptContext& context, float) override
+    void onFixedUpdate(float) override
     {
-        for (const auto& event : context.events<Numbered>())
+        for (const auto& event : events<Numbered>())
         {
             for (int value = event.value + 1; value <= last; ++value)
-                context.emit(Numbered{ value });
+                emit(Numbered{ value });
             fixed.push_back(event.value);
         }
         last = 0;
@@ -828,14 +884,14 @@ struct Destroyer : Script
 {
     std::uint64_t target{ 0 };
     bool alive{ false }; // Whether the target was still there right after the call
-    void onUpdate(ScriptContext& context, float) override
+    void onUpdate(float) override
     {
         if (target == 0)
             return;
-        const auto entity = context.find(StableId{ target });
-        REQUIRE(entity);
-        context.destroy(entity);
-        alive = context.registry().valid(entity);
+        const auto found = find(StableId{ target });
+        REQUIRE(found);
+        found.destroy();
+        alive = static_cast<bool>(found);
         target = 0;
     }
 };
@@ -843,11 +899,11 @@ struct Destroyer : Script
 // Tries to spawn in its first update; a world without a Spawner refuses
 struct LonelySpawner : Script
 {
-    std::optional<Entity> result;
-    void onUpdate(ScriptContext& context, float) override
+    std::optional<aegis::Entity> result;
+    void onUpdate(float) override
     {
         if (!result)
-            result = context.spawn(assets::AssetId{ 42 });
+            result = spawn(assets::AssetId{ 42 });
     }
 };
 
@@ -863,18 +919,18 @@ struct Pauser : Script
     std::vector<Frame> frames;
     int fixedSteps{ 0 };
 
-    void onFixedUpdate(ScriptContext&, float) override { ++fixedSteps; }
-    void onUpdate(ScriptContext& context, float deltaSeconds) override
+    void onFixedUpdate(float) override { ++fixedSteps; }
+    void onUpdate(float deltaSeconds) override
     {
-        CHECK(context.time().deltaSeconds == deltaSeconds);
-        frames.push_back({ deltaSeconds, context.time().unscaledDeltaSeconds, context.time().timeScale });
+        CHECK(time().deltaSeconds == deltaSeconds);
+        frames.push_back({ deltaSeconds, time().unscaledDeltaSeconds, time().timeScale });
         if (frames.size() == 1)
-            context.setTimeScale(0.0f);
+            setTimeScale(0.0f);
     }
 };
 
 template<typename T>
-auto scriptOf(world::Registry& registry, Entity entity) -> T*
+auto scriptOf(world::Registry& registry, world::Entity entity) -> T*
 {
     return dynamic_cast<T*>(registry.get<Scripts>(entity).entries[0].script.get());
 }
@@ -889,10 +945,10 @@ struct Prop : Script
     std::optional<float> createdSpeed;
     math::Float3 createdAt;
 
-    void onCreate(ScriptContext& context) override
+    void onCreate() override
     {
         createdSpeed = speed;
-        createdAt = context.get<Transform>().location;
+        createdAt = entity().get<Transform>().location;
     }
 };
 
@@ -904,7 +960,7 @@ public:
     {
     }
 
-    auto spawn(World& world, assets::AssetId scene, Entity parent) -> std::expected<Entity, std::string> override
+    auto spawn(World& world, assets::AssetId scene, world::Entity parent) -> std::expected<world::Entity, std::string> override
     {
         if (scene != propScene)
             return std::unexpected{ std::string{ "not the prop's scene" } };
@@ -934,31 +990,41 @@ struct PropThrower : Script
         Destroy,
     };
     When when{ When::Update };
-    Entity parent;
-    Entity prop;
+    aegis::Entity parent;
+    aegis::Entity prop;
 
-    void onCreate(ScriptContext& context) override { spawnIn(When::Create, context); }
-    void onFixedUpdate(ScriptContext& context, float) override { spawnIn(When::FixedUpdate, context); }
-    void onUpdate(ScriptContext& context, float) override { spawnIn(When::Update, context); }
-    void onDestroy(ScriptContext& context) override { spawnIn(When::Destroy, context); }
+    void onCreate() override { spawnIn(When::Create); }
+    void onFixedUpdate(float) override { spawnIn(When::FixedUpdate); }
+    void onUpdate(float) override { spawnIn(When::Update); }
+    void onDestroy() override { spawnIn(When::Destroy); }
 
 private:
-    void spawnIn(When now, ScriptContext& context)
+    void spawnIn(When now)
     {
         if (now != when || prop)
             return;
-        prop = context.spawn(propScene, parent, Transform{ .location = { 1.0f, 2.0f, 3.0f } });
-        REQUIRE(context.registry().valid(prop));
-        CHECK(context.registry().get<Transform>(prop).location == math::Float3{ 1.0f, 2.0f, 3.0f });
-        context.registry().get<Transform>(prop).location.x = 5.0f;
-        scriptOf<Prop>(context.registry(), prop)->speed = 7.0f;
+        prop = spawn(propScene, parent, Transform{ .location = { 1.0f, 2.0f, 3.0f } });
+        REQUIRE(prop);
+        CHECK(prop.get<Transform>().location == math::Float3{ 1.0f, 2.0f, 3.0f });
+        prop.get<Transform>().location.x = 5.0f;
+        prop.script<Prop>()->speed = 7.0f;
     }
 };
 
-struct ContextFixture : Fixture
+// A script whose members the test calls as the script itself would
+struct Exposed : Script
 {
-    ContextFixture()
+    using Script::entity;
+    using Script::find;
+    using Script::setTimeScale;
+    using Script::spawn;
+};
+
+struct MemberFixture : Fixture
+{
+    MemberFixture()
     {
+        REQUIRE(registerScript<Exposed>(types, "Exposed"));
         REQUIRE(registerScript<Clock>(types, "Clock"));
         REQUIRE(registerScript<Pinger>(types, "Pinger"));
         REQUIRE(registerScript<Destroyer>(types, "Destroyer"));
@@ -967,10 +1033,18 @@ struct ContextFixture : Fixture
         REQUIRE(registerScript<NumberedReader>(types, "NumberedReader"));
         REQUIRE(registerScript<NumberedCounter>(types, "NumberedCounter"));
     }
+
+    // An Exposed on 'entity' of 'registry'
+    auto expose(world::Registry& registry, world::Entity entity) -> const Exposed&
+    {
+        const auto script = attachScript(registry, types, entity, "Exposed");
+        REQUIRE(script);
+        return static_cast<const Exposed&>(**script);
+    }
 };
 
 // A world that can spawn props, with a PropThrower
-struct SpawnFixture : ContextFixture
+struct SpawnFixture : MemberFixture
 {
     SpawnFixture()
     {
@@ -987,15 +1061,15 @@ struct SpawnFixture : ContextFixture
     auto script() -> PropThrower& { return *scriptOf<PropThrower>(scene.registry(), thrower); }
 
     PropSpawner spawner{ types };
-    Entity thrower;
+    world::Entity thrower;
 };
 }
 
-TEST_SUITE("scripting::ScriptContext")
+TEST_SUITE("scripting::Script in a running world")
 {
     TEST_CASE("gives the world's time")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto entity = f.spawn("Clock");
         f.scene.update(0.25f);
         f.scene.update(0.5f);
@@ -1004,7 +1078,7 @@ TEST_SUITE("scripting::ScriptContext")
 
     TEST_CASE("a script's setTimeScale applies from the next update, and the script keeps running")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto entity = f.spawn("Pauser");
         f.scene.fixedStep().setStep(0.25f);
         f.scene.update(0.25f); // Pauses
@@ -1027,16 +1101,15 @@ TEST_SUITE("scripting::ScriptContext")
 
     TEST_CASE("setTimeScale does nothing in a registry without a world")
     {
+        MemberFixture f;
         world::Registry registry;
-        const auto entity = registry.create("Lonely");
-        const ScriptContext context{ registry, entity, platform::InputState{} };
-        context.setTimeScale(0.0f); // Warns
+        f.expose(registry, registry.create("Lonely")).setTimeScale(0.0f); // Warns
         CHECK(registry.time().timeScale == 1.0f);
     }
 
     TEST_CASE("scripts read in the next update the events other scripts emitted, whatever their order")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto a = f.spawn("Pinger", "A");
         const auto b = f.spawn("Pinger", "B");
         const auto idA = f.scene.registry().get<StableId>(a).value;
@@ -1063,7 +1136,7 @@ TEST_SUITE("scripting::ScriptContext")
         for (const float framesPerSecond : { 30.0f, 60.0f, 144.0f })
         {
             CAPTURE(framesPerSecond);
-            ContextFixture f;
+            MemberFixture f;
             const auto entity = f.spawn("NumberedReader");
             auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
             script->emits = 100;
@@ -1082,7 +1155,7 @@ TEST_SUITE("scripting::ScriptContext")
         for (const auto mode : { world::UpdateMode::Play, world::UpdateMode::Edit })
         {
             CAPTURE(static_cast<int>(mode));
-            ContextFixture f;
+            MemberFixture f;
             f.scene.fixedStep().setStep(0.25f);
             const auto entity = f.spawn("NumberedReader");
             auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
@@ -1108,7 +1181,7 @@ TEST_SUITE("scripting::ScriptContext")
 
     TEST_CASE("a script emits the event type it reads in a fixed step, and reads those in the next update's steps")
     {
-        ContextFixture f;
+        MemberFixture f;
         f.scene.fixedStep().setStep(0.25f);
         const auto entity = f.spawn("NumberedCounter");
         auto* script = scriptOf<NumberedCounter>(f.scene.registry(), entity);
@@ -1124,9 +1197,9 @@ TEST_SUITE("scripting::ScriptContext")
         CHECK(script->fixed == expected);
     }
 
-    TEST_CASE("an onCreate just before a script's first fixed step reads the frame's events, as onUpdate does")
+    TEST_CASE("an onCreate just before a script's first fixed step reads the step's events, as that step does")
     {
-        ContextFixture f;
+        MemberFixture f;
         f.scene.fixedStep().setStep(0.25f);
         f.scene.registry().events().emit(Numbered{ 0 });
         f.scene.update(0.125f); // Runs no step, so 0 waits for one
@@ -1134,23 +1207,26 @@ TEST_SUITE("scripting::ScriptContext")
         const auto entity = f.spawn("NumberedReader");
         f.scene.update(0.125f);
         const auto* script = scriptOf<NumberedReader>(f.scene.registry(), entity);
-        CHECK(script->created == std::vector<int>{ 1 });
+        CHECK(script->created == std::vector<int>{ 0, 1 });
         CHECK(script->fixed == std::vector<int>{ 0, 1 });
         CHECK(script->updated == std::vector<int>{ 1 });
     }
 
     TEST_CASE("finds an entity by its StableId, and a null one for an unknown ID")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto entity = f.scene.registry().create("Target");
-        const ScriptContext context{ f.scene.registry(), entity, platform::InputState{} };
-        CHECK(context.find(f.scene.registry().get<StableId>(entity)) == entity);
-        CHECK_FALSE(context.find(StableId{ f.scene.registry().unusedId() }));
+        const auto& script = f.expose(f.scene.registry(), entity);
+        CHECK(script.find(f.scene.registry().get<StableId>(entity)) == entity);
+        const auto unknown = script.find(StableId{ f.scene.registry().unusedId() });
+        CHECK_FALSE(unknown);
+        CHECK(&unknown.registry() == &f.scene.registry());
+        CHECK(&script.find(EntityRef{}).registry() == &f.scene.registry());
     }
 
     TEST_CASE("destroy removes the entity and its children at the start of the next update, with onDestroy")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto target = f.spawnRecorder("target");
         const auto child = f.spawnRecorder("child");
         REQUIRE(f.scene.registry().setParent(child, target));
@@ -1172,10 +1248,9 @@ TEST_SUITE("scripting::ScriptContext")
 
     TEST_CASE("destroying an entity that is gone by the next update does nothing")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto target = f.scene.registry().create("Target");
-        const ScriptContext context{ f.scene.registry(), target, platform::InputState{} };
-        context.destroy(target);
+        f.expose(f.scene.registry(), target).entity().destroy();
         f.scene.registry().destroyKeepingChildren(target);
         const auto other = f.scene.registry().create("Other"); // May reuse the slot
         f.scene.update(0.016f);
@@ -1184,7 +1259,7 @@ TEST_SUITE("scripting::ScriptContext")
 
     TEST_CASE("spawn returns a null entity in a world without a Spawner")
     {
-        ContextFixture f;
+        MemberFixture f;
         const auto entity = f.spawn("LonelySpawner");
         const auto before = f.scene.registry().entityCount();
         f.scene.update(0.016f);
@@ -1234,7 +1309,7 @@ TEST_SUITE("scripting::ScriptContext")
     TEST_CASE("spawn makes the entity a child of the parent it is given")
     {
         SpawnFixture f;
-        f.script().parent = f.thrower;
+        f.script().parent = aegis::Entity{ f.scene.registry(), f.thrower };
         f.scene.update(0.0f);
         REQUIRE(f.script().prop);
         CHECK(f.scene.registry().parent(f.script().prop) == f.thrower);
@@ -1246,7 +1321,7 @@ TEST_SUITE("scripting::ScriptContext")
         auto& registry = f.scene.registry();
         auto& script = f.script();
         script.when = PropThrower::When::Destroy;
-        script.parent = f.thrower;
+        script.parent = aegis::Entity{ registry, f.thrower };
         const auto kept = registry.get<Scripts>(f.thrower).entries[0].script; // Outlives its entity
         f.scene.update(0.0f);
 
@@ -1272,16 +1347,17 @@ TEST_SUITE("scripting::ScriptContext")
     {
         SpawnFixture f;
         auto& registry = f.scene.registry();
-        const platform::InputState input;
-        const ScriptContext context{ registry, f.thrower, input };
+        const auto& script = f.expose(registry, f.thrower);
         const auto gone = registry.create("Gone");
         registry.destroy(gone);
         const auto before = registry.entityCount();
 
         const test_support::LogCapture log;
-        CHECK_FALSE(context.spawn(propScene, gone));
+        const auto none = script.spawn(propScene, aegis::Entity{ registry, gone });
+        CHECK_FALSE(none);
+        CHECK(&none.registry() == &registry);
         CHECK(log.mentions("its parent is not alive"));
-        CHECK_FALSE(context.spawn(assets::AssetId{ 43 }));
+        CHECK_FALSE(script.spawn(assets::AssetId{ 43 }));
         CHECK(log.mentions("not the prop's scene"));
         CHECK(log.warnings.size() == 2);
         CHECK(f.spawner.spawned == 0);
@@ -1292,13 +1368,12 @@ TEST_SUITE("scripting::ScriptContext")
     {
         SpawnFixture f;
         auto& registry = f.scene.registry();
-        const platform::InputState input;
-        const ScriptContext context{ registry, f.thrower, input };
-        const auto& transform = context.get<Transform>();
-        const auto& scripts = context.get<Scripts>();
+        const auto& script = f.expose(registry, f.thrower);
+        const auto& transform = script.entity().get<Transform>();
+        const auto& scripts = script.entity().get<Scripts>();
         for (int i = 0; i < 3000; ++i) // More than a page of entt's storage holds (1024)
-            REQUIRE(context.spawn(propScene));
-        CHECK(&transform == &context.get<Transform>());
-        CHECK(&scripts == &context.get<Scripts>());
+            REQUIRE(script.spawn(propScene));
+        CHECK(&transform == &script.entity().get<Transform>());
+        CHECK(&scripts == &script.entity().get<Scripts>());
     }
 }

@@ -13,15 +13,15 @@ using namespace aegis;
 using namespace aegis::scripting;
 
 // A camera entity driven by a hand-built InputState, one update() per frame.
-struct FlyCamera
+struct Fixture
 {
-    FlyCamera()
+    Fixture()
     {
         REQUIRE(types.component<Transform>("Transform"));
-        REQUIRE(registerKinematicMovementController(types));
+        REQUIRE(registerFlyCamera(types));
         scene.addSystem<ScriptSystem>(input);
         entity = scene.registry().create("Camera");
-        REQUIRE(attachScript(scene.registry(), types, entity, "KinematicMovementController"));
+        REQUIRE(attachScript(scene.registry(), types, entity, "FlyCamera"));
         scene.begin();
     }
 
@@ -53,20 +53,20 @@ struct FlyCamera
 };
 }
 
-TEST_SUITE("scripting::KinematicMovementController")
+TEST_SUITE("scripting::FlyCamera")
 {
     TEST_CASE("turns by the same angle for the same mouse movement at any frame rate")
     {
         constexpr auto pressed = platform::KeyAction::Press;
 
-        FlyCamera slow;
+        Fixture slow;
         slow.input.placeCursor({ 100.0, 100.0 });
-        slow.frame(1.0f / 30.0f, { FlyCamera::rightButton(pressed) }); // Starts the look
+        slow.frame(1.0f / 30.0f, { Fixture::rightButton(pressed) }); // Starts the look
         slow.frame(1.0f / 30.0f, { platform::CursorEvent{ 140.0, 120.0 } });
 
-        FlyCamera fast;
+        Fixture fast;
         fast.input.placeCursor({ 100.0, 100.0 });
-        fast.frame(1.0f / 120.0f, { FlyCamera::rightButton(pressed) });
+        fast.frame(1.0f / 120.0f, { Fixture::rightButton(pressed) });
         fast.frame(1.0f / 120.0f, { platform::CursorEvent{ 120.0, 110.0 } });
         fast.frame(1.0f / 120.0f, { platform::CursorEvent{ 140.0, 120.0 } });
 
@@ -79,7 +79,7 @@ TEST_SUITE("scripting::KinematicMovementController")
 
     TEST_CASE("does not turn without the look button held")
     {
-        FlyCamera camera;
+        Fixture camera;
         camera.input.placeCursor({ 100.0, 100.0 });
         camera.frame(1.0f / 60.0f, { platform::CursorEvent{ 140.0, 120.0 } });
 
@@ -88,20 +88,28 @@ TEST_SUITE("scripting::KinematicMovementController")
 
     TEST_CASE("moves forward at the configured speed while W is down")
     {
-        FlyCamera camera;
+        Fixture camera;
         const auto forward = camera.transform().forward();
-        camera.frame(0.5f, { FlyCamera::key(platform::Key::W, platform::KeyAction::Press) });
+        camera.frame(0.5f, { Fixture::key(platform::Key::W, platform::KeyAction::Press) });
 
         const auto moved = camera.transform().location;
-        CHECK(math::length(moved) == doctest::Approx(KinematicMovementController::DEFAULT_MOVE_SPEED * 0.5f));
+        CHECK(math::length(moved) == doctest::Approx(FlyCamera::DEFAULT_MOVE_SPEED * 0.5f));
         CHECK(math::dot(math::normalize(moved), forward) == doctest::Approx(1.0f));
+    }
+
+    TEST_CASE("is found under its old name, which a scene from before the rename has")
+    {
+        const Fixture camera;
+        const auto* type = camera.types.find("KinematicMovementController");
+        REQUIRE(type);
+        CHECK(type->name == "FlyCamera");
     }
 
     TEST_CASE("does not move while the keyboard is captured")
     {
-        FlyCamera camera;
+        Fixture camera;
         camera.input.setCaptured(true, false);
-        camera.frame(0.5f, { FlyCamera::key(platform::Key::W, platform::KeyAction::Press) });
+        camera.frame(0.5f, { Fixture::key(platform::Key::W, platform::KeyAction::Press) });
 
         CHECK(math::length(camera.transform().location) == 0.0f);
     }

@@ -54,9 +54,10 @@ compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-
 
 **Examples and games:** `Template` (an empty project, the safest smoke test) and `Examples` (the
 samples' scenes, picked with `--scene <path>`), each with an `-Editor` and a `-Cook` flavor; how to run them:
-`games/README.md`. Report whether it built clean and the window rendered; on a build failure,
-surface the first real error, not the downstream cascade. A windowed run has no pass/fail signal, so
-verify RHI work with `aegis-test` first ("Verifying device code").
+`games/README.md`. Before writing a game's script, read `docs/scripting.md`. Report whether it built
+clean and the window rendered; on a build failure, surface the first real error, not the downstream
+cascade. A windowed run has no pass/fail signal, so verify RHI work with `aegis-test` first ("Verifying
+device code").
 
 **Shaders** compile with `slangc` from the pinned SDK on every build of `aegis-engine` or
 `aegis-render-passes` (`cmake/AegisShaders.cmake`) into `build/<preset>/shaders/<path>.slang.spv`.
@@ -97,7 +98,9 @@ the **legacy** rest, which keeps older conventions until it is rewritten: `aegis
   std::string message}` plus an optional copy of the lower module's error that caused it
   (`std::optional<rhi::Error> rhi`; rhi's own is `{code, debug location}`), built with
   `makeError(code, msg)` / `makeError(lowerError, msg)` and printed only through the module's
-  `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies.
+  `describe(const Error&)`. A layer adds context and copies the cause; it never re-stringifies. Only
+  the calls made for scripts (`physics::addImpulse`, `audio::play`) return no error: they warn once
+  themselves ([`docs/adr/0026-calls-for-scripts-report-their-own-failures.md`](docs/adr/0026-calls-for-scripts-report-their-own-failures.md)).
 - *Modules:* one module per folder, a `.cppm` interface and `.cpp` implementation units, split into
   partitions (`import :partition;`), never into dotted submodules; importers write one import per
   module. A sub-folder's module (`aegis.assets.data`, `aegis.assets.store`) is a module of its own:

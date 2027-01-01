@@ -90,7 +90,7 @@ def build():
         "DynamicTag": {},
         "MainCamera": {},
         "Transform": transform((-500, -500, 330), (-0.23911761, 0.09904577, -0.36964384, 0.8923991)),
-    }, scripts=[{"KinematicMovementController": {"moveSpeed": 5, "lookSpeed": 1.5, "mouseSensitivity": 0.004, "mousePanSpeed": 0.02}}]))
+    }, scripts=[{"FlyCamera": {"moveSpeed": 5, "lookSpeed": 1.5, "mouseSensitivity": 0.004, "mousePanSpeed": 0.02}}]))
     entities.append(entity("Directional Light", {
         "DirectionalLight": {"color": [1, 1, 1], "intensity": 2},
         "Transform": transform(rotation=(0.46193975, 0.19134173, 0.3314136, 0.8001031)),

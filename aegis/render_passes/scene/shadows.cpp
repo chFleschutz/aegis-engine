@@ -41,8 +41,8 @@ auto frustumSlice(const math::Float4x4& projection, float near, float far) -> st
 // up unless it looks (nearly) along it.
 auto lookAlong(const math::Float3& position, const math::Float3& forward) -> math::Float4x4
 {
-    const auto worldUp = std::abs(math::dot(forward, math::world::up<float>)) > 0.99f ? math::world::forward<float> : math::world::up<float>;
-    const auto side = math::normalize(math::cross(forward, worldUp));
+    const auto upHint = std::abs(math::dot(forward, math::worldUp)) > 0.99f ? math::worldForward : math::worldUp;
+    const auto side = math::normalize(math::cross(forward, upHint));
     const auto up = math::cross(side, forward);
     return math::Float4x4::fromRows(
         math::Float4{ side, -math::dot(side, position) },
@@ -187,8 +187,8 @@ auto fitDirectionalShadow(const FrameScene::DirectionalLight& light, const Frame
     // The light's axes: it looks along -direction; up is the world's up unless the light shines (nearly) along it.
     const auto toLight = math::normalize(light.direction);
     const auto forward = -toLight;
-    const auto worldUp = std::abs(forward.z) > 0.99f ? math::world::forward<float> : math::world::up<float>;
-    const auto side = math::normalize(math::cross(forward, worldUp));
+    const auto upHint = std::abs(forward.z) > 0.99f ? math::worldForward : math::worldUp;
+    const auto side = math::normalize(math::cross(forward, upHint));
     const auto up = math::cross(side, forward);
 
     // The sphere's center in the light's axes, snapped down to whole texels across the map. Snapping moves the map up to

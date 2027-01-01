@@ -15,7 +15,7 @@ enum class CursorMode
 {
     Normal,
     Hidden,   // Invisible over the window, but moves freely
-    Disabled, // Invisible and captured: unbounded relative motion, e.g. for camera control
+    Captured, // Invisible and held by the window: unbounded relative motion, e.g. for camera control
 };
 
 class Input

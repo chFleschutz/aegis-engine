@@ -1,4 +1,5 @@
 module;
+#include "aegis/reflect/field.h"
 #include <cstdio>
 
 module aegis.test;
@@ -49,32 +50,52 @@ assets::AssetId g_chainScene;
 // Asks for a scene change and a quit while its world is emptied: the engine must drop both
 struct ChainScript final : scripting::Script
 {
-    void onDestroy(scripting::ScriptContext& context) override
+    void onDestroy() override
     {
         ++destroyed;
-        context.loadScene(g_chainScene);
-        context.quit();
+        loadScene(g_chainScene);
+        quit();
     }
 
     static inline int destroyed{ 0 };
 };
 constexpr std::string_view chainScriptName{ "FlowChain" };
 
+// A script whose members the flow calls as the script itself would
+struct FlowScript final : scripting::Script
+{
+    using Script::applyPlayerSettings;
+    using Script::gameState;
+    using Script::input;
+    using Script::loadGame;
+    using Script::loadScene;
+    using Script::playerData;
+    using Script::quit;
+    using Script::resetInputBindings;
+    using Script::saveGame;
+    using Script::savePlayerData;
+    using Script::setActionBindings;
+    using Script::setAxisBindings;
+};
+constexpr std::string_view flowScriptName{ "FlowScript" };
+
 // What the flow keeps across its scenes
 struct FlowState
 {
-    std::int32_t level{ 1 };
-    assets::AssetRef<assets::StaticMesh> mesh;
+    AEGIS_FIELD(level) std::int32_t level{ 1 };
+    AEGIS_FIELD(mesh) assets::AssetRef<assets::StaticMesh> mesh;
 };
 
+constexpr std::string_view recordName{ "aegis-test-flow-record" };
+constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
 // What the flow keeps in a file, too
 struct FlowRecord
 {
-    std::int32_t best{ 10 };
-    assets::AssetRef<assets::StaticMesh> mesh;
+    AEGIS_FIELD(best) std::int32_t best{ 10 };
+    AEGIS_FIELD(mesh) assets::AssetRef<assets::StaticMesh> mesh;
+
+    static void describe(auto& type) { type.alias(oldRecordName); }
 };
-constexpr std::string_view recordName{ "aegis-test-flow-record" };
-constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
 constexpr std::int32_t defaultBest{ 10 };
 constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 
@@ -151,14 +172,12 @@ auto recordFileHolds(std::int32_t best) -> bool
     return readText(recordFile()).contains(std::format("\"best\": {},", best));
 }
 
-auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+void registerFlowTypes(GameTypes& types)
 {
-    return scripting::registerScript<ChainScript>(types, chainScriptName)
-        .and_then([](auto builder) { return builder.status(); })
-        .and_then([&types] { return scripting::registerGameState<FlowState>(types, "FlowState"); })
-        .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); })
-        .and_then([&types] { return scripting::registerPlayerData<FlowRecord>(types, recordName); })
-        .and_then([](auto builder) { return builder.field("best", &FlowRecord::best).field("mesh", &FlowRecord::mesh).alias(oldRecordName).status(); });
+    types.script<ChainScript>(chainScriptName);
+    types.script<FlowScript>(flowScriptName);
+    types.gameState<FlowState>("FlowState");
+    types.playerData<FlowRecord>(recordName);
 }
 
 // The world setups that ran, and those of them that didn't find the engine's game state in their world
@@ -179,11 +198,28 @@ auto changesOf(world::World& world) -> scripting::SceneChanges&
     return *world.registry().context<scripting::SceneChanges>();
 }
 
-// What a script of 'world' reaches
-auto scriptContext(Engine& engine, world::World& world) -> scripting::ScriptContext
+// A FlowScript on an entity of its own in 'world', which goes with it: a step's, so the world updates without it
+class ScopedScript
 {
-    return scripting::ScriptContext{ world.registry(), {}, *engine.headlessInput() };
-}
+public:
+    ScopedScript(Engine& engine, world::World& world) :
+        m_entity{ world.registry(), world.registry().create(std::string{ flowScriptName }) },
+        m_script{ static_cast<FlowScript*>(scripting::attachScript(world.registry(), engine.types(), m_entity, flowScriptName).value()) }
+    {
+    }
+    ScopedScript(const ScopedScript&) = delete;
+    ScopedScript(ScopedScript&&) = delete;
+    ~ScopedScript() { m_entity.registry().destroy(m_entity); }
+
+    auto operator=(const ScopedScript&) -> ScopedScript& = delete;
+    auto operator=(ScopedScript&&) -> ScopedScript& = delete;
+
+    auto operator->() const -> const FlowScript* { return m_script; }
+
+private:
+    Entity m_entity;
+    FlowScript* m_script;
+};
 
 // Whether the input every world of 'engine' reads has the bindings its project gives every action and axis
 auto hasProjectBindings(Engine& engine) -> bool
@@ -243,10 +279,10 @@ public:
         {
             ++m_run.framesAfterQuit;
             // The run's last frame, whose save has no safe point to come: the run writes it before it returns
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.playerData<FlowRecord>().best = lastBest;
-            script.savePlayerData<FlowRecord>();
-            script.setActionBindings(lastReboundAction, lastChosenInputs);
+            const ScopedScript script{ frame.engine, frame.world };
+            script->playerData<FlowRecord>().best = lastBest;
+            script->savePlayerData<FlowRecord>();
+            script->setActionBindings(lastReboundAction, lastChosenInputs);
         }
         else if (m_next < m_steps.size() && m_run.errors.empty())
             m_steps[m_next++](frame);
@@ -461,47 +497,47 @@ private:
     void keepPlayerData()
     {
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
-            check(script.playerData<FlowRecord>().best == defaultBest, "The player data without a file doesn't start with its default");
+            const ScopedScript script{ frame.engine, frame.world };
+            check(script->playerData<FlowRecord>().best == defaultBest, "The player data without a file doesn't start with its default");
             check(!frame.engine.gameState().playerDataRead<FlowRecord>(), "The player data without a file counts as read");
             for (auto&& [entity, renderer] : frame.world.registry().view<MeshRenderer>().each())
                 m_mesh = renderer.mesh.id();
             check(m_mesh.valid(), "The second scene has no mesh");
-            script.playerData<FlowRecord>() = { .best = 20, .mesh = assets::AssetRef<assets::StaticMesh>{ m_mesh } };
-            script.savePlayerData<FlowRecord>();
-            script.savePlayerData<FlowRecord>();
+            script->playerData<FlowRecord>() = { .best = 20, .mesh = assets::AssetRef<assets::StaticMesh>{ m_mesh } };
+            script->savePlayerData<FlowRecord>();
+            script->savePlayerData<FlowRecord>();
             check(!std::filesystem::exists(recordFile()), "The player data was written before the safe point");
         });
         step([this](FrameContext&) { check(recordFileHolds(20), "The saved player data is not in its file after the safe point"); });
         step([this](FrameContext& frame) {
             checkSaved(frame.world, "The saved player data");
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.playerData<FlowRecord>().best = 30; // Not saved
+            const ScopedScript script{ frame.engine, frame.world };
+            script->playerData<FlowRecord>().best = 30; // Not saved
             frame.engine.beginPlay();
-            const auto& record = script.playerData<FlowRecord>();
+            const auto& record = script->playerData<FlowRecord>();
             check(record.best == 20, std::format("The next play's player data holds {}, not the saved 20", record.best));
             check(record.mesh.id() == m_mesh && record.mesh.slot(), "The next play's player data doesn't have its mesh loaded");
             check(frame.engine.gameState().playerDataRead<FlowRecord>(), "The next play's player data doesn't count as read");
         });
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.playerData<FlowRecord>().best = 40;
-            script.savePlayerData<FlowRecord>();
+            const ScopedScript script{ frame.engine, frame.world };
+            script->playerData<FlowRecord>().best = 40;
+            script->savePlayerData<FlowRecord>();
             frame.engine.beginPlay(); // The last play's save, asked for in its last update
-            check(script.playerData<FlowRecord>().best == 40, "The next play lost what the last one asked to save");
+            check(script->playerData<FlowRecord>().best == 40, "The next play lost what the last one asked to save");
             // As a build that knew the type under its earlier name left it
             std::error_code error;
             std::filesystem::rename(recordFile(), recordFile(oldRecordName), error);
-            script.playerData<FlowRecord>().best = 45;
+            script->playerData<FlowRecord>().best = 45;
             frame.engine.beginPlay();
-            check(!error && script.playerData<FlowRecord>().best == 40, "The next play didn't read the file under the type's earlier name");
-            script.playerData<FlowRecord>().best = 50;
-            script.savePlayerData<FlowRecord>();
-            script.loadScene(m_second);
+            check(!error && script->playerData<FlowRecord>().best == 40, "The next play didn't read the file under the type's earlier name");
+            script->playerData<FlowRecord>().best = 50;
+            script->savePlayerData<FlowRecord>();
+            script->loadScene(m_second);
         });
         step([this](FrameContext& frame) {
             check(recordFileHolds(50), "The player data saved beside a scene change is not in its file");
-            check(scriptContext(frame.engine, frame.world).playerData<FlowRecord>().best == 50, "The scene change changed the player data");
+            check(ScopedScript{ frame.engine, frame.world }->playerData<FlowRecord>().best == 50, "The scene change changed the player data");
         });
         step([this](FrameContext& frame) {
             checkAnswer(frame.world, m_second, true, "The scene change beside a save");
@@ -514,26 +550,26 @@ private:
     void saveGameState()
     {
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
             m_entities = frame.world.registry().entityCount();
-            script.gameState<FlowState>() = { .level = 7, .mesh = frame.assets.load<assets::StaticMesh>(m_mesh) };
-            script.playerData<FlowRecord>().best = 70;
-            script.saveGame(saveSlot);
+            const ScopedScript script{ frame.engine, frame.world };
+            script->gameState<FlowState>() = { .level = 7, .mesh = frame.assets.load<assets::StaticMesh>(m_mesh) };
+            script->playerData<FlowRecord>().best = 70;
+            script->saveGame(saveSlot);
         });
         step([this](FrameContext& frame) {
             check(std::filesystem::exists(saveSlotFile()), "The save game a script asked for has no file");
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.gameState<FlowState>() = { .level = 8, .mesh = {} };
-            script.playerData<FlowRecord>().best = 50;
-            script.loadGame(saveSlot);
+            const ScopedScript script{ frame.engine, frame.world };
+            script->gameState<FlowState>() = { .level = 8, .mesh = {} };
+            script->playerData<FlowRecord>().best = 50;
+            script->loadGame(saveSlot);
         });
         step([this](FrameContext& frame) {
             checkEntities(frame.world, true, "The loaded save game");
-            const auto script = scriptContext(frame.engine, frame.world);
-            const auto& state = script.gameState<FlowState>();
+            const ScopedScript script{ frame.engine, frame.world };
+            const auto& state = script->gameState<FlowState>();
             check(state.level == 7, std::format("After loading a save game the game state holds {}, not the saved 7", state.level));
             check(state.mesh.id() == m_mesh && state.mesh.slot(), "After loading a save game the game state doesn't have its mesh loaded");
-            check(script.playerData<FlowRecord>().best == 50, std::format("Loading a save game changed the player data to {}", script.playerData<FlowRecord>().best));
+            check(script->playerData<FlowRecord>().best == 50, std::format("Loading a save game changed the player data to {}", script->playerData<FlowRecord>().best));
         });
         step([this](FrameContext& frame) {
             const auto answers = frame.world.registry().events().read<scripting::SaveGameFinished>();
@@ -544,13 +580,14 @@ private:
             for (auto at = text.find("\"FlowState\""); at != std::string::npos; at = text.find("\"FlowState\"", at + 1))
                 text.replace(at, std::string_view{ "\"FlowState\"" }.size(), "\"FlowOther\"");
             std::ofstream{ saveSlotFile(), std::ios::binary | std::ios::trunc } << text;
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.gameState<FlowState>().level = 9;
+            ScopedScript{ frame.engine, frame.world }->gameState<FlowState>().level = 9;
             const auto loaded = frame.engine.loadGame(frame.world, saveSlot);
             check(!loaded && describe(loaded.error()).contains("FlowOther"), "A save game with an unknown game state type didn't fail naming it");
-            check(script.gameState<FlowState>().level == 9 && frame.world.registry().entityCount() == m_entities,
+            const auto entities = frame.world.registry().entityCount();
+            const ScopedScript script{ frame.engine, frame.world };
+            check(script->gameState<FlowState>().level == 9 && entities == m_entities,
                 "A save game with an unknown game state type touched the world or the game state");
-            script.loadScene(m_second); // A loaded world has no scene file
+            script->loadScene(m_second); // A loaded world has no scene file
         });
         step([this](FrameContext& frame) {
             checkEntities(frame.world, true, "The scene change after a loaded save game");
@@ -563,14 +600,14 @@ private:
     void keepPlayerSettings()
     {
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
-            auto& settings = script.playerData<PlayerSettings>();
+            const ScopedScript script{ frame.engine, frame.world };
+            auto& settings = script->playerData<PlayerSettings>();
             check(!settings.fullscreen && settings.vsync && settings.frameLimit == 0 && settings.musicVolume == 1.0f, "The player's settings without a file don't start with their defaults");
             check(frame.engine.audio().busVolume(audio::Bus::Music) == 1.0f, "The Music bus doesn't start at its full volume");
             m_presentMode = frame.renderer.presentMode();
             settings = chosenSettings;
-            script.applyPlayerSettings();
-            script.savePlayerData<PlayerSettings>();
+            script->applyPlayerSettings();
+            script->savePlayerData<PlayerSettings>();
         });
         step([this](FrameContext& frame) {
             check(std::filesystem::exists(recordFile("PlayerSettings")), "The saved player's settings have no file after the safe point");
@@ -593,42 +630,42 @@ private:
     void keepBindings()
     {
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
+            const ScopedScript script{ frame.engine, frame.world };
             check(hasProjectBindings(frame.engine), "The input doesn't start with the project's bindings");
-            script.setActionBindings(reboundAction, chosenInputs);
-            script.setAxisBindings(reboundAxis, chosenAxis);
+            script->setActionBindings(reboundAction, chosenInputs);
+            script->setAxisBindings(reboundAxis, chosenAxis);
             check(hasProjectBindings(frame.engine) && !std::filesystem::exists(bindingsFile()), "The bindings changed before the safe point");
         });
         step([this](FrameContext& frame) {
-            const auto script = scriptContext(frame.engine, frame.world);
-            const auto& map = script.input().map();
+            const ScopedScript script{ frame.engine, frame.world };
+            const auto& map = script->input().map();
             check(*map.action(reboundAction) == chosenInputs && *map.axis(reboundAxis) == chosenAxis, "The input doesn't have the bindings a script set");
             const auto text = readText(bindingsFile());
             check(text.contains(reboundAction) && text.contains(reboundAxis) && !text.contains(lastReboundAction), std::format("The bindings' file doesn't have just the changed ones: {}", text));
             auto& input = *frame.engine.headlessInput();
             input.beginFrame();
             input.apply(platform::KeyEvent{ .key = platform::Key::Space, .action = platform::KeyAction::Press });
-            check(!script.input().action(reboundAction).down(), "The rebound action still reads its old key");
+            check(!script->input().action(reboundAction).down(), "The rebound action still reads its old key");
             input.apply(platform::KeyEvent{ .key = platform::Key::J, .action = platform::KeyAction::Press });
-            check(script.input().action(reboundAction).pressed(), "The rebound action doesn't read its new key");
+            check(script->input().action(reboundAction).pressed(), "The rebound action doesn't read its new key");
             input.apply(platform::KeyEvent{ .key = platform::Key::Space, .action = platform::KeyAction::Release });
             input.apply(platform::KeyEvent{ .key = platform::Key::J, .action = platform::KeyAction::Release });
             input.beginFrame();
             frame.engine.beginPlay();
-            check(*script.input().map().action(reboundAction) == chosenInputs, "The next play of a run that keeps the player's bindings lost them");
-            script.resetInputBindings();
+            check(*script->input().map().action(reboundAction) == chosenInputs, "The next play of a run that keeps the player's bindings lost them");
+            script->resetInputBindings();
         });
         step([this](FrameContext& frame) {
             check(hasProjectBindings(frame.engine), "The reset didn't bring back the project's bindings");
             check(!std::filesystem::exists(bindingsFile()), "The reset left the bindings' file");
-            const auto script = scriptContext(frame.engine, frame.world);
-            script.setActionBindings(reboundAction, chosenInputs);
-            script.setAxisBindings(reboundAxis, chosenAxis);
-            script.loadScene(m_second);
+            const ScopedScript script{ frame.engine, frame.world };
+            script->setActionBindings(reboundAction, chosenInputs);
+            script->setAxisBindings(reboundAxis, chosenAxis);
+            script->loadScene(m_second);
         });
         step([this](FrameContext& frame) {
             checkEntities(frame.world, true, "The scene change beside a binding");
-            check(*scriptContext(frame.engine, frame.world).input().map().action(reboundAction) == chosenInputs, "The scene change dropped the bindings asked for beside it");
+            check(*ScopedScript{ frame.engine, frame.world }->input().map().action(reboundAction) == chosenInputs, "The scene change dropped the bindings asked for beside it");
         });
     }
 
@@ -637,10 +674,9 @@ private:
     void keepMusic()
     {
         step([this](FrameContext& frame) {
-            const auto played = audio::playMusic(frame.world.registry(), frame.assets.load<assets::AudioClip>(m_music));
-            check(played.has_value(), std::format("The music does not play: {}", played ? "" : audio::describe(played.error())));
+            check(audio::playMusic(frame.world.registry(), frame.assets.load<assets::AudioClip>(m_music)), "The music does not play");
             m_soundsStarted = frame.engine.audio().stats().started;
-            scriptContext(frame.engine, frame.world).loadScene(m_first); // The clip may still be loading
+            ScopedScript{ frame.engine, frame.world }->loadScene(m_first); // The clip may still be loading
         });
         step([this](FrameContext& frame) {
             checkEntities(frame.world, false, "The scene change with music");
@@ -652,7 +688,7 @@ private:
                 std::format("After the first scene change {} sounds play, {} of them paused, expected the music alone", sounds.playing, sounds.paused));
             check(sounds.started <= m_soundsStarted + 1, "The music started over in the first scene change");
             m_soundsStarted = sounds.started;
-            scriptContext(frame.engine, frame.world).loadScene(m_second);
+            ScopedScript{ frame.engine, frame.world }->loadScene(m_second);
         });
         const auto playsOn = [this](FrameContext& frame, std::string_view what) {
             const auto sounds = frame.engine.audio().stats();
@@ -750,15 +786,18 @@ void checkBindingsOfOnePlay(std::vector<std::string>& errors)
         if (!hasProjectBindings(engine))
             errors.push_back("a run without the player's settings read the player's bindings");
         const auto saved = readText(bindingsFile());
-        const auto script = scriptContext(engine, engine.world());
-        script.setActionBindings(reboundAction, lastChosenInputs);
-        script.quit();
+        {
+            const ScopedScript script{ engine, engine.world() };
+            script->setActionBindings(reboundAction, lastChosenInputs);
+            script->quit();
+        }
         if (engine.run() != exitSuccess)
             errors.push_back("the run without the player's settings failed (see the log)");
         if (*engine.headlessInput()->map().action(reboundAction) != lastChosenInputs)
             errors.push_back("a run without the player's settings doesn't bind what a script asks for");
-        script.resetInputBindings(); // Asked for in the play's last update
-        script.setActionBindings(reboundAction, lastChosenInputs);
+        const ScopedScript script{ engine, engine.world() };
+        script->resetInputBindings(); // Asked for in the play's last update
+        script->setActionBindings(reboundAction, lastChosenInputs);
         engine.beginPlay();
         if (!hasProjectBindings(engine))
             errors.push_back("the next play of a run without the player's settings doesn't start with the project's bindings");

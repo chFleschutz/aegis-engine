@@ -53,6 +53,24 @@ TEST_SUITE("assets::AssetRef")
         CHECK_FALSE(AssetRef<int>{ AssetId{ 5 }, slot });
     }
 
+    TEST_CASE("loadFailure says why a reference's asset won't come, and nothing while it is loaded or loading")
+    {
+        CHECK_FALSE(loadFailure(AssetRef<int>::ready(AssetId{ 5 }, std::make_shared<int>(1))));
+        auto slot = std::make_shared<AssetSlot<int>>();
+        const AssetRef<int> ref{ AssetId{ 5 }, slot };
+        CHECK_FALSE(loadFailure(ref)); // Loading
+
+        *slot = { .state = AssetState::Failed, .message = "missing" };
+        CHECK(loadFailure(ref) == "loading it failed: missing");
+        slot->message.clear();
+        CHECK(loadFailure(ref) == "loading it failed");
+        slot->value = std::make_shared<int>(1); // Its fallback
+        CHECK_FALSE(loadFailure(ref));
+
+        CHECK(loadFailure(AssetRef<int>{ AssetId{ 5 } }) == "nothing loaded it");
+        CHECK(loadFailure(AssetRef<int>{}) == "the reference is empty");
+    }
+
     TEST_CASE("references are equal when they name the same asset")
     {
         CHECK(AssetRef<int>{ AssetId{ 5 } } == AssetRef<int>::ready(AssetId{ 5 }, std::make_shared<int>(1)));

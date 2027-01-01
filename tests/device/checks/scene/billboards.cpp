@@ -63,8 +63,8 @@ private:
                 .size = { 0.2f, 0.2f },
                 .blend = SpriteBlend::Additive,
             });
-        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(-65.0f)) *
-                            math::Quat::fromAxisAngle(math::world::right<float>, math::radians(20.0f));
+        const auto turned = math::Quat::fromAxisAngle(math::worldUp, math::radians(-65.0f)) *
+                            math::Quat::fromAxisAngle(math::worldRight, math::radians(20.0f));
         add("Beam", { .location = { 0.0f, -1.5f, -0.45f }, .rotation = turned, .scale = { 1.0f, 1.5f, 1.0f } },
             {
                 .color = { 0.05f, 0.3f, 1.0f, 0.5f },

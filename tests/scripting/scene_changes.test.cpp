@@ -18,14 +18,20 @@ constexpr AssetId MENU{ 0x11 };
 constexpr AssetId LEVEL{ 0x22 };
 
 // What Asker does in its next update, once
-std::function<void(ScriptContext&)> g_ask;
+struct Asker;
+std::function<void(const Asker&)> g_ask;
 
 struct Asker : Script
 {
-    void onUpdate(ScriptContext& context, float) override
+    // For what g_ask calls
+    using Script::loadScene;
+    using Script::quit;
+    using Script::scene;
+
+    void onUpdate(float) override
     {
         if (auto ask = std::exchange(g_ask, {}))
-            ask(context);
+            ask(*this);
     }
 };
 
@@ -42,7 +48,7 @@ struct ScriptFixture
 
     void connect() { scene.registry().setContext<SceneChanges>(changes); }
 
-    void ask(std::function<void(ScriptContext&)> what)
+    void ask(std::function<void(const Asker&)> what)
     {
         g_ask = std::move(what);
         scene.update(0.016f);
@@ -140,19 +146,19 @@ TEST_SUITE("scripting::SceneChanges")
     }
 }
 
-TEST_SUITE("scripting::ScriptContext scene changes")
+TEST_SUITE("scripting::Script scene changes")
 {
     TEST_CASE("a script's loadScene asks for its world's scene, by ID and by asset reference")
     {
         ScriptFixture f;
         f.connect();
-        f.ask([](ScriptContext& context) { context.loadScene(MENU); });
+        f.ask([](const Asker& script) { script.loadScene(MENU); });
         auto requests = f.changes.takeSceneRequests();
         REQUIRE(requests.size() == 1);
         CHECK(requests[0].world == &f.scene);
         CHECK(requests[0].scene == MENU);
 
-        f.ask([](ScriptContext& context) { context.loadScene(assets::AssetRef<assets::Texture>{ LEVEL }); });
+        f.ask([](const Asker& script) { script.loadScene(assets::AssetRef<assets::Texture>{ LEVEL }); });
         requests = f.changes.takeSceneRequests();
         REQUIRE(requests.size() == 1);
         CHECK(requests[0].scene == LEVEL);
@@ -163,10 +169,10 @@ TEST_SUITE("scripting::ScriptContext scene changes")
         ScriptFixture f;
         f.connect();
         std::optional<AssetId> read{ LEVEL };
-        f.ask([&read](ScriptContext& context) { read = context.scene(); });
+        f.ask([&read](const Asker& script) { read = script.scene(); });
         CHECK_FALSE(read.has_value());
         f.changes.setScene(f.scene, MENU);
-        f.ask([&read](ScriptContext& context) { read = context.scene(); });
+        f.ask([&read](const Asker& script) { read = script.scene(); });
         CHECK(read == MENU);
     }
 
@@ -174,7 +180,7 @@ TEST_SUITE("scripting::ScriptContext scene changes")
     {
         ScriptFixture f;
         f.connect();
-        f.ask([](ScriptContext& context) { context.quit(); });
+        f.ask([](const Asker& script) { script.quit(); });
         const auto quits = f.changes.takeQuits();
         REQUIRE(quits.size() == 1);
         CHECK(quits[0] == &f.scene);
@@ -185,10 +191,10 @@ TEST_SUITE("scripting::ScriptContext scene changes")
         ScriptFixture f;
         f.changes.setScene(f.scene, MENU);
         std::optional<AssetId> read{ LEVEL };
-        f.ask([&read](ScriptContext& context) {
-            context.loadScene(LEVEL);
-            context.quit();
-            read = context.scene();
+        f.ask([&read](const Asker& script) {
+            script.loadScene(LEVEL);
+            script.quit();
+            read = script.scene();
         });
         CHECK_FALSE(read.has_value());
         CHECK(f.changes.takeSceneRequests().empty());

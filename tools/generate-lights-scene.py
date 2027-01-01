@@ -94,7 +94,7 @@ def build(light_count):
         "DynamicTag": {},
         "MainCamera": {},
         "Transform": transform((-40, -40, 26.4), (-0.23911761, 0.09904577, -0.36964384, 0.8923991)),
-    }, scripts=[{"KinematicMovementController": {"moveSpeed": 5, "lookSpeed": 1.5, "mouseSensitivity": 0.004, "mousePanSpeed": 0.02}}]))
+    }, scripts=[{"FlyCamera": {"moveSpeed": 5, "lookSpeed": 1.5, "mouseSensitivity": 0.004, "mousePanSpeed": 0.02}}]))
     entities.append(entity("Ambient Light", {"AmbientLight": {"color": [1, 1, 1], "intensity": 0.05}, "Transform": transform()}))
     entities.append(entity("Skybox", {"Sky": {"environment": SKY_ENVIRONMENT}, "Transform": transform()}))
 

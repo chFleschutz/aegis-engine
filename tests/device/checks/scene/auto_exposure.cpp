@@ -83,7 +83,7 @@ public:
             return std::unexpected{ std::format("{} has no directional light", run().scene) };
         registry.get<DirectionalLight>(sun).intensity = autoExposureSunIntensity;
         // Nearly overhead, so it reaches the courtyard's floor; its forward axis points towards it.
-        registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(88.0f));
+        registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::worldRight, math::radians(88.0f));
         registry.markStaticDirty(sun);
         return {};
     }

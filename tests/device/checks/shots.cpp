@@ -274,9 +274,9 @@ private:
         const math::Float3 aimed{ eye.x, onTarget ? registry.get<GlobalTransform>(m_target).location().y + m_targetFront : m_wallFront, eye.z };
         if (!near(location, aimed, markTolerance))
             error(std::format("the mark lies at {}, not at {}", text(location), text(aimed)));
-        if (!near(placed.forward(), math::world::forward<float>, markTolerance))
+        if (!near(placed.forward(), math::worldForward, markTolerance))
             error(std::format("the mark projects along {}, not into the surface", text(placed.forward())));
-        if (!particles::isAlive(registry, sparks))
+        if (!particles::isAlive(Entity{ registry, sparks }))
             error("the sparks of a new impact are not alive");
         const auto order = registry.get<Decal>(mark).order;
         if (order <= m_lastOrder)
@@ -311,7 +311,7 @@ private:
             error(std::format("the mark of frame {} on the {} went from {} to {}", impact.frame, impact.onTarget ? "moving target" : "wall", text(impact.place), text(place)));
         if (impact.onTarget)
             m_run.carried = std::max(m_run.carried, math::length(location - impact.start));
-        if (m_frame == impact.frame + sparksDoneFrames && particles::isAlive(registry, impact.sparks))
+        if (m_frame == impact.frame + sparksDoneFrames && particles::isAlive(Entity{ registry, impact.sparks }))
             error(std::format("the sparks of frame {} are still alive {} frames later", impact.frame, sparksDoneFrames));
     }
 

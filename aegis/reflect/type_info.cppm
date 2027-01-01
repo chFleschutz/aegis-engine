@@ -11,12 +11,12 @@ enum class FieldWidget
 {
     Default,       // The kind's widget: a checkbox, a drag, a text field, a combo
     Color,         // A color picker (Vec3, Vec4; the value is linear)
-    Angle,         // Radians shown as degrees (Float, Double); min and max stay in radians
+    Angle,         // Radians shown as degrees (Float, Double); min, max and step stay in radians
     Slider,        // A slider between min and max, which it needs (Int, UInt, Float, Double)
     MultilineText, // A text edited over several lines (String)
 };
 
-// Editor metadata of a field. Serializers ignore it: it never changes a file.
+// Editor metadata of a field. Serializers ignore it: it never changes a file. FieldOptions repeats the members.
 struct FieldMeta
 {
     FieldWidget widget{ FieldWidget::Default };
@@ -36,6 +36,41 @@ struct FieldMeta
     std::string group;
     // Rarely tuned: an editor shows it on request, or while its value differs from the type's default.
     bool advanced{ false };
+};
+
+// What AEGIS_FIELD (aegis/reflect/field.h) takes after the field's name: the members of FieldMeta, in its order and with
+// its meaning, then what the builder has calls for. Not derived from FieldMeta: designated initialisers can't name a
+// base's members. Every member has an initialiser, or the macro gives a -Wextra warning at each use.
+struct FieldOptions
+{
+    FieldWidget widget{ FieldWidget::Default };
+    std::optional<double> min{};
+    std::optional<double> max{};
+    std::optional<double> step{};
+    std::string unit{};
+    bool readOnly{ false };
+    std::string tooltip{};
+    std::string group{};
+    bool advanced{ false };
+    bool state{ false };    // A state field (TypeBuilder::state)
+    std::string formerly{}; // An earlier name of the field, so files that use it still load (TypeBuilder::fieldAlias); empty for none
+
+    [[nodiscard]] auto meta() const -> FieldMeta
+    {
+        FieldMeta result;
+        // Names every member, so one added to FieldMeta alone fails to compile here
+        auto& [widgetOut, minOut, maxOut, stepOut, unitOut, readOnlyOut, tooltipOut, groupOut, advancedOut] = result;
+        widgetOut = widget;
+        minOut = min;
+        maxOut = max;
+        stepOut = step;
+        unitOut = unit;
+        readOnlyOut = readOnly;
+        tooltipOut = tooltip;
+        groupOut = group;
+        advancedOut = advanced;
+        return result;
+    }
 };
 
 // Editor metadata of a type. Serializers ignore it as well.
@@ -128,6 +163,12 @@ struct TypeInfo
     // Data a layer above reflect keeps per type, by its C++ type (the world's access to a component's
     // storage, say). See TypeBuilder::attach.
     std::map<std::type_index, std::shared_ptr<const void>> attachments;
+
+    // For a script, the components it needs on its entity, by their C++ type (TypeBuilder::needs): it doesn't run without
+    // them. TypeRegistry::neededComponents gives their descriptions.
+    std::vector<std::type_index> needs;
+    // What each of them must have attached: how whoever runs the script reaches them. See TypeBuilder::neededAttachment.
+    std::optional<std::type_index> neededAttachment;
 
     // Creates a default-constructed instance, owned by the returned pointer (which destroys it as the
     // registered type). Empty when the type is not default constructible. A caller that knows the

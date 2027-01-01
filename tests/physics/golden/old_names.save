@@ -1,0 +1,170 @@
+{
+  "type": "SaveGame",
+  "id": "0000000000000000",
+  "version": 2,
+  "types": {
+    "CharacterController": 1,
+    "DynamicTag": 1,
+    "JointAttachment": 1,
+    "KinematicMovementController": 1,
+    "SceneInstance": 1,
+    "Transform": 1
+  },
+  "time": {
+    "elapsedSeconds": 0.1666666753590107,
+    "frame": 10,
+    "steps": 10,
+    "stepRemainder": 0,
+    "timeScale": 1
+  },
+  "gameState": {},
+  "entities": [
+    {
+      "id": "1c5e09b7f3a8d264",
+      "name": "Camera",
+      "children": [],
+      "components": {
+        "Transform": {
+          "location": [0, -5, 2],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "scripts": [
+        {
+          "KinematicMovementController": {
+            "moveSpeed": 12,
+            "lookSpeed": 0.75,
+            "mouseSensitivity": 0.002,
+            "mousePanSpeed": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "id": "2a7b6c5d4e3f2011",
+      "name": "Hero",
+      "children": ["2b9d3e7f10426a85"],
+      "components": {
+        "CharacterController": {
+          "radius": 0.25,
+          "height": 1.8,
+          "maxSlope": 35,
+          "stepHeight": 0.4,
+          "pushStrength": 100,
+          "gravityFactor": 1,
+          "layer": "",
+          "velocity": [0, 0, -1.6350002],
+          "stepLocation": [0, 0, 3.8501253],
+          "stepPoseSet": true,
+          "physicsState": "QUVQUwAHBQAEAAAAAACAAMB5x6xuo+bPB4mIiDwAAACAAAAAgMP1HMEBAAAAAACAAAEAAAAAAAAAAN6kmEAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADepJhAAAAAAAAAAAAEAIA+3qSYQAAAAAAAAAAAAAAAAKtxtUAAAAAAAAAAAAAAAAAAAAAAAAMAAAD//////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAdGh2QAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAALBH0b+JiIg8AAAAAAA="
+        },
+        "DynamicTag": {},
+        "Transform": {
+          "location": [0, 0, 3.8773754],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "2b9d3e7f10426a85",
+      "name": "Sword",
+      "children": [],
+      "components": {
+        "JointAttachment": {
+          "joint": "hand",
+          "socket": "",
+          "translation": [0.25, -0.5, 1.5],
+          "rotation": [0, 0, 0, 1],
+          "scale": [2, 2, 2]
+        },
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "3b0f5e2a9c1d4e77",
+      "name": "Guard Prefab",
+      "children": ["b259743ea5a14967"],
+      "components": {
+        "SceneInstance": {
+          "scene": "5d2c8e41a7f09b36"
+        },
+        "Transform": {
+          "location": [3, 0, 4],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "overrides": {
+        "6e4a1f0b8d2c7395": {
+          "CharacterController": {
+            "maxSlope": 60
+          }
+        },
+        "7a21e4c90d3b5f86": {
+          "JointAttachment": {
+            "translation": [0, 0.5, 0.125]
+          }
+        }
+      }
+    },
+    {
+      "id": "3edc7ffb629e0ff1",
+      "name": "Shield",
+      "children": [],
+      "components": {
+        "JointAttachment": {
+          "joint": "arm",
+          "socket": "",
+          "translation": [0, 0.5, 0.125],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        },
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "member": {
+        "holder": "3b0f5e2a9c1d4e77",
+        "localId": "7a21e4c90d3b5f86"
+      }
+    },
+    {
+      "id": "b259743ea5a14967",
+      "name": "Guard",
+      "children": ["3edc7ffb629e0ff1"],
+      "components": {
+        "CharacterController": {
+          "radius": 0.35,
+          "height": 1.8,
+          "maxSlope": 60,
+          "stepHeight": 0.3,
+          "pushStrength": 100,
+          "gravityFactor": 1,
+          "layer": "",
+          "velocity": [0, 0, -1.6350002],
+          "stepLocation": [3, 0, 3.8501253],
+          "stepPoseSet": true,
+          "physicsState": "QUVQUwAHBQAEAAAAAQCAAG5kp3edTHUUB4mIiDwAAACAAAAAgMP1HMEBAAAAAQCAAAEAAEBAAAAAAN6kmEAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQAAAAADepJhAAAAAAAAAQEA3M7M+3qSYQAAAAAAAAEBAAAAAAKtxtUAAAAAAAAAAAAAAAAAAAAAAAAMAAAD//////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAdGh2QAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAALBH0b+JiIg8AAAAAAA="
+        },
+        "DynamicTag": {},
+        "Transform": {
+          "location": [0, 0, -0.122624636],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "member": {
+        "holder": "3b0f5e2a9c1d4e77",
+        "localId": "6e4a1f0b8d2c7395"
+      }
+    }
+  ]
+}

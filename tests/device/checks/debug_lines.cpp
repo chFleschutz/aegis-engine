@@ -266,7 +266,7 @@ private:
             return std::unexpected{ "the scene has no loaded mesh with bounds" };
         m_bounds = *bounds;
 
-        auto toCamera = -math::world::forward<float>;
+        auto toCamera = -math::worldForward;
         if (const auto camera = world.mainCamera(); camera && registry.has<GlobalTransform>(camera))
         {
             const auto offset = registry.get<GlobalTransform>(camera).location() - m_bounds.worldCenter;
