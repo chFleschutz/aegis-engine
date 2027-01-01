@@ -181,7 +181,7 @@ auto InputRouter::cursor(rhi::Extent2D headlessTarget) const -> std::optional<ma
 {
     if (!m_window)
         return headlessCursor(m_headlessState, headlessTarget);
-    if (m_input->cursorMode() == platform::CursorMode::Disabled)
+    if (m_input->cursorMode() == platform::CursorMode::Captured)
         return std::nullopt;
     const auto pixels = m_window->toPixels(m_input->state().cursor());
     const auto [width, height] = m_window->extent();

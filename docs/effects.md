@@ -93,7 +93,7 @@ hit's normal.
 - **`angleFade`** fades it out on surfaces that turn away from it, such as the target's edge.
 
 **On something that moves** a decal is a child of it and moves with it: `Weapon` gives
-`ScriptContext::spawn` the entity it hit as the parent. It does so for an entity with a `DynamicTag`,
+`Script::spawn` the entity it hit as the parent. It does so for an entity with a `DynamicTag`,
 which the physics system gives every body that moves. Any other mark stays in the world, also when a
 script moves the entity of a static body: give such an entity a kinematic `RigidBody`.
 
@@ -182,13 +182,11 @@ tells them apart by a component of its own on the entity the ray hit; the engine
 ```cpp
 struct Surface
 {
-    aegis::assets::AssetRef<aegis::serialize::Scene> impact; // What a shot leaves on it
+    AEGIS_FIELD(impact) aegis::assets::AssetRef<aegis::serialize::Scene> impact; // What a shot leaves on it
 };
 
 // In the game's registerTypes
-return aegis::world::registerComponent<Surface>(types, "Surface").and_then([](auto builder) {
-    return builder.field("impact", &Surface::impact).status();
-});
+types.component<Surface>("Surface");
 
 // In the weapon
 const auto& prefab = registry.has<Surface>(hit.entity) ? registry.get<Surface>(hit.entity).impact : impact;

@@ -26,7 +26,7 @@ struct TextureUser : scripting::Script
     assets::AssetRef<assets::Texture> texture;
     bool loadedAtCreate{ false };
 
-    void onCreate(scripting::ScriptContext&) override { loadedAtCreate = texture.state() == assets::AssetState::Ready; }
+    void onCreate() override { loadedAtCreate = texture.state() == assets::AssetState::Ready; }
 };
 
 // The upload budget of a library createLibrary makes; empty: GpuAssetsDesc's default

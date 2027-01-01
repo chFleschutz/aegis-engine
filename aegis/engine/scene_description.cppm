@@ -17,7 +17,7 @@ export namespace aegis
 ///        Scripts are attached through `types` (scripting::attachScript), by registered name.
 struct SceneContext
 {
-    world::World& scene;
+    world::World& world;
     const reflect::TypeRegistry& types;
     AssetLibrary& assets;
 };

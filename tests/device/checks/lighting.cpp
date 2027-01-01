@@ -104,7 +104,7 @@ auto Harness::verifyHighlights() -> std::expected<void, std::string>
             if (!added)
                 return std::unexpected{ std::format("Adding the cube: {}", render_graph::describe(added.error())) };
             const render_passes::FrameScene::Camera camera{
-                .view = math::viewMatrix(position, math::world::forward<float>),
+                .view = math::viewMatrix(position, math::worldForward),
                 .projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f),
                 .position = position,
                 .cut = true,

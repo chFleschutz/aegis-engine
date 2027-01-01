@@ -1,6 +1,9 @@
 # Type registry: runtime description of components and scripts. Pure logic, no scene, EnTT or rhi.
 add_library(aegis-reflect STATIC)
 
+# field.h (AEGIS_FIELD) is included as <aegis/reflect/field.h>.
+target_include_directories(aegis-reflect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+
 target_link_libraries(
     aegis-reflect
     PUBLIC
@@ -15,6 +18,7 @@ target_sources(
             FILES
                 reflect.cppm
                 conversion.cppm
+                declared_fields.cppm
                 error.cppm
                 node.cppm
                 registry.cppm

@@ -332,3 +332,74 @@ void UiCanvasSystem::build(UiCanvas& canvas, const serialize::UiDocument& docume
     canvas.m_instance.tree = std::make_unique<ui::ControlTree>(std::move(*tree));
 }
 }
+
+namespace aegis::ui
+{
+namespace
+{
+// The last event of type T of the control at 'path' on the entity's canvas among those the running hook reads, or null
+template<typename T>
+auto lastEvent(Entity canvas, std::string_view path) -> const T*
+{
+    if (!canvas)
+        return nullptr;
+    const T* last{ nullptr };
+    for (const auto& event : canvas.registry().events().readCurrent<T>())
+    {
+        if (event.canvas == canvas.id() && event.path == path)
+            last = &event;
+    }
+    return last;
+}
+}
+
+auto detail::findControl(Entity canvas, std::string_view path) -> Control*
+{
+    auto* component = canvas.tryGet<UiCanvas>();
+    if (!component)
+    {
+        canvas.warnOnce(std::format("Cannot find the control '{}': the entity has no UiCanvas", path));
+        return nullptr;
+    }
+    auto* tree = component->tree();
+    if (!tree)
+        return nullptr; // Normal until the document is loaded; a failed one is logged by whoever loads it
+    auto* control = tree->find(path);
+    if (!control)
+        canvas.warnOnce(std::format("Cannot find the control '{}': the canvas has none at that path", path));
+    return control;
+}
+
+void detail::warnOtherType(Entity canvas, std::string_view path)
+{
+    canvas.warnOnce(std::format("Cannot use the control '{}': it is of another type than the one asked for", path));
+}
+
+auto pressed(Entity canvas, std::string_view path) -> bool
+{
+    return lastEvent<ControlPressed>(canvas, path) != nullptr;
+}
+
+auto valueChanged(Entity canvas, std::string_view path) -> std::optional<float>
+{
+    const auto* changed = lastEvent<ControlValueChanged>(canvas, path);
+    return changed ? std::optional{ changed->value } : std::nullopt;
+}
+
+auto textSubmitted(Entity canvas, std::string_view path) -> std::optional<std::string>
+{
+    const auto* submitted = lastEvent<ControlTextSubmitted>(canvas, path);
+    return submitted ? std::optional{ submitted->text } : std::nullopt;
+}
+
+auto itemActivated(Entity canvas, std::string_view path) -> std::optional<std::int32_t>
+{
+    const auto* activated = lastEvent<ControlItemActivated>(canvas, path);
+    return activated ? std::optional{ activated->index } : std::nullopt;
+}
+
+auto cancelled(Entity canvas) -> bool
+{
+    return canvas && std::ranges::contains(canvas.registry().events().readCurrent<CanvasCancelled>(), canvas.id(), &CanvasCancelled::canvas);
+}
+}

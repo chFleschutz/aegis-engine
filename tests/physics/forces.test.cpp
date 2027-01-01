@@ -57,14 +57,14 @@ auto anyTakes(world::Registry& registry, world::Entity entity) -> bool
 {
     const math::Float3 v{ 1.0f, 2.0f, 3.0f };
     bool took = false;
-    took |= physics::setLinearVelocity(registry, entity, v);
-    took |= physics::setAngularVelocity(registry, entity, v);
-    took |= physics::addForce(registry, entity, v);
-    took |= physics::addTorque(registry, entity, v);
-    took |= physics::addImpulse(registry, entity, v);
-    took |= physics::addImpulseAt(registry, entity, v, v);
-    took |= physics::linearVelocity(registry, entity).has_value();
-    took |= physics::angularVelocity(registry, entity).has_value();
+    took |= physics::setLinearVelocity(Entity{ registry, entity }, v);
+    took |= physics::setAngularVelocity(Entity{ registry, entity }, v);
+    took |= physics::addForce(Entity{ registry, entity }, v);
+    took |= physics::addTorque(Entity{ registry, entity }, v);
+    took |= physics::addImpulse(Entity{ registry, entity }, v);
+    took |= physics::addImpulseAt(Entity{ registry, entity }, v, v);
+    took |= physics::linearVelocity(Entity{ registry, entity }).has_value();
+    took |= physics::angularVelocity(Entity{ registry, entity }).has_value();
     return took;
 }
 }
@@ -78,15 +78,15 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // 4 N s on 2 kg: 2 m/s along x, at once
-        REQUIRE(physics::addImpulse(fixture.registry(), body, { 4.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::linearVelocity(fixture.registry(), body).has_value());
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 2.0f, 0.0f, 0.0f }, 1.0e-5f));
+        REQUIRE(physics::addImpulse(Entity{ fixture.registry(), body }, { 4.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::linearVelocity(Entity{ fixture.registry(), body }).has_value());
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 2.0f, 0.0f, 0.0f }, 1.0e-5f));
 
         constexpr int FRAMES{ 60 };
         fixture.run(FRAMES);
         // At alpha 0 the Transform shows the step before the last.
         CHECK(near(fixture.location(body), { 2.0f * (FRAMES - 1) * STEP, 0.0f, 0.0f }, 1.0e-4f));
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 2.0f, 0.0f, 0.0f }, 1.0e-5f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 2.0f, 0.0f, 0.0f }, 1.0e-5f));
     }
 
     TEST_CASE("an impulse off the center of mass spins the body too")
@@ -96,14 +96,14 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // Along the right axis at the top: it spins about the axis of up x right
-        const auto top = math::world::up<float> * 0.5f;
-        const auto impulse = math::world::right<float> * 1.0f;
-        REQUIRE(physics::addImpulseAt(fixture.registry(), ball, impulse, top));
+        const auto top = math::worldUp * 0.5f;
+        const auto impulse = math::worldRight * 1.0f;
+        REQUIRE(physics::addImpulseAt(Entity{ fixture.registry(), ball }, impulse, top));
 
-        CHECK(near(*physics::linearVelocity(fixture.registry(), ball), impulse / 2.0f, 1.0e-5f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), ball }), impulse / 2.0f, 1.0e-5f));
         // A solid sphere's inertia is 2/5 m r² = 0.2 kg m²; the angular impulse is r x J
         const auto expected = math::cross(top, impulse) / 0.2f;
-        CHECK(near(*physics::angularVelocity(fixture.registry(), ball), expected, 1.0e-3f));
+        CHECK(near(*physics::angularVelocity(Entity{ fixture.registry(), ball }), expected, 1.0e-3f));
     }
 
     TEST_CASE("a force added once acts for one step only")
@@ -113,13 +113,13 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // 2 N on 2 kg for one step: 1 m/s² for STEP seconds
-        REQUIRE(physics::addForce(fixture.registry(), body, { 0.0f, 2.0f, 0.0f }));
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), math::Float3{ 0.0f }, 1.0e-6f)); // Not yet
+        REQUIRE(physics::addForce(Entity{ fixture.registry(), body }, { 0.0f, 2.0f, 0.0f }));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), math::Float3{ 0.0f }, 1.0e-6f)); // Not yet
 
         fixture.run(1);
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 0.0f, STEP, 0.0f }, 1.0e-6f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 0.0f, STEP, 0.0f }, 1.0e-6f));
         fixture.run(10);
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 0.0f, STEP, 0.0f }, 1.0e-6f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 0.0f, STEP, 0.0f }, 1.0e-6f));
     }
 
     TEST_CASE("forces added before a step add up, and a force each step keeps accelerating")
@@ -128,17 +128,17 @@ TEST_SUITE("physics forces")
         const auto body = fixture.addBody(math::Float3{ 0.0f }, FREE_BODY);
         fixture.world.begin();
 
-        REQUIRE(physics::addForce(fixture.registry(), body, { 1.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::addForce(fixture.registry(), body, { 1.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addForce(Entity{ fixture.registry(), body }, { 1.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addForce(Entity{ fixture.registry(), body }, { 1.0f, 0.0f, 0.0f }));
         fixture.run(1);
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { STEP, 0.0f, 0.0f }, 1.0e-6f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { STEP, 0.0f, 0.0f }, 1.0e-6f));
 
         for (int frame = 0; frame < 9; ++frame)
         {
-            REQUIRE(physics::addForce(fixture.registry(), body, { 2.0f, 0.0f, 0.0f }));
+            REQUIRE(physics::addForce(Entity{ fixture.registry(), body }, { 2.0f, 0.0f, 0.0f }));
             fixture.run(1);
         }
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 10.0f * STEP, 0.0f, 0.0f }, 1.0e-5f));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 10.0f * STEP, 0.0f, 0.0f }, 1.0e-5f));
     }
 
     TEST_CASE("a torque added once spins the body for one step")
@@ -148,9 +148,9 @@ TEST_SUITE("physics forces")
         fixture.world.begin();
 
         // 1 N m on 0.2 kg m²: 5 rad/s² for one step
-        REQUIRE(physics::addTorque(fixture.registry(), ball, math::world::up<float>));
+        REQUIRE(physics::addTorque(Entity{ fixture.registry(), ball }, math::worldUp));
         fixture.run(3);
-        CHECK(near(*physics::angularVelocity(fixture.registry(), ball), math::world::up<float> * (5.0f * STEP), 1.0e-4f));
+        CHECK(near(*physics::angularVelocity(Entity{ fixture.registry(), ball }), math::worldUp * (5.0f * STEP), 1.0e-4f));
     }
 
     TEST_CASE("sets and reads a dynamic body's velocities")
@@ -159,14 +159,14 @@ TEST_SUITE("physics forces")
         const auto body = fixture.addBody(math::Float3{ 0.0f }, FREE_BODY);
         fixture.world.begin();
 
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), body, { 1.0f, -2.0f, 3.0f }));
-        REQUIRE(physics::setAngularVelocity(fixture.registry(), body, { 0.0f, 0.0f, 2.0f }));
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 1.0f, -2.0f, 3.0f }, 1.0e-6f));
-        CHECK(near(*physics::angularVelocity(fixture.registry(), body), { 0.0f, 0.0f, 2.0f }, 1.0e-6f));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), body }, { 1.0f, -2.0f, 3.0f }));
+        REQUIRE(physics::setAngularVelocity(Entity{ fixture.registry(), body }, { 0.0f, 0.0f, 2.0f }));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 1.0f, -2.0f, 3.0f }, 1.0e-6f));
+        CHECK(near(*physics::angularVelocity(Entity{ fixture.registry(), body }), { 0.0f, 0.0f, 2.0f }, 1.0e-6f));
 
         // Replaces the velocity, unlike an impulse
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), body, { 0.0f, 1.0f, 0.0f }));
-        CHECK(near(*physics::linearVelocity(fixture.registry(), body), { 0.0f, 1.0f, 0.0f }, 1.0e-6f));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), body }, { 0.0f, 1.0f, 0.0f }));
+        CHECK(near(*physics::linearVelocity(Entity{ fixture.registry(), body }), { 0.0f, 1.0f, 0.0f }, 1.0e-6f));
     }
 
     TEST_CASE("wakes a sleeping body")
@@ -180,15 +180,15 @@ TEST_SUITE("physics forces")
 
         SUBCASE("by an impulse")
         {
-            REQUIRE(physics::addImpulse(fixture.registry(), box, math::world::up<float> * 5.0f));
+            REQUIRE(physics::addImpulse(Entity{ fixture.registry(), box }, math::worldUp * 5.0f));
         }
         SUBCASE("by a force")
         {
-            REQUIRE(physics::addForce(fixture.registry(), box, math::world::up<float> * 1000.0f));
+            REQUIRE(physics::addForce(Entity{ fixture.registry(), box }, math::worldUp * 1000.0f));
         }
         SUBCASE("by a velocity")
         {
-            REQUIRE(physics::setLinearVelocity(fixture.registry(), box, math::world::up<float> * 5.0f));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), box }, math::worldUp * 5.0f));
         }
         fixture.run(5);
         CHECK(fixture.location(box).z > rested.z + 0.05f);

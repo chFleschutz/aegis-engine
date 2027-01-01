@@ -40,6 +40,8 @@ Cpp11BracedListStyle: false
 AlignAfterOpenBracket: DontAlign
 
 AccessModifierOffset: -4
+# Keeps the member on the macro's line (aegis/reflect/field.h)
+AttributeMacros: [AEGIS_FIELD]
 FixNamespaceComments: false
 PackConstructorInitializers: Never
 BreakConstructorInitializers: AfterColon

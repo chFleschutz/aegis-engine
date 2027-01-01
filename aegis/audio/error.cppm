@@ -9,8 +9,7 @@ enum class ErrorCode
     DecodeFailed, // The bytes are no WAV or Ogg Vorbis file miniaudio can read
     DeviceFailed, // miniaudio's engine could not start, even without a device
     PlayFailed,   // A sound could not be created for a clip
-    NoAudio,      // The registry has no AudioSystem (a world that doesn't play, or none was added)
-    NotLoaded,    // The clip is not loaded (pending, or failed without a fallback), or the entity has no AudioSource
+    NotLoaded,    // The clip is not loaded (pending, or failed without a fallback)
 };
 
 struct Error
@@ -32,7 +31,6 @@ struct Error
     case ErrorCode::DecodeFailed: return "DecodeFailed";
     case ErrorCode::DeviceFailed: return "DeviceFailed";
     case ErrorCode::PlayFailed: return "PlayFailed";
-    case ErrorCode::NoAudio: return "NoAudio";
     case ErrorCode::NotLoaded: return "NotLoaded";
     }
     return "Unknown";

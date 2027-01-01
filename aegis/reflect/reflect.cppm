@@ -11,6 +11,15 @@
 //
 // Built-in components and a game's own types register through this same API.
 //
+// A type can instead declare its fields beside their members with AEGIS_FIELD (aegis/reflect/field.h): registering it
+// registers them, then calls its static `describe(auto& type)` for what the macro can't say. Explicit calls still add
+// to them (docs/adr/0024-declared-fields-repeat-their-name.md):
+//
+//     struct PointLight
+//     {
+//         AEGIS_FIELD(intensity, .min = 0.0, .unit = "W") float intensity{ 1.0f };
+//     };
+//
 // The editor's metadata goes on the same builder: per type a display name, a category and `required`, per
 // field a FieldMeta (a widget hint, limits, read-only, a tooltip). Serializers ignore it, so it never
 // changes a file:
@@ -45,17 +54,18 @@
 //   :conversion  FieldConversion<T>, the per-type trait that maps a C++ member type to a Value, and
 //                EnumNames<E>, the opt-in name table that makes an enum a field type.
 //   :type_info   FieldInfo and TypeInfo: the immutable description of one registered type.
+//   :declared_fields  What AEGIS_FIELD expands to, and FieldAccess, which reads it.
 //   :registry    TypeRegistry and TypeBuilder<T>: registration and lookup by name or C++ type.
 //
 // Not built yet, but the shape leaves room: TypeInfo holds fields only, and a `functions` list (name,
 // parameter and result FieldKinds, a Value-based invoker) can sit beside it for a scripting VM without
-// changing registration or lookup. Automatic field lists (Boost.PFR, reflect-cpp, C++26 reflection)
-// would call TypeBuilder::field in a loop; nothing here assumes the list is hand-written.
+// changing registration or lookup.
 //
 // This module depends only on aegis.math (for its vector and quaternion field types): not on scene, EnTT or rhi.
 export module aegis.reflect;
 
 export import :conversion;
+export import :declared_fields;
 export import :error;
 export import :node;
 export import :registry;

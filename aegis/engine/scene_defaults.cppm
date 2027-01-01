@@ -14,7 +14,7 @@ struct DefaultLights
     world::Entity directional;
 };
 
-/// @brief A main camera with fly controls (the "KinematicMovementController" script)
+/// @brief A main camera with fly controls (the "FlyCamera" script)
 auto addDefaultCamera(SceneContext& context) -> world::Entity;
 
 /// @brief An ambient light and a directional light

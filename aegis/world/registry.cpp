@@ -5,6 +5,7 @@ module;
 module aegis.world;
 
 import std;
+import aegis.core;
 
 namespace aegis::world
 {
@@ -109,6 +110,7 @@ void Registry::clear()
 {
     m_registry.clear();
     m_ids.clear();
+    m_warnings.clear();
     invalidateStatic();
     invalidateHierarchy();
 }
@@ -329,5 +331,26 @@ auto Registry::unusedId() -> std::uint64_t
     while (id == 0 || m_ids.contains(id))
         id = m_idGenerator();
     return id;
+}
+
+void warnOnce(Registry& registry, Entity entity, std::string_view message)
+{
+    auto& logged = registry.m_warnings[entity.id()];
+    if (logged.contains(message))
+        return;
+    logged.emplace(message);
+
+    if (!entity)
+    {
+        log::warn("{}", message);
+        return;
+    }
+    if (!registry.valid(entity))
+    {
+        log::warn("{} (an entity that is gone)", message);
+        return;
+    }
+    const log::SubjectScope subject{ log::Subject::entity(registry.get<StableId>(entity).value) };
+    log::warn("{} (entity '{}')", message, registry.get<Name>(entity).name);
 }
 }

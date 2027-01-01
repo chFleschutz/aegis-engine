@@ -2,7 +2,8 @@
 // component names a UI document, the canvas system makes its control tree, and the engine lays the trees out and draws
 // them on every main view of their world through the canvas pass. The engine also routes the game's input to the
 // canvases of the world it shows (routeCanvasInput), and the canvas system turns what the controls did into world events
-// for scripts (the ControlPressed family: CanvasEvent). aegis.ui stays free of the world; the engine joins the two.
+// (the ControlPressed family: CanvasEvent). Scripts name a control by its canvas's entity and its control path: ui::find
+// gives it, and ui::pressed and its siblings tell what it did. aegis.ui stays free of the world; the engine joins the two.
 export module aegis.game:ui_canvas;
 
 import std;
@@ -95,9 +96,8 @@ struct CanvasFilter
     [[nodiscard]] auto shows(world::Entity entity, bool visible) const -> bool;
 };
 
-/// @brief A Button of a canvas was pressed (ui::ControlEventKind::Pressed): a world event, which scripts read in the
-///        update after the one the canvas system emitted it in (ScriptContext::events). A script finds the control
-///        through the canvas: `registry.get<UiCanvas>(event.canvas).tree()->find(event.path)`.
+/// @brief A Button of a canvas was pressed (ui::ControlEventKind::Pressed): a world event, read in the update after the
+///        one the canvas system emitted it in. For those that look at every press: one control's are ui::pressed's.
 struct ControlPressed
 {
     world::Entity canvas;  ///< The entity whose UiCanvas holds the control
@@ -154,7 +154,8 @@ struct ControlItemActivated
     std::int32_t index{ 0 }; ///< The item's index in its control
 };
 
-/// @brief A world event of a canvas, as routeCanvasInput returns it.
+/// @brief A world event of a canvas, as routeCanvasInput returns it. A script asks for those of one control, or of one
+///        canvas, with ui::pressed, ui::valueChanged, ui::textSubmitted, ui::itemActivated and ui::cancelled.
 using CanvasEvent = std::variant<ControlPressed, ControlValueChanged, CanvasCancelled, ControlTextChanged, ControlTextSubmitted, ControlItemActivated>;
 
 /// @brief A canvas as routeCanvasInput sees it.
@@ -273,4 +274,55 @@ private:
     const reflect::TypeRegistry& m_types;
     CanvasInput* m_input;
 };
+}
+
+namespace aegis::ui::detail
+{
+// The control at 'path' of the entity's canvas; null without one, after the warnings of ui::find
+auto findControl(Entity canvas, std::string_view path) -> Control*;
+
+// Warns once that the control at 'path' is not of the type ui::find was asked for
+void warnOtherType(Entity canvas, std::string_view path);
+}
+
+// What a script asks about the controls of a canvas, by the entity that has the UiCanvas and a control path
+// ("Menu/Items/Resume"). The questions about events read Events::readCurrent, so they are right in every hook: in
+// onUpdate they tell what happened since the last update, in onFixedUpdate since the last fixed step. They say nothing of
+// a path no control has: ui::find does.
+export namespace aegis::ui
+{
+/// @brief The control at 'path' on the entity's canvas as a T; 'find(canvas, path)' gives one of any type
+/// @return Null while the canvas has no control tree yet (its document is still loading), and after a warning
+///         (Entity::warnOnce) if the entity has no UiCanvas, or its tree has no control at 'path' or one that is no T
+/// @note For the running hook, not for a member: another document, or a hot reload, makes another tree.
+template<std::derived_from<Control> T = Control>
+[[nodiscard]] auto find(Entity canvas, std::string_view path) -> T*
+{
+    auto* control = detail::findControl(canvas, path);
+    if (!control)
+        return nullptr;
+    auto* typed = dynamic_cast<T*>(control);
+    if (!typed)
+        detail::warnOtherType(canvas, path);
+    return typed;
+}
+
+/// @brief Whether the Button at 'path' on the entity's canvas was pressed (ControlPressed)
+[[nodiscard]] auto pressed(Entity canvas, std::string_view path) -> bool;
+
+/// @brief The new value of the control at 'path' on the entity's canvas, if it changed (ControlValueChanged): a Slider's,
+///        1 for a checked CheckBox and 0 for an unchecked one, or the index an ItemList or an OptionButton selected; the
+///        last one if it changed several times, as a dragged Slider's does
+[[nodiscard]] auto valueChanged(Entity canvas, std::string_view path) -> std::optional<float>;
+
+/// @brief The text submitted in the control at 'path' on the entity's canvas, if one was (ControlTextSubmitted); the last
+///        of several
+[[nodiscard]] auto textSubmitted(Entity canvas, std::string_view path) -> std::optional<std::string>;
+
+/// @brief The index of the item activated in the control at 'path' on the entity's canvas, if one was
+///        (ControlItemActivated); the last of several
+[[nodiscard]] auto itemActivated(Entity canvas, std::string_view path) -> std::optional<std::int32_t>;
+
+/// @brief Whether Escape went to the entity's canvas, a modal one (CanvasCancelled)
+[[nodiscard]] auto cancelled(Entity canvas) -> bool;
 }

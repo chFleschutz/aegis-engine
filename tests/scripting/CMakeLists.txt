@@ -1,13 +1,15 @@
 aegis_add_test(
     scripting
     SOURCES
+        fly_camera.test.cpp
         game_state.test.cpp
         input_bindings.test.cpp
-        kinematic_movement_controller.test.cpp
         player_data.test.cpp
         player_settings.test.cpp
         save_games.test.cpp
         scene_changes.test.cpp
+        script.test.cpp
+        script_needs.test.cpp
         script_system.test.cpp
     LIBS
         aegis-scripting

@@ -10,7 +10,7 @@ namespace aegis::platform
 Input::Input(Window& window) :
     m_window{ window }
 {
-    // Unaccelerated motion while the cursor is disabled, which is what camera control wants.
+    // Unaccelerated motion while the cursor is captured, which is what camera control wants.
     if (glfwRawMouseMotionSupported())
         glfwSetInputMode(m_window.glfwWindow(), GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
 
@@ -67,7 +67,7 @@ auto Input::setCursorMode(CursorMode mode) -> void
         {
         case CursorMode::Normal: return GLFW_CURSOR_NORMAL;
         case CursorMode::Hidden: return GLFW_CURSOR_HIDDEN;
-        case CursorMode::Disabled: return GLFW_CURSOR_DISABLED;
+        case CursorMode::Captured: return GLFW_CURSOR_DISABLED;
         }
         std::unreachable();
     }();

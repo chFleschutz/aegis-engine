@@ -1,12 +1,19 @@
 aegis_add_test(
     engine
     SOURCES
+        canvas_controls.test.cpp
         canvas_input.test.cpp
         cook_main.test.cpp
         development_project.test.cpp
         engine_create.test.cpp
         frame_limit.test.cpp
+        game_names.test.cpp
+        game_types.test.cpp
         graph_build.test.cpp
+        guide_scripts.test.cpp
+        guide/door.cpp # The scripting guide's trial: as an agent wrote them from docs/scripting.md alone
+        guide/pickup.cpp
+        guide/projectile.cpp
         input_requests.test.cpp
         parse_args.test.cpp
         player_settings.test.cpp

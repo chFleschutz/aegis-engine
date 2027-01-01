@@ -52,7 +52,7 @@ auto randomDirection(detail::Random& random, float coneAngle) -> math::Float3
         if (lengthSquared > 1.0f || lengthSquared < 1e-6f)
             continue;
         const float scale = sideways / math::sqrt(lengthSquared);
-        return math::world::right<float> * (x * scale) + math::world::forward<float> * (1.0f - drop) + math::world::up<float> * (z * scale);
+        return math::worldRight * (x * scale) + math::worldForward * (1.0f - drop) + math::worldUp * (z * scale);
     }
 }
 

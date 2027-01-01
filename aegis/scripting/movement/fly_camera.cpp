@@ -8,28 +8,28 @@ import aegis.world;
 
 namespace aegis::scripting
 {
-void KinematicMovementController::onUpdate(ScriptContext& context, float deltaSeconds)
+void FlyCamera::onUpdate(float deltaSeconds)
 {
-    applyRotation(context, deltaSeconds);
-    applyMovement(context, deltaSeconds);
+    applyRotation(deltaSeconds);
+    applyMovement(deltaSeconds);
 }
 
-void KinematicMovementController::onDestroy(ScriptContext& context)
+void FlyCamera::onDestroy()
 {
     if (m_mouseRotateEnabled || m_mousePanEnabled) // Give the cursor back
-        context.setCursorMode(aegis::platform::CursorMode::Normal);
+        setCursorMode(aegis::platform::CursorMode::Normal);
 }
 
-auto KinematicMovementController::cursorDelta(const platform::InputState& input) -> math::Float2
+auto FlyCamera::cursorDelta(const platform::InputState& input) -> math::Float2
 {
     const auto [x, y] = input.cursorDelta();
     return { static_cast<float>(x), static_cast<float>(y) };
 }
 
-void KinematicMovementController::applyRotation(ScriptContext& context, float deltaSeconds)
+void FlyCamera::applyRotation(float deltaSeconds)
 {
-    auto& transform = context.get<Transform>();
-    const auto& input = context.input();
+    auto& transform = entity().get<Transform>();
+    const auto& input = this->input();
 
     // Key input rotation (a rate: scaled by the frame time)
     math::Float3 rotate{ 0.0f };
@@ -45,7 +45,7 @@ void KinematicMovementController::applyRotation(ScriptContext& context, float de
 
     // Mouse input rotation (a displacement: independent of the frame time)
     const bool wasRotating = m_mouseRotateEnabled;
-    toggleMouseRotate(context, input.mouseDown(m_keys.mouseRotate));
+    toggleMouseRotate(input.mouseDown(m_keys.mouseRotate));
     if (wasRotating && m_mouseRotateEnabled) // The frame the button went down only starts it
     {
         const auto delta = cursorDelta(input);
@@ -63,13 +63,13 @@ void KinematicMovementController::applyRotation(ScriptContext& context, float de
     }
 }
 
-void KinematicMovementController::applyMovement(ScriptContext& context, float deltaSeconds)
+void FlyCamera::applyMovement(float deltaSeconds)
 {
-    auto& transform = context.get<Transform>();
-    const auto& input = context.input();
+    auto& transform = entity().get<Transform>();
+    const auto& input = this->input();
     auto forwardDir = transform.forward();
     auto rightDir = transform.right();
-    auto upDir = math::world::up<float>;
+    auto upDir = math::worldUp;
 
     // Speed modifiers
     if (input.keyDown(m_keys.increaseSpeed))
@@ -108,7 +108,7 @@ void KinematicMovementController::applyMovement(ScriptContext& context, float de
 
     // Mouse pan input movement
     const bool wasPanning = m_mousePanEnabled;
-    toogleMousePan(context, input.mouseDown(m_keys.mousePan));
+    toogleMousePan(input.mouseDown(m_keys.mousePan));
     if (wasPanning && m_mousePanEnabled)
     {
         // A displacement like the mouse look: independent of the frame time
@@ -121,49 +121,50 @@ void KinematicMovementController::applyMovement(ScriptContext& context, float de
     }
 }
 
-void KinematicMovementController::toggleMouseRotate(ScriptContext& context, bool enabled)
+void FlyCamera::toggleMouseRotate(bool enabled)
 {
     if (m_mousePanEnabled)
         return;
 
     if (!m_mouseRotateEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        setCursorMode(aegis::platform::CursorMode::Captured);
         m_mouseRotateEnabled = true;
     }
     else if (m_mouseRotateEnabled && !enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Normal);
+        setCursorMode(aegis::platform::CursorMode::Normal);
         m_mouseRotateEnabled = false;
     }
 }
 
-void KinematicMovementController::toogleMousePan(ScriptContext& context, bool enabled)
+void FlyCamera::toogleMousePan(bool enabled)
 {
     if (m_mouseRotateEnabled)
         return;
 
     if (!m_mousePanEnabled && enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Disabled);
+        setCursorMode(aegis::platform::CursorMode::Captured);
         m_mousePanEnabled = true;
     }
     else if (m_mousePanEnabled && !enabled)
     {
-        context.setCursorMode(aegis::platform::CursorMode::Normal);
+        setCursorMode(aegis::platform::CursorMode::Normal);
         m_mousePanEnabled = false;
     }
 }
 
-auto registerKinematicMovementController(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+auto registerFlyCamera(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
 {
-    auto builder = registerScript<KinematicMovementController>(types, "KinematicMovementController");
+    auto builder = registerScript<FlyCamera>(types, "FlyCamera");
     if (!builder)
         return std::unexpected{ builder.error() };
-    builder->field("moveSpeed", &KinematicMovementController::moveSpeed)
-        .field("lookSpeed", &KinematicMovementController::lookSpeed)
-        .field("mouseSensitivity", &KinematicMovementController::mouseSensitivity)
-        .field("mousePanSpeed", &KinematicMovementController::mousePanSpeed);
+    builder->alias("KinematicMovementController") // The name older scenes and save games have
+        .field("moveSpeed", &FlyCamera::moveSpeed)
+        .field("lookSpeed", &FlyCamera::lookSpeed)
+        .field("mouseSensitivity", &FlyCamera::mouseSensitivity)
+        .field("mousePanSpeed", &FlyCamera::mousePanSpeed);
     return builder->status();
 }
 }

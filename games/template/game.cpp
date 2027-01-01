@@ -26,10 +26,9 @@ public:
     }
 };
 
-/// @brief Register your components and scripts here
-auto registerTypes([[maybe_unused]] aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
+/// @brief List your components and scripts here: `types.script<Door>("Door");`
+void registerTypes([[maybe_unused]] aegis::GameTypes& types)
 {
-    return {};
 }
 
 auto onStartup(aegis::GameContext& context) -> std::expected<void, aegis::EngineError>

@@ -155,7 +155,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
         const auto projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f);
         const auto cameraAt = [&](math::Float3 position, bool cut) {
             return render_passes::FrameScene::Camera{
-                .view = math::viewMatrix(position, math::world::forward<float>),
+                .view = math::viewMatrix(position, math::worldForward),
                 .projection = projection,
                 .position = position,
                 .cut = cut,
