@@ -33,9 +33,17 @@ export namespace aegis::animation
 ///   either end of the blend the one clip is sampled alone, as it is while the other isn't loaded. Once Animator::clip
 ///   loads after its blendClip, Animator::time goes on at the same share, now in its seconds. A cross-fade fades from the
 ///   whole blend, which plays on with the share it had.
-/// - While a scene instance below an Animator loads (PendingInstance), or a Pose's skeleton there, it binds the targets
-///   that exist and leaves out a channel that names nothing yet without a warning; the instance's targets and the
-///   skeleton's joints join once they are there (a placed instance's Pose may wait for its skeleton).
+/// - After every Animator has written the Poses, it applies the AnimationLayers, parents before children, so of two over
+///   one Pose the nearer wins. It advances a layer's clip as an Animator's, and AnimationLayer::level with it: up over
+///   fadeIn while the layer plays, down over fadeOut after stopLayer or so that it is 0 as a clip that doesn't loop ends.
+///   It blends each property that the clip drives of AnimationLayer::joint and the joints below it from what the Pose
+///   holds to the clip's value, by the level times the weight; the others are left alone. A layer whose clip is still
+///   loading adds nothing and doesn't advance. A channel that names no joint, or an entity, is left out with one warning
+///   per clip and channel; a layer whose joint is in no Pose at or below its entity moves nothing, with one warning.
+/// - While a scene instance below an Animator or an AnimationLayer loads (PendingInstance), or a Pose's skeleton there, it
+///   binds the targets that exist and leaves out a channel (or a layer's joint) that names nothing yet without a warning;
+///   the instance's targets and the skeleton's joints join once they are there (a placed instance's Pose may wait for its
+///   skeleton).
 /// - Right after, it writes each JointAttachment's Transform from its joint's new matrix (see JointAttachment), parents
 ///   before children, so an attached entity never lags its joint. A playing world tags it and everything below it with
 ///   DynamicTag. It finds each attachment's Pose by attachedPose's rule, and searches again only once the hierarchy, the
@@ -46,13 +54,14 @@ export namespace aegis::animation
 /// - A Pose's run-time members are set to its skeleton's bind pose whenever they don't match it (see Pose).
 /// - In UpdateMode::Edit it runs too, without advancing: each Animator's clip is sampled at its time, so the editor's
 ///   world (where an Animator's time is 0) shows the pose the game starts with, and a paused play world holds its pose.
+///   An AnimationLayer applies at the level it has: 0 in the editor's world, where it adds nothing.
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
-/// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
-///   (Animator::stateSet); an Animator added to a world whose last begin was a playing one's (a paused one's included)
+/// - At begin, a playing world starts each Animator and AnimationLayer with playOnBegin, unless its state was restored
+///   from a save game (Animator::stateSet); one added to a world whose last begin was a playing one's (a paused one's included)
 ///   starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
-///       setClip, crossFade or blendClips writes the Animator and shows from the next update: the system runs before
+///       setClip, crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from the next update: the system runs before
 ///       scripts (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
 ///       rebinds only at the next change of the hierarchy.
 class AnimationSystem : public world::System
@@ -75,7 +84,7 @@ public:
     void onDetach(world::Registry& registry) override;
     void onBegin(world::Registry& registry) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
-    /// @brief Sets each Animator's stateSet, so a world restored from the save game keeps whether it plays
+    /// @brief Sets each Animator's and AnimationLayer's stateSet, so a world restored from the save game keeps whether it plays
     void onSnapshot(world::Registry& registry) override;
 
 private:
@@ -84,12 +93,14 @@ private:
     void onPoseChanged(entt::registry& registry, entt::entity entity);
     // Starts an Animator added after a playing world began by its playOnBegin, as onBegin does
     void onAnimatorAdded(entt::registry& registry, entt::entity entity);
+    void onLayerAdded(entt::registry& registry, entt::entity entity);
 
     std::unique_ptr<Impl> m_impl;
 };
 
-// For scripts: each function writes the entity's Animator, which the AnimationSystem reads at its next update, and needs
-// no AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
+// For scripts: each function writes the entity's Animator, or its AnimationLayer (playLayer, stopLayer), which the
+// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Each returns false, doing nothing, for an
+// entity without that component.
 
 /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
 ///        loaded clip, else once it has loaded)
@@ -122,6 +133,13 @@ struct ClipPoint
 /// - Without Animator::loop, clips that reached their ends stay there: play starts them over.
 /// @return False, doing nothing, for an entity without an Animator or for no points
 auto blendClips(world::Registry& registry, world::Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
+
+/// @brief Plays a clip from its start on the entity's AnimationLayer. During a layer's clip it starts over at once and
+///        keeps AnimationLayer::level, so a second shot restarts the recoil without fading in again; a clip still loading
+///        fades in once it has loaded.
+auto playLayer(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+/// @brief Fades the entity's AnimationLayer out over AnimationLayer::fadeOut, its clip playing on until then
+auto stopLayer(world::Registry& registry, world::Entity entity) -> bool;
 
 /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such

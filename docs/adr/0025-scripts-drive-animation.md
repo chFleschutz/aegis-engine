@@ -23,4 +23,7 @@ character runs, falls or reloads would set variables for the graph to decide the
 
 - The `Animator` blends two clips, not a list: two neighbours are all a blend over one value shows, and registered fields
   have no lists. A blend over two values (speed and direction) needs more.
+- An `AnimationLayer` is a component of its own, which plays one clip over what the `Animator` wrote. A character that
+  needs two layers has them on two entities at or above its `Pose`; the one nearer the `Pose` wins.
+- A layer moves joints only, as an entity's `Transform` has no bind value to fade back to.
 - A change to a transition is a change to code, or to the script's fields in the inspector.

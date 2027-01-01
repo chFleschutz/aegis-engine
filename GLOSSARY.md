@@ -506,6 +506,10 @@ _Avoid_: skeleton instance, animated skeleton
 The component that plays an animation clip, or a blend, with its speed, loop and time, into the poses at or below its entity and the node entities its clips name. Its **blend** is two clips played in step, both at the same share of their length, and mixed by the second one's share: a walk half-way to a run.
 _Avoid_: animation player, animation controller
 
+**Animation layer**:
+The component that plays an animation clip over the poses at or below its entity after every animator has written them, on one joint and those below it or on all joints (`AnimationLayer`). Its *level* is how far it is faded in, its *weight* its share at full strength. How a character reloads while it runs.
+_Avoid_: overlay, montage, slot
+
 **Node animation**:
 An animation clip's channels that drive entities' transforms, found by name, rather than a pose's joints.
 _Avoid_: transform animation, rigid animation

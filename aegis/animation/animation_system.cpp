@@ -15,19 +15,20 @@ using assets::AnimationChannel;
 using assets::AnimationClip;
 using assets::AnimationProperty;
 
-// Starts the Animator as a playing world does at begin: a state restored from a save game is kept (and the flag
-// cleared), else it plays by playOnBegin, its start waiting for the clip
-void startOnBegin(Animator& animator)
+// Starts the Animator or AnimationLayer as a playing world does at begin: a state restored from a save game is kept (and
+// the flag cleared), else it plays by playOnBegin, its start waiting for the clip
+template<typename T>
+void startOnBegin(T& player)
 {
-    if (animator.stateSet)
-        animator.stateSet = false;
-    else if (animator.playOnBegin)
+    if (player.stateSet)
+        player.stateSet = false;
+    else if (player.playOnBegin)
     {
-        animator.playing = true;
-        animator.startPending = true;
+        player.playing = true;
+        player.startPending = true;
     }
     else
-        animator.playing = false;
+        player.playing = false;
 }
 
 // Whether the reference names an asset still loading
@@ -456,6 +457,7 @@ void AnimationSystem::onAttach(world::Registry& registry)
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onConstruct<Animator>().connect<&AnimationSystem::onAnimatorAdded>(this);
+    registry.onConstruct<AnimationLayer>().connect<&AnimationSystem::onLayerAdded>(this);
 }
 
 void AnimationSystem::onDetach(world::Registry& registry)
@@ -463,7 +465,9 @@ void AnimationSystem::onDetach(world::Registry& registry)
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
     registry.onConstruct<Animator>().disconnect(this);
+    registry.onConstruct<AnimationLayer>().disconnect(this);
     m_impl->bound.clear();
+    m_impl->boundLayers.clear();
     m_impl->attachments.clear();
 }
 
@@ -478,6 +482,12 @@ void AnimationSystem::onAnimatorAdded(entt::registry& registry, entt::entity ent
         startOnBegin(registry.get<Animator>(entity));
 }
 
+void AnimationSystem::onLayerAdded(entt::registry& registry, entt::entity entity)
+{
+    if (m_impl->begunInPlay)
+        startOnBegin(registry.get<AnimationLayer>(entity));
+}
+
 void AnimationSystem::onBegin(world::Registry& registry)
 {
     m_impl->begunInPlay = registry.time().mode == world::UpdateMode::Play;
@@ -485,6 +495,8 @@ void AnimationSystem::onBegin(world::Registry& registry)
         return;
     for (auto&& [entity, animator] : registry.view<Animator>().each())
         startOnBegin(animator);
+    for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
+        startOnBegin(layer);
 }
 
 void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
@@ -585,6 +597,8 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         impl.fadedTo.nodes.write(registry, bound.nodes, weight, edit);
     }
 
+    impl.applyLayers(registry, deltaSeconds, edit);
+
     for (auto&& [entity, pose] : registry.view<Pose>().each())
     {
         if (!pose.builtFor)
@@ -600,6 +614,8 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
 {
     for (auto&& [entity, animator] : registry.view<Animator>().each())
         animator.stateSet = true;
+    for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
+        layer.stateSet = true;
 }
 
 auto play(world::Registry& registry, world::Entity entity) -> bool
