@@ -85,6 +85,9 @@ struct Animator
     /// @brief A start (setClip, crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
     ///        the AnimationSystem moves a time at the end the Animator plays towards to the other end
     bool startPending{ false };
+    /// @brief Nothing has moved the clip since it started (setClip, crossFade, play from an end, playOnBegin), so the
+    ///        first step that does also passes the markers at its very start (ClipMarkerReached)
+    bool startMarkersDue{ true };
 };
 
 /// @brief Plays an animation clip over part of the Poses at or below its entity, after every Animator has written them
@@ -124,6 +127,8 @@ struct AnimationLayer
     // Run-time state, never saved
     /// @brief A start waits for the clip's duration, as Animator::startPending
     bool startPending{ false };
+    /// @brief Nothing has moved the clip since it started, as Animator::startMarkersDue
+    bool startMarkersDue{ true };
 };
 
 /// @brief Makes its entity follow one joint of a Pose, at an offset from the joint: how a prop sits in a hand or a

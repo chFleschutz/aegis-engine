@@ -80,10 +80,14 @@ void AnimationSystem::Impl::applyLayers(world::Registry& registry, float deltaSe
         // One that was stopped plays on until it has faded out
         if (!edit && deltaSeconds > 0.0f)
         {
-            const auto step = advanceClip(layer.time, deltaSeconds, layer.speed, clip->duration, layer.loop);
-            layer.time = step.time;
-            layer.level = step.ended ? 0.0f : levelAfter(layer, deltaSeconds, secondsLeft(layer, clip->duration));
-            if (step.ended)
+            const auto step = advance(layer, deltaSeconds, 1.0f, clip->duration);
+            layer.level = step.clip.ended ? 0.0f : levelAfter(layer, deltaSeconds, secondsLeft(layer, clip->duration));
+            // One stopped without a fade-out was gone at once
+            if (layer.playing || layer.fadeOut > 0.0f)
+                emitMarkers(registry, entity, layer.clip, step);
+            if (step.finished && layer.playing)
+                registry.events().emit(ClipFinished{ .entity = entity, .clip = layer.clip });
+            if (step.clip.ended)
                 layer.playing = false;
         }
 
@@ -143,6 +147,7 @@ auto playLayer(world::Registry& registry, world::Entity entity, assets::AssetRef
     layer.time = 0.0f;
     layer.playing = true;
     layer.startPending = true;
+    layer.startMarkersDue = true;
     // A clip still loading adds nothing, so it fades in from there once it has loaded
     if (!layer.clip.shared())
         layer.level = 0.0f;

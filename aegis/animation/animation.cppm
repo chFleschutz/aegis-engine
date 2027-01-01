@@ -8,7 +8,7 @@
 //   :components             Pose, Animator, AnimationLayer and JointAttachment, and registerComponents (which registers SkinnedMeshRenderer too).
 //   :skinned_mesh_renderer  SkinnedMeshRenderer, a mesh drawn by a Pose on another entity.
 //   :animation_system       AnimationSystem: binds, advances and samples the Animators and AnimationLayers, computes
-//                           the Poses' matrices and moves the attached entities.
+//                           the Poses' matrices and moves the attached entities. Emits ClipMarkerReached and ClipFinished.
 //
 // Implementation partitions, aegis.animation's own and not exported:
 //   :animation_system_impl  AnimationSystem::Impl: an AnimationSystem's state and how it binds and samples the Animators

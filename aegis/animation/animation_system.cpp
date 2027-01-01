@@ -20,6 +20,9 @@ using assets::AnimationProperty;
 template<typename T>
 void startOnBegin(T& player)
 {
+    // A restored clip that loops may be back at its start, whose markers it passed on the way; one that doesn't is there
+    // only before its first step
+    player.startMarkersDue = !(player.stateSet && player.playing && player.loop);
     if (player.stateSet)
         player.stateSet = false;
     else if (player.playOnBegin)
@@ -33,7 +36,11 @@ void startOnBegin(T& player)
 
 void startLayerOnBegin(AnimationLayer& layer)
 {
+    const bool restored = layer.stateSet;
     startOnBegin(layer);
+    // One that was stopped still moves until it has faded out
+    if (restored && layer.loop && layer.level > 0.0f)
+        layer.startMarkersDue = false;
     // A save game doesn't keep that a start still waits, but only such a layer plays while its time is at the end it plays
     // towards, which is all that a pending start moves
     layer.startPending = layer.playing;
@@ -124,12 +131,16 @@ auto PlayedClips::rate() const -> float
     return clip->duration / math::lerp(clip->duration, blendClip->duration, blend);
 }
 
+auto PlayedClips::inStep(const AnimationClip& either, float seconds) const -> float
+{
+    if (&either == (countsBlendClip() ? blendClip : clip).get())
+        return seconds;
+    return duration() > 0.0f ? seconds / duration() * either.duration : 0.0f;
+}
+
 auto PlayedClips::secondsInto(const AnimationClip& either, float time, bool loop) const -> float
 {
-    const float counted = clipTime(time, duration(), loop);
-    if (&either == (countsBlendClip() ? blendClip : clip).get())
-        return counted;
-    return duration() > 0.0f ? counted / duration() * either.duration : 0.0f;
+    return inStep(either, clipTime(time, duration(), loop));
 }
 
 void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
@@ -416,7 +427,7 @@ void AnimationSystem::Impl::carryTime(Animator& animator, const PlayedClips& pla
     const bool countsBlendClip = played.countsBlendClip();
     const bool sameBlend = bound.clip == animator.clip && bound.blendClip == animator.blendClip;
     if (sameBlend && bound.countedBlendClip && !countsBlendClip && played.blendClip && played.blendClip->duration > 0.0f)
-        animator.time *= played.duration() / played.blendClip->duration;
+        animator.time = animator.time / played.blendClip->duration * played.duration(); // In this order the end stays the end
     bound.clip = animator.clip;
     bound.blendClip = animator.blendClip;
     bound.countedBlendClip = bound.countedBlendClip && sameBlend && countsBlendClip;
@@ -558,11 +569,11 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             animator.startPending = false;
         }
 
-        if (!edit && animator.playing)
+        // A time scale of 0 moves and ends nothing
+        if (!edit && animator.playing && deltaSeconds > 0.0f)
         {
-            const auto step = advanceClip(animator.time, deltaSeconds, animator.speed * played.rate(), played.duration(), animator.loop);
-            animator.time = step.time;
-            if (step.ended)
+            auto step = advance(animator, deltaSeconds, played.rate(), played.duration());
+            if (step.clip.ended)
             {
                 // A fade longer than what was left of the clip ends with it, rather than hold half-way
                 animator.playing = false;
@@ -571,8 +582,18 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             if (fadeFrom)
             {
                 animator.fadeFromTime = advanceClip(animator.fadeFromTime, deltaSeconds, animator.speed * fadeFrom.rate(), fadeFrom.duration(), animator.loop).time;
-                animator.fadeElapsed += std::abs(deltaSeconds);
+                animator.fadeElapsed += deltaSeconds;
             }
+
+            // Of two clips in step only the one with the larger share is heard
+            const bool blendClipHeard = played.blend >= 0.5f;
+            const auto& heard = blendClipHeard ? animator.blendClip : animator.clip;
+            const auto& heardClip = *(blendClipHeard ? played.blendClip : played.clip);
+            step.clip.from = played.inStep(heardClip, step.clip.from);
+            step.clip.time = played.inStep(heardClip, step.clip.time);
+            emitMarkers(registry, entity, heard, step);
+            if (step.finished)
+                registry.events().emit(ClipFinished{ .entity = entity, .clip = heard });
         }
 
         // A time that nothing moved yet, such as a save game's, is still in seconds into 'clip'
@@ -639,6 +660,7 @@ auto play(world::Registry& registry, world::Entity entity) -> bool
             animator.time = startTime(animator.time, animator.speed, played.duration());
         else
             animator.startPending = true;
+        animator.startMarkersDue = true;
     }
     animator.playing = true;
     return true;
@@ -662,6 +684,7 @@ auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<A
     animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
+    animator.startMarkersDue = true;
     animator.fadeFrom = {};
     animator.fadeFromBlendClip = {};
     animator.fadeFromBlend = 0.0f;
@@ -694,6 +717,7 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
     animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
+    animator.startMarkersDue = true;
     animator.playing = true;
     return true;
 }
@@ -739,12 +763,13 @@ auto blendClips(world::Registry& registry, world::Entity entity, std::span<const
         const auto before = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
         const auto after = PlayedClips::loaded(clip, blendClip, blend);
         if (before.duration() > 0.0f)
-            animator.time *= after.duration() / before.duration();
+            animator.time = animator.time / before.duration() * after.duration(); // In this order the end stays the end
         else
         {
             // No cycle to go on with: the new one starts
             animator.time = 0.0f;
             animator.startPending = true;
+            animator.startMarkersDue = true;
         }
         animator.clip = clip;
         animator.blendClip = blendClip;

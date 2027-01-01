@@ -8,6 +8,28 @@ import :components;
 
 export namespace aegis::animation
 {
+/// @brief The clip an Animator or an AnimationLayer plays passed one of its markers (assets::ClipMarker), such as a foot
+///        landing: a script plays the footstep. The AnimationSystem emits it (see there for when); like every event it is
+///        read in the next update (ScriptContext::events).
+struct ClipMarkerReached
+{
+    /// @brief The entity with the Animator or the AnimationLayer
+    world::Entity entity;
+    assets::AssetRef<assets::AnimationClip> clip;
+    /// @brief The marker's name, which several markers of the clip may share
+    std::string marker;
+};
+
+/// @brief A clip that doesn't loop reached the end it plays towards (its start, backwards) on an Animator or an
+///        AnimationLayer. Not sent for a clip that is stopped or replaced before. Emitted and read as ClipMarkerReached,
+///        after the markers of the same step.
+struct ClipFinished
+{
+    /// @brief The entity with the Animator or the AnimationLayer
+    world::Entity entity;
+    assets::AssetRef<assets::AnimationClip> clip;
+};
+
 /// @brief Plays each Animator's clip, or its blend of two, on the Poses at or below its entity and on the entities below
 ///        it that the clips' channels name, in Phase::PreUpdate with the world's scaled delta (a paused world or a time
 ///        scale of 0 holds).
@@ -40,6 +62,15 @@ export namespace aegis::animation
 ///   holds to the clip's value, by the level times the weight; the others are left alone. A layer whose clip is still
 ///   loading adds nothing and doesn't advance. A channel that names no joint, or an entity, is left out with one warning
 ///   per clip and channel; a layer whose joint is in no Pose at or below its entity moves nothing, with one warning.
+/// - Each step that advances an Animator or a layer emits a ClipMarkerReached for each marker it passes, in the order it
+///   passes them: those after the time it started at, up to and including the one it ends at, and when it wraps, those up
+///   to the end and from the start on. Each comes at most once per update, however short the clip. The step that starts a
+///   clip passes the markers at its very start too (0, or the end backwards); a clip restored from a save game goes on
+///   without repeating them. Of two blended clips only the one with the larger share emits (Animator::clip below a blend of
+///   0.5, else blendClip), at the same share of its length; in a cross-fade only what it fades to. A layer emits until it
+///   has faded out.
+/// - A step that brings a clip that doesn't loop to the end it plays towards emits one ClipFinished, for a blend with the
+///   clip of the larger share; a layer that was stopped emits none.
 /// - While a scene instance below an Animator or an AnimationLayer loads (PendingInstance), or a Pose's skeleton there, it
 ///   binds the targets that exist and leaves out a channel (or a layer's joint) that names nothing yet without a warning;
 ///   the instance's targets and the skeleton's joints join once they are there (a placed instance's Pose may wait for its
@@ -54,7 +85,7 @@ export namespace aegis::animation
 /// - A Pose's run-time members are set to its skeleton's bind pose whenever they don't match it (see Pose).
 /// - In UpdateMode::Edit it runs too, without advancing: each Animator's clip is sampled at its time, so the editor's
 ///   world (where an Animator's time is 0) shows the pose the game starts with, and a paused play world holds its pose.
-///   An AnimationLayer applies at the level it has: 0 in the editor's world, where it adds nothing.
+///   An AnimationLayer applies at the level it has: 0 in the editor's world, where it adds nothing. Neither emits events.
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator and AnimationLayer with playOnBegin, unless its state was restored
