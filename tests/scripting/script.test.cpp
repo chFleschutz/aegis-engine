@@ -128,59 +128,51 @@ struct ListenerCaller : Script
 // What the scripts below did, in order
 std::vector<std::string> g_log;
 
-struct OldForm : Script
+// Overrides every hook
+struct AllHooks : Script
 {
-    void onCreate(ScriptContext&) override { g_log.push_back("old.create"); }
-    void onFixedUpdate(ScriptContext&, float) override { g_log.push_back("old.fixed"); }
-    void onUpdate(ScriptContext&, float) override { g_log.push_back("old.update"); }
-    void onDestroy(ScriptContext&) override { g_log.push_back("old.destroy"); }
-};
-
-struct NewForm : Script
-{
-    void onCreate() override { g_log.push_back("new.create"); }
+    void onCreate() override { g_log.push_back("all.create"); }
     void onFixedUpdate(float stepSeconds) override
     {
         CHECK(stepSeconds == time().fixedStepSeconds);
-        g_log.push_back("new.fixed");
+        g_log.push_back("all.fixed");
     }
     void onUpdate(float deltaSeconds) override
     {
         CHECK(deltaSeconds == time().deltaSeconds);
-        g_log.push_back("new.update");
+        g_log.push_back("all.update");
     }
-    void onDestroy() override { g_log.push_back("new.destroy"); }
+    void onDestroy() override { g_log.push_back("all.destroy"); }
 };
 
-// One hook in each form, and one in both
-struct MixedForms : Script
+// Override some hooks each
+struct StartAndEnd : Script
 {
-    void onCreate(ScriptContext&) override { g_log.push_back("mixed.create"); }
-    void onUpdate(float) override { g_log.push_back("mixed.update"); }
-    void onDestroy() override { g_log.push_back("mixed.destroy, which must not run"); }
-    void onDestroy(ScriptContext&) override { g_log.push_back("mixed.destroy"); }
+    void onCreate() override { g_log.push_back("ends.create"); }
+    void onDestroy() override { g_log.push_back("ends.destroy"); }
 };
 
-// Keeps what it reads when it ends, through its members and through the context
+struct Steps : Script
+{
+    void onFixedUpdate(float) override { g_log.push_back("steps.fixed"); }
+};
+
+// Keeps what it reads when it ends
 struct LastWords : Script
 {
     struct Ends
     {
         int count{ 0 };
-        Heard members;
-        Heard context;
+        Heard heard;
     };
     Ends* ends{ nullptr }; // Outlives the script
 
-    void onDestroy(ScriptContext& context) override
+    void onDestroy() override
     {
         ++ends->count;
-        ends->members.presses += input().keyPressed(platform::Key::Space) ? 1 : 0;
+        ends->heard.presses += input().keyPressed(platform::Key::Space) ? 1 : 0;
         for (const auto& event : events<Numbered>())
-            ends->members.events.push_back(event.value);
-        ends->context.presses += context.input().keyPressed(platform::Key::Space) ? 1 : 0;
-        for (const auto& event : context.events<Numbered>())
-            ends->context.events.push_back(event.value);
+            ends->heard.events.push_back(event.value);
     }
 };
 
@@ -370,25 +362,25 @@ TEST_SUITE("scripting::Script")
         CHECK(&script.input() == &input);
     }
 
-    TEST_CASE("scripts in the old and the new form run beside each other, and of a hook in both forms the old one")
+    TEST_CASE("the scripts of an entity run each hook in attach order, and a hook a script doesn't override does nothing")
     {
         g_log.clear();
         World scene;
         scene.fixedStep().setStep(0.25f);
         scene.addSystem<ScriptSystem>();
-        const auto entity = scene.registry().create("Both");
-        attach<OldForm>(scene.registry(), "OldForm", entity);
-        attach<NewForm>(scene.registry(), "NewForm", entity);
-        attach<MixedForms>(scene.registry(), "MixedForms", entity);
+        const auto entity = scene.registry().create("All");
+        attach<StartAndEnd>(scene.registry(), "StartAndEnd", entity);
+        attach<AllHooks>(scene.registry(), "AllHooks", entity);
+        attach<Steps>(scene.registry(), "Steps", entity);
 
         scene.begin();
-        CHECK(g_log == std::vector<std::string>{ "old.create", "new.create", "mixed.create" });
+        CHECK(g_log == std::vector<std::string>{ "ends.create", "all.create" });
         g_log.clear();
         scene.update(0.25f);
-        CHECK(g_log == std::vector<std::string>{ "old.fixed", "new.fixed", "old.update", "new.update", "mixed.update" });
+        CHECK(g_log == std::vector<std::string>{ "all.fixed", "steps.fixed", "all.update" });
         g_log.clear();
         scene.registry().destroy(entity);
-        CHECK(g_log == std::vector<std::string>{ "old.destroy", "new.destroy", "mixed.destroy" });
+        CHECK(g_log == std::vector<std::string>{ "ends.destroy", "all.destroy" });
     }
 
     TEST_CASE("an onDestroy reads the input and events of the hook that destroys its entity")
@@ -411,20 +403,18 @@ TEST_SUITE("scripting::Script")
         {
             killer.inStep = true;
             f.frame(0.125f);
-            CHECK(ends.members.presses == 1);
-            CHECK(ends.members.events == std::vector<int>{ 0, 1 });
+            CHECK(ends.heard.presses == 1);
+            CHECK(ends.heard.events == std::vector<int>{ 0, 1 });
             CHECK(killer.pressedAfter == true); // Its own input is still the step's
         }
         SUBCASE("in an update: the frame's")
         {
             f.frame(0.125f);
-            CHECK(ends.members.presses == 0);
-            CHECK(ends.members.events == std::vector<int>{ 1 });
+            CHECK(ends.heard.presses == 0);
+            CHECK(ends.heard.events == std::vector<int>{ 1 });
             CHECK(killer.pressedAfter == false);
         }
         CHECK(ends.count == 1);
-        CHECK(ends.context.presses == ends.members.presses);
-        CHECK(ends.context.events == ends.members.events);
     }
 
     TEST_CASE("an onCreate in a fixed step reads the step's events and the frame's input")

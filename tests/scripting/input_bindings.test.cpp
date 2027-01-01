@@ -3,6 +3,7 @@
 import std;
 import aegis.core;
 import aegis.platform;
+import aegis.reflect;
 import aegis.scripting;
 import aegis.world;
 
@@ -13,16 +14,26 @@ using platform::GamepadAxis;
 using platform::InputSource;
 using platform::Key;
 using scripting::InputBindingRequests;
-using scripting::ScriptContext;
 
-// Every call a script has for its input's bindings, as a script of 'scene' makes them
+// Every call a script has for its input's bindings
+struct Asker : scripting::Script
+{
+    void askForAll() const
+    {
+        resetInputBindings();
+        setActionBindings("Jump", { Key::J });
+        setAxisBindings("MoveY", { { .source = GamepadAxis::LeftY, .scale = -1.0f } });
+    }
+};
+
+// Makes those calls in a script of 'scene'
 void askForAll(world::World& scene)
 {
-    const platform::InputState input;
-    const ScriptContext context{ scene.registry(), {}, input };
-    context.resetInputBindings();
-    context.setActionBindings("Jump", { Key::J });
-    context.setAxisBindings("MoveY", { { .source = GamepadAxis::LeftY, .scale = -1.0f } });
+    reflect::TypeRegistry types;
+    REQUIRE(scripting::registerScript<Asker>(types, "Asker"));
+    const aegis::Entity entity{ scene.registry(), scene.registry().create("Asker") };
+    REQUIRE(scripting::attachScript(scene.registry(), types, entity, "Asker"));
+    entity.script<Asker>()->askForAll();
 }
 }
 

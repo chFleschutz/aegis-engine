@@ -31,14 +31,18 @@ struct Health
 };
 
 // What Asker does in its next update, once
-std::function<void(ScriptContext&)> g_ask;
+struct Asker;
+std::function<void(const Asker&)> g_ask;
 
 struct Asker : Script
 {
-    void onUpdate(ScriptContext& context, float) override
+    // For what g_ask calls
+    using Script::gameState;
+
+    void onUpdate(float) override
     {
         if (auto ask = std::exchange(g_ask, {}))
-            ask(context);
+            ask(*this);
     }
 };
 
@@ -55,7 +59,7 @@ auto gameTypes() -> reflect::TypeRegistry
 }
 
 // Runs 'what' as a script of 'world', whose registry context is 'state'
-void ask(World& world, GameState& state, const reflect::TypeRegistry& types, std::function<void(ScriptContext&)> what)
+void ask(World& world, GameState& state, const reflect::TypeRegistry& types, std::function<void(const Asker&)> what)
 {
     world.addSystem<ScriptSystem>();
     world.registry().setContext<GameState>(state);
@@ -124,9 +128,9 @@ TEST_SUITE("scripting::GameState")
         GameState state{ types };
         World menu;
         World level;
-        ask(menu, state, types, [](ScriptContext& context) { context.gameState<RunState>().level = 5; });
+        ask(menu, state, types, [](const Asker& script) { script.gameState<RunState>().level = 5; });
         std::int32_t read{ 0 };
-        ask(level, state, types, [&read](ScriptContext& context) { read = context.gameState<RunState>().level; });
+        ask(level, state, types, [&read](const Asker& script) { read = script.gameState<RunState>().level; });
         CHECK(read == 5);
     }
 
@@ -135,11 +139,11 @@ TEST_SUITE("scripting::GameState")
         const auto types = gameTypes();
         GameState state{ types };
         World world;
-        ask(world, state, types, [](ScriptContext& context) { context.gameState<RunState>().seconds = 12.5f; });
+        ask(world, state, types, [](const Asker& script) { script.gameState<RunState>().seconds = 12.5f; });
         world.reset();
         CHECK(world.registry().context<GameState>() == &state);
         float read{ 0.0f };
-        ask(world, state, types, [&read](ScriptContext& context) { read = context.gameState<RunState>().seconds; });
+        ask(world, state, types, [&read](const Asker& script) { read = script.gameState<RunState>().seconds; });
         CHECK(read == 12.5f);
     }
 }
