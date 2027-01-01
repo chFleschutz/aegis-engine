@@ -706,6 +706,58 @@ TEST_SUITE("animation")
         }
     }
 
+    TEST_CASE("Animator cross-fading below another Animator blends over what that one wrote")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // Both drive the Pose on the body. The outer Animator, which goes first, holds the hip at x = 4 and turns both joints.
+        // The inner one fades from a clip that turns the spine further to one that holds the hip at x = 8.
+        const auto outer = registry.create("Outer");
+        const auto body = registry.create("Body");
+        REQUIRE(registry.setParent(body, outer));
+        registry.add<Pose>(body, Pose{ .skeleton = makeSkeleton() });
+        registry.add<Animator>(body, Animator{ .clip = makeClip({ rotation("spine", aroundZ(90.0f), aroundZ(90.0f)) }, 100) });
+        registry.add<Animator>(outer, Animator{ .clip = makeClip({ translation("hip", { 4.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }), rotation("hip", aroundZ(30.0f), aroundZ(30.0f)), rotation("spine", aroundZ(30.0f), aroundZ(30.0f)) }, 101) });
+        fixture.world.begin();
+        fixture.run(1, 0.1f);
+        REQUIRE(animation::crossFade(registry, body, makeClip({ translation("hip", { 8.0f, 0.0f, 1.0f }, { 8.0f, 0.0f, 1.0f }) }, 102), 1.0f));
+        fixture.run(1, 0.5f);
+
+        // Halfway from the outer one's value to the new clip's, and from the old clip's to the bind
+        // pose, not to what the outer one wrote
+        CHECK(near(fixture.joint(body, 0).translation, { 6.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(body, 1).rotation, aroundZ(45.0f)));
+        // Neither of the inner one's clips drives it
+        CHECK(near(fixture.joint(body, 0).rotation, aroundZ(30.0f)));
+    }
+
+    TEST_CASE("Animator cross-fade writes an entity's old clip and blends the new one over it")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = registry.create("Root");
+        const auto add = [&](std::string name) {
+            const auto entity = registry.create(std::move(name));
+            REQUIRE(registry.setParent(entity, root));
+            return entity;
+        };
+        const auto both = add("both");
+        const auto oldOnly = add("old");
+        const auto newOnly = add("new");
+        const auto along = [](std::string target, float from, float to) { return translation(std::move(target), { from, 0.0f, 0.0f }, { to, 0.0f, 0.0f }); };
+        registry.add<Animator>(root, Animator{ .clip = makeClip({ along("both", 0.0f, 2.0f), along("old", 0.0f, 2.0f) }, 100) });
+        fixture.world.begin();
+        fixture.run(1, 0.1f);
+        REQUIRE(animation::crossFade(registry, root, makeClip({ along("both", 4.0f, 4.0f), along("new", 4.0f, 4.0f) }, 101), 1.0f));
+        fixture.run(1, 0.5f);
+
+        // The old clip is at 0.6 s
+        CHECK(near(registry.get<Transform>(both).location, { 2.6f, 0.0f, 0.0f }));
+        // No bind value to fade to
+        CHECK(near(registry.get<Transform>(oldOnly).location, { 1.2f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(newOnly).location, { 2.0f, 0.0f, 0.0f }));
+    }
+
     TEST_CASE("Animator cross-fading to a clip still loading holds the clip it fades from")
     {
         Fixture fixture;
