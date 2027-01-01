@@ -21,8 +21,8 @@ auto addDefaultCamera(SceneContext& context) -> world::Entity
     };
     context.scene.setMainCamera(camera);
 
-    [[maybe_unused]] auto controller = scripting::attachScript(registry, context.types, camera, "KinematicMovementController");
-    assert(controller && "The KinematicMovementController script is not registered");
+    [[maybe_unused]] auto controller = scripting::attachScript(registry, context.types, camera, "FlyCamera");
+    assert(controller && "The FlyCamera script is not registered");
     return camera;
 }
 

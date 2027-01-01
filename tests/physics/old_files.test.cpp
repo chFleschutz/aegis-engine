@@ -19,7 +19,7 @@ namespace
 using namespace aegis;
 using animation::JointAttachment;
 using physics::CharacterController;
-using scripting::KinematicMovementController;
+using scripting::FlyCamera;
 
 constexpr std::uint64_t PREFAB{ 0x5d2c8e41a7f09b36 };
 constexpr std::uint64_t CAMERA{ 0x1c5e09b7f3a8d264 };
@@ -46,7 +46,7 @@ public:
         REQUIRE(serialize::registerComponents(types).has_value());
         REQUIRE(physics::registerComponents(types).has_value());
         REQUIRE(animation::registerComponents(types).has_value());
-        REQUIRE(scripting::registerKinematicMovementController(types).has_value());
+        REQUIRE(scripting::registerFlyCamera(types).has_value());
         auto parsed = serialize::parseScene(readGolden("old_names_prefab.scene"), types);
         REQUIRE(parsed.has_value());
         m_prefab = assets::AssetRef<serialize::Scene>::ready(assets::AssetId{ PREFAB }, std::make_shared<serialize::Scene>(std::move(*parsed)));
@@ -80,7 +80,7 @@ void checkValues(world::Registry& registry)
 {
     const auto& scripts = component<scripting::Scripts>(registry, CAMERA).entries;
     REQUIRE(scripts.size() == 1);
-    const auto* camera = dynamic_cast<const KinematicMovementController*>(scripts.front().script.get());
+    const auto* camera = dynamic_cast<const FlyCamera*>(scripts.front().script.get());
     REQUIRE(camera);
     CHECK(camera->moveSpeed == 12.0f);
     CHECK(camera->lookSpeed == 0.75f);
