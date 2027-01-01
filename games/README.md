@@ -66,9 +66,16 @@ The last run is game state (`RunState`), so it ends with the game. The best time
 `aegis-test --headless --flow` plays through it, with files of its own.
 
 A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
-(`GameModule`), and the world, scripts, assets and UI. It names neither the device nor the frame
-graph, so an edit to the render modules rebuilds no game. A game that wants its own passes imports
-`aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
+(`GameModule`), and the world, scripts, assets and UI. What is where:
+
+- **Nouns are in `aegis::`**, whatever module they come from: `Entity`, `Transform`, `Script`, `RigidBody`, `AudioSource`,
+  `Animator`, `AssetRef`, `Scene`, `Key`. Those of other modules are listed in `aegis/engine/names.cppm`; a source needs
+  no import of `aegis.platform` for a key or of `aegis.serialize` for a prefab's type (`AssetRef<Scene>`).
+- **What a script calls is grouped** by what it acts on, with its options and results: `physics::raycast` and `RayHit`,
+  `audio::play`, `animation::crossFade`, `particles::play`, `ui::pressed`. So are the controls (`ui::Label`) and `math::`.
+
+`aegis.game` names neither the device nor the frame graph, so an edit to the render modules rebuilds no
+game. A game that wants its own passes imports `aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
 
 The game module's `registerTypes` lists the game's types, one call each on the `GameTypes` it gets: `component`, `script`,
 `singleton` (a component a world has one of), `gameState` and `playerData`. The name is what scene files and save games
@@ -76,12 +83,12 @@ store. A type declares its fields with `AEGIS_FIELD` beside the members (`#inclu
 imports), and a script names the components it can't run without in its `describe`:
 
 ```cpp
-class Beeper : public aegis::scripting::Script
+class Beeper : public aegis::Script
 {
 public:
     AEGIS_FIELD(interval, .min = 0.0, .unit = "s") float interval{ 1.0f };
 
-    static void describe(auto& type) { type.template needs<aegis::audio::AudioSource>(); }
+    static void describe(auto& type) { type.template needs<aegis::AudioSource>(); }
 };
 
 void registerTypes(aegis::GameTypes& types)
