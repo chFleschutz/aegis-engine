@@ -11,7 +11,7 @@ export namespace aegis::animation
 ///        or in the Pose entity's space for a root joint
 struct JointTransform
 {
-    math::Float3 translation{ 0.0f };
+    math::Float3 location{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
 };

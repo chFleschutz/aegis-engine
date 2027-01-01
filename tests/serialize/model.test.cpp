@@ -495,9 +495,9 @@ TEST_SUITE("serialize::modelScene")
         const auto& pose2 = poseOf("Entity/Body2");
         REQUIRE(pose.joints.size() == 2);
         REQUIRE(pose2.joints.size() == 2);
-        CHECK(math::length(pose.joints[0].translation - math::Float3{ 1.0f, 0.0f, 0.0f }) < 1e-4f);
-        CHECK(same(pose2.joints[0].translation, math::Float3{}));
-        CHECK(same(pose2.joints[1].translation, math::Float3{ 0.0f, 0.0f, 0.5f }));
+        CHECK(math::length(pose.joints[0].location - math::Float3{ 1.0f, 0.0f, 0.0f }) < 1e-4f);
+        CHECK(same(pose2.joints[0].location, math::Float3{}));
+        CHECK(same(pose2.joints[1].location, math::Float3{ 0.0f, 0.0f, 0.5f }));
     }
 
     TEST_CASE("draws a joint's mesh from an entity attached to the joint")
