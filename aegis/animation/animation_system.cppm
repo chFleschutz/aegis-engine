@@ -85,20 +85,20 @@ private:
 
 /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
 ///        loaded clip, else once it has loaded)
-auto play(world::Registry& registry, world::Entity entity) -> bool;
+auto play(Entity entity) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
-auto stop(world::Registry& registry, world::Entity entity) -> bool;
+auto stop(Entity entity) -> bool;
 /// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
-auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+auto setClip(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
 /// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without a
 ///        clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
 ///        from its new clip, dropping the old one.
-auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
+auto crossFade(Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
 
 /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such
 ///        a joint, or before an AnimationSystem has built the Pose
-[[nodiscard]] auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
+[[nodiscard]] auto jointMatrix(Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
 
 /// @brief The entity whose Pose the JointAttachment on 'attachment' follows: the nearest Pose at or above its parent;
 ///        failing that, the first entity in its parent's subtree (Registry::subtree order), its own subtree left out,
@@ -106,5 +106,5 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
 ///        below whose skeleton the AnimationSystem hasn't built yet (Pose::builtFor).
 /// @note An attachment that is a child of a scene instance's holder so finds the Pose of an instance member, which takes
 ///       no children of its own, and keeps it after Edit > Unpack.
-[[nodiscard]] auto attachedPose(const world::Registry& registry, world::Entity attachment) -> world::Entity;
+[[nodiscard]] auto attachedPose(Entity attachment) -> world::Entity;
 }

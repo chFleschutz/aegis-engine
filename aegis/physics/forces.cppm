@@ -30,30 +30,30 @@ export namespace aegis::physics
 ///       ground it stands on (CharacterGround::velocity) included: about zero for one that walks into a wall. A slope
 ///       or step it can walk up takes none of the walk's speed across the up axis; the slope adds the climb. Before its
 ///       first step it is zero, or the saved one after a save game.
-[[nodiscard]] auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
+[[nodiscard]] auto linearVelocity(Entity entity) -> std::optional<math::Float3>;
 /// @brief The body's spin: its axis times its rate in radians per second
-[[nodiscard]] auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
+[[nodiscard]] auto angularVelocity(Entity entity) -> std::optional<math::Float3>;
 
 /// @brief Sets the body's or character's velocity in m/s, replacing the one it had
 /// @note The next fixed step moves a character as every step does, so only the part along the up axis lasts: in the air
 ///       always (a second jump), on the ground when it leaves the ground by 0.1 m/s or more (a jump pad). The part
 ///       across it gives way to the walk of CharacterController::desiredVelocity.
-auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
+auto setLinearVelocity(Entity entity, const math::Float3& velocity) -> bool;
 /// @brief Sets the body's spin (its axis times its rate in radians per second), replacing the one it had
-auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
+auto setAngularVelocity(Entity entity, const math::Float3& velocity) -> bool;
 
 /// @brief Adds a force in newtons at the body's center of mass. Forces added before a fixed step add up and act for
 ///        that step only: a thruster adds its force every step.
-auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool;
+auto addForce(Entity entity, const math::Float3& force) -> bool;
 /// @brief Adds a torque in newton meters (its axis times its strength), which adds up with others and acts for the next
 ///        fixed step only, like addForce
-auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool;
+auto addTorque(Entity entity, const math::Float3& torque) -> bool;
 
 /// @brief Adds an impulse in newton seconds at the body's center of mass: its velocity changes at once by impulse / mass
-auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool;
+auto addImpulse(Entity entity, const math::Float3& impulse) -> bool;
 /// @brief Adds an impulse in newton seconds at a point in world space: off the center of mass it spins the body too
 /// @note For a body the next fixed step makes, the point counts from where that step makes it
-auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
+auto addImpulseAt(Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
 
 /// @brief Puts the entity's dynamic or kinematic body, or its character, at a world-space location at once, meeting
 ///        nothing on the way and with no blended frame, and writes its Transform
@@ -67,7 +67,7 @@ auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::F
 ///       still sets it to zero (setLinearVelocity). A character's ground is the one at its new place at once
 ///       (characterGround), and its contacts are empty until its next step. It wakes a sleeping body, and those resting
 ///       on it. It works while the world's time scale is 0.
-auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation = {}) -> bool;
+auto teleport(Entity entity, const math::Float3& location, std::optional<math::Quat> rotation = {}) -> bool;
 
 /// @brief Gives the entity's character a capsule of another size at once (a crouch, a slide, standing up again), its feet
 ///        staying where they are, and writes the size into its CharacterController
@@ -82,5 +82,5 @@ auto teleport(world::Registry& registry, world::Entity entity, const math::Float
 ///       characterGround is the ground under it, and characterContacts stay the last step's. It wakes the bodies resting
 ///       on the character. The size it has already always fits and wakes nothing, so a script can ask for its stance's
 ///       every step.
-auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool;
+auto resizeCharacter(Entity entity, float radius, float height) -> bool;
 }

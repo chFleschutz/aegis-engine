@@ -3,7 +3,7 @@ import aegis.game;
 
 namespace
 {
-/// @brief Plays its clip each time the input action 'action' is pressed (audio::playSound), heard the same everywhere:
+/// @brief Plays its clip each time the input action 'action' is pressed (audio::play), heard the same everywhere:
 ///        a press starts a sound of its own, so quick presses overlap, and the variations keep them from sounding alike
 class SoundPad : public aegis::scripting::Script
 {
@@ -19,7 +19,7 @@ public:
         if (!context.input().action(action).pressed())
             return;
         const aegis::audio::SoundDesc desc{ .bus = bus, .pitchVariation = pitchVariation, .volumeVariation = volumeVariation };
-        if (auto started = aegis::audio::playSound(context.registry(), clip, desc); !started)
+        if (auto started = aegis::audio::play(context.registry(), clip, desc); !started)
             aegis::log::warn("SoundPad on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
     }
 };

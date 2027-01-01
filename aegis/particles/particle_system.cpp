@@ -88,10 +88,10 @@ auto ParticleSystem::findState(world::Registry& registry, world::Entity entity) 
     return &registry.add<EmitterState>(entity, std::move(state));
 }
 
-auto ParticleSystem::findStateIn(world::Registry& registry, world::Entity entity) -> EmitterState*
+auto ParticleSystem::findStateIn(Entity entity) -> EmitterState*
 {
-    auto* system = registry.context<ParticleSystem>();
-    return system ? system->findState(registry, entity) : nullptr;
+    auto* system = entity ? entity.registry().context<ParticleSystem>() : nullptr;
+    return system ? system->findState(entity.registry(), entity) : nullptr;
 }
 
 auto ParticleSystem::makeSimulation(const ParticleEmitter& emitter) -> Simulation
@@ -116,9 +116,9 @@ void ParticleSystem::onEmitterDestroyed(entt::registry& registry, entt::entity e
     registry.remove<EmitterState>(entity);
 }
 
-void play(world::Registry& registry, world::Entity entity)
+void play(Entity entity)
 {
-    if (auto* state = ParticleSystem::findStateIn(registry, entity))
+    if (auto* state = ParticleSystem::findStateIn(entity))
     {
         state->simulation.restart();
         state->burstDue = 0;
@@ -126,33 +126,33 @@ void play(world::Registry& registry, world::Entity entity)
     }
 }
 
-void stop(world::Registry& registry, world::Entity entity)
+void stop(Entity entity)
 {
-    if (auto* state = ParticleSystem::findStateIn(registry, entity))
+    if (auto* state = ParticleSystem::findStateIn(entity))
     {
         state->simulation.stop();
         state->waiting = false;
     }
 }
 
-void burst(world::Registry& registry, world::Entity entity, std::uint32_t count)
+void burst(Entity entity, std::uint32_t count)
 {
     if (count == 0)
         return; // An emitter that waits for play goes on waiting
-    if (auto* state = ParticleSystem::findStateIn(registry, entity))
+    if (auto* state = ParticleSystem::findStateIn(entity))
     {
         state->burstDue += std::min(count, std::numeric_limits<std::uint32_t>::max() - state->burstDue);
         state->waiting = false;
     }
 }
 
-auto isAlive(const world::Registry& registry, world::Entity entity) -> bool
+auto isAlive(Entity entity) -> bool
 {
-    if (!registry.context<ParticleSystem>() || !registry.valid(entity) || !registry.has<ParticleEmitter>(entity))
+    if (!entity.has<ParticleEmitter>() || !entity.registry().context<ParticleSystem>())
         return false;
-    if (!registry.has<EmitterState>(entity))
-        return registry.get<ParticleEmitter>(entity).playOnBegin;
-    const auto& state = registry.get<EmitterState>(entity);
+    if (!entity.has<EmitterState>())
+        return entity.get<ParticleEmitter>().playOnBegin;
+    const auto& state = entity.get<EmitterState>();
     return state.burstDue > 0 || !state.simulation.done();
 }
 }

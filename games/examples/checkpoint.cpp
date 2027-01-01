@@ -58,8 +58,8 @@ public:
             aegis::log::warn("KillZone '{}' has no place to put the player back: it reached no Checkpoint", context.get<aegis::Name>().name);
             return;
         }
-        physics::teleport(registry, entity, registry.get<examples::RespawnPoint>(entity).location);
-        physics::setLinearVelocity(registry, entity, math::Float3{ 0.0f });
+        physics::teleport(entity, registry.get<examples::RespawnPoint>(entity).location);
+        physics::setLinearVelocity(entity, math::Float3{ 0.0f });
     }
 };
 }

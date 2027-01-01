@@ -96,7 +96,7 @@ private:
                 ball = entity;
         }
         REQUIRE(ball);
-        thrown = physics::setLinearVelocity(registry, ball, THROW);
+        thrown = physics::setLinearVelocity(Entity{ registry, ball }, THROW);
         stepsBefore = steps;
     }
 };
@@ -137,7 +137,7 @@ TEST_SUITE("physics spawned bodies")
                 CHECK(script.thrown);
                 for (int frame = 0; frame < 10; ++frame)
                 {
-                    const auto velocity = physics::linearVelocity(registry, script.ball);
+                    const auto velocity = physics::linearVelocity(Entity{ registry, script.ball });
                     REQUIRE(velocity.has_value());
                     CHECK(math::length(*velocity - THROW) < 1.0e-4f);
                     const auto flown = static_cast<float>(world.time().steps - script.stepsBefore) * STEP;

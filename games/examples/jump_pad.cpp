@@ -19,7 +19,7 @@ public:
         for (const auto& contact : physics::contactsBegan(context.entity()))
         {
             if (contact.other.has<physics::CharacterController>())
-                physics::setLinearVelocity(context.registry(), contact.other, launch);
+                physics::setLinearVelocity(contact.other, launch);
         }
     }
 };

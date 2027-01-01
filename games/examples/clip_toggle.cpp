@@ -23,7 +23,7 @@ public:
             return;
 
         const bool playsFirst = context.get<aegis::animation::Animator>().clip == first;
-        aegis::animation::crossFade(context.registry(), context.entity(), playsFirst ? second : first, fadeSeconds);
+        aegis::animation::crossFade(context.entity(), playsFirst ? second : first, fadeSeconds);
     }
 };
 }

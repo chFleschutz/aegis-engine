@@ -22,7 +22,8 @@ struct AudioSystem::Impl
         Bus bus; // The one it started on: the AudioSource's may have changed since
     };
 
-    struct OneShot
+    // One that no entity owns: a script started it with the clip
+    struct UnownedSound
     {
         SoundId sound;
         Bus bus; // The one it started on: set never changes it
@@ -41,7 +42,7 @@ struct AudioSystem::Impl
     auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
     void stop(world::Entity entity, float fadeSeconds = 0.0f);
     [[nodiscard]] auto isPlaying(world::Entity entity) const -> bool;
-    auto playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+    auto play(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
         -> std::expected<SoundId, Error>;
     void set(SoundId sound, const SoundDesc& desc);
     void stop(SoundId sound, float fadeSeconds);
@@ -67,8 +68,8 @@ struct AudioSystem::Impl
     // applyPause for the music.
     void applyMusicPause(const world::Registry& registry);
 
-    // Whether 'sound' is in m_oneShots.
-    [[nodiscard]] auto isOneShot(SoundId sound) const -> bool;
+    // Whether 'sound' is in m_unowned.
+    [[nodiscard]] auto isUnowned(SoundId sound) const -> bool;
     void stopAll();
     // Whether the world's current update pauses the sounds on 'bus'.
     [[nodiscard]] auto pauses(const world::Registry& registry, Bus bus) const -> bool;
@@ -84,7 +85,7 @@ struct AudioSystem::Impl
     std::vector<SoundId> m_fading;        // The sounds that AudioSources stopped with a fade, until they end
     std::vector<world::Entity> m_waiting; // The AudioSources played while their clip is pending
     std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
-    std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
+    std::vector<UnownedSound> m_unowned;  // Those started and not yet seen finished
     CarriedMusic::Tracks m_music;
     bool m_beganInPlay{ false }; // The world began in UpdateMode::Play; the system's begun() is true after a begin in Edit too
 };

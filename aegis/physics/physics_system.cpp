@@ -2065,6 +2065,9 @@ struct SystemAccess
         const auto* system = registry.context<PhysicsSystem>();
         return system ? system->m_impl.get() : nullptr;
     }
+
+    // The simulation of the entity's world, or null for an entity that is null or gone
+    static auto impl(Entity entity) -> PhysicsSystem::Impl* { return entity ? impl(entity.registry()) : nullptr; }
 };
 
 auto raycast(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, const CastOptions& options) -> std::optional<RayHit>
@@ -2171,7 +2174,7 @@ auto overlapCapsule(world::Registry& registry, const math::Float3& center, const
 
 auto characterGround(Entity entity) -> std::optional<CharacterGround>
 {
-    const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
     const auto found = impl->characters.find(entity.id().id());
@@ -2182,7 +2185,7 @@ auto characterGround(Entity entity) -> std::optional<CharacterGround>
 
 auto characterContacts(Entity entity) -> std::span<const CharacterContact>
 {
-    const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return {};
     const auto found = impl->characters.find(entity.id().id());
@@ -2191,12 +2194,12 @@ auto characterContacts(Entity entity) -> std::span<const CharacterContact>
     return found->second.contacts;
 }
 
-auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto linearVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
-    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+    if (const auto found = impl->characters.find(entity.id().id()); found != impl->characters.end())
         return found->second.velocity;
     const auto id = impl->dynamicBody(entity);
     if (!id)
@@ -2204,61 +2207,61 @@ auto linearVelocity(const world::Registry& registry, world::Entity entity) -> st
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
 }
 
-auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto angularVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
     if (!id)
         return std::nullopt;
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
 }
 
-auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setLinearVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
 }
 
-auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setAngularVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
 }
 
-auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
+auto addForce(Entity entity, const math::Float3& force) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Force, .value = force });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::Force, .value = force });
 }
 
-auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
+auto addTorque(Entity entity, const math::Float3& torque) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Torque, .value = torque });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::Torque, .value = torque });
 }
 
-auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
+auto addImpulse(Entity entity, const math::Float3& impulse) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Impulse, .value = impulse });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::Impulse, .value = impulse });
 }
 
-auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
+auto addImpulseAt(Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->ask(entity.registry(), entity, { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
 }
 
-auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+auto teleport(Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->teleport(registry, entity, location, rotation);
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->teleport(entity.registry(), entity, location, rotation);
 }
 
-auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+auto resizeCharacter(Entity entity, float radius, float height) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->resizeCharacter(registry, entity, radius, height);
+    auto* impl = SystemAccess::impl(entity);
+    return impl && impl->resizeCharacter(entity.registry(), entity, radius, height);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>

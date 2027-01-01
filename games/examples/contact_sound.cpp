@@ -22,7 +22,7 @@ public:
             const auto* body = contact.other.tryGet<aegis::physics::RigidBody>();
             if (!body || body->motionType != aegis::physics::MotionType::Dynamic)
                 continue;
-            if (auto started = aegis::audio::play(context.registry(), context.entity()); !started)
+            if (auto started = aegis::audio::play(context.entity()); !started)
                 aegis::log::warn("ContactSound on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
             played = true;
             return;

@@ -133,7 +133,7 @@ void AudioSystem::Impl::update(world::Registry& registry)
         m_engine->set(playing.sound, soundDesc(registry.get<AudioSource>(playing.entity), positionOf(registry, playing.entity)));
         return false;
     });
-    std::erase_if(m_oneShots, [this](const OneShot& playing) { return !m_engine->isPlaying(playing.sound); });
+    std::erase_if(m_unowned, [this](const UnownedSound& playing) { return !m_engine->isPlaying(playing.sound); });
     std::erase_if(m_fading, [this](SoundId sound) { return !m_engine->isPlaying(sound); });
     if (!musicPlays())
         m_music.playing.reset(); // It ended: its clip needs to stay loaded no longer
@@ -183,7 +183,7 @@ auto AudioSystem::Impl::isPlaying(world::Entity entity) const -> bool
     return std::ranges::any_of(m_sounds, [this, entity](const EntitySound& playing) { return playing.entity == entity && m_engine->isPlaying(playing.sound); });
 }
 
-auto AudioSystem::Impl::playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+auto AudioSystem::Impl::play(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
     -> std::expected<SoundId, Error>
 {
     if (!clip)
@@ -191,46 +191,46 @@ auto AudioSystem::Impl::playSound(const world::Registry& registry, const assets:
     auto sound = m_engine->play(clip.shared(), desc, pauses(registry, desc.bus));
     if (!sound)
         return std::unexpected{ std::move(sound.error()) };
-    m_oneShots.push_back({ .sound = *sound, .bus = desc.bus });
+    m_unowned.push_back({ .sound = *sound, .bus = desc.bus });
     return *sound;
 }
 
 void AudioSystem::Impl::set(SoundId sound, const SoundDesc& desc)
 {
-    if (isOneShot(sound))
+    if (isUnowned(sound))
         m_engine->set(sound, desc);
 }
 
 void AudioSystem::Impl::stop(SoundId sound, float fadeSeconds)
 {
-    if (!isOneShot(sound))
+    if (!isUnowned(sound))
         return;
     m_engine->stop(sound, fadeSeconds);
     if (!m_engine->isPlaying(sound)) // One that fades stays, so that a later stop finds it
-        std::erase_if(m_oneShots, [sound](const OneShot& playing) { return playing.sound == sound; });
+        std::erase_if(m_unowned, [sound](const UnownedSound& playing) { return playing.sound == sound; });
 }
 
 auto AudioSystem::Impl::isPlaying(SoundId sound) const -> bool
 {
-    return isOneShot(sound) && m_engine->isPlaying(sound);
+    return isUnowned(sound) && m_engine->isPlaying(sound);
 }
 
-auto AudioSystem::Impl::isOneShot(SoundId sound) const -> bool
+auto AudioSystem::Impl::isUnowned(SoundId sound) const -> bool
 {
-    return std::ranges::contains(m_oneShots, sound, &OneShot::sound);
+    return std::ranges::contains(m_unowned, sound, &UnownedSound::sound);
 }
 
 void AudioSystem::Impl::stopAll()
 {
     for (const auto& playing : m_sounds)
         m_engine->stop(playing.sound);
-    for (const auto& playing : m_oneShots)
+    for (const auto& playing : m_unowned)
         m_engine->stop(playing.sound);
     for (const auto sound : m_fading)
         m_engine->stop(sound);
     stopMusic(0.0f);
     m_sounds.clear();
-    m_oneShots.clear();
+    m_unowned.clear();
     m_fading.clear();
     m_waiting.clear();
     m_added.clear();
@@ -254,7 +254,7 @@ void AudioSystem::Impl::applyPause(const world::Registry& registry)
     };
     for (const auto& playing : m_sounds)
         apply(playing.sound, playing.bus);
-    for (const auto& playing : m_oneShots)
+    for (const auto& playing : m_unowned)
         apply(playing.sound, playing.bus);
 }
 
@@ -294,32 +294,34 @@ void AudioSystem::onSourceAdded(entt::registry&, entt::entity entity)
         m_impl->m_added.emplace_back(entity);
 }
 
-auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
+auto play(Entity entity) -> std::expected<void, Error>
+{
+    if (!entity)
+        return makeError(ErrorCode::NotLoaded, "The entity is null or gone");
+    auto* impl = SystemAccess::impl(entity.registry());
+    if (!impl)
+        return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
+    return impl->play(entity.registry(), entity);
+}
+
+void stop(Entity entity, float fadeSeconds)
+{
+    if (auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr)
+        impl->stop(entity.id(), fadeSeconds);
+}
+
+auto isPlaying(Entity entity) -> bool
+{
+    const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;
+    return impl && impl->isPlaying(entity.id());
+}
+
+auto play(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
 {
     auto* impl = SystemAccess::impl(registry);
     if (!impl)
         return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return impl->play(registry, entity);
-}
-
-void stop(world::Registry& registry, world::Entity entity, float fadeSeconds)
-{
-    if (auto* impl = SystemAccess::impl(registry))
-        impl->stop(entity, fadeSeconds);
-}
-
-auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool
-{
-    const auto* impl = SystemAccess::impl(registry);
-    return impl && impl->isPlaying(entity);
-}
-
-auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
-{
-    auto* impl = SystemAccess::impl(registry);
-    if (!impl)
-        return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return impl->playSound(registry, clip, desc);
+    return impl->play(registry, clip, desc);
 }
 
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc)
@@ -340,10 +342,10 @@ auto isPlaying(const world::Registry& registry, SoundId sound) -> bool
     return impl && impl->isPlaying(sound);
 }
 
-auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
+auto playAt(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& location, float volume)
     -> std::expected<void, Error>
 {
-    if (auto sound = playSound(registry, clip, { .volume = volume, .spatial = true, .position = position }); !sound)
+    if (auto sound = play(registry, clip, { .volume = volume, .spatial = true, .position = location }); !sound)
         return std::unexpected{ std::move(sound.error()) };
     return {};
 }

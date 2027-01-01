@@ -92,18 +92,18 @@ TEST_SUITE("particles::ParticleSystem")
         Fixture f;
         const auto entity = f.add(waiting(puff(100.0f)));
         f.world.begin();
-        CHECK_FALSE(particles::isAlive(f.registry(), entity));
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), entity }));
         f.run(2);
         CHECK(f.count(entity) == 0);
-        CHECK_FALSE(particles::isAlive(f.registry(), entity));
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), entity }));
 
-        particles::play(f.registry(), entity);
-        CHECK(particles::isAlive(f.registry(), entity));
+        particles::play(aegis::Entity{ f.registry(), entity });
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), entity }));
         f.run(3);
         REQUIRE(f.count(entity) == 5);
         CHECK(f.live(entity)[0].age == doctest::Approx(3 * step));
 
-        particles::play(f.registry(), entity);
+        particles::play(aegis::Entity{ f.registry(), entity });
         f.run(1);
         REQUIRE(f.count(entity) == 5);
         CHECK(f.live(entity)[0].age == doctest::Approx(step));
@@ -115,13 +115,13 @@ TEST_SUITE("particles::ParticleSystem")
         const auto entity = f.add(stream());
         f.world.begin();
         f.run(2);
-        particles::stop(f.registry(), entity);
+        particles::stop(aegis::Entity{ f.registry(), entity });
         f.run(1);
         CHECK(f.count(entity) == 2);
-        CHECK(particles::isAlive(f.registry(), entity));
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), entity }));
         f.run(4);
         CHECK(f.count(entity) == 0);
-        CHECK_FALSE(particles::isAlive(f.registry(), entity));
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), entity }));
     }
 
     TEST_CASE("plays, stops and bursts an emitter it has not seen yet")
@@ -131,13 +131,13 @@ TEST_SUITE("particles::ParticleSystem")
         const auto played = f.add(waiting(stream()));
         const auto stopped = f.add(stream());
         const auto burst = f.add(waiting(stream()), { 1.0f, 2.0f, 3.0f });
-        CHECK(particles::isAlive(f.registry(), stopped));
-        particles::play(f.registry(), played);
-        particles::stop(f.registry(), stopped);
-        particles::burst(f.registry(), burst, 3);
-        CHECK(particles::isAlive(f.registry(), played));
-        CHECK_FALSE(particles::isAlive(f.registry(), stopped));
-        CHECK(particles::isAlive(f.registry(), burst));
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), stopped }));
+        particles::play(aegis::Entity{ f.registry(), played });
+        particles::stop(aegis::Entity{ f.registry(), stopped });
+        particles::burst(aegis::Entity{ f.registry(), burst }, 3);
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), played }));
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), stopped }));
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), burst }));
 
         f.run(2);
         CHECK(f.count(played) == 2);
@@ -155,7 +155,7 @@ TEST_SUITE("particles::ParticleSystem")
         f.world.begin();
         for (int shot = 0; shot < 3; ++shot)
         {
-            particles::burst(f.registry(), entity, 8);
+            particles::burst(aegis::Entity{ f.registry(), entity }, 8);
             f.run(1);
             REQUIRE(f.count(entity) == 8);
             CHECK(f.live(entity)[0].age == 0.0f);
@@ -172,18 +172,18 @@ TEST_SUITE("particles::ParticleSystem")
         f.registry().destroyKeepingChildren(gone);
         for (const auto entity : { plain, gone, Entity{} })
         {
-            particles::play(f.registry(), entity);
-            particles::stop(f.registry(), entity);
-            particles::burst(f.registry(), entity, 3);
-            CHECK_FALSE(particles::isAlive(f.registry(), entity));
+            particles::play(aegis::Entity{ f.registry(), entity });
+            particles::stop(aegis::Entity{ f.registry(), entity });
+            particles::burst(aegis::Entity{ f.registry(), entity }, 3);
+            CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), entity }));
         }
         CHECK_FALSE(f.registry().has<EmitterState>(plain));
 
         aegis::world::World bare;
         const auto entity = bare.registry().create("Emitter");
         bare.registry().add<ParticleEmitter>(entity);
-        particles::play(bare.registry(), entity);
-        CHECK_FALSE(particles::isAlive(bare.registry(), entity));
+        particles::play(aegis::Entity{ bare.registry(), entity });
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ bare.registry(), entity }));
         CHECK_FALSE(bare.registry().has<EmitterState>(entity));
     }
 
@@ -200,7 +200,7 @@ TEST_SUITE("particles::ParticleSystem")
         };
 
         f.world.setTimeScale(0.0f);
-        particles::burst(f.registry(), entity, 3);
+        particles::burst(aegis::Entity{ f.registry(), entity }, 3);
         f.run(5);
         CHECK(held());
 
@@ -229,7 +229,7 @@ TEST_SUITE("particles::ParticleSystem")
         f.run(2);
         CHECK(f.count(playing) == 2);
         CHECK(f.count(unplayed) == 0);
-        CHECK_FALSE(particles::isAlive(f.registry(), unplayed));
+        CHECK_FALSE(particles::isAlive(aegis::Entity{ f.registry(), unplayed }));
     }
 
     TEST_CASE("destroys the entity of a done emitter with destroyWhenDone, and what is below it, in Play")
@@ -249,10 +249,10 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK_FALSE(f.registry().valid(child));
 
         // One that waits for play is not done, nor after a burst of nothing
-        particles::burst(f.registry(), unplayed, 0);
+        particles::burst(aegis::Entity{ f.registry(), unplayed }, 0);
         f.run(2);
         REQUIRE(f.registry().valid(unplayed));
-        particles::play(f.registry(), unplayed);
+        particles::play(aegis::Entity{ f.registry(), unplayed });
         f.run(4);
         CHECK_FALSE(f.registry().valid(unplayed));
     }
@@ -267,11 +267,11 @@ TEST_SUITE("particles::ParticleSystem")
         const auto burst = f.add(emitter);
         const auto kept = f.add(emitter);
         f.world.begin();
-        while (particles::isAlive(f.registry(), ended))
+        while (particles::isAlive(aegis::Entity{ f.registry(), ended }))
             f.run(1);
         REQUIRE(f.registry().valid(ended)); // Found done by this update, destroyed by the next
-        particles::play(f.registry(), played);
-        particles::burst(f.registry(), burst, 3);
+        particles::play(aegis::Entity{ f.registry(), played });
+        particles::burst(aegis::Entity{ f.registry(), burst }, 3);
         f.registry().get<ParticleEmitter>(kept).destroyWhenDone = false;
 
         f.run(1);
@@ -297,7 +297,7 @@ TEST_SUITE("particles::ParticleSystem")
         f.world.begin();
         f.run(10);
         REQUIRE(f.registry().valid(entity));
-        particles::stop(f.registry(), entity);
+        particles::stop(aegis::Entity{ f.registry(), entity });
         f.run(2);
         CHECK(f.registry().valid(entity));
         f.run(4);
@@ -394,7 +394,7 @@ TEST_SUITE("particles::ParticleSystem")
         f.world.begin();
         f.run(3);
         CHECK(f.count(entity) == 0);
-        CHECK(particles::isAlive(f.registry(), entity));
+        CHECK(particles::isAlive(aegis::Entity{ f.registry(), entity }));
 
         slot->state = AssetState::Failed;
         f.run(2);
