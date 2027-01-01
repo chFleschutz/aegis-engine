@@ -11,7 +11,7 @@ namespace aegis
 {
 auto addDefaultCamera(SceneContext& context) -> world::Entity
 {
-    auto& registry = context.scene.registry();
+    auto& registry = context.world.registry();
     auto camera = registry.create("Main Camera");
     registry.add<Camera>(camera);
     registry.add<DynamicTag>(camera);
@@ -19,7 +19,7 @@ auto addDefaultCamera(SceneContext& context) -> world::Entity
         .location = { 0.0f, -15.0f, 10.0f },
         .rotation = math::Quat::fromEuler(math::radians(math::Float3{ -30.0f, 0.0f, 0.0f }))
     };
-    context.scene.setMainCamera(camera);
+    context.world.setMainCamera(camera);
 
     [[maybe_unused]] auto controller = scripting::attachScript(registry, context.types, camera, "FlyCamera");
     assert(controller && "The FlyCamera script is not registered");
@@ -28,7 +28,7 @@ auto addDefaultCamera(SceneContext& context) -> world::Entity
 
 auto addDefaultLights(SceneContext& context) -> DefaultLights
 {
-    auto& registry = context.scene.registry();
+    auto& registry = context.world.registry();
 
     auto ambient = registry.create("Ambient Light");
     registry.add<AmbientLight>(ambient);
@@ -42,7 +42,7 @@ auto addDefaultLights(SceneContext& context) -> DefaultLights
 
 auto addDefaultEnvironment(SceneContext& context) -> world::Entity
 {
-    auto& registry = context.scene.registry();
+    auto& registry = context.world.registry();
     auto skybox = registry.create("Skybox");
     // No environment: the renderer draws it with the default one, and a saved scene keeps none
     registry.add<aegis::Sky>(skybox);
