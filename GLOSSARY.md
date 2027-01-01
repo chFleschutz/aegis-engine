@@ -348,6 +348,10 @@ _Avoid_: thumbnail, preview world
 A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.
 _Avoid_: command, key binding
 
+**Editor script**:
+The clicks, drags and keys of a user at the editor, with what must come of them, that `aegis-test --editor` plays on an EditorShell (`EditorScript`). It is a test, no script of a game.
+_Avoid_: UI test, macro
+
 **Command palette**:
 The editor's search popup that finds and runs editor actions, opens panels and scenes, selects entities and reveals assets.
 _Avoid_: quick open, omnibox
