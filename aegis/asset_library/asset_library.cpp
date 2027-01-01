@@ -358,7 +358,8 @@ public:
         if (model.state() != AssetState::Ready)
             return makeError(AssetLibraryErrorCode::ReadFailed, std::format("its model failed to load: {}", model.slot()->message));
         std::uint64_t entities = 0;
-        const auto scene = serialize::modelScene(*model, id.value, m_types, [&entities](const std::string&) { return ++entities; }, true);
+        assets::SubAssetKeys keys{ true };
+        const auto scene = serialize::modelScene(*model, id.value, m_types, [&entities](const std::string&) { return ++entities; }, keys);
         if (!scene)
             return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot build the scene of '{}'", entry.path));
         return {};
@@ -688,6 +689,7 @@ private:
         auto partKeys = detail::modelPartKeys(*imageKeys, detail::modelShape(imported->model), keys);
         if (!partKeys)
             return makeError(AssetLibraryErrorCode::ReadFailed, partKeys.error(), std::format("cannot name the parts of '{}'", source.owner.path));
+        warnBadNames(source.owner, keys, m_partNameWarnings);
         return ImportedParts{ .model = std::move(imported->model), .keys = std::move(*partKeys) };
     }
 
@@ -840,9 +842,11 @@ private:
         auto fileSidecar = readFileSidecar(entry);
         auto& sidecar = fileSidecar.sidecar;
         const auto known = sidecar.subAssets.size();
-        auto scene = serialize::modelScene(*model, id.value, m_types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
+        assets::SubAssetKeys keys{ sidecar.settings.strictNames };
+        auto scene = serialize::modelScene(*model, id.value, m_types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, keys);
         if (!scene)
             return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot build the scene of '{}'", entry.path));
+        warnBadNames(entry, keys, m_entityNameWarnings);
         if (const auto added = sidecar.subAssets.size() - known; added > 0)
         {
             if (const auto saved = detail::saveFileSidecar(m_project, entry, fileSidecar); !saved)
@@ -927,6 +931,25 @@ private:
         return detail::readFileSidecar(*m_store, m_project, entry);
     }
 
+    // The last warning about the names in each model file, by its ID.
+    using NameWarnings = std::unordered_map<AssetId, std::string>;
+
+    // Warns of the bad names 'keys' met in the model file 'entry', once until they change: every load of the file or of one
+    // of its parts names them all. Any thread.
+    auto warnBadNames(const assets::AssetEntry& entry, const assets::SubAssetKeys& keys, NameWarnings& warnings) const -> void
+    {
+        auto warning = keys.warning();
+        {
+            const std::lock_guard lock{ m_nameWarningsMutex };
+            auto& last = warnings[entry.id];
+            if (last == warning)
+                return;
+            last = warning;
+        }
+        if (!warning.empty())
+            log::warn("'{}' has {}", entry.path, warning);
+    }
+
     // A load goes on without the 'added' new IDs (of parts or entities) its model's sidecar could not record.
     static auto warnNotRecorded(const assets::AssetEntry& entry, std::size_t added, const assets::Error& error) -> void
     {
@@ -947,6 +970,7 @@ private:
         auto partKeys = detail::modelPartKeys(imageKeys, shape, keys);
         if (!partKeys)
             return std::unexpected{ std::move(partKeys.error()) };
+        warnBadNames(entry, keys, m_partNameWarnings);
 
         const auto recorded = detail::recordModelParts(m_project, entry, std::move(fileSidecar), *partKeys);
         if (!recorded)
@@ -1018,9 +1042,12 @@ private:
         AssetRef<assets::Model> requested;
     };
     std::unordered_map<AssetId, ModelReload> m_modelReloads; // By the model file's ID, until its parts reloaded
-    std::unordered_set<AssetId>* m_filledParts{ nullptr };   // While reloadParts runs: the parts the model's load filled
-    ReloadResult m_reloaded;                                 // The reloads that published since the last takeReloaded
-    AssetCache m_cache;                                      // Last, so it goes first: it waits for its jobs, which read the store
+    mutable std::mutex m_nameWarningsMutex;                  // Guards both below: parts load on jobs
+    mutable NameWarnings m_partNameWarnings;
+    mutable NameWarnings m_entityNameWarnings;
+    std::unordered_set<AssetId>* m_filledParts{ nullptr }; // While reloadParts runs: the parts the model's load filled
+    ReloadResult m_reloaded;                               // The reloads that published since the last takeReloaded
+    AssetCache m_cache;                                    // Last, so it goes first: it waits for its jobs, which read the store
 };
 
 auto describe(const AssetLibraryError& error) -> std::string
