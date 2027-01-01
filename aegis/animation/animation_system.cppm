@@ -166,8 +166,8 @@ struct ClipPoint
 /// - An Animator that plays none of the points' clips cross-fades to the blend from its start over 'fadeSeconds', as
 ///   crossFade does.
 /// - Without Animator::loop, clips that reached their ends stay there: play starts them over.
-/// @return False for no points too, and of their clips only for one of those around the value: an Animator that plays
-///         others keeps them as they are
+/// @return False too without points, or when a clip it would play now failed to load: the Animator then goes on with what
+///         it plays. The clips of points further from the value don't count.
 auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
 
 /// @brief Plays a clip from its start on the entity's AnimationLayer. During a layer's clip it starts over at once and
