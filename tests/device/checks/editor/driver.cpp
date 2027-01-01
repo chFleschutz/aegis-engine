@@ -20,6 +20,7 @@ namespace
 {
 constexpr int dragMoves{ 4 }; // The frames a drag takes from one item to the other
 
+#ifdef IMGUI_ENABLE_TEST_ENGINE
 // 'text' without the icon it starts with (a glyph of the private use area, where Lucide's are) and the spaces after it.
 auto withoutIcon(std::string_view text) -> std::string_view
 {
@@ -44,7 +45,6 @@ auto plainName(std::string_view label) -> std::string_view
     return shown.empty() && id != std::string_view::npos ? label.substr(id + 2) : shown;
 }
 
-#ifdef IMGUI_ENABLE_TEST_ENGINE
 // The window as a script names it: a popup or menu, whose own name is an ID, is "Popup".
 auto windowName(const ImGuiWindow& window) -> std::string
 {
@@ -108,16 +108,15 @@ EditorScript::EditorScript(std::string name) :
 {
 }
 
-auto EditorScript::add(std::string text, decltype(Step::begin) begin) -> EditorScript&
+auto EditorScript::add(std::string text, std::string item, decltype(Step::begin) begin) -> EditorScript&
 {
-    m_steps.push_back({ .text = std::move(text), .begin = std::move(begin) });
+    m_steps.push_back({ .text = std::move(text), .item = std::move(item), .begin = std::move(begin) });
     return *this;
 }
 
 auto EditorScript::click(std::string item) -> EditorScript&
 {
-    auto text = std::format("click \"{}\"", item);
-    return add(std::move(text), [item = std::move(item)](EditorDriver& editor) {
+    return add(std::format("click \"{}\"", item), item, [item](EditorDriver& editor) {
         return editor.pointAt(item).transform([] {
             std::vector<Input> inputs;
             addClick(inputs, false);
@@ -128,8 +127,7 @@ auto EditorScript::click(std::string item) -> EditorScript&
 
 auto EditorScript::doubleClick(std::string item) -> EditorScript&
 {
-    auto text = std::format("double click \"{}\"", item);
-    return add(std::move(text), [item = std::move(item)](EditorDriver& editor) {
+    return add(std::format("double click \"{}\"", item), item, [item](EditorDriver& editor) {
         return editor.pointAt(item).transform([] {
             std::vector<Input> inputs;
             addClick(inputs, false);
@@ -141,11 +139,10 @@ auto EditorScript::doubleClick(std::string item) -> EditorScript&
 
 auto EditorScript::drag(std::string from, std::string to) -> EditorScript&
 {
-    auto text = std::format("drag \"{}\" to \"{}\"", from, to);
-    return add(std::move(text), [from = std::move(from), to = std::move(to)](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
+    return add(std::format("drag \"{}\" to \"{}\"", from, to), from, [from, to](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
         const auto target = editor.items().find(to);
         if (!target)
-            return std::unexpected{ target.error() };
+            return std::unexpected{ std::format("\"{}\": {}", to, target.error()) };
         if (auto pointed = editor.pointAt(from); !pointed)
             return std::unexpected{ pointed.error() };
 
@@ -171,15 +168,14 @@ auto EditorScript::press(int chord) -> EditorScript&
     for (const auto& [modifier, name] : { std::pair{ ImGuiMod_Ctrl, "Ctrl+" }, std::pair{ ImGuiMod_Shift, "Shift+" }, std::pair{ ImGuiMod_Alt, "Alt+" } })
         text += (chord & modifier) != 0 ? name : "";
     text += ImGui::GetKeyName(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_));
-    return add(std::move(text), [chord](EditorDriver&) {
+    return add(std::move(text), {}, [chord](EditorDriver&) {
         return std::vector<Input>{ [chord] { feedChord(chord, true); }, [chord] { feedChord(chord, false); } };
     });
 }
 
 auto EditorScript::type(std::string text) -> EditorScript&
 {
-    auto step = std::format("type \"{}\"", text);
-    return add(std::move(step), [text = std::move(text)](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
+    return add(std::format("type \"{}\"", text), {}, [text](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
         if (!editor.typing())
             return std::unexpected{ std::string{ "no text field has the keyboard" } };
         return std::vector<Input>{ [text] { ImGui::GetIO().AddInputCharactersUTF8(text.c_str()); } };
@@ -188,7 +184,7 @@ auto EditorScript::type(std::string text) -> EditorScript&
 
 auto EditorScript::expect(std::string what, Predicate holds) -> EditorScript&
 {
-    return add(std::format("expect: {}", what), [holds = std::move(holds)](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
+    return add(std::format("expect: {}", what), {}, [holds = std::move(holds)](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
         if (!holds(editor))
             return std::unexpected{ std::string{ "it is not so" } };
         return std::vector<Input>{};
@@ -218,24 +214,24 @@ auto EditorItems::find(std::string_view name) const -> std::expected<const Item*
 {
     const auto found = std::ranges::find(m_items, name, &Item::name);
     if (found == m_items.end())
-    {
-        // A window's name has no slash
-        const auto window = name.substr(0, name.find('/'));
-        std::string others;
-        for (const auto& item : m_items)
-        {
-            if (item.window == window && !item.name.empty())
-                others += std::format("{}\"{}\"{}", others.empty() ? "" : ", ", item.name, item.inView ? "" : " (out of view)");
-        }
-        if (others.empty())
-            return std::unexpected{ std::format("no window \"{}\" with items is open", window) };
-        return std::unexpected{ std::format("no such item, the window has {}", others) };
-    }
+        return std::unexpected{ std::string{ "there is no such item" } };
     if (const auto same = count(name); same > 1)
         return std::unexpected{ std::format("{} items have this name", same) };
     if (!found->inView)
         return std::unexpected{ std::string{ "the item is out of view" } };
     return &*found;
+}
+
+auto EditorItems::describeWindow(std::string_view name) const -> std::string
+{
+    const auto window = name.substr(0, name.find('/')); // A window's name has no slash
+    std::string names;
+    for (const auto& item : m_items)
+    {
+        if (item.window == window && !item.name.empty())
+            names += std::format("{}\"{}\"{}", names.empty() ? "" : ", ", item.name, item.inView ? "" : " (out of view)");
+    }
+    return names.empty() ? std::format("no window \"{}\" with items is open", window) : std::format("the window has {}", names);
 }
 
 auto EditorItems::nameOf(std::uint32_t id) const -> std::string
@@ -266,13 +262,15 @@ EditorDriver::EditorDriver(const EditorScript& script, std::expected<void, std::
 auto EditorDriver::onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError>
 {
     m_types = &engine.types();
+    if (auto started = m_shell.onStartup(engine, first); !started)
+        return started; // onShutdown doesn't run then
 #ifdef IMGUI_ENABLE_TEST_ENGINE
     auto& context = *ImGui::GetCurrentContext();
     context.TestEngineHookItems = true;
     context.TestEngine = &m_items;
     GImGuiItemHook = keepItem;
 #endif
-    return m_shell.onStartup(engine, first);
+    return {};
 }
 
 void EditorDriver::onFrame(FrameContext& frame)
@@ -363,7 +361,9 @@ void EditorDriver::advance(Engine& engine)
     }
     if (++m_waited < maxWait)
         return;
-    m_outcome = std::unexpected{ std::format("step {} of {}, {}: {} after {} frames", m_step + 1, steps.size(), steps[m_step].text, begun.error(), maxWait) };
+    const auto& step = steps[m_step];
+    m_outcome = std::unexpected{ std::format("step {} of {}, {}: {} after {} frames{}", m_step + 1, steps.size(), step.text, begun.error(), maxWait,
+        step.item.empty() ? "" : std::format("; {}", m_items.describeWindow(step.item))) };
     m_finished = true;
     engine.quit();
 }

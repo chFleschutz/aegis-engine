@@ -27,6 +27,7 @@ public:
     struct Step
     {
         std::string text; // What a failure calls it: `click "Hierarchy/Cube"`
+        std::string item; // The item it acts on, whose window's items a failure lists; empty for none
         // Asked once a frame until it returns the step's inputs, one per frame; the error is what the step waits for.
         std::function<std::expected<std::vector<Input>, std::string>(EditorDriver& editor)> begin;
     };
@@ -49,7 +50,7 @@ public:
     [[nodiscard]] auto steps() const -> std::span<const Step> { return m_steps; }
 
 private:
-    auto add(std::string text, decltype(Step::begin) begin) -> EditorScript&;
+    auto add(std::string text, std::string item, decltype(Step::begin) begin) -> EditorScript&;
 
     std::string m_name;
     std::vector<Step> m_steps;
@@ -75,8 +76,10 @@ public:
     auto at(std::uint32_t id) -> Item&;
 
     [[nodiscard]] auto count(std::string_view name) const -> std::size_t;
-    // The one item of this name, which must be in view; the error says what there is instead.
+    // The one item of this name, which must be in view; the error is why there is none.
     [[nodiscard]] auto find(std::string_view name) const -> std::expected<const Item*, std::string>;
+    // The named items of the window of the item 'name', for a message.
+    [[nodiscard]] auto describeWindow(std::string_view name) const -> std::string;
     // The name of the item 'id', for a message.
     [[nodiscard]] auto nameOf(std::uint32_t id) const -> std::string;
 
@@ -112,7 +115,8 @@ public:
     // The world the panels show: the play world while playing.
     [[nodiscard]] auto registry() -> world::Registry& { return context().world()->registry(); }
     [[nodiscard]] auto types() const -> const reflect::TypeRegistry& { return *m_types; }
-    // How many items of this name the editor drew in the last frame, in view or not.
+    // How many items of this name the editor drew in the last frame. A list draws only the rows in view, and ImGui reports
+    // the label only of an item in view.
     [[nodiscard]] auto count(std::string_view item) const -> std::size_t { return m_items.count(item); }
     // Whether a text field has the keyboard.
     [[nodiscard]] auto typing() const -> bool;

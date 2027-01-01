@@ -178,7 +178,7 @@ auto editInInspector() -> EditorScript
 - **The steps** are `click`, `doubleClick`, `drag(from, to)`, `press(chord)`, `type(text)` and `expect(what, predicate)`
   (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits up to 60 frames for what it needs: its item in view with
   the mouse over it, a text field with the keyboard, its predicate true. Then it fails the script with its number, what it
-  waited for and the items its window has. So a script never counts frames.
+  waited for and, when it names an item, the items that window has. So a script never counts frames.
 - **An item is `<window>/<label>`**, never a position: the label as it shows, without the icon before it, in the window
   with that title. An open menu or popup is `Popup` (`Popup/Empty`). An item that shows only an icon goes by its ID
   (`Hierarchy/create`, `theme::iconButton`), and one whose label doesn't say what it is by the name the editor gives it with
