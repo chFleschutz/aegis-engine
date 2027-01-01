@@ -13,22 +13,67 @@ import :components;
 
 namespace aegis::animation
 {
-// The joint index of a target that is an entity's Transform (node animation)
-constexpr std::uint32_t NODE{ std::numeric_limits<std::uint32_t>::max() };
-
-// What one channel of a clip drives: a joint of an entity's Pose, or the entity's Transform
-struct Target
+// A joint that one channel of a clip drives, in one of the Poses at or below an Animator (Bound::poses)
+struct JointTarget
 {
     std::uint32_t channel;
-    entt::entity entity;
+    std::uint32_t pose;
     std::uint32_t joint;
+};
+
+// An entity whose Transform one channel of a clip drives (node animation)
+struct NodeTarget
+{
+    std::uint32_t channel;
+    world::Entity entity;
 };
 
 // A clip's channels bound to the Poses and entities of one Animator
 struct Binding
 {
     std::shared_ptr<assets::AnimationClip> clip;
-    std::vector<Target> targets;
+    std::vector<JointTarget> joints;
+    std::vector<NodeTarget> nodes;
+};
+
+// The joints of one Animator's Poses while its clips are sampled and blended, with which of their properties those clips
+// drive. Only the driven ones are written to the Poses, so Animators above the same Pose each leave the rest as the one
+// before wrote it. Kept and started over for each Animator, so it allocates nothing once it has grown.
+class ScratchPose
+{
+public:
+    // Starts over, driving nothing, at the values the Poses hold, which a property fades in from or is left at
+    void startFromPoses(const world::Registry& registry, std::span<const world::Entity> poses);
+    // Starts over, driving nothing, at the Poses' bind poses, which a property fades out to
+    void startFromBind(const world::Registry& registry, std::span<const world::Entity> poses);
+
+    // Sets the joints the clip drives to its values at 'seconds'; the binding's Poses are those it started with
+    void sample(const Binding& binding, float seconds);
+    // Blends the properties that one of the two drives towards the other's by 'weight', and then drives them all. Both
+    // started with the same Poses.
+    void blend(const ScratchPose& other, float weight);
+    // Writes the driven properties to the Poses
+    void write(world::Registry& registry) const;
+
+private:
+    struct Joint
+    {
+        JointTransform transform;
+        std::bitset<3> driven; // By AnimationProperty
+    };
+
+    // A Pose's joints in m_joints
+    struct Range
+    {
+        world::Entity pose;
+        std::size_t first;
+        std::size_t count;
+    };
+
+    static void blendDriven(JointTransform& joint, const JointTransform& to, std::bitset<3> driven, float weight);
+
+    std::vector<Range> m_poses;
+    std::vector<Joint> m_joints;
 };
 
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
@@ -44,6 +89,8 @@ struct AnimationSystem::Impl
 {
     struct Bound
     {
+        // The Poses at or below the Animator whose skeleton is built; the bindings' joint targets index them
+        std::vector<world::Entity> poses;
         Binding current;
         Binding fadeFrom;
         std::uint64_t hierarchyVersion{ 0 };
@@ -51,6 +98,9 @@ struct AnimationSystem::Impl
     };
 
     std::unordered_map<entt::entity, Bound> bound;
+    // What the Animator being updated shows, and during a cross-fade the clip it fades to
+    ScratchPose sampled;
+    ScratchPose fadedTo;
     // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
     std::uint64_t poseVersion{ 0 };
     // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
@@ -85,17 +135,17 @@ struct AnimationSystem::Impl
     // lower than its child's
     static void computeMatrices(Pose& pose);
 
-    // Binds the clip's channels below the Animator's entity: to the joints of that name in its Poses, else to the first
-    // entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a warning
-    // (its entity may arrive with a scene instance still loading).
-    auto bind(world::Registry& registry, world::Entity animator, std::shared_ptr<assets::AnimationClip> clip, bool warnMissing) -> Binding;
+    // Binds the clip's channels below the Animator's entity: to the joints of that name in 'poses' (Bound::poses), else to
+    // the first entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a
+    // warning (its entity may arrive with a scene instance still loading).
+    auto bind(world::Registry& registry, world::Entity animator, std::span<const world::Entity> poses, std::shared_ptr<assets::AnimationClip> clip, bool warnMissing) -> Binding;
 
-    // Blends the bound clip at 'seconds' into its targets by 'weight', tagging or marking the node targets it moved
-    static void sample(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit);
+    // Shows the bound clip at 'seconds' alone: its joints in the Poses, its node targets by sampleNodes
+    void sample(world::Registry& registry, const Bound& bound, const Binding& binding, float seconds, bool edit);
 
-    // Blends each joint property that 'from' drives and 'to' doesn't towards its bind value by 'weight': during a
-    // cross-fade, a joint that only the clip faded from drives fades to the bind pose. Node targets have no bind value.
-    static void fadeToBind(world::Registry& registry, const Binding& from, const Binding& to, float weight);
+    // Blends the bound clip at 'seconds' into its node targets' Transforms by 'weight', tagging or marking those it moved.
+    // A Transform has no bind value, so a cross-fade writes the old clip and then blends the new one over it.
+    static void sampleNodes(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit);
 
     // What the attachment follows, for a warning: its socket when it names one, else its joint
     static auto followed(const JointAttachment& attachment) -> std::string;
