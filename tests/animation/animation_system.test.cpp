@@ -1193,6 +1193,25 @@ TEST_SUITE("animation")
         CHECK(fixture.hipX(root) == doctest::Approx(0.5f * 1.0f + 0.5f * 6.25f));
     }
 
+    TEST_CASE("Animator cross-fades to the loaded clip of a blend whose other clip has no slot")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = fixture.addCharacter(holdAt(1.0f, { "hip" }, 113));
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        REQUIRE(animation::crossFade(registry, root, holdAt(3.0f, { "hip" }, 114), 0.5f));
+        // Only an ID, which no load fills
+        auto& animator = registry.get<Animator>(root);
+        animator.blendClip = assets::AssetRef<AnimationClip>{ assets::AssetId{ 115 } };
+        animator.blend = 0.5f;
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(2.0f));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(3.0f));
+        CHECK_FALSE(animator.fadeFrom);
+    }
+
     TEST_CASE("Animator blendClips holds the nearer end of its clips until both new ones have loaded")
     {
         Fixture fixture;
@@ -2417,6 +2436,32 @@ TEST_SUITE("animation")
         CHECK(capture.warnings.empty());
         CHECK(near(fixture.joint(fox.pose, 0).translation, { 1.5f, 0.0f, 1.0f }));
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+    }
+
+    TEST_CASE("Animator, AnimationLayer and JointAttachment warn about a Pose whose skeleton has no slot")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // Only an ID, which no load fills
+        const auto fox = fixture.addInstance("Fox", assets::AssetRef<assets::Skeleton>{ assets::AssetId{ 7 } });
+        registry.add<Animator>(fox.holder, Animator{ .clip = holdAt(1.0f, { "hip" }, 113) });
+        registry.add<AnimationLayer>(fox.holder, AnimationLayer{ .clip = holdAt(4.0f, { "spine" }, 130), .joint = "spine", .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+        const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        const auto count = [&](std::string_view text) { return std::ranges::count_if(capture.warnings, [&](const std::string& warning) { return warning.contains(text); }); };
+        CHECK(count("the channel of 'hip'") == 1);
+        CHECK(count("the AnimationLayer of 'Fox'") == 1);
+        CHECK(count("the JointAttachment of 'Hat'") == 1);
+
+        // Code that gives the Pose a loaded skeleton later still gets all three bound
+        registry.get<Pose>(fox.pose).skeleton = makeSkeleton(7);
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(fox.pose) == doctest::Approx(1.0f));
+        CHECK(fixture.joint(fox.pose, 1).translation.x == doctest::Approx(4.0f));
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+        CHECK(capture.warnings.size() == 3);
     }
 
     TEST_CASE("JointAttachment reparented to another holder follows the new instance's Pose")

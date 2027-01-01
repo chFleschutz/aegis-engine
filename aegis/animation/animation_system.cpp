@@ -46,11 +46,11 @@ void startLayerOnBegin(AnimationLayer& layer)
     layer.startPending = layer.playing;
 }
 
-// Whether the reference names an asset still loading
+// Whether the reference's asset still loads. One without a slot doesn't: it is pending too, but no load fills it.
 template<typename T>
 auto loading(const assets::AssetRef<T>& ref) -> bool
 {
-    return ref.id().valid() && ref.state() == assets::AssetState::Pending;
+    return ref.slot() && ref.state() == assets::AssetState::Pending;
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
