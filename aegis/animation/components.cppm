@@ -18,8 +18,8 @@ struct JointTransform
 
 /// @brief An entity's pose of a Skeleton: each joint's local transform and its matrix in the entity's space. Joints are
 ///        data here, not entities: a character adds one entity, and its pose is a dense array in the skeleton's order.
-///        An Animator at or above the entity moves it (AnimationSystem). Each update starts the joints from the
-///        skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
+///        An Animator at or above the entity moves it, and AnimationLayers over it (AnimationSystem). Each update starts
+///        the joints from the skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
 ///        and so does a Pose that no Animator drives.
 /// @note Only 'skeleton' is saved. The other members are run-time state, never saved: the AnimationSystem sets them to
 ///       the skeleton's bind pose whenever they don't match it (a new world such as the editor's play copy, a changed or
@@ -87,6 +87,45 @@ struct Animator
     bool startPending{ false };
 };
 
+/// @brief Plays an animation clip over part of the Poses at or below its entity, after every Animator has written them
+///        (AnimationSystem): a character reloads while it runs, or is hit without its legs stopping. Scripts start and end
+///        it (animation::playLayer, stopLayer).
+/// @note A character that needs two layers has them on two entities at or above its Pose; the one nearer the Pose wins. A
+///       layer moves joints only: a clip's channels that name entities (node animation) are left out.
+struct AnimationLayer
+{
+    assets::AssetRef<assets::AnimationClip> clip;
+    /// @brief The name of the joint it plays on, together with every joint below it; empty for all joints
+    std::string joint;
+    /// @brief How fast the clip plays: 1 at its own speed, negative backwards
+    float speed{ 1.0f };
+    /// @brief Starts over at the end instead of fading out towards it. A clip of no length, a single pose, needs it to show.
+    bool loop{ false };
+    /// @brief Starts playing when the world begins playing, or when it is added to a playing world (as
+    ///        Animator::playOnBegin, it is read as the layer is added)
+    bool playOnBegin{ false };
+    /// @brief Its share at full strength, from 0 to 1, where 1 replaces the Animator's values of the joints the clip drives
+    float weight{ 1.0f };
+    /// @brief The seconds it takes to fade in once it plays, and to fade out after stopLayer or towards the end of a clip
+    ///        that doesn't loop, in the world's scaled time. A clip shorter than the two turns around before it is fully in.
+    float fadeIn{ 0.2f };
+    float fadeOut{ 0.2f };
+
+    // State fields (saved in save games, not scene files)
+    /// @brief The seconds into 'clip' it is at
+    float time{ 0.0f };
+    /// @brief Whether it plays; one that was stopped still advances until it has faded out
+    bool playing{ false };
+    /// @brief How far it is faded in, from 0 (it adds nothing) to 1
+    float level{ 0.0f };
+    /// @brief Whether 'playing' holds a saved state, as Animator::stateSet
+    bool stateSet{ false };
+
+    // Run-time state, never saved
+    /// @brief A start waits for the clip's duration, as Animator::startPending
+    bool startPending{ false };
+};
+
 /// @brief Makes its entity follow one joint of a Pose, at an offset from the joint: how a prop sits in a hand or a
 ///        collider follows a limb (AnimationSystem). The joint is named directly, or through a socket of the Pose's
 ///        skeleton (assets::Socket), which adds the socket's offset before its own. The Pose is the nearest at or above
@@ -109,10 +148,12 @@ struct JointAttachment
     math::Float3 scale{ 1.0f };
 };
 
-/// @brief Registers Pose, Animator, JointAttachment and SkinnedMeshRenderer (see world::registerComponent), so a scene
-///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, blendClip, blend, speed, loop and
-///        playOnBegin, a JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and
-///        Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state): save games
-///        keep them, scene files don't. The rest is run-time state that nothing saves.
+/// @brief Registers Pose, Animator, AnimationLayer, JointAttachment and SkinnedMeshRenderer (see
+///        world::registerComponent), so a scene file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, blendClip, blend, speed, loop and
+///        playOnBegin, an AnimationLayer's clip, joint, speed, loop, playOnBegin, weight, fadeIn and fadeOut, a
+///        JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An
+///        Animator's time, playing and stateSet and those of an AnimationLayer with its level are state fields
+///        (reflect::TypeBuilder::state): save games keep them, scene files don't. The rest is run-time state that nothing
+///        saves.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

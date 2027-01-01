@@ -1,7 +1,7 @@
 // aegis.animation:animation_system_impl: an AnimationSystem's state and how it binds and samples its world's Animators and
-// moves its attached entities.
+// AnimationLayers and moves its attached entities.
 // An implementation partition: aegis.animation's own, kept out of what games and the engine import, so a change to it
-// rebuilds only aegis.animation. animation_system.cpp and joint_attachments.cpp import it.
+// rebuilds only aegis.animation. animation_system.cpp, animation_layers.cpp and joint_attachments.cpp import it.
 module aegis.animation:animation_system_impl;
 
 import std;
@@ -65,9 +65,9 @@ struct DrivenTransform
     std::bitset<3> driven; // By AnimationProperty
 };
 
-// The joints of one Animator's Poses while its clips are sampled and blended, with which of their properties those clips
-// drive. Only the driven ones are written to the Poses, so Animators above the same Pose each leave the rest as the one
-// before wrote it. Kept and started over for each Animator, so it allocates nothing once it has grown.
+// The joints of one Animator's or AnimationLayer's Poses while its clips are sampled and blended, with which of their
+// properties those clips drive. Only the driven ones are written to the Poses, so Animators and layers above the same Pose
+// each leave the rest as the one before wrote it. Kept and started over for each of them, so it allocates nothing once it has grown.
 class ScratchPose
 {
 public:
@@ -125,6 +125,20 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
 // Animator's channels or a JointAttachment may name, or a Pose whose skeleton still loads, whose joints they may name
 auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool;
 
+// The Poses at or below the entity whose skeleton is built
+auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vector<world::Entity>;
+
+// Adds the joint of the name of the clip's channel 'index' in each of the Poses that has one to the binding; false when
+// none has
+auto bindJoints(const world::Registry& registry, std::span<const world::Entity> poses, Binding& binding, std::uint32_t index) -> bool;
+
+// The time that a clip played at 'speed' starts at: 'time', but at the end it plays towards the other end, so a forwards
+// one at or past the clip's duration goes to 0 and a backwards one at or before 0 to the duration
+auto startTime(float time, float speed, float duration) -> float;
+
+// Sorts the entities so that each comes after those above it in the hierarchy
+void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities);
+
 struct AnimationSystem::Impl
 {
     struct Bound
@@ -146,6 +160,18 @@ struct AnimationSystem::Impl
         auto binding(const assets::AnimationClip& clip) const -> const Binding&;
     };
 
+    // An AnimationLayer's clip bound to the joints it plays on
+    struct BoundLayer
+    {
+        // The Poses at or below the layer whose skeleton is built; the binding's joint targets index them
+        std::vector<world::Entity> poses;
+        Binding binding;
+        // The layer's joint when it was bound
+        std::string joint;
+        std::uint64_t hierarchyVersion{ 0 };
+        std::uint64_t poseVersion{ 0 };
+    };
+
     // The joints and nodes that clips are sampled into
     struct Scratch
     {
@@ -154,17 +180,20 @@ struct AnimationSystem::Impl
     };
 
     std::unordered_map<entt::entity, Bound> bound;
-    // What the Animator being updated shows, and during a cross-fade the clip it fades to
+    std::unordered_map<entt::entity, BoundLayer> boundLayers;
+    // What the Animator or the layer being updated shows, and the clip a cross-fade or a layer blends in
     Scratch shown;
     Scratch fadedTo;
     // The second clip of a blend
     Scratch blendedIn;
     // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
     std::uint64_t poseVersion{ 0 };
-    // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
+    // Whether the last begin was a playing world's: an Animator or a layer added after it starts by its playOnBegin
     bool begunInPlay{ false };
     // The channels warned about, by clip and target, so each warns once
     std::set<std::pair<const assets::AnimationClip*, std::string>> warned;
+    // The AnimationLayers warned about, by entity and joint, so each warns once
+    std::set<std::pair<entt::entity, std::string>> warnedLayers;
     // The JointAttachments warned about, by entity, joint and socket, so each warns once
     std::set<std::tuple<entt::entity, std::string, std::string>> warnedAttachments;
     // The JointAttachments warned about for more than one Pose below their parent naming their joint or socket, likewise
@@ -214,6 +243,14 @@ struct AnimationSystem::Impl
 
     // Shows what was sampled into 'shown' alone
     void show(world::Registry& registry, const Bound& bound, bool edit) const;
+
+    // Advances the AnimationLayers and blends them over what the Animators wrote, parents before their children
+    void applyLayers(world::Registry& registry, float deltaSeconds, bool edit);
+
+    // Binds the layer's clip to the joints it plays on again when the clip, its joint, the hierarchy or the Poses changed.
+    // While a scene instance or a Pose's skeleton below it loads, it binds the joints that exist without a warning about
+    // the rest, and again next update.
+    void bindLayer(const world::Registry& registry, world::Entity entity, const AnimationLayer& layer, const std::shared_ptr<assets::AnimationClip>& clip, BoundLayer& bound);
 
     // What the attachment follows, for a warning: its socket when it names one, else its joint
     static auto followed(const JointAttachment& attachment) -> std::string;

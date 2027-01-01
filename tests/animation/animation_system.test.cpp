@@ -12,6 +12,7 @@ import test_support;
 namespace
 {
 using namespace aegis;
+using animation::AnimationLayer;
 using animation::AnimationSystem;
 using animation::Animator;
 using animation::ClipPoint;
@@ -57,6 +58,18 @@ auto makeSkeleton(std::uint64_t id = 1, std::vector<assets::Socket> sockets = {}
     skeleton->joints.push_back(assets::Joint{ .name = "hip", .parent = std::nullopt, .translation = { 0.0f, 0.0f, 1.0f } });
     skeleton->joints.push_back(assets::Joint{ .name = "spine", .parent = 0u, .translation = { 0.0f, 0.0f, 0.5f } });
     skeleton->sockets = std::move(sockets);
+    return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
+}
+
+// A skeleton of a body: 'hip', and below it 'leg' and 'spine', which has 'head' below it
+auto makeBody(std::uint64_t id = 3) -> assets::AssetRef<assets::Skeleton>
+{
+    auto skeleton = std::make_shared<assets::Skeleton>();
+    skeleton->name = "Body";
+    skeleton->joints.push_back(assets::Joint{ .name = "hip", .parent = std::nullopt });
+    skeleton->joints.push_back(assets::Joint{ .name = "leg", .parent = 0u });
+    skeleton->joints.push_back(assets::Joint{ .name = "spine", .parent = 0u });
+    skeleton->joints.push_back(assets::Joint{ .name = "head", .parent = 2u });
     return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
 }
 
@@ -149,6 +162,15 @@ auto longRun() -> assets::AssetRef<AnimationClip>
     return makeClip(longRunChannels(), 111);
 }
 
+// A clip that holds each of these joints at x for 'seconds'
+auto holdAt(float x, std::vector<std::string> joints, std::uint64_t id, float seconds = 1.0f) -> assets::AssetRef<AnimationClip>
+{
+    std::vector<AnimationChannel> channels;
+    for (auto& joint : joints)
+        channels.push_back(translation(std::move(joint), { x, 0.0f, 0.0f }, { x, 0.0f, 0.0f }, seconds));
+    return makeClip(std::move(channels), id);
+}
+
 struct Fixture
 {
     world::World world;
@@ -193,6 +215,33 @@ struct Fixture
         animator.blend = blend;
         return root;
     }
+
+    // A character of makeBody's joints whose Animator moves every joint from x = 0 to 1 over a second, looping
+    auto addBody(std::string_view name = "Body") -> world::Entity
+    {
+        std::vector<AnimationChannel> channels;
+        for (const auto* joint : { "hip", "leg", "spine", "head" })
+            channels.push_back(translation(joint, { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }));
+        const auto root = registry().create(std::string{ name });
+        registry().add<Pose>(root, Pose{ .skeleton = makeBody() });
+        registry().add<Animator>(root, Animator{ .clip = makeClip(std::move(channels), 120) });
+        return root;
+    }
+
+    // Such a character that stands at x = 0, with a layer on its spine
+    auto addLayered(AnimationLayer layer) -> world::Entity
+    {
+        const auto root = addBody();
+        registry().get<Animator>(root).clip = holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121);
+        layer.joint = "spine";
+        registry().add<AnimationLayer>(root, std::move(layer));
+        return root;
+    }
+
+    auto layer(world::Entity entity) -> AnimationLayer& { return registry().get<AnimationLayer>(entity); }
+
+    // Where the spine of a makeBody character is along x
+    auto spineX(world::Entity entity) -> float { return joint(entity, 2).translation.x; }
 
     // Where the hip of a character is along x
     auto hipX(world::Entity entity) -> float { return joint(entity, 0).translation.x; }
@@ -265,6 +314,8 @@ void saveAndRestore(world::World& from, world::World& to, std::span<const assets
             if (auto& blendClip = static_cast<Animator*>(component)->blendClip; blendClip.id().valid())
                 resolve(blendClip, clips);
         }
+        else if (type.type == typeid(AnimationLayer))
+            resolve(static_cast<AnimationLayer*>(component)->clip, clips);
         else if (type.type == typeid(Pose))
             resolve(static_cast<Pose*>(component)->skeleton, skeletons);
     };
@@ -1547,6 +1598,455 @@ TEST_SUITE("animation")
             fixture.run(2, 0.25f, world::UpdateMode::Edit);
             CHECK_FALSE(registry.get<Animator>(root).playing);
         }
+    }
+
+    TEST_CASE("AnimationLayer moves its joint and those below it and leaves every other joint as it is")
+    {
+        Fixture fixture;
+        const auto plain = fixture.addBody("Plain");
+        const auto layered = fixture.addBody("Layered");
+        fixture.registry().add<AnimationLayer>(layered, AnimationLayer{ .joint = "spine", .loop = true, .fadeIn = 0.0f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), layered, holdAt(5.0f, { "hip", "leg", "spine", "head" }, 130)));
+        fixture.run(1, 0.25f);
+
+        for (const std::size_t joint : { 0, 1 })
+        {
+            CHECK(fixture.joint(plain, joint).translation.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).translation == fixture.joint(plain, joint).translation);
+        }
+        for (const std::size_t joint : { 2, 3 })
+        {
+            CHECK(fixture.joint(plain, joint).translation.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).translation.x == doctest::Approx(5.0f));
+        }
+
+        // Another joint, or none for all of them, counts from the next update
+        fixture.layer(layered).joint = "head";
+        fixture.run(1, 0.25f);
+        CHECK(fixture.joint(layered, 2).translation.x == doctest::Approx(0.5f));
+        CHECK(fixture.joint(layered, 3).translation.x == doctest::Approx(5.0f));
+        fixture.layer(layered).joint.clear();
+        fixture.run(1, 0.125f);
+        for (std::size_t joint = 0; joint < 4; ++joint)
+            CHECK(fixture.joint(layered, joint).translation.x == doctest::Approx(5.0f));
+    }
+
+    TEST_CASE("AnimationLayer plays a clip once: it fades in, fades out by its end and leaves the Animator's pose")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 0.25f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        fixture.run(1, 0.125f);
+        CHECK(fixture.spineX(root) == 0.0f);
+
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(8.0f, { "spine" }, 130)));
+        for (const float level : { 0.5f, 1.0f, 1.0f, 1.0f, 0.75f, 0.5f, 0.25f })
+        {
+            fixture.run(1, 0.125f);
+            CHECK(fixture.layer(root).level == doctest::Approx(level));
+            CHECK(fixture.layer(root).playing);
+            CHECK(fixture.spineX(root) == doctest::Approx(8.0f * level));
+        }
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            fixture.run(1, 0.125f);
+            CHECK(fixture.layer(root).level == 0.0f);
+            CHECK_FALSE(fixture.layer(root).playing);
+            CHECK(fixture.layer(root).time == 1.0f);
+            CHECK(fixture.spineX(root) == 0.0f);
+        }
+
+        // It plays again from its start
+        REQUIRE(animation::playLayer(fixture.registry(), root, fixture.layer(root).clip));
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer plays a clip once backwards from its end")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .speed = -2.0f, .fadeIn = 0.0f, .fadeOut = 0.25f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.75f));
+        CHECK(fixture.spineX(root) == doctest::Approx(6.0f));
+        // 0.125 s before its end, half of the fade is left
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        CHECK(fixture.spineX(root) == doctest::Approx(1.0f));
+        fixture.run(1, 0.125f);
+        CHECK_FALSE(fixture.layer(root).playing);
+        CHECK(fixture.layer(root).level == 0.0f);
+    }
+
+    TEST_CASE("AnimationLayer blends the properties its clip drives by its level times its weight")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBody();
+        fixture.registry().add<AnimationLayer>(root, AnimationLayer{ .clip = makeClip({ rotation("spine", aroundZ(80.0f), aroundZ(80.0f)) }, 130), .loop = true, .playOnBegin = true, .weight = 0.5f, .fadeIn = 1.0f });
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(20.0f)));
+        // The translation is the Animator's
+        CHECK(fixture.spineX(root) == doctest::Approx(0.5f));
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(40.0f)));
+        // A weight outside counts as the nearer end
+        fixture.layer(root).weight = 3.0f;
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(80.0f)));
+    }
+
+    TEST_CASE("AnimationLayer that loops and is stopped fades out while its clip plays on")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        fixture.run(7, 0.125f);
+        CHECK(fixture.layer(root).level == 1.0f);
+        CHECK(fixture.spineX(root) == doctest::Approx(7.0f));
+
+        REQUIRE(animation::stopLayer(fixture.registry(), root));
+        CHECK_FALSE(fixture.layer(root).playing);
+        // Over the clip's end
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        CHECK(fixture.spineX(root) == doctest::Approx(0.5f));
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        // Then its clip stands
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.375f));
+    }
+
+    TEST_CASE("AnimationLayer of a clip shorter than its fades turns around before it is fully in")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 1.0f, .fadeOut = 1.0f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(1.0f, { "spine" }, 130)));
+        for (const float level : { 0.25f, 0.5f, 0.25f, 0.0f })
+        {
+            fixture.run(1, 0.25f);
+            CHECK(fixture.layer(root).level == doctest::Approx(level));
+        }
+        CHECK_FALSE(fixture.layer(root).playing);
+    }
+
+    TEST_CASE("AnimationLayer of a clip of no length shows when it loops")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130, 0.0f)));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(2.0f));
+        fixture.run(3, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer given a clip while it plays starts it at once and keeps its level")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 0.5f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        const auto shot = holdAt(8.0f, { "spine" }, 130, 2.0f);
+        REQUIRE(animation::playLayer(fixture.registry(), root, shot));
+        fixture.run(3, 0.25f);
+        REQUIRE(fixture.layer(root).level == 1.0f);
+
+        REQUIRE(animation::playLayer(fixture.registry(), root, shot));
+        CHECK(fixture.layer(root).time == 0.0f);
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+        CHECK(fixture.layer(root).level == 1.0f);
+
+        // A clip shorter than its fade-out takes the level down evenly from where it was
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(8.0f, { "spine" }, 131, 0.25f)));
+        fixture.run(1, 0.0625f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.75f));
+        fixture.run(1, 0.0625f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        fixture.run(2, 0.0625f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK_FALSE(fixture.layer(root).playing);
+    }
+
+    TEST_CASE("AnimationLayer adds nothing while its clip loads and fades in once it has loaded")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130)));
+        fixture.run(2, 0.25f);
+        REQUIRE(fixture.spineX(root) == doctest::Approx(4.0f));
+
+        const auto pending = pendingClip(131);
+        REQUIRE(animation::playLayer(fixture.registry(), root, pending));
+        fixture.run(2, 0.25f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK(fixture.layer(root).time == 0.0f);
+
+        load(pending, { translation("spine", { 8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) });
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer over another on the same Pose applies after the one above it")
+    {
+        // In either order of creation, so neither passes by the registry's order
+        for (const bool parentFirst : { true, false })
+        {
+            CAPTURE(parentFirst);
+            Fixture fixture;
+            auto& registry = fixture.registry();
+            const auto pose = fixture.addBody();
+            const auto holder = registry.create("Holder");
+            REQUIRE(registry.setParent(pose, holder));
+            const auto addTo = [&](world::Entity entity, assets::AssetRef<AnimationClip> clip) {
+                registry.add<AnimationLayer>(entity, AnimationLayer{ .clip = std::move(clip), .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+            };
+            const auto above = holdAt(3.0f, { "spine", "head" }, 130);
+            const auto nearer = holdAt(7.0f, { "head" }, 131);
+            if (parentFirst)
+                addTo(holder, above);
+            addTo(pose, nearer);
+            if (!parentFirst)
+                addTo(holder, above);
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            CHECK(fixture.joint(pose, 2).translation.x == doctest::Approx(3.0f));
+            CHECK(fixture.joint(pose, 3).translation.x == doctest::Approx(7.0f));
+
+            // The nearer one blends over what the one above wrote
+            registry.get<AnimationLayer>(pose).weight = 0.5f;
+            fixture.run(1, 0.25f);
+            CHECK(fixture.joint(pose, 3).translation.x == doctest::Approx(5.0f));
+        }
+    }
+
+    TEST_CASE("AnimationLayer on an unknown joint moves nothing and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        fixture.layer(root).joint = "tail";
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine", "tail" }, 130)));
+        fixture.run(2, 0.25f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        // A change of the hierarchy binds the clip again, without warning again
+        const auto extra = fixture.registry().create("Extra");
+        REQUIRE(fixture.registry().setParent(extra, root));
+        fixture.run(1, 0.25f);
+        REQUIRE(capture.warnings.size() == 1);
+        CHECK(capture.warnings[0].contains("'tail'"));
+    }
+
+    TEST_CASE("AnimationLayer waits for an instance or a skeleton below it without warning about its joint")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto holder = registry.create("Holder");
+        registry.add<PendingInstance>(holder);
+        registry.add<AnimationLayer>(holder, AnimationLayer{ .clip = makeClip({ translation("spine", { 4.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 130), .joint = "spine", .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        // The instance is placed, its skeleton still loading
+        registry.remove<PendingInstance>(holder);
+        const auto skeleton = pendingSkeleton(5);
+        const auto pose = registry.create("Pose");
+        registry.add<Pose>(pose, Pose{ .skeleton = skeleton });
+        REQUIRE(registry.setParent(pose, holder));
+        fixture.run(2, 0.25f);
+
+        loadSkeleton(skeleton);
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(pose, 1).translation, { 4.0f, 0.0f, 0.0f }));
+        CHECK(capture.warnings.empty());
+    }
+
+    TEST_CASE("AnimationLayer leaves out a channel that names an entity and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        const auto prop = fixture.registry().create("prop");
+        REQUIRE(fixture.registry().setParent(prop, root));
+        fixture.world.begin();
+        // The leg is a joint the layer doesn't play on, which is no reason to warn
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine", "leg", "prop" }, 130)));
+        fixture.run(2, 0.25f);
+        const auto extra = fixture.registry().create("Extra");
+        REQUIRE(fixture.registry().setParent(extra, root));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+        CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 0.0f, 0.0f }));
+        REQUIRE(capture.warnings.size() == 1);
+        CHECK(capture.warnings[0].contains("'prop'"));
+    }
+
+    TEST_CASE("AnimationLayer moves a JointAttachment on its joint in the same update")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        const auto sword = fixture.addAttachment(root, "Sword", "head");
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(sword).location, { 0.0f, 0.0f, 0.0f }));
+        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130)));
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(sword).location, { 4.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("AnimationLayer adds nothing in the editor's world and holds its level in a pause")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .clip = holdAt(4.0f, { "spine" }, 130), .loop = true, .playOnBegin = true, .fadeIn = 0.5f });
+        SUBCASE("the editor's world")
+        {
+            fixture.world.begin(world::UpdateMode::Edit);
+            fixture.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK(fixture.layer(root).level == 0.0f);
+            CHECK_FALSE(fixture.layer(root).playing);
+            CHECK(fixture.spineX(root) == 0.0f);
+        }
+        SUBCASE("a paused play world")
+        {
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            REQUIRE(fixture.spineX(root) == doctest::Approx(2.0f));
+            fixture.run(3, 0.25f, world::UpdateMode::Edit);
+            CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+            CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+            CHECK(fixture.spineX(root) == doctest::Approx(2.0f));
+        }
+        SUBCASE("a time scale of 0")
+        {
+            fixture.layer(root).fadeIn = 0.0f;
+            fixture.world.begin();
+            fixture.world.setTimeScale(0.0f);
+            fixture.run(3, 0.25f);
+            CHECK(fixture.layer(root).level == 0.0f);
+            fixture.world.setTimeScale(0.5f);
+            fixture.run(1, 0.25f);
+            CHECK(fixture.layer(root).level == 1.0f);
+            CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        }
+    }
+
+    TEST_CASE("AnimationLayer starts by playOnBegin and its functions need the component")
+    {
+        Fixture fixture;
+        const auto clip = holdAt(4.0f, { "spine" }, 130);
+        const auto waiting = fixture.addLayered(AnimationLayer{ .clip = clip });
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(fixture.layer(waiting).playing);
+        CHECK(fixture.layer(waiting).time == 0.0f);
+
+        // One added to a playing world
+        const auto added = fixture.addLayered(AnimationLayer{ .clip = clip, .playOnBegin = true, .fadeIn = 0.0f });
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(added).playing);
+        CHECK(fixture.spineX(added) == doctest::Approx(4.0f));
+
+        const auto without = fixture.addBody();
+        CHECK_FALSE(animation::playLayer(fixture.registry(), without, clip));
+        CHECK_FALSE(animation::stopLayer(fixture.registry(), without));
+        CHECK_FALSE(animation::playLayer(fixture.registry(), {}, clip));
+        CHECK_FALSE(animation::stopLayer(fixture.registry(), {}));
+    }
+
+    TEST_CASE("AnimationLayer goes on where it was through a save game")
+    {
+        const auto wave = makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }, 2.0f) }, 130);
+        const auto stand = holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121);
+        const std::array clips{ wave, stand };
+        const std::array skeletons{ makeBody() };
+
+        Fixture original;
+        const auto root = original.addLayered(AnimationLayer{ .clip = wave, .playOnBegin = true, .fadeIn = 1.0f, .fadeOut = 1.0f });
+        original.registry().get<Animator>(root).clip = stand;
+        original.registry().get<Pose>(root).skeleton = skeletons[0];
+        original.world.begin();
+        original.run(3, 0.25f);
+
+        // While it fades in, and while it fades out after a stop
+        bool stopped = false;
+        SUBCASE("playing") {}
+        SUBCASE("stopped")
+        {
+            REQUIRE(animation::stopLayer(original.registry(), root));
+            original.run(1, 0.25f);
+            stopped = true;
+        }
+        REQUIRE(original.layer(root).level > 0.0f);
+        REQUIRE(original.layer(root).level < 1.0f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, skeletons);
+        restored.world.begin();
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        CHECK(restored.layer(copy).playing == !stopped);
+        CHECK_FALSE(restored.layer(copy).stateSet);
+        CHECK(restored.layer(copy).level == doctest::Approx(original.layer(root).level));
+        for (int frame = 0; frame < 6; ++frame)
+        {
+            original.run(1, 0.25f);
+            restored.run(1, 0.25f);
+            CHECK(restored.layer(copy).time == doctest::Approx(original.layer(root).time));
+            CHECK(restored.layer(copy).level == doctest::Approx(original.layer(root).level));
+            CHECK(restored.spineX(copy) == doctest::Approx(original.spineX(root)));
+        }
+        CHECK(original.layer(root).level == 0.0f);
+    }
+
+    TEST_CASE("AnimationLayer saved while its start waits for its clip starts once the clip has loaded")
+    {
+        const std::array clips{ pendingClip(130), holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121) };
+        const std::array skeletons{ makeBody() };
+        Fixture original;
+        const auto root = original.addLayered(AnimationLayer{ .speed = -1.0f, .fadeIn = 0.0f });
+        original.world.begin();
+        REQUIRE(animation::playLayer(original.registry(), root, clips[0]));
+        original.run(1, 0.25f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, skeletons);
+        restored.world.begin();
+        load(clips[0], { translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) });
+        restored.run(1, 0.25f);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        CHECK(restored.layer(copy).playing);
+        CHECK(restored.layer(copy).time == doctest::Approx(0.75f));
+        CHECK(restored.spineX(copy) == doctest::Approx(6.0f));
+    }
+
+    TEST_CASE("AnimationLayer registers with its state fields")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(animation::registerComponents(types));
+        const auto* layer = types.find("AnimationLayer");
+        REQUIRE(layer);
+        std::vector<std::string> fields;
+        std::vector<std::string> states;
+        for (const auto& field : layer->fields)
+            (field.state ? states : fields).push_back(std::string{ field.name });
+        CHECK(fields == std::vector<std::string>{ "clip", "joint", "speed", "loop", "playOnBegin", "weight", "fadeIn", "fadeOut" });
+        CHECK(states == std::vector<std::string>{ "time", "playing", "level", "stateSet" });
     }
 
     TEST_CASE("JointAttachment follows its joint along a clip with an offset and no frame of lag")

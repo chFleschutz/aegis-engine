@@ -35,6 +35,30 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     if (auto status = animator->status(); !status)
         return status;
 
+    auto layer = world::registerComponent<AnimationLayer>(types, "AnimationLayer");
+    if (!layer)
+        return std::unexpected{ layer.error() };
+    layer->displayName("Animation Layer")
+        .category("Animation")
+        .field("clip", &AnimationLayer::clip, { .tooltip = "The animation clip it plays over what the Animators show" })
+        .field("joint", &AnimationLayer::joint, { .tooltip = "The joint it plays on, together with every joint below it; empty for all joints" })
+        .field("speed", &AnimationLayer::speed, { .step = 0.05, .tooltip = "1 plays the clip at its own speed, negative backwards" })
+        .field("loop", &AnimationLayer::loop, { .tooltip = "Starts over at the end instead of fading out towards it" })
+        .field("playOnBegin", &AnimationLayer::playOnBegin, { .tooltip = "Starts playing when the world begins playing, or when it is added to a playing world" })
+        .field("weight", &AnimationLayer::weight, { .min = 0.0, .max = 1.0, .step = 0.05, .tooltip = "Its share at full strength: 1 replaces what the Animators show" })
+        .field("fadeIn", &AnimationLayer::fadeIn, { .min = 0.0, .step = 0.05, .unit = "s", .tooltip = "How long it takes to fade in once it plays" })
+        .field("fadeOut", &AnimationLayer::fadeOut, { .min = 0.0, .step = 0.05, .unit = "s", .tooltip = "How long it takes to fade out once it is stopped, or towards the end of a clip that doesn't loop" })
+        .field("time", &AnimationLayer::time, { .unit = "s" })
+        .state()
+        .field("playing", &AnimationLayer::playing)
+        .state()
+        .field("level", &AnimationLayer::level)
+        .state()
+        .field("stateSet", &AnimationLayer::stateSet)
+        .state();
+    if (auto status = layer->status(); !status)
+        return status;
+
     auto attachment = world::registerComponent<JointAttachment>(types, "JointAttachment");
     if (!attachment)
         return std::unexpected{ attachment.error() };

@@ -249,8 +249,9 @@ unless the shell renders another.
 
 - **Edit world:** instantiated from the open scene file. It never runs scripts. In `Edit` mode only the
   systems that opt in run (TransformSystem, CameraSystem, AnimationSystem, ParticleSystem), so moved entities update and nothing
-  plays; an Animator shows its clip at its time, 0, the pose the game starts with. Particle emitters are the
-  exception: they play as a preview, and start over when they are done or one of their fields is edited.
+  plays; an Animator shows its clip at its time, 0, the pose the game starts with, and an
+  AnimationLayer adds nothing to it. Particle emitters are the exception: they play as a preview, and start over when they
+  are done or one of their fields is edited.
 - **Play world:** Play captures the edit world with `serialize::saveScene` (in memory, no text) and
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
