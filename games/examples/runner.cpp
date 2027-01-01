@@ -51,7 +51,7 @@ public:
         animate();
         // Once at a time: a second press would turn the head back to the clip's start in one frame
         if (input().action("Look").pressed() && !entity().get<animation::AnimationLayer>().playing)
-            animation::playLayer(world(), entity(), stand);
+            animation::playLayer(entity(), stand);
         for (const auto& reached : events<animation::ClipMarkerReached>())
         {
             if (reached.entity == entity()) // Every script gets the markers of every entity
@@ -95,7 +95,7 @@ private:
             // Slower than its walk, it takes the same steps in more time
             animator.speed = std::min(speed / walkSpeed, 1.0f);
             const std::array points{ animation::ClipPoint{ walk, walkSpeed }, animation::ClipPoint{ run, runSpeed } };
-            animation::blendClips(world(), entity(), points, speed, fadeSeconds);
+            animation::blendClips(entity(), points, speed, fadeSeconds);
         }
         else if (!standing)
         {

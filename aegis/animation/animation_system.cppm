@@ -131,7 +131,7 @@ private:
 };
 
 // For scripts: each function writes the entity's Animator, or its AnimationLayer (playLayer, stopLayer), which the
-// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Those that take an Entity report their own
+// AnimationSystem reads at its next update, and needs no AnimationSystem itself. Those for the Animator, but blendClips, report their own
 // failure (docs/adr/0026-calls-for-scripts-report-their-own-failures.md): for an entity that is null, gone or without an
 // Animator, or for a clip that failed to load, was never loaded or is none, each changes nothing, logs one warning that
 // names the entity and the reason (world::warnOnce) and returns false. A clip still loading is fine: it starts once it has
@@ -167,14 +167,14 @@ struct ClipPoint
 ///   crossFade does.
 /// - Without Animator::loop, clips that reached their ends stay there: play starts them over.
 /// @return False, doing nothing, for an entity without an Animator or for no points
-auto blendClips(world::Registry& registry, world::Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
+auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool;
 
 /// @brief Plays a clip from its start on the entity's AnimationLayer. During a layer's clip it starts over at once and
 ///        keeps AnimationLayer::level, so a second shot restarts the recoil without fading in again; a clip still loading
 ///        fades in once it has loaded.
-auto playLayer(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+auto playLayer(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
 /// @brief Fades the entity's AnimationLayer out over AnimationLayer::fadeOut, its clip playing on until then
-auto stopLayer(world::Registry& registry, world::Entity entity) -> bool;
+auto stopLayer(Entity entity) -> bool;
 
 /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such

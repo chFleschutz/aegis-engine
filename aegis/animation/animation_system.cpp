@@ -746,9 +746,9 @@ auto crossFade(Entity entity, assets::AssetRef<AnimationClip> clip, float second
     return true;
 }
 
-auto blendClips(world::Registry& registry, world::Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool
+auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<Animator>(entity) || points.empty())
+    if (!entity.has<Animator>() || points.empty())
         return false;
 
     // The two points around the value, or the outer one alone
@@ -759,7 +759,7 @@ auto blendClips(world::Registry& registry, world::Entity entity, std::span<const
     const auto blendClip = alone ? assets::AssetRef<AnimationClip>{} : above->clip;
     const float blend = alone ? 0.0f : (value - lower.at) / (above->at - lower.at);
 
-    auto& animator = registry.get<Animator>(entity);
+    auto& animator = entity.get<Animator>();
     // How far the value is from the nearest point with a clip the Animator plays; none for a clip of no point
     const auto distanceTo = [&](const assets::AssetRef<AnimationClip>& played) {
         std::optional<float> nearest;
@@ -776,7 +776,7 @@ auto blendClips(world::Registry& registry, world::Entity entity, std::span<const
 
     if (!toClip && !toBlendClip)
     {
-        if (!crossFade(Entity{ registry, entity }, clip, fadeSeconds))
+        if (!crossFade(entity, clip, fadeSeconds))
             return false;
         animator.blendClip = blendClip;
         animator.blend = blend;

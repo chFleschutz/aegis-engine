@@ -280,10 +280,10 @@ TEST_SUITE("animation")
         CHECK(waiting.heard().markers == Names{ "first" });
 
         Fixture layered{ AnimationLayer{} };
-        REQUIRE(animation::playLayer(layered.registry(), layered.entity, bothEnds()));
+        REQUIRE(animation::playLayer(Entity{ layered.registry(), layered.entity }, bothEnds()));
         layered.update(0.1f);
         CHECK(layered.heard().markers == Names{ "first" });
-        REQUIRE(animation::playLayer(layered.registry(), layered.entity, bothEnds()));
+        REQUIRE(animation::playLayer(Entity{ layered.registry(), layered.entity }, bothEnds()));
         layered.update(0.1f);
         CHECK(layered.heard().markers == Names{ "first" });
     }
@@ -392,15 +392,15 @@ TEST_SUITE("animation")
         Fixture fixture{ AnimationLayer{ .clip = walk(), .loop = true, .playOnBegin = true, .fadeOut = 0.5f } };
         fixture.update(0.125f, 4);
         CHECK(fixture.heard().markers == Names{ "Left" });
-        REQUIRE(animation::stopLayer(fixture.registry(), fixture.entity));
+        REQUIRE(animation::stopLayer(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.125f, 20);
         CHECK(fixture.heard().markers == Names{ "Right" });
 
         // Without a fade-out it is gone at once
         fixture.layer().fadeOut = 0.0f;
-        REQUIRE(animation::playLayer(fixture.registry(), fixture.entity, walk()));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), fixture.entity }, walk()));
         fixture.update(0.125f);
-        REQUIRE(animation::stopLayer(fixture.registry(), fixture.entity));
+        REQUIRE(animation::stopLayer(Entity{ fixture.registry(), fixture.entity }));
         fixture.update(0.125f, 20);
         CHECK(fixture.heard().markers.empty());
     }
@@ -452,7 +452,7 @@ TEST_SUITE("animation")
         // A stopped layer whose clip ends before it has faded out
         Fixture layered{ AnimationLayer{ .clip = walk(), .playOnBegin = true, .fadeOut = 5.0f } };
         layered.update(0.3f);
-        REQUIRE(animation::stopLayer(layered.registry(), layered.entity));
+        REQUIRE(animation::stopLayer(Entity{ layered.registry(), layered.entity }));
         layered.update(0.3f, 10);
         CHECK(layered.heard().finished.empty());
         CHECK(layered.layer().level == 0.0f);
@@ -469,7 +469,7 @@ TEST_SUITE("animation")
         {
             // Through both pairs of clips and back, standing at the end for most of it
             const float value = 1.0f + 0.9f * std::sin(static_cast<float>(index) * 0.2f);
-            REQUIRE(animation::blendClips(fixture.registry(), fixture.entity, points, value, 0.2f));
+            REQUIRE(animation::blendClips(Entity{ fixture.registry(), fixture.entity }, points, value, 0.2f));
             fixture.update(0.1f);
         }
         const auto heard = fixture.heard();

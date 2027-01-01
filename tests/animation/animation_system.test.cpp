@@ -1102,7 +1102,7 @@ TEST_SUITE("animation")
         for (const auto& expected : { Expected{ -1.0f, 0, std::nullopt, 0.0f }, Expected{ 0.25f, 0, 1, 0.25f }, Expected{ 1.0f, 1, 2, 0.0f }, Expected{ 2.0f, 1, 2, 0.5f }, Expected{ 3.0f, 2, std::nullopt, 0.0f }, Expected{ 9.0f, 2, std::nullopt, 0.0f }, Expected{ 0.5f, 0, 1, 0.5f } })
         {
             CAPTURE(expected.value);
-            CHECK(animation::blendClips(registry, root, points, expected.value, 0.2f));
+            CHECK(animation::blendClips(Entity{ registry, root }, points, expected.value, 0.2f));
             CHECK(animator.playing);
             CHECK(animator.clip == points.at(expected.clip).clip);
             CHECK(animator.blendClip == (expected.blendClip ? points.at(*expected.blendClip).clip : assets::AssetRef<AnimationClip>{}));
@@ -1112,7 +1112,7 @@ TEST_SUITE("animation")
 
         // Alone at its own length: the run's hip moves by 2 a second
         animator.time = 0.0f;
-        REQUIRE(animation::blendClips(registry, root, points, 9.0f, 0.2f));
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 9.0f, 0.2f));
         animator.time = 0.0f;
         fixture.run(1, 0.5f);
         CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
@@ -1129,7 +1129,7 @@ TEST_SUITE("animation")
         fixture.run(1, 1.0f);
         auto& animator = registry.get<Animator>(root);
         const auto shareAfter = [&](float value) {
-            REQUIRE(animation::blendClips(registry, root, points, value, 0.2f));
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, value, 0.2f));
             CHECK_FALSE(animator.fadeFrom);
             return animator.time / animator.clip->duration;
         };
@@ -1162,7 +1162,7 @@ TEST_SUITE("animation")
         for (const float share : { 0.25f, 0.5f, 0.75f, 1.0f })
         {
             CAPTURE(share);
-            REQUIRE(animation::blendClips(registry, root, points, 1.5f, 1.5f));
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 1.5f));
             fixture.run(1, 0.375f);
             // A blend's cycle takes as long as the fade
             const float blended = share < 1.0f ? 5.0f + 2.5f * share : 5.0f;
@@ -1183,7 +1183,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.5f);
         for (int frame = 0; frame < 2; ++frame)
         {
-            REQUIRE(animation::blendClips(registry, root, points, 1.5f, 1.5f));
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 1.5f));
             fixture.run(1, 0.375f);
             CHECK(fixture.hipX(root) == doctest::Approx(1.0f));
         }
@@ -1221,13 +1221,13 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(idle);
         auto& animator = registry.get<Animator>(root);
         fixture.world.begin();
-        REQUIRE(animation::blendClips(registry, root, points, 0.5f, 0.2f));
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 0.5f, 0.2f));
         fixture.run(1, 0.25f);
 
         for (const float value : { 1.5f, 3.0f })
         {
             CAPTURE(value);
-            REQUIRE(animation::blendClips(registry, root, points, value, 0.2f));
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, value, 0.2f));
             CHECK(animator.clip == idle);
             CHECK(animator.blend == doctest::Approx(1.0f));
         }
@@ -1235,7 +1235,7 @@ TEST_SUITE("animation")
         CHECK(fixture.hipX(root) == doctest::Approx(0.5f));
 
         load(pendingRun, longRunChannels());
-        REQUIRE(animation::blendClips(registry, root, points, 1.5f, 0.2f));
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 0.2f));
         CHECK(animator.blendClip == pendingRun);
         fixture.run(1, 0.0f);
         CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
@@ -1246,16 +1246,16 @@ TEST_SUITE("animation")
         Fixture fixture;
         auto& registry = fixture.registry();
         const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f } };
-        CHECK_FALSE(animation::blendClips(registry, registry.create("Rock"), points, 1.0f, 0.2f));
-        CHECK_FALSE(animation::blendClips(registry, {}, points, 1.0f, 0.2f));
+        CHECK_FALSE(animation::blendClips(Entity{ registry, registry.create("Rock") }, points, 1.0f, 0.2f));
+        CHECK_FALSE(animation::blendClips(Entity{ registry, {} }, points, 1.0f, 0.2f));
         const auto root = fixture.addCharacter(longRun());
-        CHECK_FALSE(animation::blendClips(registry, root, {}, 1.0f, 0.2f));
+        CHECK_FALSE(animation::blendClips(Entity{ registry, root }, {}, 1.0f, 0.2f));
         CHECK(registry.get<Animator>(root).clip == longRun());
         CHECK_FALSE(registry.get<Animator>(root).playing);
 
         // An Animator with no clip starts at once
         registry.get<Animator>(root).clip = {};
-        CHECK(animation::blendClips(registry, root, points, 1.0f, 0.2f));
+        CHECK(animation::blendClips(Entity{ registry, root }, points, 1.0f, 0.2f));
         CHECK(registry.get<Animator>(root).clip == points.front().clip);
         CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
     }
@@ -1702,7 +1702,7 @@ TEST_SUITE("animation")
         const auto layered = fixture.addBody("Layered");
         fixture.registry().add<AnimationLayer>(layered, AnimationLayer{ .joint = "spine", .loop = true, .fadeIn = 0.0f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), layered, holdAt(5.0f, { "hip", "leg", "spine", "head" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), layered }, holdAt(5.0f, { "hip", "leg", "spine", "head" }, 130)));
         fixture.run(1, 0.25f);
 
         for (const std::size_t joint : { 0, 1 })
@@ -1735,7 +1735,7 @@ TEST_SUITE("animation")
         fixture.run(1, 0.125f);
         CHECK(fixture.spineX(root) == 0.0f);
 
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(8.0f, { "spine" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(8.0f, { "spine" }, 130)));
         for (const float level : { 0.5f, 1.0f, 1.0f, 1.0f, 0.75f, 0.5f, 0.25f })
         {
             fixture.run(1, 0.125f);
@@ -1753,7 +1753,7 @@ TEST_SUITE("animation")
         }
 
         // It plays again from its start
-        REQUIRE(animation::playLayer(fixture.registry(), root, fixture.layer(root).clip));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, fixture.layer(root).clip));
         fixture.run(1, 0.125f);
         CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
         CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
@@ -1764,7 +1764,7 @@ TEST_SUITE("animation")
         Fixture fixture;
         const auto root = fixture.addLayered(AnimationLayer{ .speed = -2.0f, .fadeIn = 0.0f, .fadeOut = 0.25f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
         fixture.run(1, 0.125f);
         CHECK(fixture.layer(root).time == doctest::Approx(0.75f));
         CHECK(fixture.spineX(root) == doctest::Approx(6.0f));
@@ -1800,12 +1800,12 @@ TEST_SUITE("animation")
         Fixture fixture;
         const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f, .fadeOut = 0.5f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
         fixture.run(7, 0.125f);
         CHECK(fixture.layer(root).level == 1.0f);
         CHECK(fixture.spineX(root) == doctest::Approx(7.0f));
 
-        REQUIRE(animation::stopLayer(fixture.registry(), root));
+        REQUIRE(animation::stopLayer(Entity{ fixture.registry(), root }));
         CHECK_FALSE(fixture.layer(root).playing);
         // Over the clip's end
         fixture.run(2, 0.125f);
@@ -1825,7 +1825,7 @@ TEST_SUITE("animation")
         Fixture fixture;
         const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 1.0f, .fadeOut = 1.0f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(1.0f, { "spine" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(1.0f, { "spine" }, 130)));
         for (const float level : { 0.25f, 0.5f, 0.25f, 0.0f })
         {
             fixture.run(1, 0.25f);
@@ -1839,7 +1839,7 @@ TEST_SUITE("animation")
         Fixture fixture;
         const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130, 0.0f)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130, 0.0f)));
         fixture.run(1, 0.25f);
         CHECK(fixture.spineX(root) == doctest::Approx(2.0f));
         fixture.run(3, 0.25f);
@@ -1852,18 +1852,18 @@ TEST_SUITE("animation")
         const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 0.5f, .fadeOut = 0.5f });
         fixture.world.begin();
         const auto shot = holdAt(8.0f, { "spine" }, 130, 2.0f);
-        REQUIRE(animation::playLayer(fixture.registry(), root, shot));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, shot));
         fixture.run(3, 0.25f);
         REQUIRE(fixture.layer(root).level == 1.0f);
 
-        REQUIRE(animation::playLayer(fixture.registry(), root, shot));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, shot));
         CHECK(fixture.layer(root).time == 0.0f);
         fixture.run(1, 0.25f);
         CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
         CHECK(fixture.layer(root).level == 1.0f);
 
         // A clip shorter than its fade-out takes the level down evenly from where it was
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(8.0f, { "spine" }, 131, 0.25f)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(8.0f, { "spine" }, 131, 0.25f)));
         fixture.run(1, 0.0625f);
         CHECK(fixture.layer(root).level == doctest::Approx(0.75f));
         fixture.run(1, 0.0625f);
@@ -1878,12 +1878,12 @@ TEST_SUITE("animation")
         Fixture fixture;
         const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130)));
         fixture.run(2, 0.25f);
         REQUIRE(fixture.spineX(root) == doctest::Approx(4.0f));
 
         const auto pending = pendingClip(131);
-        REQUIRE(animation::playLayer(fixture.registry(), root, pending));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, pending));
         fixture.run(2, 0.25f);
         CHECK(fixture.spineX(root) == 0.0f);
         CHECK(fixture.layer(root).level == 0.0f);
@@ -1935,7 +1935,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
         fixture.layer(root).joint = "tail";
         fixture.world.begin();
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine", "tail" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine", "tail" }, 130)));
         fixture.run(2, 0.25f);
         CHECK(fixture.spineX(root) == 0.0f);
         // A change of the hierarchy binds the clip again, without warning again
@@ -1980,7 +1980,7 @@ TEST_SUITE("animation")
         REQUIRE(fixture.registry().setParent(prop, root));
         fixture.world.begin();
         // The leg is a joint the layer doesn't play on, which is no reason to warn
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine", "leg", "prop" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine", "leg", "prop" }, 130)));
         fixture.run(2, 0.25f);
         const auto extra = fixture.registry().create("Extra");
         REQUIRE(fixture.registry().setParent(extra, root));
@@ -1999,7 +1999,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(1, 0.25f);
         CHECK(near(fixture.registry().get<Transform>(sword).location, { 0.0f, 0.0f, 0.0f }));
-        REQUIRE(animation::playLayer(fixture.registry(), root, holdAt(4.0f, { "spine" }, 130)));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130)));
         fixture.run(1, 0.25f);
         CHECK(near(fixture.registry().get<Transform>(sword).location, { 4.0f, 0.0f, 0.0f }));
     }
@@ -2057,10 +2057,10 @@ TEST_SUITE("animation")
         CHECK(fixture.spineX(added) == doctest::Approx(4.0f));
 
         const auto without = fixture.addBody();
-        CHECK_FALSE(animation::playLayer(fixture.registry(), without, clip));
-        CHECK_FALSE(animation::stopLayer(fixture.registry(), without));
-        CHECK_FALSE(animation::playLayer(fixture.registry(), {}, clip));
-        CHECK_FALSE(animation::stopLayer(fixture.registry(), {}));
+        CHECK_FALSE(animation::playLayer(Entity{ fixture.registry(), without }, clip));
+        CHECK_FALSE(animation::stopLayer(Entity{ fixture.registry(), without }));
+        CHECK_FALSE(animation::playLayer(Entity{ fixture.registry(), {} }, clip));
+        CHECK_FALSE(animation::stopLayer(Entity{ fixture.registry(), {} }));
     }
 
     TEST_CASE("AnimationLayer goes on where it was through a save game")
@@ -2082,7 +2082,7 @@ TEST_SUITE("animation")
         SUBCASE("playing") {}
         SUBCASE("stopped")
         {
-            REQUIRE(animation::stopLayer(original.registry(), root));
+            REQUIRE(animation::stopLayer(Entity{ original.registry(), root }));
             original.run(1, 0.25f);
             stopped = true;
         }
@@ -2115,7 +2115,7 @@ TEST_SUITE("animation")
         Fixture original;
         const auto root = original.addLayered(AnimationLayer{ .speed = -1.0f, .fadeIn = 0.0f });
         original.world.begin();
-        REQUIRE(animation::playLayer(original.registry(), root, clips[0]));
+        REQUIRE(animation::playLayer(Entity{ original.registry(), root }, clips[0]));
         original.run(1, 0.25f);
 
         Fixture restored;

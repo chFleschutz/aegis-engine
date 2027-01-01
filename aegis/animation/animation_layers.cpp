@@ -138,11 +138,11 @@ void AnimationSystem::Impl::bindLayer(const world::Registry& registry, world::En
         std::erase_if(bound.binding.joints, [&](const JointTarget& target) { return !isAtOrBelow(skeletonOf(bound.poses[target.pose]), target.joint, layer.joint); });
 }
 
-auto playLayer(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool
+auto playLayer(Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<AnimationLayer>(entity))
+    if (!entity.has<AnimationLayer>())
         return false;
-    auto& layer = registry.get<AnimationLayer>(entity);
+    auto& layer = entity.get<AnimationLayer>();
     layer.clip = std::move(clip);
     layer.time = 0.0f;
     layer.playing = true;
@@ -154,11 +154,11 @@ auto playLayer(world::Registry& registry, world::Entity entity, assets::AssetRef
     return true;
 }
 
-auto stopLayer(world::Registry& registry, world::Entity entity) -> bool
+auto stopLayer(Entity entity) -> bool
 {
-    if (!registry.valid(entity) || !registry.has<AnimationLayer>(entity))
+    if (!entity.has<AnimationLayer>())
         return false;
-    registry.get<AnimationLayer>(entity).playing = false;
+    entity.get<AnimationLayer>().playing = false;
     return true;
 }
 }
