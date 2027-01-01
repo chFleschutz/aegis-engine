@@ -1,3 +1,5 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 import aegis.serialize; // The holder of a spawned instance
@@ -11,9 +13,9 @@ namespace
 class Expire : public aegis::scripting::Script
 {
 public:
-    float seconds{ 1.0f }; // How long it lives, a registered field
-    float fade{ 0.0f };    // The seconds of them it fades out in, a registered field
-    float age{ 0.0f };     // Seconds: a state field, so a restored save game goes on where it was
+    AEGIS_FIELD(seconds, .min = 0.0, .step = 0.1, .unit = "s") float seconds{ 1.0f }; // How long it lives
+    AEGIS_FIELD(fade, .min = 0.0, .step = 0.1, .unit = "s") float fade{ 0.0f };       // The seconds of them it fades out in
+    AEGIS_FIELD(age, .state = true) float age{ 0.0f };                                // Seconds. State, so a restored save game goes on where it was
 
     void onUpdate(aegis::scripting::ScriptContext& context, float deltaSeconds) override
     {
@@ -61,11 +63,7 @@ namespace examples
 auto registerExpire(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
 {
     return aegis::scripting::registerScript<Expire>(types, "Expire").and_then([](auto builder) {
-        return builder.field("seconds", &Expire::seconds, { .min = 0.0, .step = 0.1, .unit = "s" })
-            .field("fade", &Expire::fade, { .min = 0.0, .step = 0.1, .unit = "s" })
-            .field("age", &Expire::age)
-            .state()
-            .status();
+        return builder.status();
     });
 }
 }

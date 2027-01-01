@@ -298,7 +298,7 @@ private:
 ///
 /// A script is created by its registered name (reflect::TypeRegistry::script), so its persistent state
 /// belongs in registered fields: that is what a scene file saves and the editor shows. onCreate runs again after a
-/// save game is restored, as after a scene load, so a script keeps in state fields (registered with state()) whatever
+/// save game is restored, as after a scene load, so a script keeps in state fields (`.state = true`) whatever
 /// its onCreate must not redo or must not read from the restored world: a flag that it already acted once, a value it
 /// took from a component that changes at run time, and the entities it created, which a restore brings back (a script
 /// that creates entities in every onCreate would double them). Anything else (cached values) is rebuilt in onCreate.
@@ -376,7 +376,8 @@ template<class T>
 export namespace aegis::scripting
 {
 /// @brief Registers T as a script named `name` (see reflect::TypeRegistry::script) and records its Script
-///        base. Add the persistent fields to the builder it returns.
+///        base. T declares its persistent fields with AEGIS_FIELD (aegis/reflect/field.h), or add them to the builder it
+///        returns.
 template<class T>
     requires std::derived_from<T, Script>
 [[nodiscard]] auto registerScript(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>

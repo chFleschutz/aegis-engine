@@ -16,7 +16,7 @@ enum class FieldWidget
     MultilineText, // A text edited over several lines (String)
 };
 
-// Editor metadata of a field. Serializers ignore it: it never changes a file.
+// Editor metadata of a field. Serializers ignore it: it never changes a file. FieldOptions repeats the members.
 struct FieldMeta
 {
     FieldWidget widget{ FieldWidget::Default };
@@ -36,6 +36,41 @@ struct FieldMeta
     std::string group;
     // Rarely tuned: an editor shows it on request, or while its value differs from the type's default.
     bool advanced{ false };
+};
+
+// What AEGIS_FIELD (aegis/reflect/field.h) takes after the field's name: the members of FieldMeta, in its order and with
+// its meaning, then what the builder has calls for. Not derived from FieldMeta: designated initialisers can't name a
+// base's members. Every member has an initialiser, or the macro gives a -Wextra warning at each use.
+struct FieldOptions
+{
+    FieldWidget widget{ FieldWidget::Default };
+    std::optional<double> min{};
+    std::optional<double> max{};
+    std::optional<double> step{};
+    std::string unit{};
+    bool readOnly{ false };
+    std::string tooltip{};
+    std::string group{};
+    bool advanced{ false };
+    bool state{ false };    // A state field (TypeBuilder::state)
+    std::string formerly{}; // An earlier name of the field, so files that use it still load (TypeBuilder::fieldAlias); empty for none
+
+    [[nodiscard]] auto meta() const -> FieldMeta
+    {
+        FieldMeta result;
+        // Names every member, so one added to FieldMeta alone fails to compile here
+        auto& [widgetOut, minOut, maxOut, stepOut, unitOut, readOnlyOut, tooltipOut, groupOut, advancedOut] = result;
+        widgetOut = widget;
+        minOut = min;
+        maxOut = max;
+        stepOut = step;
+        unitOut = unit;
+        readOnlyOut = readOnly;
+        tooltipOut = tooltip;
+        groupOut = group;
+        advancedOut = advanced;
+        return result;
+    }
 };
 
 // Editor metadata of a type. Serializers ignore it as well.
