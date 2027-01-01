@@ -8,7 +8,8 @@ errors** — your edits must compile clean.
 
 `GLOSSARY.md` defines the engine's terms: read it when a term here is unclear or before naming a
 new concept, and use its names in code, docs and issues. When a build, tool or test behaves
-unexpectedly, check `docs/agent-notes.md`: gotchas from past sessions.
+unexpectedly, check `docs/agent-notes.md`: gotchas from past sessions. Search with `git grep` or the
+Grep tool, never `grep -r` from the root: it also reads `build/` and the other worktrees, for minutes.
 
 ## Build & run
 

@@ -2,7 +2,7 @@
 """Counts the failed tool calls of recent Claude Code sessions on this repository, grouped by error.
 
 A gotcha that comes back in session after session shows up here, where a look at one session can't
-see it: the Bash heredoc failures behind tools/check-heredoc.sh hit 18 of 60 sessions. `/retro recent`
+see it: heredocs refused by a hook that had outlived its bug hit 79 of 126 sessions. `/retro recent`
 starts from this list.
 
 Reads the transcripts in ~/.claude/projects/, from the folders of the main checkout and of every

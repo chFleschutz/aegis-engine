@@ -198,8 +198,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   - **Try it** has one entry per "Needs the owner" line of the issue, its command complete enough to
     paste in a checkout of the branch. With no such line, its one entry is the command, test,
     reference image or doc that shows the change. Keep the heading alone on its line and **Notes**
-    after it: afterhours, the runner that starts these sessions unattended, shows the owner what
-    stands between the two.
+    after it: a milestone's final session copies what stands between the two into the milestone PR.
   - Drop **Before merging** when empty, and **Real GPU** when no code changed. A milestone run, whose
     PR goes into `milestone/*`, keeps **Real GPU** all the same: with no code changed the line reads
     `**Real GPU:** not needed, docs only`. **Notes** always keeps its **Spec check:** line.
