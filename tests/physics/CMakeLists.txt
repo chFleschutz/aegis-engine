@@ -9,6 +9,7 @@ aegis_add_test(
         mesh_shapes.test.cpp
         physics_system.test.cpp
         queries.test.cpp
+        refused_calls.test.cpp
         spawned_bodies.test.cpp
         waiting_bodies.test.cpp
     LIBS

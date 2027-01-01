@@ -25,8 +25,7 @@ public:
         if (start + 1e-4 < static_cast<double>(launchSeconds))
             return;
         launched = true;
-        if (!aegis::physics::addImpulse(context.entity(), impulse))
-            aegis::log::warn("Launcher on '{}' has no dynamic body to launch", context.get<aegis::Name>().name);
+        aegis::physics::addImpulse(context.entity(), impulse);
     }
 };
 }

@@ -425,6 +425,7 @@ TEST_SUITE("physics waiting bodies")
         const auto collider = fixture.registry().get<Collider>(reshaped);
         fixture.registry().remove<Collider>(reshaped);
         CHECK(takers(fixture.registry(), reshaped) == 0);
+        CHECK(std::exchange(capture.warnings, {}).size() == 6); // Each says so
         fixture.registry().add<Collider>(reshaped, collider);
 
         const auto recast = thrown(fixture.addCharacter());

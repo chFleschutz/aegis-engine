@@ -5,17 +5,21 @@ import aegis.math;
 import aegis.world;
 
 // Scripts move dynamic bodies through these: velocities and impulses change the body at once, forces and torques
-// accumulate and act in the next fixed step. Each takes a playing world's registry, whose context holds the
-// PhysicsSystem, and the entity of a dynamic body. Before the world begins, without a PhysicsSystem, or for an entity
-// without a dynamic body (none, or a static or kinematic one) the setters do nothing and return false, and the getters
-// return none. A change wakes a sleeping body. All vectors are in world space.
+// accumulate and act in the next fixed step. Each takes the entity of a dynamic body in a playing world with a
+// PhysicsSystem. A change wakes a sleeping body. All vectors are in world space.
+//
+// The setters report their own failures (docs/adr/0026-calls-for-scripts-report-their-own-failures.md): one that can't do
+// what it is asked does nothing, logs a warning that names the entity and the reason (world::warnOnce: once per entity
+// and reason) and returns false. That is so for an entity that is null or gone, one without a dynamic body (none, or a
+// static or kinematic one), before the world begins (in the onCreate of a scene's start the physics hasn't begun yet) and
+// without a PhysicsSystem, which is warned of once per world. The getters return none there, without a warning.
 //
 // An entity whose Collider or RigidBody comes while the world plays gets its body at the next fixed step, as its
 // components and Transform are by then. The setters take it at once: when that step is to make a dynamic body, they
 // return true, and what they ask is kept and done in call order once the body is made, before it moves. So a script can
 // spawn a ball and throw it in the same update. What was asked goes with the entity or its Collider, and when the step
 // makes no dynamic body after all (it warns when it makes none). While the Collider's collision mesh is still loading
-// they return false. The getters return none until the body is made.
+// they fail. The getters return none until the body is made.
 //
 // Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
 // its entity too, setLinearVelocity also one whose character the next fixed step makes. For the others it is an entity
@@ -59,8 +63,7 @@ auto addImpulseAt(Entity entity, const math::Float3& impulse, const math::Float3
 ///        nothing on the way and with no blended frame, and writes its Transform
 /// @param location Where its origin goes, a character's feet. It should be free: what overlaps there is pushed apart.
 /// @param rotation Kept when none is given. A character's turns only its Transform: its capsule stays upright.
-/// @return False, changing nothing, for a static body, an entity without a body or character, one whose Collider's
-///         collision mesh is still loading, before the world begins or without a PhysicsSystem
+/// @return False after a warning, changing nothing, where the setters above fail, but a kinematic body it moves
 /// @note For an entity whose body or character the next fixed step makes, it only writes the Transform: that step makes
 ///       it there.
 /// @note It keeps its velocity (a character's without the climb of a slope it walked up): a respawn that should stand
@@ -75,10 +78,11 @@ auto teleport(Entity entity, const math::Float3& location, std::optional<math::Q
 /// @param height Its whole height in meters, feet to top: more than twice the radius
 /// @return False, changing nothing, when the capsule doesn't fit among the bodies the character collides with (a low
 ///         ceiling, a box on its head, the slope a wider one stands on; like every character it keeps a gap of about 2 cm
-///         to them, and needs a ceiling about 4 cm above its height), for sizes that make no capsule, for an entity
-///         without a character (one whose CharacterController came since the last fixed step is made at its fields' size
-///         in the next: write those), before the world begins or without a PhysicsSystem
-/// @note A script that is refused tries again in a later step. Ray casts and overlaps meet the new size at once,
+///         to them, and needs a ceiling about 4 cm above its height): an answer, so without a warning. False after a
+///         warning for sizes that make no capsule, for an entity without a character (one whose CharacterController came
+///         since the last fixed step is made at its fields' size in the next: write those), for one that is null or gone,
+///         before the world begins and without a PhysicsSystem.
+/// @note A script whose capsule doesn't fit tries again in a later step. Ray casts and overlaps meet the new size at once,
 ///       characterGround is the ground under it, and characterContacts stay the last step's. It wakes the bodies resting
 ///       on the character. The size it has already always fits and wakes nothing, so a script can ask for its stance's
 ///       every step.
