@@ -65,6 +65,8 @@ The last run is game state (`RunState`), so it ends with the game. The best time
 (`PlayerSettings.json`) and the bindings (`input.json`) are kept for the next one, beside the save games.
 `aegis-test --headless --flow` plays through it, with files of its own.
 
+How to write a script, from its fields to what a warning means: [`docs/scripting.md`](../docs/scripting.md).
+
 A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
 (`GameModule`), and the world, scripts, assets and UI. What is where:
 

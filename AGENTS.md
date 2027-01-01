@@ -54,9 +54,10 @@ compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-
 
 **Examples and games:** `Template` (an empty project, the safest smoke test) and `Examples` (the
 samples' scenes, picked with `--scene <path>`), each with an `-Editor` and a `-Cook` flavor; how to run them:
-`games/README.md`. Report whether it built clean and the window rendered; on a build failure,
-surface the first real error, not the downstream cascade. A windowed run has no pass/fail signal, so
-verify RHI work with `aegis-test` first ("Verifying device code").
+`games/README.md`. Before writing a game's script, read `docs/scripting.md`. Report whether it built
+clean and the window rendered; on a build failure, surface the first real error, not the downstream
+cascade. A windowed run has no pass/fail signal, so verify RHI work with `aegis-test` first ("Verifying
+device code").
 
 **Shaders** compile with `slangc` from the pinned SDK on every build of `aegis-engine` or
 `aegis-render-passes` (`cmake/AegisShaders.cmake`) into `build/<preset>/shaders/<path>.slang.spv`.
