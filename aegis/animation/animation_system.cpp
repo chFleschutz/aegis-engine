@@ -653,6 +653,64 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
     return true;
 }
 
+auto blendClips(world::Registry& registry, world::Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool
+{
+    if (!registry.valid(entity) || !registry.has<Animator>(entity) || points.empty())
+        return false;
+
+    // The two points around the value, or the outer one alone
+    const auto above = std::ranges::find_if(points, [&](const ClipPoint& point) { return point.at > value; });
+    const bool alone = above == points.begin() || above == points.end();
+    const auto& lower = above == points.begin() ? points.front() : *std::prev(above);
+    const auto clip = lower.clip;
+    const auto blendClip = alone ? assets::AssetRef<AnimationClip>{} : above->clip;
+    const float blend = alone ? 0.0f : (value - lower.at) / (above->at - lower.at);
+
+    auto& animator = registry.get<Animator>(entity);
+    // How far the value is from the nearest point with a clip the Animator plays; none for a clip of no point
+    const auto distanceTo = [&](const assets::AssetRef<AnimationClip>& played) {
+        std::optional<float> nearest;
+        for (const auto& point : points)
+        {
+            const float distance = std::abs(point.at - value);
+            if ((played.id().valid() || played.slot()) && point.clip == played && (!nearest || distance < *nearest))
+                nearest = distance;
+        }
+        return nearest;
+    };
+    const auto toClip = distanceTo(animator.clip);
+    const auto toBlendClip = distanceTo(animator.blendClip);
+
+    if (!toClip && !toBlendClip)
+    {
+        crossFade(registry, entity, clip, fadeSeconds);
+        animator.blendClip = blendClip;
+        animator.blend = blend;
+    }
+    else if (animator.clip == clip && animator.blendClip == blendClip)
+        animator.blend = blend;
+    else if (clip && (alone || blendClip))
+    {
+        const auto before = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+        const auto after = PlayedClips::loaded(clip, blendClip, blend);
+        if (before.duration() > 0.0f)
+            animator.time *= after.duration() / before.duration();
+        else
+        {
+            // No cycle to go on with: the new one starts
+            animator.time = 0.0f;
+            animator.startPending = true;
+        }
+        animator.clip = clip;
+        animator.blendClip = blendClip;
+        animator.blend = blend;
+    }
+    else
+        animator.blend = toBlendClip && (!toClip || *toBlendClip < *toClip) ? 1.0f : 0.0f;
+    animator.playing = true;
+    return true;
+}
+
 auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>
 {
     if (!registry.valid(entity) || !registry.has<Pose>(entity))

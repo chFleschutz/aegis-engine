@@ -14,6 +14,7 @@ namespace
 using namespace aegis;
 using animation::AnimationSystem;
 using animation::Animator;
+using animation::ClipPoint;
 using animation::Pose;
 using assets::AnimationChannel;
 using assets::AnimationClip;
@@ -1011,6 +1012,166 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
         CHECK_FALSE(fixture.registry().get<Animator>(root).blendClip);
         CHECK(fixture.hipX(root) == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("Animator blendClips plays the two clips around the value and the outer one alone beyond them")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto idle = makeClip({ translation("hip", { -4.0f, 0.0f, 1.0f }, { -4.0f, 0.0f, 1.0f }) }, 109);
+        const std::array points{ ClipPoint{ .clip = idle, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 3.0f } };
+        const auto root = fixture.addCharacter(idle);
+        auto& animator = registry.get<Animator>(root);
+        animator.playOnBegin = false;
+        fixture.world.begin();
+
+        struct Expected
+        {
+            float value;
+            std::size_t clip;
+            std::optional<std::size_t> blendClip;
+            float blend;
+        };
+        for (const auto& expected : { Expected{ -1.0f, 0, std::nullopt, 0.0f }, Expected{ 0.25f, 0, 1, 0.25f }, Expected{ 1.0f, 1, 2, 0.0f }, Expected{ 2.0f, 1, 2, 0.5f }, Expected{ 3.0f, 2, std::nullopt, 0.0f }, Expected{ 9.0f, 2, std::nullopt, 0.0f }, Expected{ 0.5f, 0, 1, 0.5f } })
+        {
+            CAPTURE(expected.value);
+            CHECK(animation::blendClips(registry, root, points, expected.value, 0.2f));
+            CHECK(animator.playing);
+            CHECK(animator.clip == points.at(expected.clip).clip);
+            CHECK(animator.blendClip == (expected.blendClip ? points.at(*expected.blendClip).clip : assets::AssetRef<AnimationClip>{}));
+            CHECK(animator.blend == doctest::Approx(expected.blend));
+            CHECK_FALSE(animator.fadeFrom);
+        }
+
+        // Alone at its own length: the run's hip moves by 2 a second
+        animator.time = 0.0f;
+        REQUIRE(animation::blendClips(registry, root, points, 9.0f, 0.2f));
+        animator.time = 0.0f;
+        fixture.run(1, 0.5f);
+        CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
+    }
+
+    TEST_CASE("Animator blendClips keeps the share of the cycle when the clips change")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto trot = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }, 4.0f) }, 109);
+        const std::array points{ ClipPoint{ .clip = trot, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 2.0f } };
+        const auto root = fixture.addCharacter(trot);
+        fixture.world.begin();
+        fixture.run(1, 1.0f);
+        auto& animator = registry.get<Animator>(root);
+        const auto shareAfter = [&](float value) {
+            REQUIRE(animation::blendClips(registry, root, points, value, 0.2f));
+            CHECK_FALSE(animator.fadeFrom);
+            return animator.time / animator.clip->duration;
+        };
+        // A quarter into the trot
+        CHECK(shareAfter(0.5f) == doctest::Approx(0.25f));
+        CHECK(shareAfter(1.5f) == doctest::Approx(0.25f));
+        // The pose is that share of both clips, and goes on from there
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.625f));
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+        CHECK(shareAfter(5.0f) == doctest::Approx(0.5f));
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(12.0f));
+        CHECK(shareAfter(1.0f) == doctest::Approx(0.5f));
+        CHECK(shareAfter(-1.0f) == doctest::Approx(0.5f));
+    }
+
+    TEST_CASE("Animator blendClips fades in from a clip that is not among the points")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 2.0f } };
+        const auto root = fixture.addCharacter(jump);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+
+        // Called every update, it starts the fade once
+        for (const float share : { 0.25f, 0.5f, 0.75f, 1.0f })
+        {
+            CAPTURE(share);
+            REQUIRE(animation::blendClips(registry, root, points, 1.5f, 1.5f));
+            fixture.run(1, 0.375f);
+            // A blend's cycle takes as long as the fade
+            const float blended = share < 1.0f ? 5.0f + 2.5f * share : 5.0f;
+            CHECK(fixture.hipX(root) == doctest::Approx(math::lerp(1.0f, blended, share)));
+        }
+        CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
+    }
+
+    TEST_CASE("Animator blendClips fades to a blend once both its clips have loaded")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        const auto pendingRun = pendingClip(111);
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = pendingRun, .at = 2.0f } };
+        const auto root = fixture.addCharacter(jump);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            REQUIRE(animation::blendClips(registry, root, points, 1.5f, 1.5f));
+            fixture.run(1, 0.375f);
+            CHECK(fixture.hipX(root) == doctest::Approx(1.0f));
+        }
+        load(pendingRun, longRunChannels());
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.5f * 1.0f + 0.5f * 6.25f));
+    }
+
+    TEST_CASE("Animator blendClips holds the nearer end of its clips until both new ones have loaded")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto idle = makeClip({ translation("hip", { -4.0f, 0.0f, 1.0f }, { -4.0f, 0.0f, 1.0f }) }, 109);
+        const auto pendingRun = pendingClip(111);
+        const std::array points{ ClipPoint{ .clip = idle, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = pendingRun, .at = 2.0f } };
+        const auto root = fixture.addCharacter(idle);
+        auto& animator = registry.get<Animator>(root);
+        fixture.world.begin();
+        REQUIRE(animation::blendClips(registry, root, points, 0.5f, 0.2f));
+        fixture.run(1, 0.25f);
+
+        for (const float value : { 1.5f, 3.0f })
+        {
+            CAPTURE(value);
+            REQUIRE(animation::blendClips(registry, root, points, value, 0.2f));
+            CHECK(animator.clip == idle);
+            CHECK(animator.blend == doctest::Approx(1.0f));
+        }
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.5f));
+
+        load(pendingRun, longRunChannels());
+        REQUIRE(animation::blendClips(registry, root, points, 1.5f, 0.2f));
+        CHECK(animator.blendClip == pendingRun);
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+    }
+
+    TEST_CASE("Animator blendClips without an Animator or points does nothing")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f } };
+        CHECK_FALSE(animation::blendClips(registry, registry.create("Rock"), points, 1.0f, 0.2f));
+        CHECK_FALSE(animation::blendClips(registry, {}, points, 1.0f, 0.2f));
+        const auto root = fixture.addCharacter(longRun());
+        CHECK_FALSE(animation::blendClips(registry, root, {}, 1.0f, 0.2f));
+        CHECK(registry.get<Animator>(root).clip == longRun());
+        CHECK_FALSE(registry.get<Animator>(root).playing);
+
+        // An Animator with no clip starts at once
+        registry.get<Animator>(root).clip = {};
+        CHECK(animation::blendClips(registry, root, points, 1.0f, 0.2f));
+        CHECK(registry.get<Animator>(root).clip == points.front().clip);
+        CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
     }
 
     TEST_CASE("Animator setClip plays another clip from its start")
