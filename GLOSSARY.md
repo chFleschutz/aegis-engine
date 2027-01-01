@@ -503,7 +503,7 @@ The component that holds a character's current joint transforms for the skeleton
 _Avoid_: skeleton instance, animated skeleton
 
 **Animator**:
-The component that plays an animation clip, with its speed, loop and time, into the poses at or below its entity and the node entities its clip names.
+The component that plays an animation clip, or a blend, with its speed, loop and time, into the poses at or below its entity and the node entities its clips name. Its **blend** is two clips played in step, both at the same share of their length, and mixed by the second one's share: a walk half-way to a run.
 _Avoid_: animation player, animation controller
 
 **Node animation**:

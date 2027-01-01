@@ -28,6 +28,28 @@ struct NodeTarget
     std::uint32_t node;
 };
 
+// The loaded clips an Animator plays or fades from: one alone, or two in step, each at the same share of its length. Their
+// time is in seconds into one of them, the counted clip: 'clip', or 'blendClip' while 'clip' isn't loaded or has no length.
+struct PlayedClips
+{
+    std::shared_ptr<assets::AnimationClip> clip;
+    std::shared_ptr<assets::AnimationClip> blendClip;
+    float blend{ 0.0f }; // blendClip's share: 0 to 1, the end of the one clip there is
+
+    // The clips of two references that are loaded, and 'blend' clamped
+    static auto loaded(const assets::AssetRef<assets::AnimationClip>& clip, const assets::AssetRef<assets::AnimationClip>& blendClip, float blend) -> PlayedClips;
+
+    explicit operator bool() const { return clip || blendClip; }
+
+    auto countsBlendClip() const -> bool;
+    // The length of the counted clip
+    auto duration() const -> float;
+    // The seconds of the counted clip that one second of the cycle plays, at speed 1
+    auto rate() const -> float;
+    // The time in one of the two at 'time', as clipTime gives it
+    auto secondsInto(const assets::AnimationClip& either, float time, bool loop) const -> float;
+};
+
 // A clip's channels bound to the Poses and entities of one Animator
 struct Binding
 {
@@ -84,6 +106,8 @@ public:
     void start(std::size_t count);
     // Sets the nodes the clip drives to its values at 'seconds'
     void sample(const Binding& binding, float seconds);
+    // Blends the nodes that both drive towards the other's by 'weight', and takes the value of those only the other drives
+    void blend(const ScratchNodes& other, float weight);
     // Blends the driven properties into the entities' Transforms by 'weight' (1 replaces them), tagging or marking those
     // it moved (moved)
     void write(world::Registry& registry, std::span<const world::Entity> nodes, float weight, bool edit) const;
@@ -111,6 +135,10 @@ struct AnimationSystem::Impl
         std::vector<world::Entity> nodes;
         // One for each loaded clip the Animator plays or fades from
         std::vector<Binding> bindings;
+        // The blend that the Animator's time counted in the last update, and whether it counted its blendClip
+        assets::AssetRef<assets::AnimationClip> clip;
+        assets::AssetRef<assets::AnimationClip> blendClip;
+        bool countedBlendClip{ false };
         std::uint64_t hierarchyVersion{ 0 };
         std::uint64_t poseVersion{ 0 };
 
@@ -129,6 +157,8 @@ struct AnimationSystem::Impl
     // What the Animator being updated shows, and during a cross-fade the clip it fades to
     Scratch shown;
     Scratch fadedTo;
+    // The second clip of a blend
+    Scratch blendedIn;
     // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
     std::uint64_t poseVersion{ 0 };
     // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
@@ -172,8 +202,15 @@ struct AnimationSystem::Impl
     // out without a warning (its entity may arrive with a scene instance still loading).
     auto bind(world::Registry& registry, world::Entity animator, Bound& bound, std::shared_ptr<assets::AnimationClip> clip, bool warnMissing) -> Binding;
 
+    // Keeps the Animator at its share of the cycle when its time counts 'clip' from now on, which has loaded, and counted
+    // 'blendClip' until now
+    static void carryTime(Animator& animator, const PlayedClips& played, Bound& bound);
+
     // Samples the bound clip at 'seconds' into the scratch, whose pose has been started
     static void sample(const Bound& bound, const assets::AnimationClip& clip, float seconds, Scratch& scratch);
+    // The same for the clips played at 'time', blended. In a blend, a joint property only one of them drives is blended
+    // with what the scratch's pose started at, or with its bind value, as in a cross-fade.
+    void sample(const world::Registry& registry, const Bound& bound, const PlayedClips& played, float time, bool loop, Scratch& scratch);
 
     // Shows what was sampled into 'shown' alone
     void show(world::Registry& registry, const Bound& bound, bool edit) const;

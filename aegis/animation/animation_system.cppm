@@ -8,7 +8,7 @@ import :components;
 
 export namespace aegis::animation
 {
-/// @brief Plays each Animator's clip on the Poses at or below its entity and on the entities below it that the clip's
+/// @brief Plays each Animator's clip, or its blend of two, on the Poses at or below its entity and on the entities below it that the clip's
 ///        channels name, in Phase::PreUpdate with the world's scaled delta (a paused world or a time scale of 0 holds).
 ///
 /// - Once per clip (again when the hierarchy or the set of Poses changes) it binds each of the clip's channels: to the
@@ -23,8 +23,15 @@ export namespace aegis::animation
 ///   It samples the clip at that time into the bound joints and the bound entities' Transforms; during a cross-fade it
 ///   samples the clip it fades from first and blends towards the new one (lerp, slerp for rotations), by the share of
 ///   the fade gone. A joint property that only the clip faded from drives fades to its bind value the same way. A fade to
-///   a clip still loading holds the clip it fades from and starts once the new clip has loaded. Then it computes every
-///   Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+///   a clip still loading holds the clip it fades from and starts once the new clip has loaded (both clips, for a fade to
+///   a blend). Then it computes every Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+/// - An Animator with a blendClip plays its two clips in step: both at the same share of their length, which moves by the
+///   delta times the speed over the two lengths mixed by Animator::blend, so without looping both stop at their ends
+///   together. It blends the first clip's values towards the second's by that share; a joint property that only one of
+///   them drives blends with its bind value as in a cross-fade, a property of an entity takes that clip's value. At
+///   either end of the blend the one clip is sampled alone, as it is while the other isn't loaded. Once Animator::clip
+///   loads after its blendClip, Animator::time goes on at the same share, now in its seconds. A cross-fade fades from the
+///   whole blend, which plays on with the share it had.
 /// - While a scene instance below an Animator loads (PendingInstance), or a Pose's skeleton there, it binds the targets
 ///   that exist and leaves out a channel that names nothing yet without a warning; the instance's targets and the
 ///   skeleton's joints join once they are there (a placed instance's Pose may wait for its skeleton).
@@ -88,10 +95,10 @@ private:
 auto play(world::Registry& registry, world::Entity entity) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
 auto stop(world::Registry& registry, world::Entity entity) -> bool;
-/// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
+/// @brief Gives the Animator another clip, from its start, ending any blend and cross-fade; it keeps playing or not
 auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
-/// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without a
-///        clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
+/// @brief Fades the Animator from the clip or blend it plays to another clip alone, from its start, over 'seconds', and
+///        plays it. Without a clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
 ///        from its new clip, dropping the old one.
 auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
 

@@ -131,6 +131,23 @@ auto walkClip() -> assets::AssetRef<AnimationClip>
     });
 }
 
+// A walk of 1 s, whose hip goes from x = 0 to 1, and a run of 2 s, whose hip goes from x = 10 to 14: at the same share s
+// of their length, half-way between the two the hip is at 5 + 2.5 s
+auto slowWalk() -> assets::AssetRef<AnimationClip>
+{
+    return makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 110);
+}
+
+auto longRunChannels() -> std::vector<AnimationChannel>
+{
+    return { translation("hip", { 10.0f, 0.0f, 1.0f }, { 14.0f, 0.0f, 1.0f }, 2.0f) };
+}
+
+auto longRun() -> assets::AssetRef<AnimationClip>
+{
+    return makeClip(longRunChannels(), 111);
+}
+
 struct Fixture
 {
     world::World world;
@@ -165,6 +182,19 @@ struct Fixture
         for (int frame = 0; frame < frames; ++frame)
             world.update(seconds, mode);
     }
+
+    // A character whose Animator plays the two clips in step
+    auto addBlend(assets::AssetRef<AnimationClip> clip, assets::AssetRef<AnimationClip> blendClip, float blend, bool loop = true) -> world::Entity
+    {
+        const auto root = addCharacter(std::move(clip), loop);
+        auto& animator = registry().get<Animator>(root);
+        animator.blendClip = std::move(blendClip);
+        animator.blend = blend;
+        return root;
+    }
+
+    // Where the hip of a character is along x
+    auto hipX(world::Entity entity) -> float { return joint(entity, 0).translation.x; }
 
     auto joint(world::Entity entity, std::size_t index) -> const animation::JointTransform& { return registry().get<Pose>(entity).joints.at(index); }
 
@@ -229,7 +259,11 @@ void saveAndRestore(world::World& from, world::World& to, std::span<const assets
     };
     const auto prepare = [&](const reflect::TypeInfo& type, void* component) {
         if (type.type == typeid(Animator))
+        {
             resolve(static_cast<Animator*>(component)->clip, clips);
+            if (auto& blendClip = static_cast<Animator*>(component)->blendClip; blendClip.id().valid())
+                resolve(blendClip, clips);
+        }
         else if (type.type == typeid(Pose))
             resolve(static_cast<Pose*>(component)->skeleton, skeletons);
     };
@@ -784,6 +818,201 @@ TEST_SUITE("animation")
         CHECK(near(fixture.joint(root, 1).rotation, aroundZ(33.75f)));
     }
 
+    TEST_CASE("Animator blend plays both clips at the same share of their length")
+    {
+        Fixture fixture;
+        const auto walk = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }), rotation("spine", aroundZ(0.0f), aroundZ(40.0f)) }, 110);
+        const auto run = makeClip({ translation("hip", { 10.0f, 0.0f, 1.0f }, { 14.0f, 0.0f, 1.0f }, 2.0f), rotation("spine", aroundZ(20.0f), aroundZ(100.0f), 2.0f) }, 111);
+        const auto root = fixture.addBlend(walk, run, 0.5f);
+        fixture.world.begin();
+
+        // A cycle takes 1.5 s: each step of 0.375 s is a quarter of it, in the walk's seconds too
+        for (const float share : { 0.25f, 0.5f, 0.75f, 0.0f, 0.25f })
+        {
+            CAPTURE(share);
+            fixture.run(1, 0.375f);
+            CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(share));
+            CHECK(fixture.hipX(root) == doctest::Approx(5.0f + 2.5f * share));
+            CHECK(near(fixture.joint(root, 1).rotation, aroundZ(10.0f + 60.0f * share)));
+        }
+    }
+
+    TEST_CASE("Animator blend plays one clip alone at either end")
+    {
+        Fixture fixture;
+        // Only the walk drives the spine
+        const auto walk = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }), rotation("spine", aroundZ(40.0f), aroundZ(40.0f)) }, 110);
+        // A share outside 0 to 1 counts as the nearer end
+        const auto asWalk = { fixture.addBlend(walk, longRun(), 0.0f), fixture.addBlend(walk, longRun(), -1.0f) };
+        const auto asRun = { fixture.addBlend(walk, longRun(), 1.0f), fixture.addBlend(walk, longRun(), 3.0f) };
+        fixture.world.begin();
+        for (int frame = 1; frame <= 7; ++frame)
+        {
+            CAPTURE(frame);
+            fixture.run(1, 0.25f);
+            const float seconds = static_cast<float>(frame) * 0.25f;
+            for (const auto root : asWalk)
+            {
+                CHECK(fixture.hipX(root) == doctest::Approx(std::fmod(seconds, 1.0f)));
+                CHECK(near(fixture.joint(root, 1).rotation, aroundZ(40.0f)));
+            }
+            for (const auto root : asRun)
+            {
+                CHECK(fixture.hipX(root) == doctest::Approx(10.0f + 2.0f * seconds));
+                CHECK(near(fixture.joint(root, 1).rotation, math::Quat::identity()));
+            }
+        }
+    }
+
+    TEST_CASE("Animator blend stops both clips at their ends without loop")
+    {
+        Fixture fixture;
+        const auto forwards = fixture.addBlend(slowWalk(), longRun(), 0.5f, false);
+        const auto backwards = fixture.addBlend(slowWalk(), longRun(), 0.5f, false);
+        fixture.registry().get<Animator>(backwards).speed = -1.0f;
+        fixture.world.begin();
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(6.25f));
+        CHECK(fixture.hipX(backwards) == doctest::Approx(6.25f));
+        fixture.run(3, 0.375f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(7.5f));
+        CHECK_FALSE(fixture.registry().get<Animator>(forwards).playing);
+        CHECK(fixture.hipX(backwards) == doctest::Approx(5.0f));
+        CHECK_FALSE(fixture.registry().get<Animator>(backwards).playing);
+
+        // play starts both over
+        REQUIRE(animation::play(fixture.registry(), forwards));
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(5.625f));
+    }
+
+    TEST_CASE("Animator blend keeps the cycle's length beside a clip of no length")
+    {
+        // A pose: its one key holds the hip at x = 20
+        const auto still = makeClip({ AnimationChannel{ .target = "hip", .property = AnimationProperty::Translation, .interpolation = AnimationInterpolation::Linear, .times = { 0.0f }, .vectors = { { 20.0f, 0.0f, 1.0f } }, .rotations = {} } }, 112);
+        Fixture fixture;
+        const auto first = fixture.addBlend(still, longRun(), 0.25f);
+        const auto second = fixture.addBlend(longRun(), still, 0.75f);
+        fixture.world.begin();
+        for (const float seconds : { 0.5f, 1.0f, 1.5f, 0.0f })
+        {
+            CAPTURE(seconds);
+            fixture.run(1, 0.5f);
+            for (const auto root : { first, second })
+            {
+                CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(seconds));
+                CHECK(fixture.hipX(root) == doctest::Approx(20.0f * 0.75f + (10.0f + 2.0f * seconds) * 0.25f));
+            }
+        }
+    }
+
+    TEST_CASE("Animator blend mixes a property only one clip drives with its bind value, or takes an entity's as it is")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto hold = [](std::string target, float x) { return translation(std::move(target), { x, 0.0f, 0.0f }, { x, 0.0f, 0.0f }); };
+        const auto turn = [](std::string target) { return rotation(std::move(target), aroundZ(80.0f), aroundZ(80.0f)); };
+        // Only the first clip turns the hip, only the second the spine
+        const auto root = fixture.addBlend(makeClip({ turn("hip"), hold("prop", 1.0f), hold("first", 2.0f) }, 110), makeClip({ turn("spine"), hold("prop", 5.0f), hold("second", 6.0f) }, 111), 0.25f);
+        const auto first = registry.create("first");
+        const auto second = registry.create("second");
+        REQUIRE(registry.setParent(first, root));
+        REQUIRE(registry.setParent(second, root));
+        fixture.world.begin();
+        fixture.run(2, 0.1f);
+
+        CHECK(near(fixture.joint(root, 0).rotation, aroundZ(60.0f)));
+        CHECK(near(fixture.joint(root, 1).rotation, aroundZ(20.0f)));
+        CHECK(near(registry.get<Transform>(fixture.child(root, "prop")).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(first).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(second).location, { 6.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator blend plays the clip that has loaded alone until the other has")
+    {
+        Fixture fixture;
+        const auto pendingRun = pendingClip(111);
+        const auto pendingWalk = pendingClip(110);
+        const auto walks = fixture.addBlend(slowWalk(), pendingRun, 0.5f);
+        const auto runs = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        const auto neither = fixture.addBlend(pendingWalk, pendingRun, 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        // Each at its own length
+        CHECK(fixture.hipX(walks) == doctest::Approx(0.5f));
+        CHECK(fixture.hipX(runs) == doctest::Approx(11.0f));
+        CHECK(near(fixture.joint(neither, 0).translation, { 0.0f, 0.0f, 1.0f }));
+
+        // The walk goes on from its half, the run from its quarter; the one that waited starts now
+        load(pendingRun, longRunChannels());
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(walks) == doctest::Approx(5.0f + 2.5f * 0.75f));
+        CHECK(fixture.hipX(runs) == doctest::Approx(5.0f + 2.5f * 0.5f));
+        CHECK(fixture.hipX(neither) == doctest::Approx(5.0f + 2.5f * 0.25f));
+    }
+
+    TEST_CASE("Animator blend shows in edit mode at its time")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(slowWalk(), longRun(), 0.5f);
+        fixture.run(1, 0.5f, world::UpdateMode::Edit);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.0f));
+        fixture.registry().get<Animator>(root).blend = 0.75f;
+        fixture.run(1, 0.5f, world::UpdateMode::Edit);
+        CHECK(fixture.hipX(root) == doctest::Approx(7.5f));
+        CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
+    }
+
+    TEST_CASE("Animator blend cross-fades out from the blended pose")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(slowWalk(), longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.375f);
+        REQUIRE(fixture.hipX(root) == doctest::Approx(5.625f));
+
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        REQUIRE(animation::crossFade(fixture.registry(), root, jump, 1.0f));
+        const auto& animator = fixture.registry().get<Animator>(root);
+        CHECK_FALSE(animator.blendClip);
+        // Not a step later, the pose is the same
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.625f));
+        // Both of the old clips play on in step
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.25f * (5.0f + 2.5f * 0.75f) + 0.75f));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(1.0f));
+        CHECK_FALSE(animator.fadeFrom);
+        CHECK_FALSE(animator.fadeFromBlendClip);
+    }
+
+    TEST_CASE("Animator blend cross-fades out from the one clip that has loaded")
+    {
+        Fixture fixture;
+        const auto pendingWalk = pendingClip(110);
+        const auto root = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        REQUIRE(animation::crossFade(fixture.registry(), root, makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113), 1.0f));
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
+    }
+
+    TEST_CASE("Animator blend ends with setClip")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(longRun(), longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        REQUIRE(animation::setClip(fixture.registry(), root, slowWalk()));
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(fixture.registry().get<Animator>(root).blendClip);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.25f));
+    }
+
     TEST_CASE("Animator setClip plays another clip from its start")
     {
         Fixture fixture;
@@ -1023,6 +1252,23 @@ TEST_SUITE("animation")
             CHECK(restored.registry().get<Animator>(copyOf(playing)).time == doctest::Approx(original.registry().get<Animator>(playing).time));
             checkSamePose(playing);
             checkSamePose(stopped);
+        }
+        SUBCASE("Animator blend keeps its two clips, the share and the time")
+        {
+            auto& blended = original.registry().get<Animator>(playing);
+            blended.blendClip = run;
+            blended.blend = 0.25f;
+            original.run(1, 0.25f);
+            saveAndRestore(original.world, restored.world, clips, skeletons);
+            restored.world.begin();
+
+            const auto& animator = restored.registry().get<Animator>(copyOf(playing));
+            CHECK(animator.clip == walk);
+            CHECK(animator.blendClip == run);
+            CHECK(animator.blend == doctest::Approx(0.25f));
+            CHECK(animator.time == doctest::Approx(blended.time));
+            runBoth(2);
+            checkSamePose(playing);
         }
         SUBCASE("an Animator in a cross-fade restores at the clip it fades to")
         {
@@ -1511,6 +1757,8 @@ TEST_SUITE("animation")
             return field->state;
         };
         CHECK_FALSE(stateOf("clip"));
+        CHECK_FALSE(stateOf("blendClip"));
+        CHECK_FALSE(stateOf("blend"));
         CHECK_FALSE(stateOf("speed"));
         CHECK(stateOf("time"));
         CHECK(stateOf("playing"));

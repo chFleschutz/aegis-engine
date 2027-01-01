@@ -40,10 +40,11 @@ void startOnBegin(Animator& animator)
         animator.playing = false;
 }
 
-// Whether the Pose names a skeleton still loading
-auto loading(const Pose& pose) -> bool
+// Whether the reference names an asset still loading
+template<typename T>
+auto loading(const assets::AssetRef<T>& ref) -> bool
 {
-    return pose.skeleton.id().valid() && pose.skeleton.state() == assets::AssetState::Pending;
+    return ref.id().valid() && ref.state() == assets::AssetState::Pending;
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
@@ -103,6 +104,43 @@ auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vec
 }
 }
 
+auto PlayedClips::loaded(const assets::AssetRef<AnimationClip>& clip, const assets::AssetRef<AnimationClip>& blendClip, float blend) -> PlayedClips
+{
+    PlayedClips played{ .clip = clip.shared(), .blendClip = blendClip.shared() };
+    if (played.clip && played.blendClip)
+        played.blend = math::saturate(blend);
+    else if (played.blendClip)
+        played.blend = 1.0f;
+    return played;
+}
+
+auto PlayedClips::countsBlendClip() const -> bool
+{
+    return blendClip && (!clip || (!(clip->duration > 0.0f) && blendClip->duration > 0.0f));
+}
+
+auto PlayedClips::duration() const -> float
+{
+    const auto& counted = countsBlendClip() ? blendClip : clip;
+    return counted ? counted->duration : 0.0f;
+}
+
+auto PlayedClips::rate() const -> float
+{
+    // A clip of no length doesn't change the cycle's
+    if (!clip || !blendClip || !(clip->duration > 0.0f) || !(blendClip->duration > 0.0f))
+        return 1.0f;
+    return clip->duration / math::lerp(clip->duration, blendClip->duration, blend);
+}
+
+auto PlayedClips::secondsInto(const AnimationClip& either, float time, bool loop) const -> float
+{
+    const float counted = clipTime(time, duration(), loop);
+    if (&either == (countsBlendClip() ? blendClip : clip).get())
+        return counted;
+    return duration() > 0.0f ? counted / duration() * either.duration : 0.0f;
+}
+
 void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
 {
     if (!edit)
@@ -126,7 +164,7 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
 auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool
 {
     return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
-        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity)));
+        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity).skeleton));
     });
 }
 
@@ -198,6 +236,16 @@ void ScratchNodes::sample(const Binding& binding, float seconds)
 {
     for (const auto& [channel, node] : binding.nodes)
         sampleInto(m_nodes[node], binding.clip->channels[channel], seconds);
+}
+
+void ScratchNodes::blend(const ScratchNodes& other, float weight)
+{
+    for (auto&& [node, to] : std::views::zip(m_nodes, other.m_nodes))
+    {
+        blendDriven(node.transform, to.transform, node.driven & to.driven, weight);
+        blendDriven(node.transform, to.transform, to.driven & ~node.driven, 1.0f);
+        node.driven |= to.driven;
+    }
 }
 
 void ScratchNodes::write(world::Registry& registry, std::span<const world::Entity> nodes, float weight, bool edit) const
@@ -338,12 +386,40 @@ auto AnimationSystem::Impl::bind(world::Registry& registry, world::Entity animat
     return binding;
 }
 
+void AnimationSystem::Impl::carryTime(Animator& animator, const PlayedClips& played, Bound& bound)
+{
+    const bool countsBlendClip = played.countsBlendClip();
+    const bool sameBlend = bound.clip == animator.clip && bound.blendClip == animator.blendClip;
+    if (sameBlend && bound.countedBlendClip && !countsBlendClip && played.blendClip && played.blendClip->duration > 0.0f)
+        animator.time *= played.duration() / played.blendClip->duration;
+    bound.clip = animator.clip;
+    bound.blendClip = animator.blendClip;
+    bound.countedBlendClip = countsBlendClip;
+}
+
 void AnimationSystem::Impl::sample(const Bound& bound, const AnimationClip& clip, float seconds, Scratch& scratch)
 {
     const auto& binding = bound.binding(clip);
     scratch.pose.sample(binding, seconds);
     scratch.nodes.start(bound.nodes.size());
     scratch.nodes.sample(binding, seconds);
+}
+
+void AnimationSystem::Impl::sample(const world::Registry& registry, const Bound& bound, const PlayedClips& played, float time, bool loop, Scratch& scratch)
+{
+    const auto sampleClip = [&](const AnimationClip& clip, Scratch& into) { sample(bound, clip, played.secondsInto(clip, time, loop), into); };
+    if (played.blend >= 1.0f)
+    {
+        sampleClip(*played.blendClip, scratch);
+        return;
+    }
+    sampleClip(*played.clip, scratch);
+    if (played.blend <= 0.0f)
+        return;
+    blendedIn.pose.startFromBind(registry, bound.poses);
+    sampleClip(*played.blendClip, blendedIn);
+    scratch.pose.blend(blendedIn.pose, played.blend);
+    scratch.nodes.blend(blendedIn.nodes, played.blend);
 }
 
 void AnimationSystem::Impl::show(world::Registry& registry, const Bound& bound, bool edit) const
@@ -417,35 +493,37 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
     for (auto&& [id, animator] : registry.view<Animator>().each())
     {
         const world::Entity entity{ id };
-        auto clip = animator.clip.shared();
-        auto fadeFrom = animator.fadeFrom.shared();
-        // Neither clip loaded: its Poses show the bind pose
-        if (!clip && !fadeFrom)
+        const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+        auto fadeFrom = PlayedClips::loaded(animator.fadeFrom, animator.fadeFromBlendClip, animator.fadeFromBlend);
+        // No clip loaded: its Poses show the bind pose
+        if (!played && !fadeFrom)
             continue;
 
         auto& bound = impl.bound[id];
-        impl.bindClips(registry, entity, bound, { clip, fadeFrom });
+        impl.bindClips(registry, entity, bound, { played.clip, played.blendClip, fadeFrom.clip, fadeFrom.blendClip });
         impl.shown.pose.startFromPoses(registry, bound.poses);
 
-        if (!clip)
+        if (!played || (fadeFrom && (loading(animator.clip) || loading(animator.blendClip))))
         {
-            // A fade to a clip still loading holds the clip it fades from, where it is; the fade starts once the new
-            // clip has loaded
-            Impl::sample(bound, *fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), impl.shown);
+            // A fade to a clip still loading holds what it fades from, where it is; the fade starts once the new clip has
+            // loaded, or both clips of a blend have
+            impl.sample(registry, bound, fadeFrom, animator.fadeFromTime, animator.loop, impl.shown);
             impl.show(registry, bound, edit);
             continue;
         }
 
+        Impl::carryTime(animator, played, bound);
+
         // A start waited for the clip's duration (in edit mode too, so a paused play world shows the clip's start)
         if (animator.startPending)
         {
-            restart(animator, clip->duration);
+            restart(animator, played.duration());
             animator.startPending = false;
         }
 
         if (!edit && animator.playing)
         {
-            const auto step = advanceClip(animator.time, deltaSeconds, animator.speed, clip->duration, animator.loop);
+            const auto step = advanceClip(animator.time, deltaSeconds, animator.speed * played.rate(), played.duration(), animator.loop);
             animator.time = step.time;
             if (step.ended)
             {
@@ -455,7 +533,7 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             }
             if (fadeFrom)
             {
-                animator.fadeFromTime = advanceClip(animator.fadeFromTime, deltaSeconds, animator.speed, fadeFrom->duration, animator.loop).time;
+                animator.fadeFromTime = advanceClip(animator.fadeFromTime, deltaSeconds, animator.speed * fadeFrom.rate(), fadeFrom.duration(), animator.loop).time;
                 animator.fadeElapsed += std::abs(deltaSeconds);
             }
         }
@@ -463,13 +541,13 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         if (fadeFrom && animator.fadeElapsed >= animator.fadeDuration)
         {
             animator.fadeFrom = {};
-            fadeFrom = nullptr;
+            animator.fadeFromBlendClip = {};
+            fadeFrom = {};
         }
 
-        const float seconds = clipTime(animator.time, clip->duration, animator.loop);
         if (!fadeFrom)
         {
-            Impl::sample(bound, *clip, seconds, impl.shown);
+            impl.sample(registry, bound, played, animator.time, animator.loop, impl.shown);
             impl.show(registry, bound, edit);
             continue;
         }
@@ -477,9 +555,9 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         // The clip faded from starts at what the Poses hold, the one faded to at the bind pose: so a joint property only
         // the old one drives fades to its bind value, and one only the new one drives fades in from what it held
         const float weight = animator.fadeElapsed / animator.fadeDuration;
-        Impl::sample(bound, *fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), impl.shown);
+        impl.sample(registry, bound, fadeFrom, animator.fadeFromTime, animator.loop, impl.shown);
         impl.fadedTo.pose.startFromBind(registry, bound.poses);
-        Impl::sample(bound, *clip, seconds, impl.fadedTo);
+        impl.sample(registry, bound, played, animator.time, animator.loop, impl.fadedTo);
         impl.shown.pose.blend(impl.fadedTo.pose, weight);
         impl.show(registry, bound, edit);
         // A Transform has no bind value, so the new clip's nodes are blended over what the old one wrote
@@ -512,8 +590,8 @@ auto play(world::Registry& registry, world::Entity entity) -> bool
     {
         // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
         // AnimationSystem does that once it has loaded
-        if (animator.clip)
-            restart(animator, animator.clip->duration);
+        if (const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend))
+            restart(animator, played.duration());
         else
             animator.startPending = true;
     }
@@ -535,9 +613,13 @@ auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<A
         return false;
     auto& animator = registry.get<Animator>(entity);
     animator.clip = std::move(clip);
+    animator.blendClip = {};
+    animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
     animator.fadeFrom = {};
+    animator.fadeFromBlendClip = {};
+    animator.fadeFromBlend = 0.0f;
     animator.fadeFromTime = 0.0f;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = 0.0f;
@@ -549,16 +631,22 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
     if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
     auto& animator = registry.get<Animator>(entity);
-    if (!animator.clip || !(seconds > 0.0f))
+    const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+    if (!played || !(seconds > 0.0f))
     {
         setClip(registry, entity, std::move(clip));
         return play(registry, entity);
     }
-    animator.fadeFrom = std::move(animator.clip);
+    // The whole blend as it is, or the one of its clips that has loaded and so is what shows
+    animator.fadeFrom = played.clip ? animator.clip : animator.blendClip;
+    animator.fadeFromBlendClip = played.clip && played.blendClip ? animator.blendClip : assets::AssetRef<AnimationClip>{};
+    animator.fadeFromBlend = animator.blend;
     animator.fadeFromTime = animator.time;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = seconds;
     animator.clip = std::move(clip);
+    animator.blendClip = {};
+    animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
     animator.playing = true;

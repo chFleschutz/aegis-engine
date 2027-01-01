@@ -39,11 +39,19 @@ struct Pose
     std::shared_ptr<assets::Skeleton> builtFor;
 };
 
-/// @brief Plays an animation clip on the Poses at or below its entity and on the entities below it that the clip's
-///        channels name (AnimationSystem)
+/// @brief Plays an animation clip, or a blend of two, on the Poses at or below its entity and on the entities below it
+///        that the clips' channels name (AnimationSystem)
 struct Animator
 {
     assets::AssetRef<assets::AnimationClip> clip;
+    /// @brief A second clip that plays in step with 'clip', both at the same share of their length: a walk and a run; none
+    ///        for 'clip' alone. At speed 1 a cycle lasts as long as the two lengths mixed by 'blend'.
+    /// @note While one of the two isn't loaded, the other plays alone. A clip of no length, a single pose, leaves the
+    ///       cycle the other's length.
+    assets::AssetRef<assets::AnimationClip> blendClip;
+    /// @brief The share of 'blendClip', from 0 ('clip' alone) to 1 ('blendClip' alone); a value outside counts as the
+    ///        nearer end. Not read without a 'blendClip'.
+    float blend{ 0.0f };
     /// @brief How fast the clip plays: 1 at its own speed, negative backwards
     float speed{ 1.0f };
     /// @brief Starts over at the end (or at the start, playing backwards) instead of stopping there
@@ -54,7 +62,7 @@ struct Animator
     bool playOnBegin{ true };
 
     // State fields (saved in save games, not scene files)
-    /// @brief The seconds into the clip it is at
+    /// @brief The seconds into 'clip' it is at, or into 'blendClip' while 'clip' has no length or isn't loaded
     float time{ 0.0f };
     /// @brief Whether it advances; a stopped Animator holds its pose
     bool playing{ false };
@@ -66,7 +74,10 @@ struct Animator
     // clip it fades to, at once, and has no start waiting for its clip
     /// @brief The clip it fades from; none when it isn't fading
     assets::AssetRef<assets::AnimationClip> fadeFrom;
-    /// @brief The seconds into 'fadeFrom' it is at
+    /// @brief The second clip of the blend it fades from, none when it fades from 'fadeFrom' alone, and its share
+    assets::AssetRef<assets::AnimationClip> fadeFromBlendClip;
+    float fadeFromBlend{ 0.0f };
+    /// @brief The seconds into 'fadeFrom' it is at, or into 'fadeFromBlendClip' while 'fadeFrom' has no length
     float fadeFromTime{ 0.0f };
     /// @brief The seconds of the fade gone and in all
     float fadeElapsed{ 0.0f };
@@ -99,8 +110,8 @@ struct JointAttachment
 };
 
 /// @brief Registers Pose, Animator, JointAttachment and SkinnedMeshRenderer (see world::registerComponent), so a scene
-///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, speed, loop and playOnBegin, a
-///        JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
+///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, blendClip, blend, speed, loop and
+///        playOnBegin, a JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
 ///        save games keep them, scene files don't. The rest is run-time state that nothing saves.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

@@ -21,6 +21,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         return std::unexpected{ animator.error() };
     animator->category("Animation")
         .field("clip", &Animator::clip, { .tooltip = "The animation clip it plays" })
+        .field("blendClip", &Animator::blendClip, { .tooltip = "A second clip that plays in step with the first, both at the same share of their length" })
+        .field("blend", &Animator::blend, { .min = 0.0, .max = 1.0, .step = 0.05, .tooltip = "The share of the blend clip: 0 plays the clip alone, 1 the blend clip alone" })
         .field("speed", &Animator::speed, { .step = 0.05, .tooltip = "1 plays the clip at its own speed, negative backwards" })
         .field("loop", &Animator::loop, { .tooltip = "Starts over at the end instead of stopping there" })
         .field("playOnBegin", &Animator::playOnBegin, { .tooltip = "Starts playing when the world begins playing, or when it is added to a playing world" })
