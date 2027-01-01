@@ -3,10 +3,14 @@
 // AnimationSystem per world advances and samples them. A JointAttachment makes an entity follow one joint of a Pose.
 //
 // Partitions:
-//   :sampling               Sampling a clip's channels as glTF defines it (step, linear, cubic spline) and wrapping a clip's time.
+//   :sampling               Sampling a clip's channels as glTF defines it (step, linear, cubic spline) and advancing a clip's time.
 //   :components             Pose, Animator and JointAttachment, and registerComponents (which registers SkinnedMeshRenderer too).
 //   :skinned_mesh_renderer  SkinnedMeshRenderer, a mesh drawn by a Pose on another entity.
 //   :animation_system       AnimationSystem: binds, advances and samples the Animators, computes the Poses' matrices
+//                           and moves the attached entities.
+//
+// Implementation partitions, aegis.animation's own and not exported:
+//   :animation_system_impl  AnimationSystem::Impl: an AnimationSystem's state and how it binds and samples the Animators
 //                           and moves the attached entities.
 export module aegis.animation;
 
