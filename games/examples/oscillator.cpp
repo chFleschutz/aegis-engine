@@ -1,3 +1,5 @@
+#include <aegis/reflect/field.h>
+
 import std;
 import aegis.game;
 
@@ -10,11 +12,11 @@ namespace
 class Oscillator : public aegis::scripting::Script
 {
 public:
-    math::Float3 offset{ 0.0f, 0.0f, 1.0f }; // The farthest it moves from its start, a registered field
-    float period{ 4.0f };                    // Seconds, a registered field
-    math::Float3 center{ 0.0f };             // Where it starts, which it moves around: a state field, since a restored
-                                             // save game finds the entity mid-way
-    bool centerSet{ false };                 // 'center' is set: a state field
+    AEGIS_FIELD(offset, .unit = "m") math::Float3 offset{ 0.0f, 0.0f, 1.0f }; // The farthest it moves from its start
+    AEGIS_FIELD(period, .min = 0.0, .step = 0.1, .unit = "s") float period{ 4.0f };
+    // Where it starts, which it moves around. State, since a restored save game finds the entity mid-way.
+    AEGIS_FIELD(center, .state = true) math::Float3 center{ 0.0f };
+    AEGIS_FIELD(centerSet, .state = true) bool centerSet{ false };
 
     void onCreate(aegis::scripting::ScriptContext& context) override
     {
@@ -42,13 +44,7 @@ namespace examples
 auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
 {
     return aegis::scripting::registerScript<Oscillator>(types, "Oscillator").and_then([](auto builder) {
-        return builder.field("offset", &Oscillator::offset)
-            .field("period", &Oscillator::period)
-            .field("center", &Oscillator::center)
-            .state()
-            .field("centerSet", &Oscillator::centerSet)
-            .state()
-            .status();
+        return builder.status();
     });
 }
 }
