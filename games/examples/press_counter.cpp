@@ -4,7 +4,7 @@ import aegis.game;
 namespace
 {
 /// @brief Counts the presses of the Button at 'button' on its entity's canvas, and writes "Pressed: <n>" into the
-///        Label at 'label' after each, in the update after the press
+///        Label at 'label' after each, in the update after the press (several in one update count as one)
 class PressCounter : public aegis::scripting::Script
 {
 public:
