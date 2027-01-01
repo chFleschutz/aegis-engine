@@ -191,7 +191,7 @@ class Hover : public aegis::Script
 {
 public:
     AEGIS_FIELD(thrust, .unit = "N") float thrust{ 30.0f };
-    AEGIS_FIELD(kick, .unit = "m/s") float kick{ 4.0f };
+    AEGIS_FIELD(kick, .unit = "N s") float kick{ 4.0f };
 
     void onFixedUpdate(float) override
     {
@@ -249,7 +249,8 @@ A field named like a member hides it: with a field `quit`, call `Script::quit()`
 
 `entity()` is the script's own, and every call that looks for one gives an `aegis::Entity`: a small value that
 knows its world. **It is true while the entity lives** and false for none or for one that is gone, which then
-has nothing and does nothing: `tryGet` and `script` give null, `has` says no, and only `get` and `add` assert.
+has nothing and does nothing: `tryGet` and `script` give null, `has` says no, and only `get`, `add` and
+`getOrAdd` assert.
 
 ```cpp
 class Armor : public aegis::Script
@@ -656,6 +657,9 @@ with `…` for what changes:
 | `Cannot …: it is a character, which takes only a linear velocity` | Use `desiredVelocity` or `setLinearVelocity`. |
 | `Cannot …: the physics has not begun yet, as in the onCreate of a scene's start` | Do it in the first `onFixedUpdate`. |
 | `… entities have a RigidBody and no Collider: they have no body until they get one` | Each needs a `Collider` for its shape. |
+| `The entity '…' has no body: …` | Its shape can't be made, or it moves with a `Mesh` shape, which only a static body may have: use `Convex`. Every call to its body then fails with `its body could not be made, as an earlier warning says`. |
+| `Cannot …: its collision mesh is still loading` | The body comes once the mesh has loaded. Try again in a later step. |
+| `The entity '…' is no character: …` | Its `CharacterController` has sizes that make no capsule: the height must be more than twice the radius. |
 | `The entity '…' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing` | Remove them; the controller has its own capsule. |
 | `The entity '…' names the unknown collision layer '…': it is on Default` | The project file has no such layer. |
 | `A physics query names the unknown collision layer '…', which matches nothing` | The same, in the `.layers` of a ray or an overlap. |
@@ -665,16 +669,21 @@ with `…` for what changes:
 | `Cannot use the control '…': it is of another type than the one asked for` | `ui::find<T>` has the wrong `T`. |
 | `Cannot play the entity's sound: …` | No `AudioSource`, or its clip didn't load. |
 | `Cannot play a sound: …` | The same for a clip given to `play` or `playAt`. |
+| `Cannot play the music: …` | The same for `playMusic`. |
+| `An AudioSource does not play: …` | It had to wait for its clip, or has `playOnBegin`, and the clip didn't load. The same for music that had to wait: `The music does not play: …`. |
 | `Cannot … the animation: it has no Animator` | The `Animator` may be on another entity, in a model often below. |
+| `Cannot … the animation: the clip … is not loaded: …` | The clip's field is empty, or its file didn't load (the reason follows). |
 | `Cannot … the particles: it has no ParticleEmitter` | The same for `particles::play` and `burst`. |
 | `Cannot set the parent: …` | One of the two is gone, or the parent is below the child. |
+| `Cannot change the bindings of the input … '…': …` | A call like `setActionBindings` names no action or axis of the project, or an input that can't be bound. |
+| `Failed to change the scene: …` | An error, not a warning: the scene given to `loadScene` didn't load, and the world is empty now. |
 | `Cannot tell a world location: the entity is null or gone` | `worldLocation()` gave the origin. Check the entity first. |
 
 **What doesn't warn:**
 
 - **An assert stops a debug build** at `get<T>()` on an entity without the component, and at any use of `entity()`
   in a constructor. Use `tryGet`, or name the component in `needs`.
-- **Nothing moves:** the script isn't attached or registered, the time scale is 0, or the `Transform` belongs to a
+- **Nothing moves:** the script isn't attached, the time scale is 0, or the `Transform` belongs to a
   dynamic body or a character, whose place physics writes.
 - **It is drawn elsewhere than it collides:** a `Collider` without a `RigidBody` was moved.
 - **It happens twice after loading a save game:** the flag that it was done is no state field.
