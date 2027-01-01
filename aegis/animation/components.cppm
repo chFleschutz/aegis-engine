@@ -71,7 +71,7 @@ struct Animator
     /// @brief The seconds of the fade gone and in all
     float fadeElapsed{ 0.0f };
     float fadeDuration{ 0.0f };
-    /// @brief A start (setClip, crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
+    /// @brief A start (crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
     ///        the AnimationSystem moves a time at the end the Animator plays towards to the other end
     bool startPending{ false };
 };

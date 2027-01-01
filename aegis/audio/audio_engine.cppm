@@ -13,6 +13,8 @@ struct SoundId
     std::uint64_t value{ 0 };
 
     [[nodiscard]] auto valid() const noexcept -> bool { return value != 0; }
+    /// @brief Whether it names a sound, which may have ended since (isPlaying)
+    [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
     [[nodiscard]] friend auto operator==(const SoundId&, const SoundId&) -> bool = default;
 };
 

@@ -324,7 +324,7 @@ TEST_SUITE("physics::contactsBegan and physics::contactsEnded")
                 CHECK(floorReader.ended.empty());
                 CHECK(boxReader.ended.empty());
 
-                REQUIRE(physics::setLinearVelocity(registry, box, { 0.0f, 0.0f, 20.0f })); // In the air for 4 s
+                REQUIRE(physics::setLinearVelocity(Entity{ registry, box }, { 0.0f, 0.0f, 20.0f })); // In the air for 4 s
                 runOneSecond();
                 CHECK(floorReader.ended == std::vector{ box });
                 CHECK(boxReader.ended == std::vector{ floor });

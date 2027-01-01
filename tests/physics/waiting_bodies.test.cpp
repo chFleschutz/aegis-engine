@@ -83,13 +83,13 @@ struct Fixture
     // The live velocities, which a dynamic body has once it is made.
     auto velocity(world::Entity entity) -> math::Float3
     {
-        const auto velocity = physics::linearVelocity(registry(), entity);
+        const auto velocity = physics::linearVelocity(Entity{ registry(), entity });
         REQUIRE(velocity.has_value());
         return *velocity;
     }
     auto spin(world::Entity entity) -> math::Float3
     {
-        const auto spin = physics::angularVelocity(registry(), entity);
+        const auto spin = physics::angularVelocity(Entity{ registry(), entity });
         REQUIRE(spin.has_value());
         return *spin;
     }
@@ -100,12 +100,12 @@ auto takers(world::Registry& registry, world::Entity entity) -> int
 {
     const math::Float3 v{ 1.0f, 2.0f, 3.0f };
     int count = 0;
-    count += physics::setLinearVelocity(registry, entity, v);
-    count += physics::setAngularVelocity(registry, entity, v);
-    count += physics::addForce(registry, entity, v);
-    count += physics::addTorque(registry, entity, v);
-    count += physics::addImpulse(registry, entity, v);
-    count += physics::addImpulseAt(registry, entity, v, v);
+    count += physics::setLinearVelocity(Entity{ registry, entity }, v);
+    count += physics::setAngularVelocity(Entity{ registry, entity }, v);
+    count += physics::addForce(Entity{ registry, entity }, v);
+    count += physics::addTorque(Entity{ registry, entity }, v);
+    count += physics::addImpulse(Entity{ registry, entity }, v);
+    count += physics::addImpulseAt(Entity{ registry, entity }, v, v);
     return count;
 }
 }
@@ -122,7 +122,7 @@ TEST_SUITE("physics waiting bodies")
         REQUIRE(fixture.world.time().steps == 0);
         CHECK(near(drawn(), START));
 
-        REQUIRE(physics::teleport(fixture.registry(), ball, elsewhere));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), ball }, elsewhere));
         fixture.world.update(1.0f / 240.0f);
         REQUIRE(fixture.world.time().steps == 0);
         CHECK_FALSE(fixture.system().hasBody(ball));
@@ -156,13 +156,13 @@ TEST_SUITE("physics waiting bodies")
                 CAPTURE(name);
                 Fixture fixture;
                 const auto ball = fixture.addBall();
-                REQUIRE(physics::setLinearVelocity(fixture.registry(), ball, { 3.0f, 0.0f, 0.0f }));
-                REQUIRE(physics::addImpulse(fixture.registry(), ball, { 0.0f, 4.0f, 0.0f }));
-                REQUIRE(physics::teleport(fixture.registry(), ball, elsewhere));
+                REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), ball }, { 3.0f, 0.0f, 0.0f }));
+                REQUIRE(physics::addImpulse(Entity{ fixture.registry(), ball }, { 0.0f, 4.0f, 0.0f }));
+                REQUIRE(physics::teleport(Entity{ fixture.registry(), ball }, elsewhere));
                 CHECK(fixture.location(ball) == elsewhere);
                 change(fixture, ball);
                 CHECK_FALSE(fixture.system().hasBody(ball));
-                CHECK_FALSE(physics::linearVelocity(fixture.registry(), ball).has_value());
+                CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), ball }).has_value());
 
                 fixture.runToStep(frameRate);
                 CHECK(near(fixture.velocity(ball), velocity));
@@ -184,8 +184,8 @@ TEST_SUITE("physics waiting bodies")
         const auto thrown = fixture.addBall(body);
         const auto pushed = fixture.addBall(body);
         fixture.registry().get<Transform>(pushed).location.x += 10.0f;
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), thrown, { 3.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::addImpulse(fixture.registry(), pushed, { 4.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), thrown }, { 3.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addImpulse(Entity{ fixture.registry(), pushed }, { 4.0f, 0.0f, 0.0f }));
         fixture.runToStep();
         CHECK(near(fixture.velocity(thrown), { 3.0f, 0.0f, 0.0f }));
         CHECK(near(fixture.velocity(pushed), { 2.0f, 20.0f, 0.0f })); // 4 Ns on 2 kg
@@ -195,26 +195,26 @@ TEST_SUITE("physics waiting bodies")
     {
         Fixture fixture;
         const auto set = fixture.addBall();
-        REQUIRE(physics::addImpulse(fixture.registry(), set, { 0.0f, 4.0f, 0.0f }));
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), set, { 3.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addImpulse(Entity{ fixture.registry(), set }, { 0.0f, 4.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), set }, { 3.0f, 0.0f, 0.0f }));
 
         // Forces act for the first step only, 2 N on 2 kg and 1 N m on 0.2 kg m²
         const auto pushed = fixture.addBall();
         fixture.registry().get<Transform>(pushed).location.x += 10.0f;
-        REQUIRE(physics::addForce(fixture.registry(), pushed, { 1.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::addForce(fixture.registry(), pushed, { 1.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::addTorque(fixture.registry(), pushed, math::world::up<float>));
+        REQUIRE(physics::addForce(Entity{ fixture.registry(), pushed }, { 1.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addForce(Entity{ fixture.registry(), pushed }, { 1.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::addTorque(Entity{ fixture.registry(), pushed }, math::world::up<float>));
 
         const auto spun = fixture.addBall();
         fixture.registry().get<Transform>(spun).location.x += 20.0f;
-        REQUIRE(physics::setAngularVelocity(fixture.registry(), spun, { 0.0f, 0.0f, 2.0f }));
+        REQUIRE(physics::setAngularVelocity(Entity{ fixture.registry(), spun }, { 0.0f, 0.0f, 2.0f }));
 
         // At its top, where the step makes it
         const auto hit = fixture.addBall();
         const auto impulse = math::world::right<float> * 0.2f;
         const auto top = math::world::up<float> * 0.5f;
-        REQUIRE(physics::addImpulseAt(fixture.registry(), hit, impulse, math::Float3{ 0.0f, 50.0f, 0.0f } + top));
-        REQUIRE(physics::teleport(fixture.registry(), hit, { 0.0f, 50.0f, 0.0f }));
+        REQUIRE(physics::addImpulseAt(Entity{ fixture.registry(), hit }, impulse, math::Float3{ 0.0f, 50.0f, 0.0f } + top));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), hit }, { 0.0f, 50.0f, 0.0f }));
 
         for (int step = 0; step < 3; ++step)
         {
@@ -237,10 +237,10 @@ TEST_SUITE("physics waiting bodies")
             CAPTURE(frameRate);
             Fixture fixture;
             const auto character = fixture.addCharacter();
-            REQUIRE(physics::setLinearVelocity(fixture.registry(), character, rise));
-            REQUIRE(physics::teleport(fixture.registry(), character, elsewhere, math::Quat::fromAxisAngle(math::world::up<float>, 1.0f)));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, rise));
+            REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, elsewhere, math::Quat::fromAxisAngle(math::world::up<float>, 1.0f)));
             CHECK(fixture.location(character) == elsewhere);
-            CHECK_FALSE(physics::linearVelocity(fixture.registry(), character).has_value());
+            CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), character }).has_value());
 
             fixture.runToStep(frameRate);
             CHECK(near(fixture.velocity(character), rise));
@@ -254,7 +254,7 @@ TEST_SUITE("physics waiting bodies")
 
             // A Transform written last places it too
             const auto late = fixture.addCharacter();
-            REQUIRE(physics::setLinearVelocity(fixture.registry(), late, rise));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), late }, rise));
             fixture.registry().get<Transform>(late).location = -elsewhere;
             fixture.runToStep(frameRate);
             CHECK(near(fixture.velocity(late), rise));
@@ -271,8 +271,8 @@ TEST_SUITE("physics waiting bodies")
         const auto ball = fixture.addBall();
         fixture.registry().get<Transform>(ball).location.x += 10.0f;
         const auto rise = math::world::up<float> * 4.0f;
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), ball, rise));
-        REQUIRE(physics::addImpulse(fixture.registry(), ball, rise));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), ball }, rise));
+        REQUIRE(physics::addImpulse(Entity{ fixture.registry(), ball }, rise));
         fixture.registry().add<CharacterController>(ball, CharacterController{ .gravityFactor = 0.0f });
         fixture.registry().remove<Collider>(ball); // Which does nothing on a character
         LogCapture capture;
@@ -289,8 +289,8 @@ TEST_SUITE("physics waiting bodies")
         const auto ball = saved.addBall();
         const auto character = saved.addCharacter();
         saved.registry().get<Transform>(character).location.x += 10.0f;
-        REQUIRE(physics::setLinearVelocity(saved.registry(), ball, velocity));
-        REQUIRE(physics::setLinearVelocity(saved.registry(), character, velocity));
+        REQUIRE(physics::setLinearVelocity(Entity{ saved.registry(), ball }, velocity));
+        REQUIRE(physics::setLinearVelocity(Entity{ saved.registry(), character }, velocity));
         saved.runToStep();
         saved.system().onSnapshot(saved.registry());
 
@@ -302,8 +302,8 @@ TEST_SUITE("physics waiting bodies")
         const auto characterCopy = restored.registry().create("Character", START);
         restored.registry().add<CharacterController>(characterCopy, saved.registry().get<CharacterController>(character));
         const auto beside = elsewhere + math::Float3{ 10.0f, 0.0f, 0.0f };
-        REQUIRE(physics::teleport(restored.registry(), ballCopy, elsewhere));
-        REQUIRE(physics::teleport(restored.registry(), characterCopy, beside));
+        REQUIRE(physics::teleport(Entity{ restored.registry(), ballCopy }, elsewhere));
+        REQUIRE(physics::teleport(Entity{ restored.registry(), characterCopy }, beside));
 
         restored.runToStep();
         CHECK(near(restored.velocity(ballCopy), velocity));
@@ -317,7 +317,7 @@ TEST_SUITE("physics waiting bodies")
         Fixture fixture;
         fixture.world.setTimeScale(0.0f);
         const auto ball = fixture.addBall();
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), ball, { 3.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), ball }, { 3.0f, 0.0f, 0.0f }));
         for (int frame = 0; frame < 20; ++frame)
             fixture.world.update(STEP);
         CHECK_FALSE(fixture.system().hasBody(ball));
@@ -343,10 +343,10 @@ TEST_SUITE("physics waiting bodies")
                 fixture.replaceBody(ball, FREE_BODY);
             else
                 fixture.registry().add<RigidBody>(ball, FREE_BODY);
-            REQUIRE(physics::teleport(fixture.registry(), ball, elsewhere));
-            REQUIRE(physics::setLinearVelocity(fixture.registry(), ball, velocity));
+            REQUIRE(physics::teleport(Entity{ fixture.registry(), ball }, elsewhere));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), ball }, velocity));
             // The dynamic body is there until the step, and shows the velocity it was given
-            CHECK(physics::linearVelocity(fixture.registry(), ball).has_value() == dynamic);
+            CHECK(physics::linearVelocity(Entity{ fixture.registry(), ball }).has_value() == dynamic);
             if (dynamic)
                 CHECK(near(fixture.velocity(ball), velocity));
 
@@ -367,14 +367,14 @@ TEST_SUITE("physics waiting bodies")
         for (const auto entity : { wall, stationary, shapeless })
         {
             CHECK(takers(fixture.registry(), entity) == 0);
-            CHECK_FALSE(physics::teleport(fixture.registry(), entity, elsewhere));
+            CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), entity }, elsewhere));
             CHECK(fixture.location(entity) == START);
         }
 
         // teleport moves a kinematic body, the others don't
         const auto platform = fixture.addBall(RigidBody{ .motionType = MotionType::Kinematic });
         CHECK(takers(fixture.registry(), platform) == 0);
-        CHECK(physics::teleport(fixture.registry(), platform, elsewhere));
+        CHECK(physics::teleport(Entity{ fixture.registry(), platform }, elsewhere));
         fixture.runToStep();
         CHECK(physics::overlapSphere(fixture.registry(), elsewhere, 0.01f) == std::vector{ Entity{ fixture.registry(), platform } });
 
@@ -398,14 +398,14 @@ TEST_SUITE("physics waiting bodies")
         for (int step = 0; step < 2; ++step)
         {
             CHECK(takers(fixture.registry(), rock) == 0);
-            CHECK_FALSE(physics::teleport(fixture.registry(), rock, elsewhere));
+            CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), rock }, elsewhere));
             fixture.runToStep();
         }
 
         const assets::CollisionMesh tetrahedron{ .positions = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } } };
         (void)cache.fill(meshId, std::make_shared<assets::CollisionMesh>(tetrahedron));
         CHECK_FALSE(fixture.system().hasBody(rock));
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), rock, { 3.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), rock }, { 3.0f, 0.0f, 0.0f }));
         fixture.runToStep();
         CHECK(near(fixture.velocity(rock), { 3.0f, 0.0f, 0.0f }));
     }
@@ -416,7 +416,7 @@ TEST_SUITE("physics waiting bodies")
         Fixture fixture;
         LogCapture capture;
         const auto thrown = [&](world::Entity entity) {
-            REQUIRE(physics::setLinearVelocity(fixture.registry(), entity, velocity));
+            REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), entity }, velocity));
             return entity;
         };
 
@@ -425,6 +425,7 @@ TEST_SUITE("physics waiting bodies")
         const auto collider = fixture.registry().get<Collider>(reshaped);
         fixture.registry().remove<Collider>(reshaped);
         CHECK(takers(fixture.registry(), reshaped) == 0);
+        CHECK(std::exchange(capture.warnings, {}).size() == 6); // Each says so
         fixture.registry().add<Collider>(reshaped, collider);
 
         const auto recast = thrown(fixture.addCharacter());

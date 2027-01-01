@@ -3,39 +3,39 @@
 Which call plays which sound, and what pauses, fades and outlasts what. The comments in
 `aegis/audio/` are the reference; the terms (**sound**, **one-shot**, **bus**, **music**, **streamed
 clip**) are defined in [`GLOSSARY.md`](../GLOSSARY.md#audio). The samples' `scenes/audio.scene` is a
-worked example of an `AudioSource`, `playSound`, the pause, fades and music, with the scripts
+worked example of an `AudioSource`, `play`, the pause, fades and music, with the scripts
 `games/examples/music_switch.cpp` and `sound_pad.cpp`; its keys are in
 [`games/README.md`](../games/README.md).
 
 A sound file is a `.wav` or `.ogg` (Vorbis) under the project's `content/`, and loads as an
 `AudioClip`. A script names one through a registered field, `assets::AssetRef<assets::AudioClip>`,
 set in the scene file or the editor. Everything below is in `aegis::audio`, which `import
-aegis.game;` brings in.
+aegis.game;` brings in; `world` is the world's registry (`Script::world()`).
 
 ## Which call plays it
 
 | The sound | Use |
 |---|---|
 | belongs to an entity and follows it: a hum, an engine, a character's voice | an `AudioSource` component |
-| is heard once at a place: a hit, an explosion | `playOneShot(registry, clip, position)` |
-| has no place (a menu click), needs another bus, a variation or a loop, or is moved or stopped later | `playSound(registry, clip, desc)` |
-| is the level's music | `playMusic(registry, clip, desc)` |
+| is heard once at a place: a hit, an explosion | `playAt(world, clip, location)` |
+| has no place (a menu click), needs another bus, a variation or a loop, or is moved or stopped later | `play(world, clip, desc)` |
+| is the level's music | `playMusic(world, clip, desc)` |
 
 - **`AudioSource`** starts when the world begins playing or when it is added to a playing world
-  (`playOnBegin`), or when a script calls `play(registry, entity)`. It plays one sound at a time:
+  (`playOnBegin`), or when a script calls `play(entity)`. It plays one sound at a time:
   `play` again starts it over. Clear `spatial` for a sound that is heard the same everywhere.
-- **`playSound`** and **`playOneShot`** start a new sound on every call, so quick calls overlap.
-  `playSound` returns a `SoundId`; pass it to `set`, `stop` and `isPlaying`.
-- **A clip that is still loading:** an `AudioSource` and the music wait for it. `playSound` and
-  `playOneShot` don't, and return `ErrorCode::NotLoaded`: a shot heard seconds late is worse than
-  none.
+- **`play(world, clip, desc)`** and **`playAt`** start a new sound on every call, so quick calls
+  overlap. `play` returns a `SoundId`; pass it to `set`, `stop` and `isPlaying`.
+- **A clip that is still loading:** an `AudioSource` and the music wait for it. `play(world, clip, desc)`
+  and `playAt` don't, and return false: a shot heard seconds late is worse than none.
+- **A sound that can't play** (no `AudioSource`, a clip that failed to load or was never loaded, no
+  `AudioSystem`): the call logs one warning with the reason and returns false, so a script checks
+  nothing. A clip that is still loading is no failure and logs nothing.
 - **Repeats that don't sound alike:** set `pitchVariation` and `volumeVariation`, in `SoundDesc` or on
   the `AudioSource`. Each play draws its own pitch and volume when it starts.
 
 ```cpp
-const audio::SoundDesc desc{ .pitchVariation = 0.15f, .volumeVariation = 0.3f };
-if (auto shot = audio::playSound(context.registry(), clip, desc); !shot)
-    log::warn("No shot: {}", audio::describe(shot.error()));
+audio::play(world(), clip, { .pitchVariation = 0.15f, .volumeVariation = 0.3f });
 ```
 
 ## Buses and the pause
@@ -84,8 +84,7 @@ belongs to the engine, not to a world, so it stays through a scene change.
 
 - **In:** `fadeInSeconds`, on the `AudioSource` or in `SoundDesc`. A loop fades in once, not at each
   repeat.
-- **Out:** the last argument of `stop(registry, entity, fadeSeconds)` or `stop(registry, sound,
-  fadeSeconds)`.
+- **Out:** the last argument of `stop(entity, fadeSeconds)` or `stop(world, sound, fadeSeconds)`.
 - **From one sound to another:** stop the one with a fade and start the other with a fade-in of the
   same length. For music, `playMusic` does both.
 
@@ -94,9 +93,9 @@ cut.
 
 ## Music
 
-A world has one music track. `playMusic(registry, clip, { .fadeSeconds = 2.0f })` fades it in while the
-track before fades out; it loops unless `MusicDesc::loop` is false. `stopMusic(registry, fadeSeconds)`
-ends it, and `music(registry)` says which clip plays.
+A world has one music track. `playMusic(world, clip, { .fadeSeconds = 2.0f })` fades it in while the
+track before fades out; it loops unless `MusicDesc::loop` is false. `stopMusic(world, fadeSeconds)`
+ends it, and `music(world)` says which clip plays.
 
 **It outlasts the world's reset:** a scene change (`GameContext::loadScene`, or a script's
 `ScriptContext::loadScene`) and the load of a save game (`ScriptContext::loadGame`) end every other
@@ -104,7 +103,7 @@ sound, but the music plays on without a gap. So:
 
 - A level's script calls `playMusic` in `onCreate` without a check. If that clip plays already,
   nothing starts over; if another does, the two cross-fade.
-- To keep whatever plays, check first: `MusicSwitch` starts its track only if `music(registry)` is
+- To keep whatever plays, check first: `MusicSwitch` starts its track only if `music(world)` is
   empty, so a loaded save game keeps the track the player switched to.
 - Don't call `stopMusic` in `onDestroy` for a scene change: the engine has taken the music by then.
   Call it before the change, or let the next level's script decide.

@@ -133,17 +133,17 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto box = fixture.addBox({ 0.0f, 0.0f, 50.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = 0.0f });
         fixture.world.begin();
         fixture.run(30);
-        const auto falling = physics::linearVelocity(fixture.registry(), box);
+        const auto falling = physics::linearVelocity(Entity{ fixture.registry(), box });
         REQUIRE(falling);
         REQUIRE(falling->z < -4.0f);
 
         fixture.registry().get<RigidBody>(box).gravityFactor = 0.0f;
         fixture.run(30);
-        CHECK(physics::linearVelocity(fixture.registry(), box) == *falling);
+        CHECK(physics::linearVelocity(Entity{ fixture.registry(), box }) == *falling);
 
         fixture.registry().get<RigidBody>(box).gravityFactor = 1.0f;
         fixture.run(30);
-        CHECK(physics::linearVelocity(fixture.registry(), box)->z == doctest::Approx(2.0f * falling->z).epsilon(0.001));
+        CHECK(physics::linearVelocity(Entity{ fixture.registry(), box })->z == doctest::Approx(2.0f * falling->z).epsilon(0.001));
     }
 
     TEST_CASE("a sleeping body whose gravity factor turns negative wakes and rises")
@@ -200,7 +200,7 @@ TEST_SUITE("physics::PhysicsSystem")
         for (int frame = 0; frame < 60; ++frame)
         {
             fixture.run(1);
-            highestRise = std::max(highestRise, physics::linearVelocity(fixture.registry(), ball)->z);
+            highestRise = std::max(highestRise, physics::linearVelocity(Entity{ fixture.registry(), ball })->z);
         }
         CHECK(highestRise > 4.0f);
     }
@@ -211,10 +211,10 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto box = fixture.addBox(
             { 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = -1.0f, .angularDamping = -1.0f, .gravityFactor = 0.0f });
         fixture.world.begin();
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), box, { 5.0f, 0.0f, 0.0f }));
-        REQUIRE(physics::setAngularVelocity(fixture.registry(), box, { 0.0f, 0.0f, 2.0f }));
-        const auto speed = [&] { return math::length(*physics::linearVelocity(fixture.registry(), box)); };
-        const auto spin = [&] { return math::length(*physics::angularVelocity(fixture.registry(), box)); };
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), box }, { 5.0f, 0.0f, 0.0f }));
+        REQUIRE(physics::setAngularVelocity(Entity{ fixture.registry(), box }, { 0.0f, 0.0f, 2.0f }));
+        const auto speed = [&] { return math::length(*physics::linearVelocity(Entity{ fixture.registry(), box })); };
+        const auto spin = [&] { return math::length(*physics::angularVelocity(Entity{ fixture.registry(), box })); };
         const float kept = std::pow(59.0f / 60.0f, 60.0f); // By a second of damping 1: each step takes 1/60
         fixture.run(30);
         CHECK(speed() == doctest::Approx(5.0f));
@@ -438,8 +438,8 @@ TEST_SUITE("physics::PhysicsSystem")
         original.registry().add<RigidBody>(ball, RigidBody{ .linearDamping = 0.0f, .angularDamping = 0.0f });
         const auto ground = original.addFloor();
         original.world.begin();
-        REQUIRE(physics::setLinearVelocity(original.registry(), ball, { 2.0f, -1.0f, 3.0f }));
-        REQUIRE(physics::setAngularVelocity(original.registry(), ball, { 0.0f, 4.0f, 1.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ original.registry(), ball }, { 2.0f, -1.0f, 3.0f }));
+        REQUIRE(physics::setAngularVelocity(Entity{ original.registry(), ball }, { 0.0f, 4.0f, 1.0f }));
         original.run(30);
 
         Fixture restored;
@@ -460,8 +460,8 @@ TEST_SUITE("physics::PhysicsSystem")
         restored.run(60);
 
         CHECK(near(restored.location(copy), original.location(ball), 1.0e-3f));
-        CHECK(math::length(*physics::linearVelocity(restored.registry(), copy) - *physics::linearVelocity(original.registry(), ball)) < 1.0e-3f);
-        CHECK(math::length(*physics::angularVelocity(restored.registry(), copy) - *physics::angularVelocity(original.registry(), ball)) < 1.0e-3f);
+        CHECK(math::length(*physics::linearVelocity(Entity{ restored.registry(), copy }) - *physics::linearVelocity(Entity{ original.registry(), ball })) < 1.0e-3f);
+        CHECK(math::length(*physics::angularVelocity(Entity{ restored.registry(), copy }) - *physics::angularVelocity(Entity{ original.registry(), ball })) < 1.0e-3f);
         const auto& rotation = restored.registry().get<Transform>(copy).rotation;
         const auto& expected = original.registry().get<Transform>(ball).rotation;
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
@@ -508,9 +508,9 @@ TEST_SUITE("physics::PhysicsSystem")
 
         // They play on from it
         fixture.world.begin();
-        CHECK(near(*physics::linearVelocity(registry, crate), crateMotion.velocity, 1.0e-4f));
-        CHECK(near(*physics::angularVelocity(registry, crate), crateMotion.angularVelocity, 1.0e-4f));
-        CHECK(near(*physics::linearVelocity(registry, hero), heroMotion.velocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(Entity{ registry, crate }), crateMotion.velocity, 1.0e-4f));
+        CHECK(near(*physics::angularVelocity(Entity{ registry, crate }), crateMotion.angularVelocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(Entity{ registry, hero }), heroMotion.velocity, 1.0e-4f));
     }
 
     TEST_CASE("a restored body goes on with its saved motion, not its initial velocity, also without its physics state")
@@ -521,7 +521,7 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto box = original.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, thrown);
         original.world.begin();
         original.run(10);
-        REQUIRE(physics::setLinearVelocity(original.registry(), box, turned));
+        REQUIRE(physics::setLinearVelocity(Entity{ original.registry(), box }, turned));
         original.run(10);
 
         for (const bool withState : { true, false })
@@ -535,9 +535,9 @@ TEST_SUITE("physics::PhysicsSystem")
             if (!withState)
                 restored.registry().get<Collider>(copy).physicsState.clear();
             restored.world.begin();
-            CHECK(near(*physics::linearVelocity(restored.registry(), copy), turned, 1.0e-4f));
+            CHECK(near(*physics::linearVelocity(Entity{ restored.registry(), copy }), turned, 1.0e-4f));
             restored.run(1);
-            CHECK(near(*physics::linearVelocity(restored.registry(), copy), turned, 1.0e-4f));
+            CHECK(near(*physics::linearVelocity(Entity{ restored.registry(), copy }), turned, 1.0e-4f));
         }
     }
 
@@ -551,7 +551,7 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto box = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
         registry.get<Transform>(box).rotation = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f));
         fixture.world.begin();
-        CHECK(near(*physics::linearVelocity(registry, box), velocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(Entity{ registry, box }), velocity, 1.0e-4f));
         fixture.run(1);
         CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ Entity{ registry, box } });
         // Its other side moved along too
@@ -562,7 +562,7 @@ TEST_SUITE("physics::PhysicsSystem")
         // One that comes while the world plays starts with it too
         const auto late = fixture.addBox(start, math::Float3{ 0.5f }, thrown);
         fixture.run(1);
-        CHECK(near(*physics::linearVelocity(registry, late), velocity, 1.0e-4f));
+        CHECK(near(*physics::linearVelocity(Entity{ registry, late }), velocity, 1.0e-4f));
         CHECK(physics::overlapSphere(registry, start + velocity * STEP, 0.01f) == std::vector{ Entity{ registry, late } });
     }
 
@@ -571,7 +571,7 @@ TEST_SUITE("physics::PhysicsSystem")
         Fixture fixture;
         const auto box = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{ .initialVelocity = { 4000.0f, 0.0f, 0.0f } });
         fixture.world.begin();
-        const auto velocity = physics::linearVelocity(fixture.registry(), box);
+        const auto velocity = physics::linearVelocity(Entity{ fixture.registry(), box });
         REQUIRE(velocity.has_value());
         CHECK(velocity->x > 100.0f);
         CHECK(velocity->x < 4000.0f);
@@ -598,7 +598,7 @@ TEST_SUITE("physics::PhysicsSystem")
         const math::Float3 velocity{ 0.0f, 20.0f, 0.0f };
         const RigidBody thrown{ .linearDamping = 0.0f, .gravityFactor = 0.0f, .initialVelocity = velocity };
         const Collider collider{ .shape = SphereShape{} };
-        const auto speed = [](Fixture& fixture, world::Entity entity) { return math::length(physics::linearVelocity(fixture.registry(), entity).value()); };
+        const auto speed = [](Fixture& fixture, world::Entity entity) { return math::length(physics::linearVelocity(Entity{ fixture.registry(), entity }).value()); };
 
         Fixture fixture;
         auto& registry = fixture.registry();
@@ -658,8 +658,8 @@ TEST_SUITE("physics::PhysicsSystem")
         restored.world.begin();
         original.run(10);
         restored.run(10);
-        CHECK(physics::linearVelocity(original.registry(), box) == math::Float3{ 0.0f });
-        CHECK(physics::linearVelocity(restored.registry(), copy) == math::Float3{ 0.0f });
+        CHECK(physics::linearVelocity(Entity{ original.registry(), box }) == math::Float3{ 0.0f });
+        CHECK(physics::linearVelocity(Entity{ restored.registry(), copy }) == math::Float3{ 0.0f });
         CHECK(near(restored.location(copy), original.location(box), 1.0e-4f));
     }
 
@@ -676,7 +676,7 @@ TEST_SUITE("physics::PhysicsSystem")
         original.world.begin();
         original.registry().destroyKeepingChildren(gone);
         original.run(20);
-        REQUIRE(physics::setLinearVelocity(original.registry(), boxes.back(), { 3.0f, 1.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ original.registry(), boxes.back() }, { 3.0f, 1.0f, 0.0f }));
         original.run(10); // Saved mid-topple: the boxes touch each other and the floor
 
         Fixture restored;
@@ -768,7 +768,7 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.registry().add<RigidBody>(box);
         fixture.run(1);
         CHECK(fixture.location(box).x == doctest::Approx(5.0f));
-        CHECK(math::length(*physics::linearVelocity(fixture.registry(), box)) < 0.2f);
+        CHECK(math::length(*physics::linearVelocity(Entity{ fixture.registry(), box })) < 0.2f);
     }
 
     TEST_CASE("physics::setGravity changes the world's gravity from the next step")
@@ -797,17 +797,17 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto box = fixture.addBox({ 0.0f, 0.0f, 20.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = 0.0f });
         fixture.world.begin();
         fixture.run(30);
-        const auto falling = physics::linearVelocity(fixture.registry(), box);
+        const auto falling = physics::linearVelocity(Entity{ fixture.registry(), box });
         REQUIRE(falling.has_value());
         REQUIRE(falling->z < -4.0f);
 
         const math::Float3 destination{ 10.0f, -5.0f, 30.0f };
         const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
         const auto turned = [&](const math::Quat& rotation) { return std::abs(math::dot(rotation, turn)) > 1.0f - 1.0e-5f; };
-        REQUIRE(physics::teleport(fixture.registry(), box, destination, turn));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), box }, destination, turn));
         CHECK(fixture.location(box) == destination);
         CHECK(turned(fixture.registry().get<Transform>(box).rotation));
-        CHECK(*physics::linearVelocity(fixture.registry(), box) == *falling);
+        CHECK(*physics::linearVelocity(Entity{ fixture.registry(), box }) == *falling);
 
         // No frame between the two places, halfway through a step or after it
         fixture.world.update(0.5f * STEP);
@@ -821,7 +821,7 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(turned(fixture.registry().get<Transform>(box).rotation));
 
         // Without a rotation it keeps the one it has
-        REQUIRE(physics::teleport(fixture.registry(), box, math::Float3{ 0.0f }));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), box }, math::Float3{ 0.0f }));
         CHECK(turned(fixture.registry().get<Transform>(box).rotation));
         fixture.run(1);
         CHECK(turned(fixture.registry().get<Transform>(box).rotation));
@@ -841,7 +841,7 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 0.5f);
         fixture.registry().get<Transform>(platform).rotation = turn;
         const math::Float3 destination{ 5.0f, 0.0f, 0.6f };
-        REQUIRE(physics::teleport(fixture.registry(), platform, destination));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), platform }, destination));
         const auto overlapping = [&](const math::Float3& center) { return physics::overlapSphere(fixture.registry(), center, 0.1f); };
         CHECK(overlapping(destination) == std::vector{ Entity{ fixture.registry(), platform } });
         CHECK(overlapping({ -5.0f, 0.0f, 0.6f }).empty());
@@ -871,7 +871,7 @@ TEST_SUITE("physics::PhysicsSystem")
             // The parent's local Y points up in the world, its local Z along the world's -Y
             const math::Float3 destination{ 14.0f, 6.0f, 8.0f };
             const math::Float3 local{ 2.0f, 4.0f, -3.0f };
-            REQUIRE(physics::teleport(fixture.registry(), child, destination));
+            REQUIRE(physics::teleport(Entity{ fixture.registry(), child }, destination));
             CHECK(near(fixture.location(child), local, 1.0e-4f));
             fixture.run(5);
             CHECK(near(fixture.location(child), local, 1.0e-4f));
@@ -889,14 +889,14 @@ TEST_SUITE("physics::PhysicsSystem")
         const auto wall = fixture.addBox(start, math::Float3{ 0.5f }, std::nullopt);
         const auto box = fixture.addBox({ 5.0f, 0.0f, 3.0f }, math::Float3{ 0.5f }, RigidBody{ .gravityFactor = 0.0f });
         const auto bare = fixture.registry().create("Bare", start);
-        CHECK_FALSE(physics::teleport(fixture.registry(), box, destination)); // Before the world begins
+        CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), box }, destination)); // Before the world begins
         CHECK(fixture.location(box) == math::Float3{ 5.0f, 0.0f, 3.0f });
 
         fixture.world.begin();
-        CHECK_FALSE(physics::teleport(fixture.registry(), wall, destination));
+        CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), wall }, destination));
         CHECK(fixture.location(wall) == start);
         CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ Entity{ fixture.registry(), wall } });
-        CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
+        CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), bare }, destination));
         CHECK(fixture.location(bare) == start);
 
         world::World empty;
@@ -904,7 +904,7 @@ TEST_SUITE("physics::PhysicsSystem")
         empty.registry().add<Collider>(alone, Collider{});
         empty.registry().add<RigidBody>(alone, RigidBody{});
         empty.begin();
-        CHECK_FALSE(physics::teleport(empty.registry(), alone, destination));
+        CHECK_FALSE(physics::teleport(Entity{ empty.registry(), alone }, destination));
         CHECK(empty.registry().get<Transform>(alone).location == start);
     }
 
@@ -925,7 +925,7 @@ TEST_SUITE("physics::PhysicsSystem")
         restored.run(5);
         const auto fall = [&](Fixture& world) {
             const auto find = [&](world::Entity entity) { return world.registry().find(fixture.registry().get<StableId>(entity)); };
-            REQUIRE(physics::teleport(world.registry(), find(platform), { 6.0f, 0.0f, 2.0f }));
+            REQUIRE(physics::teleport(Entity{ world.registry(), find(platform) }, { 6.0f, 0.0f, 2.0f }));
             world.run(120);
             return world.location(find(box));
         };
@@ -942,7 +942,7 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.run(10);
         fixture.world.setTimeScale(0.0f);
         const math::Float3 destination{ 3.0f, 0.0f, 5.0f };
-        REQUIRE(physics::teleport(fixture.registry(), box, destination));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), box }, destination));
         fixture.run(5);
         CHECK(near(fixture.location(box), destination, 1.0e-5f));
 

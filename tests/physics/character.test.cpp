@@ -63,7 +63,7 @@ struct Fixture
     // Its live velocity, which every character has once it is made.
     auto velocity(world::Entity entity) -> math::Float3
     {
-        const auto velocity = physics::linearVelocity(registry(), entity);
+        const auto velocity = physics::linearVelocity(Entity{ registry(), entity });
         REQUIRE(velocity.has_value());
         return *velocity;
     }
@@ -188,7 +188,7 @@ TEST_SUITE("physics::CharacterController")
         const float before = fixture.location(jumper).z;
         CHECK(fixture.velocity(jumper).z == doctest::Approx(-9.81f * 30.0f * STEP).epsilon(0.01));
 
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), jumper, { 0.0f, 0.0f, 5.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), jumper }, { 0.0f, 0.0f, 5.0f }));
         CHECK(fixture.velocity(jumper) == math::Float3{ 0.0f, 0.0f, 5.0f });
         fixture.run(20);
         CHECK(fixture.location(jumper).z > before + 0.5f);
@@ -206,12 +206,12 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE(fixture.controller(character).grounded);
 
         // Too slow to leave the ground: the step replaces all of it, the part across the up axis too
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, { 3.0f, 0.0f, 0.05f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, { 3.0f, 0.0f, 0.05f }));
         fixture.run(10);
         CHECK(fixture.controller(character).grounded);
         CHECK(math::length(fixture.location(character)) < 0.05f);
 
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, { 3.0f, 0.0f, 5.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, { 3.0f, 0.0f, 5.0f }));
         fixture.run(20);
         CHECK_FALSE(fixture.controller(character).grounded);
         CHECK(fixture.location(character).z > 0.8f);
@@ -411,25 +411,25 @@ TEST_SUITE("physics::CharacterController")
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.0f });
         const auto neither = fixture.registry().create("Neither");
         const math::Float3 v{ 1.0f, 2.0f, 3.0f };
-        CHECK_FALSE(physics::linearVelocity(fixture.registry(), character).has_value());
-        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), character, v));
+        CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), character }).has_value());
+        CHECK_FALSE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, v));
 
         fixture.world.begin();
-        CHECK(physics::setLinearVelocity(fixture.registry(), character, v));
-        CHECK_FALSE(physics::linearVelocity(fixture.registry(), neither).has_value());
-        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), neither, v));
-        CHECK_FALSE(physics::angularVelocity(fixture.registry(), character).has_value());
-        CHECK_FALSE(physics::setAngularVelocity(fixture.registry(), character, v));
-        CHECK_FALSE(physics::addForce(fixture.registry(), character, v));
-        CHECK_FALSE(physics::addTorque(fixture.registry(), character, v));
-        CHECK_FALSE(physics::addImpulse(fixture.registry(), character, v));
-        CHECK_FALSE(physics::addImpulseAt(fixture.registry(), character, v, v));
+        CHECK(physics::setLinearVelocity(Entity{ fixture.registry(), character }, v));
+        CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), neither }).has_value());
+        CHECK_FALSE(physics::setLinearVelocity(Entity{ fixture.registry(), neither }, v));
+        CHECK_FALSE(physics::angularVelocity(Entity{ fixture.registry(), character }).has_value());
+        CHECK_FALSE(physics::setAngularVelocity(Entity{ fixture.registry(), character }, v));
+        CHECK_FALSE(physics::addForce(Entity{ fixture.registry(), character }, v));
+        CHECK_FALSE(physics::addTorque(Entity{ fixture.registry(), character }, v));
+        CHECK_FALSE(physics::addImpulse(Entity{ fixture.registry(), character }, v));
+        CHECK_FALSE(physics::addImpulseAt(Entity{ fixture.registry(), character }, v, v));
 
         // One that comes while the world plays is made at the next fixed step, and has a velocity from then on
         const auto late = fixture.addCharacter({ 5.0f, 0.0f, 10.0f });
-        CHECK_FALSE(physics::linearVelocity(fixture.registry(), late).has_value());
+        CHECK_FALSE(physics::linearVelocity(Entity{ fixture.registry(), late }).has_value());
         fixture.run(1);
-        CHECK(physics::linearVelocity(fixture.registry(), late).has_value());
+        CHECK(physics::linearVelocity(Entity{ fixture.registry(), late }).has_value());
     }
 
     TEST_CASE("pushes a dynamic box it walks into")
@@ -929,7 +929,7 @@ TEST_SUITE("physics::CharacterController")
         const auto rotation = [&] { return fixture.registry().get<Transform>(character).rotation; };
         // Its ground is the new place's at once, so a jump asked for doesn't push off the floor it left
         fixture.controller(character).desiredVelocity = { 0.0f, 0.0f, 5.0f };
-        REQUIRE(physics::teleport(fixture.registry(), character, destination, turn));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, destination, turn));
         CHECK(fixture.location(character) == destination);
         CHECK(rotation() == turn);
         CHECK(fixture.ground(character).state == GroundState::InAir);
@@ -963,7 +963,7 @@ TEST_SUITE("physics::CharacterController")
         const auto falling = fixture.velocity(character);
         REQUIRE(falling.z < -4.0f);
 
-        REQUIRE(physics::teleport(fixture.registry(), character, { 10.0f, 0.0f, 5.0f }));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, { 10.0f, 0.0f, 5.0f }));
         CHECK(fixture.velocity(character) == falling);
         CHECK(fixture.ground(character).entity == platform);
         CHECK(fixture.controller(character).grounded);
@@ -988,7 +988,7 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE(fixture.controller(character).grounded);
         REQUIRE(std::abs(fixture.velocity(character).z) < 0.05f);
 
-        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 10.0f }));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, { 0.0f, 0.0f, 10.0f }));
         fixture.run(1);
         CHECK(fixture.velocity(character).z > -0.5f);
     }
@@ -1006,7 +1006,7 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE(fixture.controller(character).grounded);
         REQUIRE(fixture.velocity(character).z > 1.0f);
 
-        REQUIRE(physics::teleport(fixture.registry(), character, math::Float3{ 0.0f }));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, math::Float3{ 0.0f }));
         CHECK(fixture.velocity(character).y == doctest::Approx(3.0f).epsilon(0.02));
         CHECK(fixture.velocity(character).z < 0.1f);
         for (int step = 0; step < 10; ++step)
@@ -1024,8 +1024,8 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(60);
         REQUIRE(fixture.velocity(character).z < -9.0f);
 
-        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 30.0f }));
-        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, math::Float3{ 0.0f }));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, { 0.0f, 0.0f, 30.0f }));
+        REQUIRE(physics::setLinearVelocity(Entity{ fixture.registry(), character }, math::Float3{ 0.0f }));
         fixture.run(1);
         CHECK(fixture.velocity(character).z == doctest::Approx(-9.81f * STEP).epsilon(0.01));
     }
@@ -1036,7 +1036,7 @@ TEST_SUITE("physics::CharacterController")
         const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, std::numbers::pi_v<float> / 2.0f));
         const auto character = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
         REQUIRE(fixture.registry().setParent(character, parent).has_value());
-        CHECK_FALSE(physics::teleport(fixture.registry(), character, math::Float3{ 0.0f }));
+        CHECK_FALSE(physics::teleport(Entity{ fixture.registry(), character }, math::Float3{ 0.0f }));
         CHECK(fixture.location(character) == math::Float3{ 0.0f, 0.0f, 3.0f });
         fixture.world.begin();
         fixture.controller(character).gravityFactor = 0.0f;
@@ -1044,7 +1044,7 @@ TEST_SUITE("physics::CharacterController")
 
         // The parent's local X points along the world's Y, its local Y along the world's -X
         const math::Float3 destination{ 7.0f, 2.0f, 5.0f };
-        REQUIRE(physics::teleport(fixture.registry(), character, destination));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, destination));
         CHECK(math::length(fixture.location(character) - math::Float3{ 2.0f, 3.0f, 5.0f }) < 1.0e-4f);
         fixture.run(2);
         CHECK(math::length(fixture.registry().get<GlobalTransform>(character).location() - destination) < 1.0e-4f);
@@ -1054,7 +1054,7 @@ TEST_SUITE("physics::CharacterController")
         const auto late = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
         fixture.controller(late).gravityFactor = 0.0f;
         REQUIRE(fixture.registry().setParent(late, parent).has_value());
-        REQUIRE(physics::teleport(fixture.registry(), late, destination));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), late }, destination));
         CHECK(math::length(fixture.location(late) - math::Float3{ 2.0f, 3.0f, 5.0f }) < 1.0e-4f);
         fixture.run(2);
         CHECK(math::length(fixture.registry().get<GlobalTransform>(late).location() - destination) < 1.0e-4f);
@@ -1070,12 +1070,12 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(30);
 
         const auto size = [](Fixture& world, world::Entity entity) { return std::pair{ world.controller(entity).radius, world.controller(entity).height }; };
-        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 0.9f));
         CHECK(size(fixture, character) == std::pair{ 0.3f, 0.9f });
         fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
         fixture.run(60);
         REQUIRE(fixture.location(character).y == doctest::Approx(3.0f).epsilon(0.05)); // The beam didn't stop it
-        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f));
         CHECK(size(fixture, character) == std::pair{ 0.3f, 0.9f });
         CHECK(fixture.controller(character).grounded);
 
@@ -1084,12 +1084,12 @@ TEST_SUITE("physics::CharacterController")
         restored.world.begin();
         const auto same = restored.registry().find(fixture.registry().get<StableId>(character));
         CHECK(size(restored, same) == std::pair{ 0.3f, 0.9f });
-        CHECK_FALSE(physics::resizeCharacter(restored.registry(), same, 0.3f, 1.8f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ restored.registry(), same }, 0.3f, 1.8f));
 
         fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
         fixture.run(40);
         REQUIRE(fixture.location(character).y > 4.5f);
-        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f));
         CHECK(size(fixture, character) == std::pair{ 0.3f, 1.8f });
     }
 
@@ -1116,7 +1116,7 @@ TEST_SUITE("physics::CharacterController")
             CAPTURE(height);
             const auto feet = fixture.location(character);
             const auto velocity = fixture.velocity(character);
-            REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, height));
+            REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, height));
             CHECK(top() == doctest::Approx(height).epsilon(0.03));
             CHECK(fixture.location(character) == feet);
             CHECK(fixture.velocity(character) == velocity);
@@ -1139,7 +1139,7 @@ TEST_SUITE("physics::CharacterController")
             fixture.controller(character).height = 0.9f;
             fixture.world.begin();
             fixture.run(30);
-            CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f) == fits);
+            CHECK(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f) == fits);
         }
     }
 
@@ -1152,7 +1152,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(30);
         REQUIRE(fixture.ground(character).state == GroundState::OnGround);
 
-        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.08f, 1.8f));
+        REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.08f, 1.8f));
         CHECK(fixture.ground(character).state == GroundState::InAir);
         fixture.run(30);
         CHECK(fixture.location(character).z < 4.5f);
@@ -1166,11 +1166,11 @@ TEST_SUITE("physics::CharacterController")
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
         fixture.world.begin();
         fixture.run(5);
-        REQUIRE(physics::teleport(fixture.registry(), block, { 0.7f, 0.0f, 1.0f })); // 10 cm into the character's side
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), block }, { 0.7f, 0.0f, 1.0f })); // 10 cm into the character's side
         fixture.controller(character).height = 5.0f;
-        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.7f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.7f));
         CHECK(fixture.controller(character).height == 5.0f);
-        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f));
         CHECK(fixture.controller(character).height == 1.8f);
     }
 
@@ -1196,7 +1196,7 @@ TEST_SUITE("physics::CharacterController")
                 CAPTURE(character == standing);
                 CAPTURE(character == atWall);
                 // Not its own size, which always fits
-                CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, step % 2 == 0 ? 1.79f : 1.8f));
+                CHECK(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, step % 2 == 0 ? 1.79f : 1.8f));
             }
         }
         CHECK(fixture.controller(onRamp).grounded);
@@ -1214,19 +1214,19 @@ TEST_SUITE("physics::CharacterController")
         fixture.run(300); // Resting long enough to sleep
         REQUIRE(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
 
-        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 2.0f));
-        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 2.0f));
+        REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 0.9f));
         fixture.run(60);
         CHECK(fixture.location(box).z == doctest::Approx(0.9f + 0.25f).epsilon(0.03));
-        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f));
 
         fixture.registry().destroyKeepingChildren(box);
-        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 1.8f));
 
         // Nor is the sensor its ground, once it floats in it
         fixture.controller(character).gravityFactor = 0.0f;
-        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 1.0f }));
-        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        REQUIRE(physics::teleport(Entity{ fixture.registry(), character }, { 0.0f, 0.0f, 1.0f }));
+        REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 0.3f, 0.9f));
         CHECK(fixture.ground(character).state == GroundState::InAir);
         CHECK_FALSE(fixture.ground(character).entity);
     }
@@ -1241,7 +1241,7 @@ TEST_SUITE("physics::CharacterController")
         fixture.controller(character).height = 2.5f;
         fixture.world.begin();
         fixture.run(1);
-        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 1.0f, 2.5f));
+        REQUIRE(physics::resizeCharacter(Entity{ fixture.registry(), character }, 1.0f, 2.5f));
         fixture.run(120);
         CHECK(fixture.ground(character).state == GroundState::OnGround);
         CHECK(fixture.ground(character).entity == ramp);
@@ -1252,7 +1252,7 @@ TEST_SUITE("physics::CharacterController")
         Fixture fixture;
         const auto floor = fixture.addFloor();
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
-        const auto resize = [&](world::Entity entity, float radius, float height) { return physics::resizeCharacter(fixture.registry(), entity, radius, height); };
+        const auto resize = [&](world::Entity entity, float radius, float height) { return physics::resizeCharacter(Entity{ fixture.registry(), entity }, radius, height); };
         CHECK_FALSE(resize(character, 0.3f, 0.9f)); // Before the world begins
         CHECK(fixture.controller(character).height == 1.8f);
         fixture.world.begin();
@@ -1281,7 +1281,7 @@ TEST_SUITE("physics::CharacterController")
         world::World without; // Without a PhysicsSystem
         const auto entity = without.registry().create("Character");
         without.registry().add<CharacterController>(entity);
-        CHECK_FALSE(physics::resizeCharacter(without.registry(), entity, 0.3f, 0.9f));
+        CHECK_FALSE(physics::resizeCharacter(Entity{ without.registry(), entity }, 0.3f, 0.9f));
     }
 
     TEST_CASE("is no character with a height not above twice its radius")

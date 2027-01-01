@@ -1236,6 +1236,42 @@ struct PhysicsSystem::Impl
         return Awaited::Nothing;
     }
 
+    // Why the next step makes no body or character of an entity that is alive and has none
+    [[nodiscard]] auto whyNoBody(const world::Registry& registry, world::Entity entity) const -> std::string_view
+    {
+        if (registry.has<CharacterController>(entity))
+            return "its character could not be made, as an earlier warning says";
+        if (!registry.has<Collider>(entity))
+            return "it has neither a Collider nor a CharacterController";
+        if (waitsForMesh(registry.get<Collider>(entity)))
+            return "its collision mesh is still loading";
+        return "its body could not be made, as an earlier warning says";
+    }
+
+    // Why ask or teleport refused an entity that is alive, now that the system has begun
+    [[nodiscard]] auto whyRefused(const world::Registry& registry, world::Entity entity) const -> std::string_view
+    {
+        constexpr std::string_view character{ "it is a character, which takes only a linear velocity" };
+        constexpr std::string_view kinematic{ "its body is kinematic, and only a dynamic one takes forces and velocities" };
+        const std::string_view stationary = registry.has<RigidBody>(entity) ? "its body is static" : "its body is static, as it has no RigidBody";
+        if (const auto next = awaited(registry, entity))
+        {
+            switch (*next)
+            {
+            case Awaited::Character: return character;
+            case Awaited::KinematicBody: return kinematic;
+            case Awaited::StaticBody: return stationary;
+            case Awaited::DynamicBody: // Never refused
+            case Awaited::Nothing: return whyNoBody(registry, entity);
+            }
+        }
+        if (characters.contains(entity.id()))
+            return character;
+        if (const auto found = bodies.find(entity.id()); found != bodies.end())
+            return found->second.motionType == MotionType::Kinematic ? kinematic : stationary;
+        return whyNoBody(registry, entity);
+    }
+
     // Does what a script asked with the entity's dynamic body or character, waking the body; false when it has neither, or
     // a character, which takes only a linear velocity.
     auto apply(world::Entity entity, const MotionRequest& request) -> bool
@@ -1705,11 +1741,18 @@ struct PhysicsSystem::Impl
         return true;
     }
 
-    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+    // Whether the capsule fits; the error is why it can't be asked.
+    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> std::expected<bool, std::string_view>
     {
         const auto found = characters.find(entity.id());
         if (found == characters.end())
-            return false;
+        {
+            if (!registry.has<CharacterController>(entity))
+                return std::unexpected{ "it has no CharacterController" };
+            if (awaited(registry, entity) == Awaited::Character)
+                return std::unexpected{ "the next fixed step makes its character, at the size its CharacterController holds then" };
+            return std::unexpected{ whyNoBody(registry, entity) };
+        }
         auto& character = found->second;
         auto& controller = registry.get<CharacterController>(entity);
         // A script may ask for its stance's size every step: that wakes nothing
@@ -1720,8 +1763,8 @@ struct PhysicsSystem::Impl
             return true;
         }
         const auto shape = characterShape(radius, height);
-        if (!shape)
-            return false;
+        if (!shape) // Its own text holds the sizes, which may change from call to call
+            return std::unexpected{ "a capsule needs a radius above zero and a height above twice its radius" };
 
         auto& virtualCharacter = *character.character;
         const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
@@ -2065,6 +2108,49 @@ struct SystemAccess
         const auto* system = registry.context<PhysicsSystem>();
         return system ? system->m_impl.get() : nullptr;
     }
+
+    // The simulation of the entity's world, or null for an entity that is null or gone
+    static auto impl(Entity entity) -> PhysicsSystem::Impl* { return entity ? impl(entity.registry()) : nullptr; }
+
+    // The simulation for a call that changes it, or null after a warning that the world has none
+    static auto implOrWarn(world::Registry& registry) -> PhysicsSystem::Impl*
+    {
+        auto* found = impl(registry);
+        if (!found)
+            world::warnOnce(registry, {}, "Nothing moves by physics in this world: it has no PhysicsSystem");
+        return found;
+    }
+
+    // The same for a call that does something to an entity, which also needs bodies; 'call' is what the warning says can't be
+    // done ("add a force")
+    static auto implOrWarn(Entity entity, std::string_view call) -> PhysicsSystem::Impl*
+    {
+        if (!entity)
+        {
+            refuse(entity, call, "the entity is null or gone");
+            return nullptr;
+        }
+        auto* found = implOrWarn(entity.registry());
+        if (found && !entity.registry().context<PhysicsSystem>()->begun())
+        {
+            refuse(entity, call, "the physics has not begun yet, as in the onCreate of a scene's start");
+            return nullptr;
+        }
+        return found;
+    }
+
+    static void refuse(Entity entity, std::string_view call, std::string_view why) { entity.warnOnce(std::format("Cannot {}: {}", call, why)); }
+
+    static auto ask(Entity entity, std::string_view call, const MotionRequest& request) -> bool
+    {
+        auto* found = implOrWarn(entity, call);
+        if (!found)
+            return false;
+        if (found->ask(entity.registry(), entity, request))
+            return true;
+        refuse(entity, call, found->whyRefused(entity.registry(), entity));
+        return false;
+    }
 };
 
 auto raycast(world::Registry& registry, const math::Float3& origin, const math::Float3& direction, const CastOptions& options) -> std::optional<RayHit>
@@ -2171,7 +2257,7 @@ auto overlapCapsule(world::Registry& registry, const math::Float3& center, const
 
 auto characterGround(Entity entity) -> std::optional<CharacterGround>
 {
-    const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
     const auto found = impl->characters.find(entity.id().id());
@@ -2182,7 +2268,7 @@ auto characterGround(Entity entity) -> std::optional<CharacterGround>
 
 auto characterContacts(Entity entity) -> std::span<const CharacterContact>
 {
-    const auto* impl = entity ? SystemAccess::impl(entity.registry()) : nullptr;
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return {};
     const auto found = impl->characters.find(entity.id().id());
@@ -2191,12 +2277,12 @@ auto characterContacts(Entity entity) -> std::span<const CharacterContact>
     return found->second.contacts;
 }
 
-auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto linearVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     if (!impl)
         return std::nullopt;
-    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+    if (const auto found = impl->characters.find(entity.id().id()); found != impl->characters.end())
         return found->second.velocity;
     const auto id = impl->dynamicBody(entity);
     if (!id)
@@ -2204,61 +2290,67 @@ auto linearVelocity(const world::Registry& registry, world::Entity entity) -> st
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
 }
 
-auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+auto angularVelocity(Entity entity) -> std::optional<math::Float3>
 {
-    const auto* impl = SystemAccess::impl(registry);
+    const auto* impl = SystemAccess::impl(entity);
     const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
     if (!id)
         return std::nullopt;
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
 }
 
-auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setLinearVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
+    return SystemAccess::ask(entity, "set the linear velocity", { .kind = MotionRequest::Kind::LinearVelocity, .value = velocity });
 }
 
-auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+auto setAngularVelocity(Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
+    return SystemAccess::ask(entity, "set the angular velocity", { .kind = MotionRequest::Kind::AngularVelocity, .value = velocity });
 }
 
-auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
+auto addForce(Entity entity, const math::Float3& force) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Force, .value = force });
+    return SystemAccess::ask(entity, "add a force", { .kind = MotionRequest::Kind::Force, .value = force });
 }
 
-auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
+auto addTorque(Entity entity, const math::Float3& torque) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Torque, .value = torque });
+    return SystemAccess::ask(entity, "add a torque", { .kind = MotionRequest::Kind::Torque, .value = torque });
 }
 
-auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
+auto addImpulse(Entity entity, const math::Float3& impulse) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::Impulse, .value = impulse });
+    return SystemAccess::ask(entity, "add an impulse", { .kind = MotionRequest::Kind::Impulse, .value = impulse });
 }
 
-auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
+auto addImpulseAt(Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->ask(registry, entity, { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
+    return SystemAccess::ask(entity, "add an impulse at a point", { .kind = MotionRequest::Kind::ImpulseAt, .value = impulse, .point = point });
 }
 
-auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+auto teleport(Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->teleport(registry, entity, location, rotation);
+    constexpr std::string_view call{ "teleport" };
+    auto* impl = SystemAccess::implOrWarn(entity, call);
+    if (!impl)
+        return false;
+    if (impl->teleport(entity.registry(), entity, location, rotation))
+        return true;
+    SystemAccess::refuse(entity, call, impl->whyRefused(entity.registry(), entity));
+    return false;
 }
 
-auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+auto resizeCharacter(Entity entity, float radius, float height) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
-    return impl && impl->resizeCharacter(registry, entity, radius, height);
+    constexpr std::string_view call{ "resize the character" };
+    auto* impl = SystemAccess::implOrWarn(entity, call);
+    if (!impl)
+        return false;
+    const auto fits = impl->resizeCharacter(entity.registry(), entity, radius, height);
+    if (!fits)
+        SystemAccess::refuse(entity, call, fits.error());
+    return fits.value_or(false);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
@@ -2271,7 +2363,7 @@ auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
 
 auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool
 {
-    auto* impl = SystemAccess::impl(registry);
+    auto* impl = SystemAccess::implOrWarn(registry);
     if (impl)
         impl->physics.SetGravity(toJolt(gravity));
     return impl != nullptr;

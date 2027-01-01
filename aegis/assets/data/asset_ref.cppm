@@ -85,6 +85,21 @@ private:
     AssetId m_id;
     std::shared_ptr<AssetSlot<T>> m_slot;
 };
+
+/// @brief Why waiting for the asset of 'ref' is no use, as a clause for a message: it failed to load without a fallback, the
+///        reference is empty, or nothing ever loaded it (without a slot its state reads as pending too)
+/// @return None while it is loaded or loading
+template<class T>
+[[nodiscard]] auto loadFailure(const AssetRef<T>& ref) -> std::optional<std::string>
+{
+    if (ref)
+        return std::nullopt;
+    if (!ref.slot())
+        return ref.id().valid() ? "nothing loaded it" : "the reference is empty";
+    if (ref.state() == AssetState::Pending)
+        return std::nullopt;
+    return ref.slot()->message.empty() ? "loading it failed" : "loading it failed: " + ref.slot()->message;
+}
 }
 
 /// An AssetRef field is an asset reference for reflection: it is written as its ID and read back as a

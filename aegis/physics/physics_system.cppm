@@ -118,6 +118,6 @@ private:
 /// @return None without a PhysicsSystem in the registry's context
 [[nodiscard]] auto gravity(const world::Registry& registry) -> std::optional<math::Float3>;
 /// @brief Sets the world's gravity in m/s²; it takes effect at the next fixed step
-/// @return False, doing nothing, without a PhysicsSystem in the registry's context
+/// @return False after a warning, once per world, without a PhysicsSystem in the registry's context
 auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool;
 }

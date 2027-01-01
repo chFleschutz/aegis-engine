@@ -312,7 +312,7 @@ public:
 
     /// @brief Makes 'value' reachable through context<T>() by whoever holds the registry: a world's services that
     ///        scripts and free functions find through the registry alone. World::addSystem calls it for every system,
-    ///        so audio::playOneShot finds the world's AudioSystem. One per type; a second call replaces the first.
+    ///        so audio::playAt finds the world's AudioSystem. One per type; a second call replaces the first.
     /// @note The registry stores a pointer: 'value' must outlive it, or be removed with eraseContext<T>() first.
     ///       clear() keeps it.
     template<typename T>

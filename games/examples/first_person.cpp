@@ -108,7 +108,7 @@ public:
         auto& registry = context.registry();
         auto& controller = context.get<physics::CharacterController>();
         const auto ground = physics::characterGround(context.entity());
-        const auto velocity = physics::linearVelocity(registry, context.entity());
+        const auto velocity = physics::linearVelocity(context.entity());
         if (!ground || !velocity)
             return;
 
@@ -185,7 +185,7 @@ private:
         else
             return;
         // In the air desiredVelocity moves it only across the up axis
-        physics::setLinearVelocity(context.registry(), context.entity(), controller.desiredVelocity + up * jumpSpeed);
+        physics::setLinearVelocity(context.entity(), controller.desiredVelocity + up * jumpSpeed);
     }
 
     // Lowers the capsule when Crouch goes down at a sprint, and raises it once Crouch is up and there is room
@@ -209,7 +209,7 @@ private:
     auto resize(aegis::scripting::ScriptContext& context, physics::CharacterController& controller, float height) const -> bool
     {
         const float rise = height - controller.height;
-        if (!physics::resizeCharacter(context.registry(), context.entity(), controller.radius, height))
+        if (!physics::resizeCharacter(context.entity(), controller.radius, height))
             return false;
         if (auto* view = cameraTransform(context))
             view->location += up * rise;
@@ -248,7 +248,7 @@ private:
             wallRunning = true;
             gravityFactor = std::exchange(controller.gravityFactor, 0.0f);
             // The part across the up axis is desiredVelocity's
-            physics::setLinearVelocity(context.registry(), context.entity(), math::Float3{ 0.0f });
+            physics::setLinearVelocity(context.entity(), math::Float3{ 0.0f });
         }
         wallRunTime += stepSeconds;
     }
