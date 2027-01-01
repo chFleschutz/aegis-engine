@@ -249,7 +249,7 @@ A field named like a member hides it: with a field `quit`, call `Script::quit()`
 
 `entity()` is the script's own, and every call that looks for one gives an `aegis::Entity`: a small value that
 knows its world. **It is true while the entity lives** and false for none or for one that is gone, which then
-has nothing and does nothing.
+has nothing and does nothing: `tryGet` and `script` give null, `has` says no, and only `get` and `add` assert.
 
 ```cpp
 class Armor : public aegis::Script
@@ -393,7 +393,8 @@ public:
 
 `contactsEnded` gives the entities it stopped touching; one of them may be gone by then, and so false. Whether
 one certain entity touched it is a line:
-`std::ranges::contains(physics::contactsBegan(entity()), find(player), &physics::Contact::other)`. A sensor
+`std::ranges::contains(physics::contactsBegan(entity()), find(player), &physics::Contact::other)`. An empty
+`player` matches no contact, so it needs no check. A sensor
 notices dynamic and kinematic bodies and characters, any other static body only dynamic ones and characters.
 
 **Rays and overlaps** ask what is where, now:
@@ -424,6 +425,8 @@ The options may be left out, all or some. The collision layers are the project's
 - **Dynamic:** `setLinearVelocity` sets its velocity in m/s, whatever its mass. `addImpulse` pushes it once, and
   the mass counts (velocity changes by impulse / mass). `addForce` acts for one step, so it is called in every
   `onFixedUpdate`. All of them are in world space. A `Transform` a script writes is overwritten.
+  One that starts inside another body is pushed out of it: spawn a shot in front of the shooter, or give the
+  two `layer`s that the project file lets pass through each other (`"ignore"`).
 - **Kinematic:** write its `Transform`, in `onFixedUpdate`, so that it moves evenly and pushes what it meets with
   the right speed. It takes no velocity and no force.
 - **Somewhere else at once:** `teleport(entity, location)`, for a dynamic or kinematic body or a character. It
