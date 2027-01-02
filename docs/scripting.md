@@ -714,9 +714,10 @@ void onFixedUpdate(float) override
 }
 ```
 
-- **How long it stays:** without `seconds`, a line from `onFixedUpdate` stays until the next fixed step and one from any
-  other hook for that frame. So draw again in each hook what should stay on screen. With `seconds` it stays that
-  long, in scaled time: a paused game keeps it. Nothing has to be cleared, and a scene change removes all lines.
+- **How long it stays:** without `seconds`, a line drawn while a fixed step runs (in `onFixedUpdate`, or the `onCreate`
+  and `onDestroy` a step causes) stays until the next step, and one drawn anywhere else for that frame. So draw in
+  every step or frame what should stay on screen. With `seconds` it stays that long, in scaled time: a paused game
+  keeps it. Nothing has to be cleared, and a scene change removes all lines.
 - **Where it shows:** in the runtime and in the editor's play, under the game's UI. Where something hides a line, it is
   drawn dimmed. In a Shipping build the calls do nothing, so they can stay in the script.
 - **Behind a field:** a `bool` field switches the lines on for one entity in the Inspector, as `showRays` of `Weapon`

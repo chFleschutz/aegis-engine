@@ -230,6 +230,25 @@ TEST_SUITE("engine::buildFrameGraph")
         }
     }
 
+    TEST_CASE("the debug lines add their one pass to the graph and nothing else")
+    {
+        for (const bool gpuDriven : { false, true })
+        {
+            CAPTURE(gpuDriven);
+            OverlayShell shell;
+            const DebugLines lines;
+            const DefaultPassesDesc desc{ .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true };
+            GraphBuilder without;
+            buildFrameGraph(without, desc, {}, shell);
+            GraphBuilder with;
+            buildFrameGraph(with, desc, {}, shell, nullptr, &lines);
+
+            auto expected = plannedNames(without);
+            expected.insert(std::ranges::find(expected, "Main/Shell Overlay"), "Main/Debug Draw");
+            CHECK(plannedNames(with) == expected);
+        }
+    }
+
     TEST_CASE("each main view of the shown world draws the debug lines, and a view with a world of its own doesn't")
     {
         GraphBuilder builder;
