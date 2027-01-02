@@ -15,7 +15,8 @@ or anything that creates descriptors, pipelines or buffers through it. The terms
   success code return `std::expected` (test `has_value()`, read `.error()` and `*result`). Calls with
   several success codes (`acquireNextImage`, `QueryPool::getResults`) still return `vk::ResultValue`
   (`.result`, `.value`). A failed call asserts in a debug build before the `std::expected` is built
-  (`docs/agent-notes.md`).
+  (`docs/agent-notes.md`), except for an out-of-date swapchain: acquire and present return
+  `eErrorOutOfDateKHR` (`VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS`), and `Swapchain` handles it.
 
 ## Conventions
 
