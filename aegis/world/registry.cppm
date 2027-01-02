@@ -277,7 +277,8 @@ public:
 
     /// @brief Counts the changes to the static entities that consumers cannot follow entity by entity: it grows with
     ///        every invalidateStatic(). Consumers that cache the static set (the instance bridge) read all of it again
-    ///        when the version differs from the one they read; single entities they follow through RenderDirtyTag.
+    ///        when the version differs from the one they read; single entities they follow through RenderDirtyTag, and a
+    ///        written MeshRenderer by comparing it.
     [[nodiscard]] auto staticVersion() const noexcept -> std::uint64_t { return m_staticVersion; }
 
     /// @brief Everything static may have changed (the registry was cleared, the world began, a shared mesh or
