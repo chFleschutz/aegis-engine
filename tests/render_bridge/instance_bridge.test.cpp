@@ -830,41 +830,64 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(bridged.hasInstance(entity));
     }
 
-    TEST_CASE("a skinned renderer below a hidden entity has no instance until it shows, whether or not its Pose entity is hidden")
+    TEST_CASE("a skinned renderer below a hidden entity has no instance in Play until it shows, whether or not its Pose entity is hidden")
     {
-        BridgedWorld bridged;
-        auto& scene = bridged.world.registry();
-        auto skeleton = std::make_shared<aegis::assets::Skeleton>();
-        skeleton->joints = { { .name = "hand" } };
-        const auto rig = scene.create("Rig", { 0.2f, -2.0f, 0.0f });
-        auto& pose = scene.add<aegis::animation::Pose>(rig);
-        pose.builtFor = skeleton;
-        pose.matrices = { math::Float4x4::identity() };
-        const auto body = scene.create("Body");
-        const auto skin = scene.create("Skin");
-        REQUIRE(scene.setParent(skin, body));
-        const auto drawnWith = bridged.renderer();
-        auto& renderer = scene.add<aegis::animation::SkinnedMeshRenderer>(skin);
-        renderer.mesh = drawnWith.mesh;
-        renderer.material = drawnWith.material;
-        renderer.pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
-        bridged.world.begin();
-        bridged.update();
-        const auto shows = [&] { return scene.get<aegis::SkinnedRenderInstance>(skin).id.has_value(); };
-        REQUIRE(shows());
+        using aegis::world::UpdateMode;
+        for (const auto beganIn : { UpdateMode::Play, UpdateMode::Edit })
+        {
+            for (const std::string_view kind : { "static", "dynamic", "below a ViewModel" })
+            {
+                CAPTURE(static_cast<int>(beganIn));
+                CAPTURE(kind);
+                BridgedWorld bridged;
+                auto& scene = bridged.world.registry();
+                auto skeleton = std::make_shared<aegis::assets::Skeleton>();
+                skeleton->joints = { { .name = "hand" } };
+                const auto rig = scene.create("Rig", { 0.2f, -2.0f, 0.0f });
+                auto& pose = scene.add<aegis::animation::Pose>(rig);
+                pose.builtFor = skeleton;
+                pose.matrices = { math::Float4x4::identity() };
+                const auto body = scene.create("Body");
+                const auto skin = scene.create("Skin");
+                REQUIRE(scene.setParent(skin, body));
+                if (kind == "dynamic")
+                    scene.add<aegis::DynamicTag>(skin);
+                if (kind == "below a ViewModel")
+                    scene.add<aegis::ViewModel>(body);
+                const auto drawnWith = bridged.renderer();
+                auto& renderer = scene.add<aegis::animation::SkinnedMeshRenderer>(skin);
+                renderer.mesh = drawnWith.mesh;
+                renderer.material = drawnWith.material;
+                renderer.pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
+                bridged.world.begin(beganIn);
+                bridged.update(beganIn);
+                const auto shows = [&] { return scene.get<aegis::SkinnedRenderInstance>(skin).id.has_value(); };
+                REQUIRE(shows());
 
-        bridged.setHidden(body, true);
-        bridged.update();
-        CHECK_FALSE(shows());
-        CHECK(bridged.store.instanceCount() == 0);
-        bridged.update();
-        CHECK_FALSE(shows());
-        bridged.setHidden(body, false);
-        bridged.update();
-        CHECK(shows());
-        bridged.setHidden(rig, true); // The renderer stands outside it
-        bridged.update();
-        CHECK(shows());
+                bridged.setHidden(body, true);
+                for (int sync = 0; sync < 2; ++sync)
+                {
+                    bridged.update(beganIn);
+                    CHECK(shows() == (beganIn == UpdateMode::Edit));
+                    CHECK(bridged.store.instanceCount() == (beganIn == UpdateMode::Edit ? 1 : 0));
+                }
+                if (beganIn == UpdateMode::Edit)
+                    continue;
+
+                // Moved and posed anew meanwhile
+                scene.get<aegis::Transform>(rig).location.x += 1.0f;
+                scene.get<aegis::animation::Pose>(rig).matrices = { math::transformMatrix(math::Float3{ 1.0f }, math::Quat::identity(), math::Float3{ 1.0f }) };
+                bridged.setHidden(body, false);
+                bridged.update();
+                REQUIRE(shows());
+                const auto& instance = bridged.store.get(*scene.get<aegis::SkinnedRenderInstance>(skin).id);
+                CHECK(instance.previousModel == instance.model);
+                CHECK(instance.previousPalette == instance.palette);
+                bridged.setHidden(rig, true); // The renderer stands outside it
+                bridged.update();
+                CHECK(shows());
+            }
+        }
     }
 
     TEST_CASE("a world that began in Edit draws its hidden renderers")
