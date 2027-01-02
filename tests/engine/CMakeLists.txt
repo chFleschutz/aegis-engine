@@ -1,6 +1,7 @@
 aegis_add_test(
     engine
     SOURCES
+        camera_cuts.test.cpp
         canvas_controls.test.cpp
         canvas_input.test.cpp
         cook_main.test.cpp
