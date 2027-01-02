@@ -278,6 +278,7 @@ auto Harness::run() -> int
                     return 1;
                 }
                 m_window->resetResized();
+                m_drawnTargets.clear();
                 if (auto recreated = rhi::recreateTexture(*m_device, m_depthTexture, depthDesc()); !recreated)
                 {
                     std::println("Depth resize failed");
@@ -335,6 +336,11 @@ auto Harness::run() -> int
             result = 1;
         }
     }
+    else if (auto freed = verifySwapchainViewsFreed(); !freed) // Destroys the renderer
+    {
+        std::println("Swapchain view check failed: {}", freed.error());
+        result = 1;
+    }
     if (const auto errors = rhi::Context::validationErrorCount(); errors > 0)
     {
         std::println("Validation failed: {} errors reported (see stderr)", errors);
@@ -346,6 +352,8 @@ auto Harness::run() -> int
 auto Harness::drawFrame(const renderer::Renderer::FrameInfo& frameInfo) -> void
 {
     const auto& [cmd, target, frameIndex, extent] = frameInfo;
+    if (!std::ranges::contains(m_drawnTargets, target))
+        m_drawnTargets.push_back(target);
 
     // beginFrame waited for the frame that last used this slot, so its timestamps are final.
     auto& timer = m_frameTimers[frameIndex];

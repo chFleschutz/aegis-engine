@@ -139,13 +139,14 @@ auto Swapchain::create(Device& device, vk::SurfaceKHR surface,
     if (!images)
         return std::unexpected(images.error());
 
-    auto imageViews = createImageViews(device, *images, extent, toRHI(format->format));
-    if (!imageViews)
-        return std::unexpected{ imageViews.error() };
-
     auto semaphores = createSemaphores(device, images->size());
     if (!semaphores)
         return std::unexpected{ semaphores.error() };
+
+    // Last: the views live in the device's pool, so an error after them would have to free them.
+    auto imageViews = createImageViews(device, *images, extent, toRHI(format->format));
+    if (!imageViews)
+        return std::unexpected{ imageViews.error() };
 
     return Swapchain{
         std::move(*swapchain),
@@ -302,7 +303,11 @@ auto Swapchain::createImageViews(
                 .range = {},
             });
         if (!imageView)
+        {
+            for (const auto created : imageViews)
+                device.free(created);
             return std::unexpected{ imageView.error() };
+        }
 
         imageViews.emplace_back(*imageView);
     }
