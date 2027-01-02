@@ -79,6 +79,7 @@ struct TypeMeta
     std::string displayName; // Empty for the registered name (see TypeInfo::displayName)
     std::string category;    // The group the editor's Add menus list it under ("Lighting"); empty for none
     bool required{ false };  // Every entity has one, and it cannot be removed (Transform)
+    std::string tooltip;     // What the type does, where its name doesn't say enough; empty for none
 };
 
 // The type-erased access to the slot of an AssetRef field's reference, which the getter and setter leave out (they

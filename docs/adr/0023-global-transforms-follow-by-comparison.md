@@ -31,6 +31,8 @@ tracking because entt can't see a write through a reference. A comparison needs 
 - The dirty static instances upload as one range from the first to the last, so many untagged movers far apart upload
   what lies between. That is why the tag stays for what moves in most frames.
 - `Registry::markStaticDirty` stays for what a comparison can't see, such as a new `MeshRenderer`.
+- A `MeshRenderer` follows the same rule since 2027-01-02: each sync of the instance bridge compares the mesh and the
+  material of every static renderer with what its instance draws, so writing the component is enough.
 - A write after the `TransformSystem` ran (`Phase::LateUpdate`) shows in the next frame.
 - An entity with a static body is drawn where it is moved, but its body stays where it was made.
 - What 0002 says about the static set still holds: the instance bridge follows structural changes through the registry's

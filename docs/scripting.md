@@ -17,6 +17,7 @@ where it shows more.
 8. [Sound and animation](#8-sound-and-animation)
 9. [Saving, game state and scenes](#9-saving-game-state-and-scenes)
 10. [What goes wrong](#10-what-goes-wrong)
+11. [Seeing what a script does](#11-seeing-what-a-script-does)
 
 ## 1. A first script
 
@@ -70,7 +71,7 @@ In a scene file, a script stands beside the entity's components:
 
 **Names.** What a script names most is in `aegis::` itself (`Entity`, `Transform`, `RigidBody`, `Scene`,
 `Key` ...). What it calls is grouped by what it acts on: `aegis::physics`, `aegis::audio`,
-`aegis::animation`, `aegis::particles`, `aegis::ui`, `aegis::math`.
+`aegis::animation`, `aegis::particles`, `aegis::ui`, `aegis::debug_draw`, `aegis::math`.
 
 **Units.** Meters, seconds, kilograms and radians (`math::radians(50.0f)` converts degrees). The world is
 right-handed with z up: `math::worldRight` is +x, `math::worldForward` is +y and `math::worldUp` is +z.
@@ -301,6 +302,14 @@ public:
   `right()` and `up()` in world space and is right at once. The component `GlobalTransform` has the same, but
   as of the end of the last frame.
 - **Writing the `Transform` moves the entity** and what is below it, unless physics moves it (part 6).
+- **Writing the `MeshRenderer` changes what is drawn:** set its `mesh` or `material` and the entity shows it from the
+  next frame on. While the new one is still loading, or with none set, the entity is not drawn. Changing a parameter
+  of the material changes every entity that uses it.
+- **Hiding:** `setHidden(true)` hides the entity and everything below it from the next frame on: meshes with their
+  shadows, billboards, decals, particles, point and spot lights. `setHidden(false)` shows it again. Everything else goes
+  on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
+  below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
+  (the component `Hidden`). The editor shows a hidden entity until play starts.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
@@ -678,6 +687,7 @@ with `…` for what changes:
 | `Cannot … the animation: the clip … is not loaded: …` | The clip's field is empty, or its file didn't load (the reason follows). Also `Cannot play the animation layer:`. |
 | `Cannot blend the animation: there are no points to blend between` | `blendClips` got an empty list. |
 | `Cannot … the particles: it has no ParticleEmitter` | The same for `particles::play` and `burst`. |
+| `Cannot draw more debug lines: the world has 65536 at a time at most` | What is drawn now is left out. Draw less, or with fewer `seconds`. |
 | `Cannot set the parent: …` | One of the two is gone, or the parent is below the child. |
 | `Cannot change the bindings of the input … '…': …` | A call like `setActionBindings` names no action or axis of the project, or an input that can't be bound. |
 | `Failed to change the scene: …` | An error, not a warning: the scene given to `loadScene` didn't load, and the world is empty now. |
@@ -693,3 +703,30 @@ with `…` for what changes:
 - **It happens twice after loading a save game:** the flag that it was done is no state field.
 - **It happens every frame:** `down()` instead of `pressed()`.
 - **It starts at the wrong place** below a parent: a `Transform` was read as a place in the world (part 4).
+
+## 11. Seeing what a script does
+
+`aegis::debug_draw` draws what a script computes as lines in the world: the ray it cast, the box it searches, the
+way it wants to go. There are `line`, `box`, `sphere` and `arrow`. Each takes the world first, then the shape in world
+space, then how to draw it:
+
+```cpp
+void onFixedUpdate(float) override
+{
+    const auto eye = entity().worldLocation();
+    const auto end = eye + aegis::math::worldForward * range;
+    const auto hit = aegis::physics::raycast(world(), eye, aegis::math::worldForward, { .maxDistance = range });
+    aegis::debug_draw::line(world(), eye, end, { .color = { 1.0f, 1.0f, 0.0f, 1.0f } });
+    if (hit)
+        aegis::debug_draw::sphere(world(), hit->point, 0.1f, { .color = { 1.0f, 0.0f, 0.0f, 1.0f }, .seconds = 1.0f });
+}
+```
+
+- **How long it stays:** without `seconds`, a line drawn while a fixed step runs (in `onFixedUpdate`, or the `onCreate`
+  and `onDestroy` a step causes) stays until the next step, and one drawn anywhere else for that frame. So draw in
+  every step or frame what should stay on screen. With `seconds` it stays that long, in scaled time: a paused game
+  keeps it. Nothing has to be cleared, and a scene change removes all lines.
+- **Where it shows:** in the runtime and in the editor's play, under the game's UI. Where something hides a line, it is
+  drawn dimmed. In a Shipping build the calls do nothing, so they can stay in the script.
+- **Behind a field:** a `bool` field switches the lines on for one entity in the Inspector, as `showRays` of `Weapon`
+  (`games/examples/weapon.cpp`) does for its shots.

@@ -103,6 +103,10 @@ _Avoid_: projector, sticker, sprite (it faces the camera)
 What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
 _Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported file)
 
+**Hidden**:
+What a world that began in Play doesn't draw: an entity with the tag `Hidden` and everything below it, its meshes with their shadows, billboards, decals, particles, point and spot lights. Only the drawing stops; physics, scripts, animation and sounds go on, and a ray still hits it. A script hides and shows an entity with `Entity::setHidden`.
+_Avoid_: invisible, disabled, inactive (the entity still runs); visible (a `UiCanvas`'s own field)
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
@@ -246,7 +250,7 @@ A field that names an entity by its stable ID (`EntityRef`), written in a scene 
 _Avoid_: entity pointer, entity link, entity handle
 
 **Static entity**:
-An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves.
+An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves or its mesh or material changes.
 _Avoid_: fixed entity, immovable entity
 
 **Dynamic entity**:
@@ -280,6 +284,10 @@ _Avoid_: message, signal (entt's signals are component observers)
 **Spawn**:
 Instantiating a scene or model asset from a script at run time (`Script::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
+
+**Debug draw**:
+Lines in the world that show what code computes (`aegis.debug_draw`: `line`, `box`, `sphere`, `arrow`), drawn by scripts and systems with one call each. The world's `DebugDrawSystem` holds them until their step, frame or `seconds` are over, and the engine draws them into the main views under the game's UI. They are never saved, and a Shipping build draws none. The editor's own overlays (grid, selection, shapes) are not debug draw.
+_Avoid_: gizmo (the editor's handles), debug view (shows a render target)
 
 **Scene change**:
 Replacing a world's entities with a scene file from a script (`Script::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.

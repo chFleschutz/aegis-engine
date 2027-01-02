@@ -134,7 +134,8 @@ void DebugLines::grid(math::Float3 center, float halfExtent, float spacing, math
 // DebugLinePass ----------------------------------------------------------------------------------------
 
 DebugLinePass::DebugLinePass(render_graph::ResourceDeclarations& declarations, const DebugLines& lines, const DefaultPassesDesc& desc,
-    const ViewContext& view) :
+    const ViewContext& view, const DebugLineNames& called) :
+    m_name{ called.pass },
     m_lines{ lines },
     m_scene{ desc.scene },
     m_pipelines{ desc.pipelines },
@@ -145,14 +146,14 @@ DebugLinePass::DebugLinePass(render_graph::ResourceDeclarations& declarations, c
     // Fetched texel by texel in the fragment shader, which dims a line behind it
     m_depth{ declarations.addReference(names::depth, render_graph::access::sampledFragment) },
     m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
-    m_segmentBuffer{ declarations.addBuffer("DebugLineSegments", render_graph::access::hostWrite,
+    m_segmentBuffer{ declarations.addBuffer(called.segments, render_graph::access::hostWrite,
         { .size = sizeof(DebugLines::Segment) * initialSegmentCapacity, .perFrame = true }) }
 {
 }
 
 auto DebugLinePass::name() const -> std::string_view
 {
-    return "Debug Lines";
+    return m_name;
 }
 
 auto DebugLinePass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>

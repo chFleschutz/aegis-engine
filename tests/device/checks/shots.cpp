@@ -206,11 +206,11 @@ private:
             follow(registry, impact);
 
         // The flash shows in the frame of the shot and is out a moment later
-        const float flash = registry.get<Billboard>(m_flash).color.w;
-        if (m_frame > 0 && isShot(m_frame - 1) && flash != 1.0f)
-            error(std::format("the '{}' has the alpha {} right after a shot", flashName, flash));
-        if (m_frame > flashFrames && std::ranges::none_of(std::views::iota(m_frame - flashFrames, m_frame), isShot) && flash != 0.0f)
-            error(std::format("the '{}' has the alpha {} long after the last shot", flashName, flash));
+        const bool hidden = Entity{ registry, m_flash }.hidden();
+        if (m_frame > 0 && isShot(m_frame - 1) && hidden)
+            error(std::format("the '{}' is hidden right after a shot", flashName));
+        if (m_frame > flashFrames && std::ranges::none_of(std::views::iota(m_frame - flashFrames, m_frame), isShot) && !hidden)
+            error(std::format("the '{}' still shows long after the last shot", flashName));
 
         if (m_frame == recoveredFrame)
         {
