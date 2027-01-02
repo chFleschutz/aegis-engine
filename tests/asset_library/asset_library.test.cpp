@@ -243,16 +243,24 @@ public:
         write("models/skinned.gltf.meta", assets::writeSidecar(sidecar));
     }
 
-    // models/animated.gltf (tests/assets/animated_gltf.h), whose sidecar records the IDs of its clips and its skeleton.
-    void writeAnimated(std::string_view gltf = animatedGltf) const
+    // models/animated.gltf (tests/assets/animated_gltf.h), whose sidecar records the IDs of its clips and its skeleton,
+    // and gives the clip "walk" 'markers'.
+    void writeAnimated(std::string_view gltf = animatedGltf, const std::vector<assets::ClipMarker>& markers = {}) const
     {
         write("models/animated.gltf", gltf);
+        writeAnimatedSidecar(markers);
+    }
+
+    void writeAnimatedSidecar(const std::vector<assets::ClipMarker>& markers) const
+    {
         assets::Sidecar sidecar;
         sidecar.id = animatedId;
         sidecar.importer = "model";
         sidecar.subAssets.emplace("AnimationClip/walk", walkId);
         sidecar.subAssets.emplace("AnimationClip/#1", unnamedClipId);
         sidecar.subAssets.emplace("Skeleton/rig", animatedRigId);
+        if (!markers.empty())
+            sidecar.partMarkers.emplace("AnimationClip/walk", markers);
         write("models/animated.gltf.meta", assets::writeSidecar(sidecar));
     }
 
@@ -913,6 +921,28 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(std::ranges::any_of(project.messages(), [](const std::string& message) {
             return message.starts_with("'models/animated.gltf' has parts without a name (1 animation clip); ");
         }));
+    }
+
+    TEST_CASE("a loaded animation clip has its sidecar's markers sorted by time, without the one past its end")
+    {
+        TempProject project;
+        // The clip lasts 2 s: a marker at its end is kept. Of two at one time, the sidecar's first stays first.
+        project.writeAnimated(animatedGltf, { { .name = "End", .time = 2.0f }, { .name = "Late", .time = 2.5f }, { .name = "Step", .time = 1.0f }, { .name = "Breath", .time = 1.0f }, { .name = "Step", .time = 0.0f } });
+        auto library = project.library();
+
+        const auto walk = library.load<assets::AnimationClip>(walkId);
+        REQUIRE_MESSAGE(walk.state() == AssetState::Ready, walk.slot()->message);
+        CHECK(walk->markers == std::vector<assets::ClipMarker>{ { .name = "Step", .time = 0.0f }, { .name = "Step", .time = 1.0f }, { .name = "Breath", .time = 1.0f }, { .name = "End", .time = 2.0f } });
+        CHECK(contains(project.messages(), "'models/animated.gltf' / AnimationClip/walk: the marker 'Late' at 2.5 s is past the clip's end at 2 s"));
+
+        // It stays in the sidecar, for a longer export
+        const auto sidecar = library.fileSidecar(animatedId);
+        REQUIRE(sidecar);
+        CHECK(sidecar->sidecar.partMarkers.at("AnimationClip/walk").size() == 5);
+
+        const auto unnamed = library.load<assets::AnimationClip>(unnamedClipId);
+        REQUIRE(unnamed.state() == AssetState::Ready);
+        CHECK(unnamed->markers.empty());
     }
 
     TEST_CASE("an animation clip is read from the import cache's entry")
@@ -1745,6 +1775,46 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(std::ranges::contains(reloaded.reloaded, walkId));
         REQUIRE(walk.state() == AssetState::Ready);
         CHECK(walk->channels[0].interpolation == assets::AnimationInterpolation::Linear);
+    }
+
+    TEST_CASE("a reimport keeps an animation clip's markers")
+    {
+        TempProject project;
+        const std::vector<assets::ClipMarker> markers{ { .name = "Step", .time = 0.5f } };
+        project.writeAnimated(animatedGltf, markers);
+        auto library = project.library();
+        const auto walk = library.load<assets::AnimationClip>(walkId);
+        REQUIRE(walk.state() == AssetState::Ready);
+        REQUIRE(walk->markers == markers);
+
+        // The model file changes and its sidecar stays: the new clip carries the markers again
+        project.write("models/animated.gltf", replaced(animatedGltf, R"("interpolation": "STEP")", R"("interpolation": "LINEAR")"));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, walkId));
+        REQUIRE(walk.state() == AssetState::Ready);
+        CHECK(walk->channels[0].interpolation == assets::AnimationInterpolation::Linear);
+        CHECK(walk->markers == markers);
+    }
+
+    TEST_CASE("a loaded animation clip gets the markers of its changed sidecar")
+    {
+        TempProject project;
+        project.writeAnimated(animatedGltf, { { .name = "Step", .time = 0.5f } });
+        auto library = project.library();
+        const auto walk = library.load<assets::AnimationClip>(walkId);
+        REQUIRE(walk.state() == AssetState::Ready);
+        REQUIRE(walk->markers.size() == 1);
+
+        const std::vector<assets::ClipMarker> markers{ { .name = "Step", .time = 0.75f }, { .name = "Step", .time = 1.5f } };
+        project.writeAnimatedSidecar(markers);
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, walkId));
+        REQUIRE(walk.state() == AssetState::Ready);
+        CHECK(walk->markers == markers);
     }
 }
 

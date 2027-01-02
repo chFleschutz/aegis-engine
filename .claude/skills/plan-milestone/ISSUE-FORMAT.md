@@ -87,7 +87,7 @@ The full body is written before work on it starts.
   `docs/` is `documentation`, and the rest (`refactor`, `cleanup`, `style`, `build`, `ci`) share their name;
 - `size/S`, `size/M` or `size/L`, as the labels define them (`gh label list --search size`);
 - `area/*` when the issue sits in one area, from `gh label list`; two issues of one area don't run in
-  parallel;
+  parallel into one branch;
 - `needs-gpu` when a check the session runs needs a real GPU (the reference images, a windowed run or Windows
   input, which CI's lavapipe job doesn't cover and cloud sessions can't run);
 - `needs-design` for an open decision only the owner can make;

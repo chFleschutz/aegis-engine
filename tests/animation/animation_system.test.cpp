@@ -12,8 +12,10 @@ import test_support;
 namespace
 {
 using namespace aegis;
+using animation::AnimationLayer;
 using animation::AnimationSystem;
 using animation::Animator;
+using animation::ClipPoint;
 using animation::Pose;
 using assets::AnimationChannel;
 using assets::AnimationClip;
@@ -56,6 +58,18 @@ auto makeSkeleton(std::uint64_t id = 1, std::vector<assets::Socket> sockets = {}
     skeleton->joints.push_back(assets::Joint{ .name = "hip", .parent = std::nullopt, .translation = { 0.0f, 0.0f, 1.0f } });
     skeleton->joints.push_back(assets::Joint{ .name = "spine", .parent = 0u, .translation = { 0.0f, 0.0f, 0.5f } });
     skeleton->sockets = std::move(sockets);
+    return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
+}
+
+// A skeleton of a body: 'hip', and below it 'leg' and 'spine', which has 'head' below it
+auto makeBody(std::uint64_t id = 3) -> assets::AssetRef<assets::Skeleton>
+{
+    auto skeleton = std::make_shared<assets::Skeleton>();
+    skeleton->name = "Body";
+    skeleton->joints.push_back(assets::Joint{ .name = "hip", .parent = std::nullopt });
+    skeleton->joints.push_back(assets::Joint{ .name = "leg", .parent = 0u });
+    skeleton->joints.push_back(assets::Joint{ .name = "spine", .parent = 0u });
+    skeleton->joints.push_back(assets::Joint{ .name = "head", .parent = 2u });
     return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
 }
 
@@ -131,6 +145,32 @@ auto walkClip() -> assets::AssetRef<AnimationClip>
     });
 }
 
+// A walk of 1 s, whose hip goes from x = 0 to 1, and a run of 2 s, whose hip goes from x = 10 to 14: at the same share s
+// of their length, half-way between the two the hip is at 5 + 2.5 s
+auto slowWalk() -> assets::AssetRef<AnimationClip>
+{
+    return makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 110);
+}
+
+auto longRunChannels() -> std::vector<AnimationChannel>
+{
+    return { translation("hip", { 10.0f, 0.0f, 1.0f }, { 14.0f, 0.0f, 1.0f }, 2.0f) };
+}
+
+auto longRun() -> assets::AssetRef<AnimationClip>
+{
+    return makeClip(longRunChannels(), 111);
+}
+
+// A clip that holds each of these joints at x for 'seconds'
+auto holdAt(float x, std::vector<std::string> joints, std::uint64_t id, float seconds = 1.0f) -> assets::AssetRef<AnimationClip>
+{
+    std::vector<AnimationChannel> channels;
+    for (auto& joint : joints)
+        channels.push_back(translation(std::move(joint), { x, 0.0f, 0.0f }, { x, 0.0f, 0.0f }, seconds));
+    return makeClip(std::move(channels), id);
+}
+
 struct Fixture
 {
     world::World world;
@@ -165,6 +205,46 @@ struct Fixture
         for (int frame = 0; frame < frames; ++frame)
             world.update(seconds, mode);
     }
+
+    // A character whose Animator plays the two clips in step
+    auto addBlend(assets::AssetRef<AnimationClip> clip, assets::AssetRef<AnimationClip> blendClip, float blend, bool loop = true) -> world::Entity
+    {
+        const auto root = addCharacter(std::move(clip), loop);
+        auto& animator = registry().get<Animator>(root);
+        animator.blendClip = std::move(blendClip);
+        animator.blend = blend;
+        return root;
+    }
+
+    // A character of makeBody's joints whose Animator moves every joint from x = 0 to 1 over a second, looping
+    auto addBody(std::string_view name = "Body") -> world::Entity
+    {
+        std::vector<AnimationChannel> channels;
+        for (const auto* joint : { "hip", "leg", "spine", "head" })
+            channels.push_back(translation(joint, { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }));
+        const auto root = registry().create(std::string{ name });
+        registry().add<Pose>(root, Pose{ .skeleton = makeBody() });
+        registry().add<Animator>(root, Animator{ .clip = makeClip(std::move(channels), 120) });
+        return root;
+    }
+
+    // Such a character that stands at x = 0, with a layer on its spine
+    auto addLayered(AnimationLayer layer) -> world::Entity
+    {
+        const auto root = addBody();
+        registry().get<Animator>(root).clip = holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121);
+        layer.joint = "spine";
+        registry().add<AnimationLayer>(root, std::move(layer));
+        return root;
+    }
+
+    auto layer(world::Entity entity) -> AnimationLayer& { return registry().get<AnimationLayer>(entity); }
+
+    // Where the spine of a makeBody character is along x
+    auto spineX(world::Entity entity) -> float { return joint(entity, 2).location.x; }
+
+    // Where the hip of a character is along x
+    auto hipX(world::Entity entity) -> float { return joint(entity, 0).location.x; }
 
     auto joint(world::Entity entity, std::size_t index) -> const animation::JointTransform& { return registry().get<Pose>(entity).joints.at(index); }
 
@@ -229,7 +309,13 @@ void saveAndRestore(world::World& from, world::World& to, std::span<const assets
     };
     const auto prepare = [&](const reflect::TypeInfo& type, void* component) {
         if (type.type == typeid(Animator))
+        {
             resolve(static_cast<Animator*>(component)->clip, clips);
+            if (auto& blendClip = static_cast<Animator*>(component)->blendClip; blendClip.id().valid())
+                resolve(blendClip, clips);
+        }
+        else if (type.type == typeid(AnimationLayer))
+            resolve(static_cast<AnimationLayer*>(component)->clip, clips);
         else if (type.type == typeid(Pose))
             resolve(static_cast<Pose*>(component)->skeleton, skeletons);
     };
@@ -705,6 +791,58 @@ TEST_SUITE("animation")
         }
     }
 
+    TEST_CASE("Animator cross-fading below another Animator blends over what that one wrote")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // Both drive the Pose on the body. The outer Animator, which goes first, holds the hip at x = 4 and turns both joints.
+        // The inner one fades from a clip that turns the spine further to one that holds the hip at x = 8.
+        const auto outer = registry.create("Outer");
+        const auto body = registry.create("Body");
+        REQUIRE(registry.setParent(body, outer));
+        registry.add<Pose>(body, Pose{ .skeleton = makeSkeleton() });
+        registry.add<Animator>(body, Animator{ .clip = makeClip({ rotation("spine", aroundZ(90.0f), aroundZ(90.0f)) }, 100) });
+        registry.add<Animator>(outer, Animator{ .clip = makeClip({ translation("hip", { 4.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }), rotation("hip", aroundZ(30.0f), aroundZ(30.0f)), rotation("spine", aroundZ(30.0f), aroundZ(30.0f)) }, 101) });
+        fixture.world.begin();
+        fixture.run(1, 0.1f);
+        REQUIRE(animation::crossFade(Entity{ registry, body }, makeClip({ translation("hip", { 8.0f, 0.0f, 1.0f }, { 8.0f, 0.0f, 1.0f }) }, 102), 1.0f));
+        fixture.run(1, 0.5f);
+
+        // Halfway from the outer one's value to the new clip's, and from the old clip's to the bind
+        // pose, not to what the outer one wrote
+        CHECK(near(fixture.joint(body, 0).location, { 6.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(body, 1).rotation, aroundZ(45.0f)));
+        // Neither of the inner one's clips drives it
+        CHECK(near(fixture.joint(body, 0).rotation, aroundZ(30.0f)));
+    }
+
+    TEST_CASE("Animator cross-fade writes an entity's old clip and blends the new one over it")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = registry.create("Root");
+        const auto add = [&](std::string name) {
+            const auto entity = registry.create(std::move(name));
+            REQUIRE(registry.setParent(entity, root));
+            return entity;
+        };
+        const auto both = add("both");
+        const auto oldOnly = add("old");
+        const auto newOnly = add("new");
+        const auto along = [](std::string target, float from, float to) { return translation(std::move(target), { from, 0.0f, 0.0f }, { to, 0.0f, 0.0f }); };
+        registry.add<Animator>(root, Animator{ .clip = makeClip({ along("both", 0.0f, 2.0f), along("old", 0.0f, 2.0f) }, 100) });
+        fixture.world.begin();
+        fixture.run(1, 0.1f);
+        REQUIRE(animation::crossFade(Entity{ registry, root }, makeClip({ along("both", 4.0f, 4.0f), along("new", 4.0f, 4.0f) }, 101), 1.0f));
+        fixture.run(1, 0.5f);
+
+        // The old clip is at 0.6 s
+        CHECK(near(registry.get<Transform>(both).location, { 2.6f, 0.0f, 0.0f }));
+        // No bind value to fade to
+        CHECK(near(registry.get<Transform>(oldOnly).location, { 1.2f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(newOnly).location, { 2.0f, 0.0f, 0.0f }));
+    }
+
     TEST_CASE("Animator cross-fading to a clip still loading holds the clip it fades from")
     {
         Fixture fixture;
@@ -731,6 +869,397 @@ TEST_SUITE("animation")
         CHECK(near(fixture.joint(root, 1).rotation, aroundZ(33.75f)));
     }
 
+    TEST_CASE("Animator blend plays both clips at the same share of their length")
+    {
+        Fixture fixture;
+        const auto walk = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }), rotation("spine", aroundZ(0.0f), aroundZ(40.0f)) }, 110);
+        const auto run = makeClip({ translation("hip", { 10.0f, 0.0f, 1.0f }, { 14.0f, 0.0f, 1.0f }, 2.0f), rotation("spine", aroundZ(20.0f), aroundZ(100.0f), 2.0f) }, 111);
+        const auto root = fixture.addBlend(walk, run, 0.5f);
+        fixture.world.begin();
+
+        // A cycle takes 1.5 s: each step of 0.375 s is a quarter of it, in the walk's seconds too
+        for (const float share : { 0.25f, 0.5f, 0.75f, 0.0f, 0.25f })
+        {
+            CAPTURE(share);
+            fixture.run(1, 0.375f);
+            CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(share));
+            CHECK(fixture.hipX(root) == doctest::Approx(5.0f + 2.5f * share));
+            CHECK(near(fixture.joint(root, 1).rotation, aroundZ(10.0f + 60.0f * share)));
+        }
+    }
+
+    TEST_CASE("Animator blend plays one clip alone at either end")
+    {
+        Fixture fixture;
+        // Only the walk drives the spine
+        const auto walk = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }), rotation("spine", aroundZ(40.0f), aroundZ(40.0f)) }, 110);
+        // A share outside 0 to 1 counts as the nearer end
+        const auto asWalk = { fixture.addBlend(walk, longRun(), 0.0f), fixture.addBlend(walk, longRun(), -1.0f) };
+        const auto asRun = { fixture.addBlend(walk, longRun(), 1.0f), fixture.addBlend(walk, longRun(), 3.0f) };
+        fixture.world.begin();
+        for (int frame = 1; frame <= 7; ++frame)
+        {
+            CAPTURE(frame);
+            fixture.run(1, 0.25f);
+            const float seconds = static_cast<float>(frame) * 0.25f;
+            for (const auto root : asWalk)
+            {
+                CHECK(fixture.hipX(root) == doctest::Approx(std::fmod(seconds, 1.0f)));
+                CHECK(near(fixture.joint(root, 1).rotation, aroundZ(40.0f)));
+            }
+            for (const auto root : asRun)
+            {
+                CHECK(fixture.hipX(root) == doctest::Approx(10.0f + 2.0f * seconds));
+                CHECK(near(fixture.joint(root, 1).rotation, math::Quat::identity()));
+            }
+        }
+    }
+
+    TEST_CASE("Animator blend stops both clips at their ends without loop")
+    {
+        Fixture fixture;
+        const auto forwards = fixture.addBlend(slowWalk(), longRun(), 0.5f, false);
+        const auto backwards = fixture.addBlend(slowWalk(), longRun(), 0.5f, false);
+        fixture.registry().get<Animator>(backwards).speed = -1.0f;
+        fixture.world.begin();
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(6.25f));
+        CHECK(fixture.hipX(backwards) == doctest::Approx(6.25f));
+        fixture.run(3, 0.375f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(7.5f));
+        CHECK_FALSE(fixture.registry().get<Animator>(forwards).playing);
+        CHECK(fixture.hipX(backwards) == doctest::Approx(5.0f));
+        CHECK_FALSE(fixture.registry().get<Animator>(backwards).playing);
+
+        // play starts both over
+        REQUIRE(animation::play(Entity{ fixture.registry(), forwards }));
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(forwards) == doctest::Approx(5.625f));
+    }
+
+    TEST_CASE("Animator blend keeps the cycle's length beside a clip of no length")
+    {
+        // A pose: its one key holds the hip at x = 20
+        const auto still = makeClip({ AnimationChannel{ .target = "hip", .property = AnimationProperty::Translation, .interpolation = AnimationInterpolation::Linear, .times = { 0.0f }, .vectors = { { 20.0f, 0.0f, 1.0f } }, .rotations = {} } }, 112);
+        Fixture fixture;
+        const auto first = fixture.addBlend(still, longRun(), 0.25f);
+        const auto second = fixture.addBlend(longRun(), still, 0.75f);
+        fixture.world.begin();
+        for (const float seconds : { 0.5f, 1.0f, 1.5f, 0.0f })
+        {
+            CAPTURE(seconds);
+            fixture.run(1, 0.5f);
+            for (const auto root : { first, second })
+            {
+                CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(seconds));
+                CHECK(fixture.hipX(root) == doctest::Approx(20.0f * 0.75f + (10.0f + 2.0f * seconds) * 0.25f));
+            }
+        }
+    }
+
+    TEST_CASE("Animator blend mixes a property only one clip drives with its bind value, or takes an entity's as it is")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto hold = [](std::string target, float x) { return translation(std::move(target), { x, 0.0f, 0.0f }, { x, 0.0f, 0.0f }); };
+        const auto turn = [](std::string target) { return rotation(std::move(target), aroundZ(80.0f), aroundZ(80.0f)); };
+        // Only the first clip turns the hip, only the second the spine
+        const auto root = fixture.addBlend(makeClip({ turn("hip"), hold("prop", 1.0f), hold("first", 2.0f) }, 110), makeClip({ turn("spine"), hold("prop", 5.0f), hold("second", 6.0f) }, 111), 0.25f);
+        const auto first = registry.create("first");
+        const auto second = registry.create("second");
+        REQUIRE(registry.setParent(first, root));
+        REQUIRE(registry.setParent(second, root));
+        fixture.world.begin();
+        fixture.run(2, 0.1f);
+
+        CHECK(near(fixture.joint(root, 0).rotation, aroundZ(60.0f)));
+        CHECK(near(fixture.joint(root, 1).rotation, aroundZ(20.0f)));
+        CHECK(near(registry.get<Transform>(fixture.child(root, "prop")).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(first).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<Transform>(second).location, { 6.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator blend plays the clip that has loaded alone until the other has")
+    {
+        Fixture fixture;
+        const auto pendingRun = pendingClip(111);
+        const auto pendingWalk = pendingClip(110);
+        const auto walks = fixture.addBlend(slowWalk(), pendingRun, 0.5f);
+        const auto runs = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        const auto neither = fixture.addBlend(pendingWalk, pendingRun, 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        // Each at its own length
+        CHECK(fixture.hipX(walks) == doctest::Approx(0.5f));
+        CHECK(fixture.hipX(runs) == doctest::Approx(11.0f));
+        CHECK(near(fixture.joint(neither, 0).location, { 0.0f, 0.0f, 1.0f }));
+
+        // The walk goes on from its half, the run from its quarter; the one that waited starts now
+        load(pendingRun, longRunChannels());
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(walks) == doctest::Approx(5.0f + 2.5f * 0.75f));
+        CHECK(fixture.hipX(runs) == doctest::Approx(5.0f + 2.5f * 0.5f));
+        CHECK(fixture.hipX(neither) == doctest::Approx(5.0f + 2.5f * 0.25f));
+    }
+
+    TEST_CASE("Animator blend stopped where a save game left it keeps its time while its clips load")
+    {
+        Fixture fixture;
+        const auto pendingWalk = pendingClip(110);
+        const auto root = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        auto& animator = fixture.registry().get<Animator>(root);
+        animator.time = 0.5f;
+        animator.playing = false;
+        animator.stateSet = true;
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.25f);
+        CHECK(animator.time == doctest::Approx(0.5f));
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+    }
+
+    TEST_CASE("Animator blend shows in edit mode at its time")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(slowWalk(), longRun(), 0.5f);
+        fixture.run(1, 0.5f, world::UpdateMode::Edit);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.0f));
+        fixture.registry().get<Animator>(root).blend = 0.75f;
+        fixture.run(1, 0.5f, world::UpdateMode::Edit);
+        CHECK(fixture.hipX(root) == doctest::Approx(7.5f));
+        CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
+    }
+
+    TEST_CASE("Animator blend cross-fades out from the blended pose")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(slowWalk(), longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.375f);
+        REQUIRE(fixture.hipX(root) == doctest::Approx(5.625f));
+
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, jump, 1.0f));
+        const auto& animator = fixture.registry().get<Animator>(root);
+        CHECK_FALSE(animator.blendClip);
+        // Not a step later, the pose is the same
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.625f));
+        // Both of the old clips play on in step
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.25f * (5.0f + 2.5f * 0.75f) + 0.75f));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(1.0f));
+        CHECK_FALSE(animator.fadeFrom);
+        CHECK_FALSE(animator.fadeFromBlendClip);
+    }
+
+    TEST_CASE("Animator blend cross-fades out from the one clip that has loaded")
+    {
+        Fixture fixture;
+        const auto pendingWalk = pendingClip(110);
+        const auto root = fixture.addBlend(pendingWalk, longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        REQUIRE(animation::crossFade(Entity{ fixture.registry(), root }, makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113), 1.0f));
+        load(pendingWalk, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
+    }
+
+    TEST_CASE("Animator blend ends when another clip is played")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBlend(longRun(), longRun(), 0.5f);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        REQUIRE(animation::play(Entity{ fixture.registry(), root }, slowWalk()));
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(fixture.registry().get<Animator>(root).blendClip);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("Animator blendClips plays the two clips around the value and the outer one alone beyond them")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto idle = makeClip({ translation("hip", { -4.0f, 0.0f, 1.0f }, { -4.0f, 0.0f, 1.0f }) }, 109);
+        const std::array points{ ClipPoint{ .clip = idle, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 3.0f } };
+        const auto root = fixture.addCharacter(idle);
+        auto& animator = registry.get<Animator>(root);
+        animator.playOnBegin = false;
+        fixture.world.begin();
+
+        struct Expected
+        {
+            float value;
+            std::size_t clip;
+            std::optional<std::size_t> blendClip;
+            float blend;
+        };
+        for (const auto& expected : { Expected{ -1.0f, 0, std::nullopt, 0.0f }, Expected{ 0.25f, 0, 1, 0.25f }, Expected{ 1.0f, 1, 2, 0.0f }, Expected{ 2.0f, 1, 2, 0.5f }, Expected{ 3.0f, 2, std::nullopt, 0.0f }, Expected{ 9.0f, 2, std::nullopt, 0.0f }, Expected{ 0.5f, 0, 1, 0.5f } })
+        {
+            CAPTURE(expected.value);
+            CHECK(animation::blendClips(Entity{ registry, root }, points, expected.value, 0.2f));
+            CHECK(animator.playing);
+            CHECK(animator.clip == points.at(expected.clip).clip);
+            CHECK(animator.blendClip == (expected.blendClip ? points.at(*expected.blendClip).clip : assets::AssetRef<AnimationClip>{}));
+            CHECK(animator.blend == doctest::Approx(expected.blend));
+            CHECK_FALSE(animator.fadeFrom);
+        }
+
+        // Alone at its own length: the run's hip moves by 2 a second
+        animator.time = 0.0f;
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 9.0f, 0.2f));
+        animator.time = 0.0f;
+        fixture.run(1, 0.5f);
+        CHECK(fixture.hipX(root) == doctest::Approx(11.0f));
+    }
+
+    TEST_CASE("Animator blendClips keeps the share of the cycle when the clips change")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto trot = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }, 4.0f) }, 109);
+        const std::array points{ ClipPoint{ .clip = trot, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 2.0f } };
+        const auto root = fixture.addCharacter(trot);
+        fixture.world.begin();
+        fixture.run(1, 1.0f);
+        auto& animator = registry.get<Animator>(root);
+        const auto shareAfter = [&](float value) {
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, value, 0.2f));
+            CHECK_FALSE(animator.fadeFrom);
+            return animator.time / animator.clip->duration;
+        };
+        // A quarter into the trot
+        CHECK(shareAfter(0.5f) == doctest::Approx(0.25f));
+        CHECK(shareAfter(1.5f) == doctest::Approx(0.25f));
+        // The pose is that share of both clips, and goes on from there
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(5.625f));
+        fixture.run(1, 0.375f);
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+        CHECK(shareAfter(5.0f) == doctest::Approx(0.5f));
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(12.0f));
+        CHECK(shareAfter(1.0f) == doctest::Approx(0.5f));
+        CHECK(shareAfter(-1.0f) == doctest::Approx(0.5f));
+    }
+
+    TEST_CASE("Animator blendClips fades in from a clip that is not among the points")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = longRun(), .at = 2.0f } };
+        const auto root = fixture.addCharacter(jump);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+
+        // Called every update, it starts the fade once
+        for (const float share : { 0.25f, 0.5f, 0.75f, 1.0f })
+        {
+            CAPTURE(share);
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 1.5f));
+            fixture.run(1, 0.375f);
+            // A blend's cycle takes as long as the fade
+            const float blended = share < 1.0f ? 5.0f + 2.5f * share : 5.0f;
+            CHECK(fixture.hipX(root) == doctest::Approx(math::lerp(1.0f, blended, share)));
+        }
+        CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
+    }
+
+    TEST_CASE("Animator blendClips fades to a blend once both its clips have loaded")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto jump = makeClip({ translation("hip", { 1.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) }, 113);
+        const auto pendingRun = pendingClip(111);
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = pendingRun, .at = 2.0f } };
+        const auto root = fixture.addCharacter(jump);
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 1.5f));
+            fixture.run(1, 0.375f);
+            CHECK(fixture.hipX(root) == doctest::Approx(1.0f));
+        }
+        load(pendingRun, longRunChannels());
+        fixture.run(1, 0.75f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.5f * 1.0f + 0.5f * 6.25f));
+    }
+
+    TEST_CASE("Animator cross-fades to the loaded clip of a blend whose other clip has no slot")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = fixture.addCharacter(holdAt(1.0f, { "hip" }, 113));
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        REQUIRE(animation::crossFade(Entity{ registry, root }, holdAt(3.0f, { "hip" }, 114), 0.5f));
+        // Only an ID, which no load fills
+        auto& animator = registry.get<Animator>(root);
+        animator.blendClip = assets::AssetRef<AnimationClip>{ assets::AssetId{ 115 } };
+        animator.blend = 0.5f;
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(2.0f));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(3.0f));
+        CHECK_FALSE(animator.fadeFrom);
+    }
+
+    TEST_CASE("Animator blendClips holds the nearer end of its clips until both new ones have loaded")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto idle = makeClip({ translation("hip", { -4.0f, 0.0f, 1.0f }, { -4.0f, 0.0f, 1.0f }) }, 109);
+        const auto pendingRun = pendingClip(111);
+        const std::array points{ ClipPoint{ .clip = idle, .at = 0.0f }, ClipPoint{ .clip = slowWalk(), .at = 1.0f }, ClipPoint{ .clip = pendingRun, .at = 2.0f } };
+        const auto root = fixture.addCharacter(idle);
+        auto& animator = registry.get<Animator>(root);
+        fixture.world.begin();
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 0.5f, 0.2f));
+        fixture.run(1, 0.25f);
+
+        for (const float value : { 1.5f, 3.0f })
+        {
+            CAPTURE(value);
+            REQUIRE(animation::blendClips(Entity{ registry, root }, points, value, 0.2f));
+            CHECK(animator.clip == idle);
+            CHECK(animator.blend == doctest::Approx(1.0f));
+        }
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(root) == doctest::Approx(0.5f));
+
+        load(pendingRun, longRunChannels());
+        REQUIRE(animation::blendClips(Entity{ registry, root }, points, 1.5f, 0.2f));
+        CHECK(animator.blendClip == pendingRun);
+        fixture.run(1, 0.0f);
+        CHECK(fixture.hipX(root) == doctest::Approx(6.25f));
+    }
+
+    TEST_CASE("Animator blendClips without an Animator or points does nothing")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const std::array points{ ClipPoint{ .clip = slowWalk(), .at = 1.0f } };
+        CHECK_FALSE(animation::blendClips(Entity{ registry, registry.create("Rock") }, points, 1.0f, 0.2f));
+        CHECK_FALSE(animation::blendClips(Entity{ registry, {} }, points, 1.0f, 0.2f));
+        const auto root = fixture.addCharacter(longRun());
+        CHECK_FALSE(animation::blendClips(Entity{ registry, root }, {}, 1.0f, 0.2f));
+        CHECK(registry.get<Animator>(root).clip == longRun());
+        CHECK_FALSE(registry.get<Animator>(root).playing);
+
+        // An Animator with no clip starts at once
+        registry.get<Animator>(root).clip = {};
+        CHECK(animation::blendClips(Entity{ registry, root }, points, 1.0f, 0.2f));
+        CHECK(registry.get<Animator>(root).clip == points.front().clip);
+        CHECK_FALSE(registry.get<Animator>(root).fadeFrom);
+    }
+
     TEST_CASE("Animator that is stopped plays the clip it is given from its start, and the same clip over")
     {
         Fixture fixture;
@@ -748,15 +1277,25 @@ TEST_SUITE("animation")
         }
     }
 
-    TEST_CASE("animation calls are refused for an entity without an Animator, one that is gone, a null one and a clip that will not come")
+    TEST_CASE("animation calls are refused for an entity without an Animator or AnimationLayer, one that is gone, a null one and a clip that will not come")
     {
-        // By what the warning says can't be done
+        // By what the warning says can't be done, and the component that takes
         const auto clip = walkClip();
-        const std::vector<std::pair<std::string, std::function<bool(Entity)>>> calls{
-            { "play", [](Entity entity) { return animation::play(entity); } },
-            { "stop", [](Entity entity) { return animation::stop(entity); } },
-            { "play", [&](Entity entity) { return animation::play(entity, clip); } },
-            { "cross-fade", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+        const std::array points{ ClipPoint{ .clip = clip, .at = 1.0f } };
+        struct Call
+        {
+            std::string_view name;
+            std::string_view component;
+            std::function<bool(Entity)> call;
+        };
+        const std::vector<Call> calls{
+            { "play the animation", "Animator", [](Entity entity) { return animation::play(entity); } },
+            { "stop the animation", "Animator", [](Entity entity) { return animation::stop(entity); } },
+            { "play the animation", "Animator", [&](Entity entity) { return animation::play(entity, clip); } },
+            { "cross-fade the animation", "Animator", [&](Entity entity) { return animation::crossFade(entity, clip, 1.0f); } },
+            { "blend the animation", "Animator", [&](Entity entity) { return animation::blendClips(entity, points, 1.0f, 1.0f); } },
+            { "play the animation layer", "AnimationLayer", [&](Entity entity) { return animation::playLayer(entity, clip); } },
+            { "stop the animation layer", "AnimationLayer", [](Entity entity) { return animation::stopLayer(entity); } },
         };
         // Ten calls in a row log the one line
         const auto checkRefused = [](const std::function<bool(Entity)>& call, Entity entity, std::string_view warning) {
@@ -766,15 +1305,15 @@ TEST_SUITE("animation")
                 CHECK_FALSE(call(entity));
             CHECK(log.warnings == std::vector{ std::string{ warning } });
         };
-        for (const auto& [name, call] : calls)
+        for (const auto& [name, component, call] : calls)
         {
             world::Registry registry; // The calls need no AnimationSystem
             const Entity plain{ registry, registry.create("Plain") };
             const Entity gone{ registry, registry.create("Gone") };
             registry.destroy(gone);
-            checkRefused(call, plain, std::format("Cannot {} the animation: it has no Animator (entity 'Plain')", name));
-            checkRefused(call, gone, std::format("Cannot {} the animation: the entity is null or gone (an entity that is gone)", name));
-            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {} the animation: the entity is null or gone", name));
+            checkRefused(call, plain, std::format("Cannot {}: it has no {} (entity 'Plain')", name, component));
+            checkRefused(call, gone, std::format("Cannot {}: the entity is null or gone (an entity that is gone)", name));
+            checkRefused(call, Entity{ registry, {} }, std::format("Cannot {}: the entity is null or gone", name));
             CHECK_FALSE(call(Entity{}));
 
             const LogCapture log; // The questions never warn
@@ -793,18 +1332,40 @@ TEST_SUITE("animation")
         world::Registry registry;
         const Entity hero{ registry, registry.create("Hero") };
         hero.add<Animator>(Animator{ .clip = clip, .time = 0.5f });
+        hero.add<AnimationLayer>(AnimationLayer{ .clip = clip, .time = 0.5f, .level = 0.5f });
         for (const auto& [bad, why] : { std::pair{ broken, "loading it failed: no such file" }, { unloaded, "nothing loaded it" }, { {}, "the reference is empty" } })
         {
             checkRefused([&](Entity entity) { return animation::play(entity, bad); }, hero, std::format("Cannot play the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
             checkRefused([&](Entity entity) { return animation::crossFade(entity, bad, 1.0f); }, hero, std::format("Cannot cross-fade the animation: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            checkRefused([&](Entity entity) { return animation::playLayer(entity, bad); }, hero, std::format("Cannot play the animation layer: the clip {} is not loaded: {} (entity 'Hero')", bad.id(), why));
+            // As either of the two clips around the value
+            const Entity other{ registry, registry.create("Other") };
+            other.add<Animator>(Animator{ .clip = clip });
+            for (const auto& [entity, badAt] : { std::pair{ hero, 2.0f }, std::pair{ other, 0.0f } })
+            {
+                std::array around{ ClipPoint{ .clip = bad, .at = badAt }, ClipPoint{ .clip = clip, .at = 1.0f } };
+                std::ranges::sort(around, {}, &ClipPoint::at);
+                const float value = 0.5f * (badAt + 1.0f);
+                checkRefused([&](Entity blended) { return animation::blendClips(blended, around, value, 1.0f); }, entity, std::format("Cannot blend the animation: the clip {} is not loaded: {} (entity '{}')", bad.id(), why, entity.name()));
+                CHECK_FALSE(entity.get<Animator>().blendClip.id().valid());
+                CHECK_FALSE(entity.get<Animator>().playing);
+            }
         }
         CHECK(hero.get<Animator>().clip == clip); // As it was
         CHECK(hero.get<Animator>().time == 0.5f);
         CHECK_FALSE(hero.get<Animator>().playing);
+        CHECK(hero.get<AnimationLayer>().clip == clip);
+        CHECK(hero.get<AnimationLayer>().time == 0.5f);
+        CHECK(hero.get<AnimationLayer>().level == 0.5f);
+        CHECK_FALSE(hero.get<AnimationLayer>().playing);
+        checkRefused([](Entity entity) { return animation::blendClips(entity, {}, 1.0f, 1.0f); }, hero, "Cannot blend the animation: there are no points to blend between (entity 'Hero')");
 
-        const LogCapture log; // A clip still loading is no failure
+        const LogCapture log; // A clip still loading is no failure, nor is a bad one at a point the value is not near
         CHECK(animation::play(hero, pendingClip(107)));
         CHECK(animation::crossFade(hero, pendingClip(108), 1.0f));
+        CHECK(animation::playLayer(hero, pendingClip(109)));
+        const std::array far{ ClipPoint{ .clip = pendingClip(110), .at = 0.0f }, ClipPoint{ .clip = pendingClip(111), .at = 1.0f }, ClipPoint{ .clip = broken, .at = 2.0f } };
+        CHECK(animation::blendClips(hero, far, 0.5f, 1.0f));
         CHECK(log.warnings.empty());
     }
 
@@ -1071,6 +1632,37 @@ TEST_SUITE("animation")
         }
     }
 
+    TEST_CASE("Animator blend keeps its two clips, the share and the time through a save game")
+    {
+        const std::array clips{ slowWalk(), longRun() };
+        const auto skeleton = makeSkeleton();
+        Fixture original;
+        const auto root = original.addBlend(clips[0], clips[1], 0.25f);
+        original.registry().get<Pose>(root).skeleton = skeleton;
+        original.world.begin();
+        original.run(1, 0.5f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, std::array{ skeleton });
+        restored.world.begin();
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        const auto& saved = original.registry().get<Animator>(root);
+        const auto& animator = restored.registry().get<Animator>(copy);
+        CHECK(animator.clip == clips[0]);
+        CHECK(animator.blendClip == clips[1]);
+        CHECK(animator.blend == doctest::Approx(0.25f));
+        // A cycle takes 1.25 s
+        CHECK(animator.time == doctest::Approx(0.4f));
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            original.run(1, 0.25f);
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(saved.time));
+            CHECK(restored.hipX(copy) == doctest::Approx(original.hipX(root)));
+        }
+    }
+
     TEST_CASE("Animator added to a playing world starts by playOnBegin")
     {
         Fixture fixture;
@@ -1133,6 +1725,455 @@ TEST_SUITE("animation")
             fixture.run(2, 0.25f, world::UpdateMode::Edit);
             CHECK_FALSE(registry.get<Animator>(root).playing);
         }
+    }
+
+    TEST_CASE("AnimationLayer moves its joint and those below it and leaves every other joint as it is")
+    {
+        Fixture fixture;
+        const auto plain = fixture.addBody("Plain");
+        const auto layered = fixture.addBody("Layered");
+        fixture.registry().add<AnimationLayer>(layered, AnimationLayer{ .joint = "spine", .loop = true, .fadeIn = 0.0f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), layered }, holdAt(5.0f, { "hip", "leg", "spine", "head" }, 130)));
+        fixture.run(1, 0.25f);
+
+        for (const std::size_t joint : { 0, 1 })
+        {
+            CHECK(fixture.joint(plain, joint).location.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).location == fixture.joint(plain, joint).location);
+        }
+        for (const std::size_t joint : { 2, 3 })
+        {
+            CHECK(fixture.joint(plain, joint).location.x == doctest::Approx(0.25f));
+            CHECK(fixture.joint(layered, joint).location.x == doctest::Approx(5.0f));
+        }
+
+        // Another joint, or none for all of them, counts from the next update
+        fixture.layer(layered).joint = "head";
+        fixture.run(1, 0.25f);
+        CHECK(fixture.joint(layered, 2).location.x == doctest::Approx(0.5f));
+        CHECK(fixture.joint(layered, 3).location.x == doctest::Approx(5.0f));
+        fixture.layer(layered).joint.clear();
+        fixture.run(1, 0.125f);
+        for (std::size_t joint = 0; joint < 4; ++joint)
+            CHECK(fixture.joint(layered, joint).location.x == doctest::Approx(5.0f));
+    }
+
+    TEST_CASE("AnimationLayer plays a clip once: it fades in, fades out by its end and leaves the Animator's pose")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 0.25f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        fixture.run(1, 0.125f);
+        CHECK(fixture.spineX(root) == 0.0f);
+
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(8.0f, { "spine" }, 130)));
+        for (const float level : { 0.5f, 1.0f, 1.0f, 1.0f, 0.75f, 0.5f, 0.25f })
+        {
+            fixture.run(1, 0.125f);
+            CHECK(fixture.layer(root).level == doctest::Approx(level));
+            CHECK(fixture.layer(root).playing);
+            CHECK(fixture.spineX(root) == doctest::Approx(8.0f * level));
+        }
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            fixture.run(1, 0.125f);
+            CHECK(fixture.layer(root).level == 0.0f);
+            CHECK_FALSE(fixture.layer(root).playing);
+            CHECK(fixture.layer(root).time == 1.0f);
+            CHECK(fixture.spineX(root) == 0.0f);
+        }
+
+        // It plays again from its start
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, fixture.layer(root).clip));
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer plays a clip once backwards from its end")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .speed = -2.0f, .fadeIn = 0.0f, .fadeOut = 0.25f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.75f));
+        CHECK(fixture.spineX(root) == doctest::Approx(6.0f));
+        // 0.125 s before its end, half of the fade is left
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        CHECK(fixture.spineX(root) == doctest::Approx(1.0f));
+        fixture.run(1, 0.125f);
+        CHECK_FALSE(fixture.layer(root).playing);
+        CHECK(fixture.layer(root).level == 0.0f);
+    }
+
+    TEST_CASE("AnimationLayer blends the properties its clip drives by its level times its weight")
+    {
+        Fixture fixture;
+        const auto root = fixture.addBody();
+        fixture.registry().add<AnimationLayer>(root, AnimationLayer{ .clip = makeClip({ rotation("spine", aroundZ(80.0f), aroundZ(80.0f)) }, 130), .loop = true, .playOnBegin = true, .weight = 0.5f, .fadeIn = 1.0f });
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(20.0f)));
+        // The translation is the Animator's
+        CHECK(fixture.spineX(root) == doctest::Approx(0.5f));
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(40.0f)));
+        // A weight outside counts as the nearer end
+        fixture.layer(root).weight = 3.0f;
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(root, 2).rotation, aroundZ(80.0f)));
+    }
+
+    TEST_CASE("AnimationLayer that loops and is stopped fades out while its clip plays on")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) }, 130)));
+        fixture.run(7, 0.125f);
+        CHECK(fixture.layer(root).level == 1.0f);
+        CHECK(fixture.spineX(root) == doctest::Approx(7.0f));
+
+        REQUIRE(animation::stopLayer(Entity{ fixture.registry(), root }));
+        CHECK_FALSE(fixture.layer(root).playing);
+        // Over the clip's end
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        CHECK(fixture.spineX(root) == doctest::Approx(0.5f));
+        fixture.run(2, 0.125f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        // Then its clip stands
+        fixture.run(1, 0.125f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.375f));
+    }
+
+    TEST_CASE("AnimationLayer of a clip shorter than its fades turns around before it is fully in")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 1.0f, .fadeOut = 1.0f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(1.0f, { "spine" }, 130)));
+        for (const float level : { 0.25f, 0.5f, 0.25f, 0.0f })
+        {
+            fixture.run(1, 0.25f);
+            CHECK(fixture.layer(root).level == doctest::Approx(level));
+        }
+        CHECK_FALSE(fixture.layer(root).playing);
+    }
+
+    TEST_CASE("AnimationLayer of a clip of no length shows when it loops")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130, 0.0f)));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(2.0f));
+        fixture.run(3, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer given a clip while it plays starts it at once and keeps its level")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .fadeIn = 0.5f, .fadeOut = 0.5f });
+        fixture.world.begin();
+        const auto shot = holdAt(8.0f, { "spine" }, 130, 2.0f);
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, shot));
+        fixture.run(3, 0.25f);
+        REQUIRE(fixture.layer(root).level == 1.0f);
+
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, shot));
+        CHECK(fixture.layer(root).time == 0.0f);
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+        CHECK(fixture.layer(root).level == 1.0f);
+
+        // A clip shorter than its fade-out takes the level down evenly from where it was
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(8.0f, { "spine" }, 131, 0.25f)));
+        fixture.run(1, 0.0625f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.75f));
+        fixture.run(1, 0.0625f);
+        CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+        fixture.run(2, 0.0625f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK_FALSE(fixture.layer(root).playing);
+    }
+
+    TEST_CASE("AnimationLayer adds nothing while its clip loads and fades in once it has loaded")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.5f });
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130)));
+        fixture.run(2, 0.25f);
+        REQUIRE(fixture.spineX(root) == doctest::Approx(4.0f));
+
+        const auto pending = pendingClip(131);
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, pending));
+        fixture.run(2, 0.25f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        CHECK(fixture.layer(root).level == 0.0f);
+        CHECK(fixture.layer(root).time == 0.0f);
+
+        load(pending, { translation("spine", { 8.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) });
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("AnimationLayer over another on the same Pose applies after the one above it")
+    {
+        // In either order of creation, so neither passes by the registry's order
+        for (const bool parentFirst : { true, false })
+        {
+            CAPTURE(parentFirst);
+            Fixture fixture;
+            auto& registry = fixture.registry();
+            const auto pose = fixture.addBody();
+            const auto holder = registry.create("Holder");
+            REQUIRE(registry.setParent(pose, holder));
+            const auto addTo = [&](world::Entity entity, assets::AssetRef<AnimationClip> clip) {
+                registry.add<AnimationLayer>(entity, AnimationLayer{ .clip = std::move(clip), .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+            };
+            const auto above = holdAt(3.0f, { "spine", "head" }, 130);
+            const auto nearer = holdAt(7.0f, { "head" }, 131);
+            if (parentFirst)
+                addTo(holder, above);
+            addTo(pose, nearer);
+            if (!parentFirst)
+                addTo(holder, above);
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            CHECK(fixture.joint(pose, 2).location.x == doctest::Approx(3.0f));
+            CHECK(fixture.joint(pose, 3).location.x == doctest::Approx(7.0f));
+
+            // The nearer one blends over what the one above wrote
+            registry.get<AnimationLayer>(pose).weight = 0.5f;
+            fixture.run(1, 0.25f);
+            CHECK(fixture.joint(pose, 3).location.x == doctest::Approx(5.0f));
+        }
+    }
+
+    TEST_CASE("AnimationLayer on an unknown joint moves nothing and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        fixture.layer(root).joint = "tail";
+        fixture.world.begin();
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine", "tail" }, 130)));
+        fixture.run(2, 0.25f);
+        CHECK(fixture.spineX(root) == 0.0f);
+        // A change of the hierarchy binds the clip again, without warning again
+        const auto extra = fixture.registry().create("Extra");
+        REQUIRE(fixture.registry().setParent(extra, root));
+        fixture.run(1, 0.25f);
+        REQUIRE(capture.warnings.size() == 1);
+        CHECK(capture.warnings[0].contains("'tail'"));
+    }
+
+    TEST_CASE("AnimationLayer waits for an instance or a skeleton below it without warning about its joint")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto holder = registry.create("Holder");
+        registry.add<PendingInstance>(holder);
+        registry.add<AnimationLayer>(holder, AnimationLayer{ .clip = makeClip({ translation("spine", { 4.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 130), .joint = "spine", .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        // The instance is placed, its skeleton still loading
+        registry.remove<PendingInstance>(holder);
+        const auto skeleton = pendingSkeleton(5);
+        const auto pose = registry.create("Pose");
+        registry.add<Pose>(pose, Pose{ .skeleton = skeleton });
+        REQUIRE(registry.setParent(pose, holder));
+        fixture.run(2, 0.25f);
+
+        loadSkeleton(skeleton);
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(pose, 1).location, { 4.0f, 0.0f, 0.0f }));
+        CHECK(capture.warnings.empty());
+    }
+
+    TEST_CASE("AnimationLayer leaves out a channel that names an entity and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        const auto prop = fixture.registry().create("prop");
+        REQUIRE(fixture.registry().setParent(prop, root));
+        fixture.world.begin();
+        // The leg is a joint the layer doesn't play on, which is no reason to warn
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine", "leg", "prop" }, 130)));
+        fixture.run(2, 0.25f);
+        const auto extra = fixture.registry().create("Extra");
+        REQUIRE(fixture.registry().setParent(extra, root));
+        fixture.run(1, 0.25f);
+        CHECK(fixture.spineX(root) == doctest::Approx(4.0f));
+        CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 0.0f, 0.0f }));
+        REQUIRE(capture.warnings.size() == 1);
+        CHECK(capture.warnings[0].contains("'prop'"));
+    }
+
+    TEST_CASE("AnimationLayer moves a JointAttachment on its joint in the same update")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .loop = true, .fadeIn = 0.0f });
+        const auto sword = fixture.addAttachment(root, "Sword", "head");
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(sword).location, { 0.0f, 0.0f, 0.0f }));
+        REQUIRE(animation::playLayer(Entity{ fixture.registry(), root }, holdAt(4.0f, { "spine" }, 130)));
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(sword).location, { 4.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("AnimationLayer adds nothing in the editor's world and holds its level in a pause")
+    {
+        Fixture fixture;
+        const auto root = fixture.addLayered(AnimationLayer{ .clip = holdAt(4.0f, { "spine" }, 130), .loop = true, .playOnBegin = true, .fadeIn = 0.5f });
+        SUBCASE("the editor's world")
+        {
+            fixture.world.begin(world::UpdateMode::Edit);
+            fixture.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK(fixture.layer(root).level == 0.0f);
+            CHECK_FALSE(fixture.layer(root).playing);
+            CHECK(fixture.spineX(root) == 0.0f);
+        }
+        SUBCASE("a paused play world")
+        {
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            REQUIRE(fixture.spineX(root) == doctest::Approx(2.0f));
+            fixture.run(3, 0.25f, world::UpdateMode::Edit);
+            CHECK(fixture.layer(root).level == doctest::Approx(0.5f));
+            CHECK(fixture.layer(root).time == doctest::Approx(0.25f));
+            CHECK(fixture.spineX(root) == doctest::Approx(2.0f));
+        }
+        SUBCASE("a time scale of 0")
+        {
+            fixture.layer(root).fadeIn = 0.0f;
+            fixture.world.begin();
+            fixture.world.setTimeScale(0.0f);
+            fixture.run(3, 0.25f);
+            CHECK(fixture.layer(root).level == 0.0f);
+            fixture.world.setTimeScale(0.5f);
+            fixture.run(1, 0.25f);
+            CHECK(fixture.layer(root).level == 1.0f);
+            CHECK(fixture.layer(root).time == doctest::Approx(0.125f));
+        }
+    }
+
+    TEST_CASE("AnimationLayer starts by playOnBegin and its functions need the component")
+    {
+        Fixture fixture;
+        const auto clip = holdAt(4.0f, { "spine" }, 130);
+        const auto waiting = fixture.addLayered(AnimationLayer{ .clip = clip });
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(fixture.layer(waiting).playing);
+        CHECK(fixture.layer(waiting).time == 0.0f);
+
+        // One added to a playing world
+        const auto added = fixture.addLayered(AnimationLayer{ .clip = clip, .playOnBegin = true, .fadeIn = 0.0f });
+        fixture.run(1, 0.25f);
+        CHECK(fixture.layer(added).playing);
+        CHECK(fixture.spineX(added) == doctest::Approx(4.0f));
+
+        const auto without = fixture.addBody();
+        CHECK_FALSE(animation::playLayer(Entity{ fixture.registry(), without }, clip));
+        CHECK_FALSE(animation::stopLayer(Entity{ fixture.registry(), without }));
+        CHECK_FALSE(animation::playLayer(Entity{ fixture.registry(), {} }, clip));
+        CHECK_FALSE(animation::stopLayer(Entity{ fixture.registry(), {} }));
+    }
+
+    TEST_CASE("AnimationLayer goes on where it was through a save game")
+    {
+        const auto wave = makeClip({ translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }, 2.0f) }, 130);
+        const auto stand = holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121);
+        const std::array clips{ wave, stand };
+        const std::array skeletons{ makeBody() };
+
+        Fixture original;
+        const auto root = original.addLayered(AnimationLayer{ .clip = wave, .playOnBegin = true, .fadeIn = 1.0f, .fadeOut = 1.0f });
+        original.registry().get<Animator>(root).clip = stand;
+        original.registry().get<Pose>(root).skeleton = skeletons[0];
+        original.world.begin();
+        original.run(3, 0.25f);
+
+        // While it fades in, and while it fades out after a stop
+        bool stopped = false;
+        SUBCASE("playing") {}
+        SUBCASE("stopped")
+        {
+            REQUIRE(animation::stopLayer(Entity{ original.registry(), root }));
+            original.run(1, 0.25f);
+            stopped = true;
+        }
+        REQUIRE(original.layer(root).level > 0.0f);
+        REQUIRE(original.layer(root).level < 1.0f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, skeletons);
+        restored.world.begin();
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        CHECK(restored.layer(copy).playing == !stopped);
+        CHECK_FALSE(restored.layer(copy).stateSet);
+        CHECK(restored.layer(copy).level == doctest::Approx(original.layer(root).level));
+        for (int frame = 0; frame < 6; ++frame)
+        {
+            original.run(1, 0.25f);
+            restored.run(1, 0.25f);
+            CHECK(restored.layer(copy).time == doctest::Approx(original.layer(root).time));
+            CHECK(restored.layer(copy).level == doctest::Approx(original.layer(root).level));
+            CHECK(restored.spineX(copy) == doctest::Approx(original.spineX(root)));
+        }
+        CHECK(original.layer(root).level == 0.0f);
+    }
+
+    TEST_CASE("AnimationLayer saved while its start waits for its clip starts once the clip has loaded")
+    {
+        const std::array clips{ pendingClip(130), holdAt(0.0f, { "hip", "leg", "spine", "head" }, 121) };
+        const std::array skeletons{ makeBody() };
+        Fixture original;
+        const auto root = original.addLayered(AnimationLayer{ .speed = -1.0f, .fadeIn = 0.0f });
+        original.world.begin();
+        REQUIRE(animation::playLayer(Entity{ original.registry(), root }, clips[0]));
+        original.run(1, 0.25f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world, clips, skeletons);
+        restored.world.begin();
+        load(clips[0], { translation("spine", { 0.0f, 0.0f, 0.0f }, { 8.0f, 0.0f, 0.0f }) });
+        restored.run(1, 0.25f);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+        REQUIRE(copy);
+        CHECK(restored.layer(copy).playing);
+        CHECK(restored.layer(copy).time == doctest::Approx(0.75f));
+        CHECK(restored.spineX(copy) == doctest::Approx(6.0f));
+    }
+
+    TEST_CASE("AnimationLayer registers with its state fields")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(animation::registerComponents(types));
+        const auto* layer = types.find("AnimationLayer");
+        REQUIRE(layer);
+        std::vector<std::string> fields;
+        std::vector<std::string> states;
+        for (const auto& field : layer->fields)
+            (field.state ? states : fields).push_back(std::string{ field.name });
+        CHECK(fields == std::vector<std::string>{ "clip", "joint", "speed", "loop", "playOnBegin", "weight", "fadeIn", "fadeOut" });
+        CHECK(states == std::vector<std::string>{ "time", "playing", "level", "stateSet" });
     }
 
     TEST_CASE("JointAttachment follows its joint along a clip with an offset and no frame of lag")
@@ -1505,6 +2546,32 @@ TEST_SUITE("animation")
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
     }
 
+    TEST_CASE("Animator, AnimationLayer and JointAttachment warn about a Pose whose skeleton has no slot")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // Only an ID, which no load fills
+        const auto fox = fixture.addInstance("Fox", assets::AssetRef<assets::Skeleton>{ assets::AssetId{ 7 } });
+        registry.add<Animator>(fox.holder, Animator{ .clip = holdAt(1.0f, { "hip" }, 113) });
+        registry.add<AnimationLayer>(fox.holder, AnimationLayer{ .clip = holdAt(4.0f, { "spine" }, 130), .joint = "spine", .loop = true, .playOnBegin = true, .fadeIn = 0.0f });
+        const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        const auto count = [&](std::string_view text) { return std::ranges::count_if(capture.warnings, [&](const std::string& warning) { return warning.contains(text); }); };
+        CHECK(count("the channel of 'hip'") == 1);
+        CHECK(count("the AnimationLayer of 'Fox'") == 1);
+        CHECK(count("the JointAttachment of 'Hat'") == 1);
+
+        // Code that gives the Pose a loaded skeleton later still gets all three bound
+        registry.get<Pose>(fox.pose).skeleton = makeSkeleton(7);
+        fixture.run(1, 0.25f);
+        CHECK(fixture.hipX(fox.pose) == doctest::Approx(1.0f));
+        CHECK(fixture.joint(fox.pose, 1).location.x == doctest::Approx(4.0f));
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+        CHECK(capture.warnings.size() == 3);
+    }
+
     TEST_CASE("JointAttachment reparented to another holder follows the new instance's Pose")
     {
         Fixture fixture;
@@ -1535,6 +2602,8 @@ TEST_SUITE("animation")
             return field->state;
         };
         CHECK_FALSE(stateOf("clip"));
+        CHECK_FALSE(stateOf("blendClip"));
+        CHECK_FALSE(stateOf("blend"));
         CHECK_FALSE(stateOf("speed"));
         CHECK(stateOf("time"));
         CHECK(stateOf("playing"));

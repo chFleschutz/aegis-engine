@@ -130,4 +130,25 @@ auto clipTime(float seconds, float duration, bool loop) -> float
     const float wrapped = std::fmod(seconds, duration);
     return wrapped < 0.0f ? wrapped + duration : wrapped;
 }
+
+auto advanceClip(float seconds, float deltaSeconds, float speed, float duration, bool loop) -> ClipStep
+{
+    const bool forwards = speed >= 0.0f;
+    const float step = deltaSeconds * speed;
+    if (!loop)
+    {
+        const float end = seconds + step;
+        return ClipStep{ .time = clipTime(end, duration, false), .ended = forwards ? end >= duration : end <= 0.0f, .from = clipTime(seconds, duration, false) };
+    }
+
+    // The duration itself is kept, not wrapped to 0: a clip played backwards starts there
+    const float start = seconds >= 0.0f && seconds <= duration ? seconds : clipTime(seconds, duration, true);
+    const float end = start + step;
+    const float time = clipTime(end, duration, true);
+    if (end == start || !(duration > 0.0f))
+        return ClipStep{ .time = time, .from = time };
+    if (std::abs(step) >= duration)
+        return ClipStep{ .time = time, .from = time, .wrapped = true };
+    return ClipStep{ .time = time, .from = start, .wrapped = forwards ? end >= duration : end < 0.0f };
+}
 }

@@ -28,6 +28,7 @@ target_sources(
         checks/input.cpp
         checks/inspect.cpp
         checks/lighting.cpp
+        checks/locomotion.cpp
         checks/material_file.cpp
         checks/memory.cpp
         checks/meshlets.cpp
@@ -80,6 +81,7 @@ target_sources(
 target_link_libraries(
     aegis-test
     PRIVATE
+        aegis-animation # --locomotion reads the Fox's Animator, layer and Pose
         aegis-asset-library
         aegis-asset-library-gpu # Libraries on the test device, and the engine templates
         aegis-assets
@@ -91,7 +93,7 @@ target_link_libraries(
         aegis-editor # --editor plays its scripts on the editor's shell
         aegis-engine # --scene runs through the app
         aegis-math
-        aegis-particles # The emitters of the check "particles", --shots's sparks
+        aegis-particles # The emitters of the check "particles", --shots's sparks, --locomotion's dust
         aegis-paths
         aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
         aegis-platform
@@ -113,7 +115,8 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --flow, --gameplay, --movement, --shots and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
+# --flow, --gameplay, --locomotion, --movement, --shots and --ui play samples' scenes with the Examples game's scripts: its
+# module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

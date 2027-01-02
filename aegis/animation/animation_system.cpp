@@ -5,6 +5,7 @@ import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 import aegis.world;
+import :animation_system_impl;
 
 namespace aegis::animation
 {
@@ -14,52 +15,134 @@ using assets::AnimationChannel;
 using assets::AnimationClip;
 using assets::AnimationProperty;
 
-// The joint index of a target that is an entity's Transform (node animation)
-constexpr std::uint32_t NODE{ std::numeric_limits<std::uint32_t>::max() };
-
-// What one channel of a clip drives: a joint of an entity's Pose, or the entity's Transform
-struct Target
+// Starts the Animator or AnimationLayer as a playing world does at begin: a state restored from a save game is kept (and
+// the flag cleared), else it plays by playOnBegin, its start waiting for the clip
+template<typename T>
+void startOnBegin(T& player)
 {
-    std::uint32_t channel;
-    entt::entity entity;
-    std::uint32_t joint;
-};
-
-// A clip's channels bound to the Poses and entities of one Animator
-struct Binding
-{
-    std::shared_ptr<AnimationClip> clip;
-    std::vector<Target> targets;
-};
-
-// Starts the Animator over when its time is at the end it plays towards: a forwards one at or past the clip's
-// duration goes to 0, a backwards one at or before 0 to the duration. Any other time is left alone.
-void restart(Animator& animator, float duration)
-{
-    if (animator.speed >= 0.0f && animator.time >= duration)
-        animator.time = 0.0f;
-    else if (animator.speed < 0.0f && animator.time <= 0.0f)
-        animator.time = duration;
-}
-
-// Starts the Animator as a playing world does at begin: a state restored from a save game is kept (and the flag
-// cleared), else it plays by playOnBegin, its start waiting for the clip
-void startOnBegin(Animator& animator)
-{
-    if (animator.stateSet)
-        animator.stateSet = false;
-    else if (animator.playOnBegin)
+    // A restored clip that loops may be back at its start, whose markers it passed on the way; one that doesn't is there
+    // only before its first step
+    player.startMarkersDue = !(player.stateSet && player.playing && player.loop);
+    if (player.stateSet)
+        player.stateSet = false;
+    else if (player.playOnBegin)
     {
-        animator.playing = true;
-        animator.startPending = true;
+        player.playing = true;
+        player.startPending = true;
     }
     else
-        animator.playing = false;
+        player.playing = false;
 }
 
-// After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
-// dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
-// instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
+void startLayerOnBegin(AnimationLayer& layer)
+{
+    const bool restored = layer.stateSet;
+    startOnBegin(layer);
+    // One that was stopped still moves until it has faded out
+    if (restored && layer.loop && layer.level > 0.0f)
+        layer.startMarkersDue = false;
+    // A save game doesn't keep that a start still waits, but only such a layer plays while its time is at the end it plays
+    // towards, which is all that a pending start moves
+    layer.startPending = layer.playing;
+}
+
+// Whether the reference's asset still loads. One without a slot doesn't: it is pending too, but no load fills it.
+template<typename T>
+auto loading(const assets::AssetRef<T>& ref) -> bool
+{
+    return ref.slot() && ref.state() == assets::AssetState::Pending;
+}
+
+auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
+{
+    return weight >= 1.0f ? to : math::lerp(from, to, weight);
+}
+
+auto blend(const math::Quat& from, const math::Quat& to, float weight) -> math::Quat
+{
+    return weight >= 1.0f ? to : math::normalize(math::slerp(from, to, weight));
+}
+
+// Sets the property the channel drives to its value at 'seconds'
+void sampleInto(DrivenTransform& target, const AnimationChannel& channel, float seconds)
+{
+    auto& transform = target.transform;
+    switch (channel.property)
+    {
+    case AnimationProperty::Translation: transform.location = sampleVector(channel, seconds); break;
+    case AnimationProperty::Rotation: transform.rotation = sampleRotation(channel, seconds); break;
+    case AnimationProperty::Scale: transform.scale = sampleVector(channel, seconds); break;
+    }
+    target.driven.set(std::to_underlying(channel.property));
+}
+
+// Blends the driven properties towards those of 'to' by 'weight' (1 replaces them)
+void blendDriven(JointTransform& transform, const JointTransform& to, std::bitset<3> driven, float weight)
+{
+    if (driven.test(std::to_underlying(AnimationProperty::Translation)))
+        transform.location = blend(transform.location, to.location, weight);
+    if (driven.test(std::to_underlying(AnimationProperty::Rotation)))
+        transform.rotation = blend(transform.rotation, to.rotation, weight);
+    if (driven.test(std::to_underlying(AnimationProperty::Scale)))
+        transform.scale = blend(transform.scale, to.scale, weight);
+}
+
+// A joint's local transform in its skeleton's bind pose
+auto bindTransform(const assets::Joint& joint) -> JointTransform
+{
+    return JointTransform{ .location = joint.translation, .rotation = joint.rotation, .scale = joint.scale };
+}
+
+// Sets each of the Pose's joints to its skeleton's bind pose (Pose::builtFor's)
+void bindPose(Pose& pose)
+{
+    const auto& joints = pose.builtFor->joints;
+    pose.joints.resize(joints.size());
+    std::ranges::transform(joints, pose.joints.begin(), bindTransform);
+}
+}
+
+auto PlayedClips::loaded(const assets::AssetRef<AnimationClip>& clip, const assets::AssetRef<AnimationClip>& blendClip, float blend) -> PlayedClips
+{
+    PlayedClips played{ .clip = clip.shared(), .blendClip = blendClip.shared() };
+    if (played.clip && played.blendClip)
+        played.blend = math::saturate(blend);
+    else if (played.blendClip)
+        played.blend = 1.0f;
+    return played;
+}
+
+auto PlayedClips::countsBlendClip() const -> bool
+{
+    return blendClip && (!clip || (!(clip->duration > 0.0f) && blendClip->duration > 0.0f));
+}
+
+auto PlayedClips::duration() const -> float
+{
+    const auto& counted = countsBlendClip() ? blendClip : clip;
+    return counted ? counted->duration : 0.0f;
+}
+
+auto PlayedClips::rate() const -> float
+{
+    // A clip of no length doesn't change the cycle's
+    if (!clip || !blendClip || !(clip->duration > 0.0f) || !(blendClip->duration > 0.0f))
+        return 1.0f;
+    return clip->duration / math::lerp(clip->duration, blendClip->duration, blend);
+}
+
+auto PlayedClips::inStep(const AnimationClip& either, float seconds) const -> float
+{
+    if (&either == (countsBlendClip() ? blendClip : clip).get())
+        return seconds;
+    return duration() > 0.0f ? seconds / duration() * either.duration : 0.0f;
+}
+
+auto PlayedClips::secondsInto(const AnimationClip& either, float time, bool loop) const -> float
+{
+    return inStep(either, clipTime(time, duration(), loop));
+}
+
 void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
 {
     if (!edit)
@@ -80,462 +163,314 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
         registry.markStaticDirty(entity);
 }
 
-// Whether the Pose names a skeleton still loading
-auto loading(const Pose& pose) -> bool
-{
-    return pose.skeleton.id().valid() && pose.skeleton.state() == assets::AssetState::Pending;
-}
-
-// Whether the entity or one below it holds a scene instance still loading (PendingInstance), whose entities an
-// Animator's channels or a JointAttachment may name, or a Pose whose skeleton still loads, whose joints they may name
 auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool
 {
     return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
-        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity)));
+        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity).skeleton));
     });
 }
 
-auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
+auto builtPoses(const world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
 {
-    return weight >= 1.0f ? to : math::lerp(from, to, weight);
+    auto poses = registry.subtree(root);
+    std::erase_if(poses, [&](world::Entity entity) { return !registry.has<Pose>(entity) || !registry.get<Pose>(entity).builtFor; });
+    return poses;
 }
 
-auto blend(const math::Quat& from, const math::Quat& to, float weight) -> math::Quat
+auto bindJoints(const world::Registry& registry, std::span<const world::Entity> poses, Binding& binding, std::uint32_t index) -> bool
 {
-    return weight >= 1.0f ? to : math::normalize(math::slerp(from, to, weight));
-}
-
-// Blends the channel's value at 'seconds' into a translation, rotation and scale by 'weight' (1 replaces them)
-void apply(const AnimationChannel& channel, float seconds, float weight, math::Float3& translation, math::Quat& rotation, math::Float3& scale)
-{
-    switch (channel.property)
+    bool found = false;
+    for (std::uint32_t pose = 0; pose < poses.size(); ++pose)
     {
-    case AnimationProperty::Translation: translation = blend(translation, sampleVector(channel, seconds), weight); break;
-    case AnimationProperty::Rotation: rotation = blend(rotation, sampleRotation(channel, seconds), weight); break;
-    case AnimationProperty::Scale: scale = blend(scale, sampleVector(channel, seconds), weight); break;
-    }
-}
-
-// Sets each of the Pose's joints to its skeleton's bind pose (Pose::builtFor's)
-void bindPose(Pose& pose)
-{
-    const auto& joints = pose.builtFor->joints;
-    pose.joints.resize(joints.size());
-    for (std::size_t index = 0; index < joints.size(); ++index)
-        pose.joints[index] = JointTransform{ .location = joints[index].translation, .rotation = joints[index].rotation, .scale = joints[index].scale };
-}
-
-// Blends one property of a joint towards its bind value by 'weight'
-void blendToBind(JointTransform& joint, const assets::Joint& bind, AnimationProperty property, float weight)
-{
-    switch (property)
-    {
-    case AnimationProperty::Translation: joint.location = blend(joint.location, bind.translation, weight); break;
-    case AnimationProperty::Rotation: joint.rotation = blend(joint.rotation, bind.rotation, weight); break;
-    case AnimationProperty::Scale: joint.scale = blend(joint.scale, bind.scale, weight); break;
-    }
-}
-
-// Where an attachment's Pose was found (attachedPose's rule)
-struct AttachedPose
-{
-    // The Pose entity it follows; null for none
-    world::Entity pose;
-    // Found below its parent rather than at or above it
-    bool below{ false };
-    // The other Poses below its parent whose skeleton names the joint (or socket), after 'pose' in subtree order
-    std::vector<world::Entity> others;
-    // Whether its parent's subtree holds a Pose at all
-    bool posesBelow{ false };
-};
-
-// Whether 'skeleton' has what 'attachment' follows: the socket when it names one, else the joint
-auto follows(const assets::Skeleton& skeleton, const JointAttachment& attachment) -> bool
-{
-    if (!attachment.socket.empty())
-        return std::ranges::contains(skeleton.sockets, attachment.socket, &assets::Socket::name);
-    return std::ranges::contains(skeleton.joints, attachment.joint, &assets::Joint::name);
-}
-
-// The nearest Pose at or above the attachment's parent; failing that, the first in its parent's subtree, the
-// attachment's own subtree left out, whose built skeleton has the joint or socket that 'target' follows
-auto findAttachedPose(const world::Registry& registry, world::Entity attachment, const JointAttachment& target) -> AttachedPose
-{
-    AttachedPose found;
-    const auto parent = registry.parent(attachment);
-    for (auto above = parent; above; above = registry.parent(above))
-    {
-        if (registry.has<Pose>(above))
-        {
-            found.pose = above;
-            return found;
-        }
-    }
-    if (!parent)
-        return found;
-
-    const auto own = registry.subtree(attachment);
-    for (const auto entity : registry.subtree(parent))
-    {
-        if (!registry.has<Pose>(entity) || std::ranges::contains(own, entity))
+        const auto& joints = registry.get<Pose>(poses[pose]).builtFor->joints;
+        const auto joint = std::ranges::find(joints, binding.clip->channels[index].target, &assets::Joint::name);
+        if (joint == joints.end())
             continue;
-        found.posesBelow = true;
-        const auto& skeleton = registry.get<Pose>(entity).builtFor;
-        if (!skeleton || !follows(*skeleton, target))
-            continue;
-        if (found.pose)
-            found.others.push_back(entity);
-        else
-        {
-            found.pose = entity;
-            found.below = true;
-        }
+        binding.joints.push_back(JointTarget{ .channel = index, .pose = pose, .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
+        found = true;
     }
     return found;
 }
+
+auto startTime(float time, float speed, float duration) -> float
+{
+    if (speed >= 0.0f)
+        return time >= duration ? 0.0f : time;
+    return time <= 0.0f ? duration : time;
 }
 
-auto attachedPose(Entity attachment) -> world::Entity
+auto clipComesOrWarn(Entity entity, std::string_view call, std::string_view played, const assets::AssetRef<AnimationClip>& clip) -> bool
 {
-    if (!attachment.has<JointAttachment>())
-        return {};
-    return findAttachedPose(attachment.registry(), attachment, attachment.get<JointAttachment>()).pose;
+    const auto failure = assets::loadFailure(clip);
+    if (failure)
+        entity.warnOnce(std::format("Cannot {} the {}: the clip {} is not loaded: {}", call, played, clip.id(), *failure));
+    return !failure;
 }
 
-struct AnimationSystem::Impl
+void sortParentsFirst(const world::Registry& registry, std::vector<world::Entity>& entities)
 {
-    struct Bound
+    std::vector<std::pair<std::size_t, world::Entity>> byDepth;
+    byDepth.reserve(entities.size());
+    for (const auto entity : entities)
     {
-        Binding current;
-        Binding fadeFrom;
-        std::uint64_t hierarchyVersion{ 0 };
-        std::uint64_t poseVersion{ 0 };
-    };
-
-    std::unordered_map<entt::entity, Bound> bound;
-    // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
-    std::uint64_t poseVersion{ 0 };
-    // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
-    bool begunInPlay{ false };
-    // The channels warned about, by clip and target, so each warns once
-    std::set<std::pair<const AnimationClip*, std::string>> warned;
-    // The JointAttachments warned about, by entity, joint and socket, so each warns once
-    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAttachments;
-    // The JointAttachments warned about for more than one Pose below their parent naming their joint or socket, likewise
-    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAmbiguous;
-
-    // A JointAttachment's Pose entity (attachedPose's rule), kept until the hierarchy, the Poses or its joint or socket
-    // change
-    struct Attached
-    {
-        std::string joint;
-        std::string socket;
-        std::uint64_t hierarchyVersion{ 0 };
-        std::uint64_t poseVersion{ 0 };
-        world::Entity pose;
-        bool below{ false };
-    };
-
-    std::unordered_map<entt::entity, Attached> attachments;
-
-    void warnOnce(const AnimationClip& clip, const AnimationChannel& channel, std::string_view why)
-    {
-        if (warned.emplace(&clip, channel.target).second)
-            log::warn("AnimationSystem: the channel of '{}' in the clip '{}' {}; it is left out", channel.target, clip.name, why);
+        std::size_t depth = 0;
+        for (auto above = registry.parent(entity); above; above = registry.parent(above))
+            ++depth;
+        byDepth.emplace_back(depth, entity);
     }
+    std::ranges::sort(byDepth, {}, [](const auto& entry) { return entry.first; });
+    std::ranges::transform(byDepth, entities.begin(), [](const auto& entry) { return entry.second; });
+}
 
-    // Sets the Pose's members to its skeleton's bind pose when they were built for another skeleton (or none)
-    void ensureBuilt(Pose& pose)
+void ScratchPose::startFromPoses(const world::Registry& registry, std::span<const world::Entity> poses)
+{
+    m_poses.clear();
+    m_joints.clear();
+    for (const auto entity : poses)
     {
-        auto skeleton = pose.skeleton.shared();
-        if (skeleton == pose.builtFor)
-            return;
-        pose.builtFor = skeleton;
-        pose.joints.clear();
-        pose.matrices.clear();
-        ++poseVersion;
-        if (!skeleton)
-        {
-            pose.previousMatrices.clear();
-            return;
-        }
-        bindPose(pose);
-        computeMatrices(pose);
-        pose.previousMatrices = pose.matrices;
+        const auto& joints = registry.get<Pose>(entity).joints;
+        m_poses.push_back(Range{ .pose = entity, .first = m_joints.size(), .count = joints.size() });
+        for (const auto& joint : joints)
+            m_joints.push_back(DrivenTransform{ .transform = joint, .driven = {} });
     }
+}
 
-    // Composes each joint's matrix down the hierarchy, through each joint's parent offset; a parent's index is always
-    // lower than its child's
-    static void computeMatrices(Pose& pose)
+void ScratchPose::startFromBind(const world::Registry& registry, std::span<const world::Entity> poses)
+{
+    m_poses.clear();
+    m_joints.clear();
+    for (const auto entity : poses)
     {
-        const auto& joints = pose.builtFor->joints;
-        pose.matrices.resize(pose.joints.size(), math::Float4x4::identity());
-        for (std::size_t index = 0; index < pose.joints.size(); ++index)
+        const auto& joints = registry.get<Pose>(entity).builtFor->joints;
+        m_poses.push_back(Range{ .pose = entity, .first = m_joints.size(), .count = joints.size() });
+        for (const auto& joint : joints)
+            m_joints.push_back(DrivenTransform{ .transform = bindTransform(joint), .driven = {} });
+    }
+}
+
+void ScratchPose::sample(const Binding& binding, float seconds)
+{
+    for (const auto& target : binding.joints)
+    {
+        const auto& pose = m_poses[target.pose];
+        if (target.joint >= pose.count)
+            continue;
+        sampleInto(m_joints[pose.first + target.joint], binding.clip->channels[target.channel], seconds);
+    }
+}
+
+void ScratchPose::blend(const ScratchPose& other, float weight)
+{
+    for (auto&& [joint, to] : std::views::zip(m_joints, other.m_joints))
+    {
+        joint.driven |= to.driven;
+        blendDriven(joint.transform, to.transform, joint.driven, weight);
+    }
+}
+
+void ScratchPose::write(world::Registry& registry) const
+{
+    for (const auto& pose : m_poses)
+    {
+        auto& joints = registry.get<Pose>(pose.pose).joints;
+        for (std::size_t index = 0; index < pose.count; ++index)
         {
-            const auto& local = pose.joints[index];
-            const auto matrix = math::transformMatrix(local.location, local.rotation, local.scale);
-            const auto parent = joints[index].parent;
-            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
+            const auto& joint = m_joints[pose.first + index];
+            blendDriven(joints[index], joint.transform, joint.driven, 1.0f);
         }
     }
+}
 
-    // Binds the clip's channels below the Animator's entity: to the joints of that name in its Poses, else to the first
-    // entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a warning
-    // (its entity may arrive with a scene instance still loading).
-    auto bind(world::Registry& registry, world::Entity animator, std::shared_ptr<AnimationClip> clip, bool warnMissing) -> Binding
+void ScratchNodes::start(std::size_t count)
+{
+    m_nodes.assign(count, DrivenTransform{});
+}
+
+void ScratchNodes::sample(const Binding& binding, float seconds)
+{
+    for (const auto& [channel, node] : binding.nodes)
+        sampleInto(m_nodes[node], binding.clip->channels[channel], seconds);
+}
+
+void ScratchNodes::blend(const ScratchNodes& other, float weight)
+{
+    for (auto&& [node, to] : std::views::zip(m_nodes, other.m_nodes))
     {
-        Binding binding{ .clip = std::move(clip), .targets = {} };
-        if (!binding.clip)
-            return binding;
-
-        std::vector<world::Entity> poses;
-        std::vector<world::Entity> below;
-        for (const auto entity : registry.subtree(animator))
-        {
-            if (registry.has<Pose>(entity) && registry.get<Pose>(entity).builtFor)
-                poses.push_back(entity);
-            if (entity != animator)
-                below.push_back(entity);
-        }
-
-        const auto& channels = binding.clip->channels;
-        for (std::uint32_t index = 0; index < channels.size(); ++index)
-        {
-            const auto& channel = channels[index];
-            if (!isValid(channel))
-            {
-                warnOnce(*binding.clip, channel, "has keys that don't fit it");
-                continue;
-            }
-            bool bound = false;
-            for (const auto entity : poses)
-            {
-                const auto& joints = registry.get<Pose>(entity).builtFor->joints;
-                const auto joint = std::ranges::find(joints, channel.target, &assets::Joint::name);
-                if (joint == joints.end())
-                    continue;
-                binding.targets.push_back(Target{ .channel = index, .entity = entity.id(), .joint = static_cast<std::uint32_t>(joint - joints.begin()) });
-                bound = true;
-            }
-            if (bound)
-                continue;
-            const auto node = std::ranges::find_if(below, [&](world::Entity entity) { return registry.get<Name>(entity).name == channel.target; });
-            if (node == below.end())
-            {
-                if (warnMissing)
-                    warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
-                continue;
-            }
-            // Its JointAttachment rewrites its Transform after sampling, in the same update
-            if (registry.has<JointAttachment>(*node))
-            {
-                warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
-                continue;
-            }
-            binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });
-        }
-        return binding;
+        blendDriven(node.transform, to.transform, node.driven & to.driven, weight);
+        blendDriven(node.transform, to.transform, to.driven & ~node.driven, 1.0f);
+        node.driven |= to.driven;
     }
+}
 
-    // Blends the bound clip at 'seconds' into its targets by 'weight', tagging or marking the node targets it moved
-    static void sample(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit)
+void ScratchNodes::write(world::Registry& registry, std::span<const world::Entity> nodes, float weight, bool edit) const
+{
+    for (const auto& [entity, node] : std::views::zip(nodes, m_nodes))
     {
-        if (!binding.clip)
-            return;
-        const auto& channels = binding.clip->channels;
-        for (const auto& target : binding.targets)
-        {
-            const world::Entity entity{ target.entity };
-            if (!registry.valid(entity))
-                continue;
-            const auto& channel = channels[target.channel];
-            if (target.joint != NODE)
-            {
-                if (!registry.has<Pose>(entity))
-                    continue;
-                auto& pose = registry.get<Pose>(entity);
-                if (target.joint >= pose.joints.size())
-                    continue;
-                auto& joint = pose.joints[target.joint];
-                apply(channel, seconds, weight, joint.location, joint.rotation, joint.scale);
-                continue;
-            }
-            auto& transform = registry.get<Transform>(entity);
-            const auto before = transform;
-            apply(channel, seconds, weight, transform.location, transform.rotation, transform.scale);
-            moved(registry, entity, before, edit);
-        }
+        if (node.driven.none() || !registry.valid(entity))
+            continue;
+        auto& transform = registry.get<Transform>(entity);
+        const auto before = transform;
+        JointTransform blended{ .location = before.location, .rotation = before.rotation, .scale = before.scale };
+        blendDriven(blended, node.transform, node.driven, weight);
+        transform.location = blended.location;
+        transform.rotation = blended.rotation;
+        transform.scale = blended.scale;
+        moved(registry, entity, before, edit);
     }
+}
 
-    // Blends each joint property that 'from' drives and 'to' doesn't towards its bind value by 'weight': during a
-    // cross-fade, a joint that only the clip faded from drives fades to the bind pose. Node targets have no bind value.
-    static void fadeToBind(world::Registry& registry, const Binding& from, const Binding& to, float weight)
+auto AnimationSystem::Impl::Bound::binding(const AnimationClip& clip) const -> const Binding&
+{
+    return *std::ranges::find(bindings, &clip, [](const Binding& binding) { return binding.clip.get(); });
+}
+
+void AnimationSystem::Impl::warnOnce(const AnimationClip& clip, const AnimationChannel& channel, std::string_view why)
+{
+    if (warned.emplace(&clip, channel.target).second)
+        log::warn("AnimationSystem: the channel of '{}' in the clip '{}' {}; it is left out", channel.target, clip.name, why);
+}
+
+void AnimationSystem::Impl::ensureBuilt(Pose& pose)
+{
+    auto skeleton = pose.skeleton.shared();
+    if (skeleton == pose.builtFor)
+        return;
+    pose.builtFor = skeleton;
+    pose.joints.clear();
+    pose.matrices.clear();
+    ++poseVersion;
+    if (!skeleton)
     {
-        if (!from.clip)
-            return;
-        const auto property = [](const Binding& binding, const Target& target) { return binding.clip->channels[target.channel].property; };
-        for (const auto& target : from.targets)
-        {
-            const world::Entity entity{ target.entity };
-            if (target.joint == NODE || !registry.valid(entity) || !registry.has<Pose>(entity))
-                continue;
-            auto& pose = registry.get<Pose>(entity);
-            if (target.joint >= pose.joints.size())
-                continue;
-            const bool driven = to.clip && std::ranges::any_of(to.targets, [&](const Target& other) {
-                return other.entity == target.entity && other.joint == target.joint && property(to, other) == property(from, target);
-            });
-            if (!driven)
-                blendToBind(pose.joints[target.joint], pose.builtFor->joints[target.joint], property(from, target), weight);
-        }
+        pose.previousMatrices.clear();
+        return;
     }
+    bindPose(pose);
+    computeMatrices(pose);
+    pose.previousMatrices = pose.matrices;
+}
 
-    // What the attachment follows, for a warning: its socket when it names one, else its joint
-    static auto followed(const JointAttachment& attachment) -> std::string
+void AnimationSystem::Impl::computeMatrices(Pose& pose)
+{
+    const auto& joints = pose.builtFor->joints;
+    pose.matrices.resize(pose.joints.size(), math::Float4x4::identity());
+    for (std::size_t index = 0; index < pose.joints.size(); ++index)
     {
-        return attachment.socket.empty() ? std::format("the joint '{}'", attachment.joint) : std::format("the socket '{}'", attachment.socket);
+        const auto& local = pose.joints[index];
+        const auto matrix = math::transformMatrix(local.location, local.rotation, local.scale);
+        const auto parent = joints[index].parent;
+        pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
     }
+}
 
-    void warnOnce(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, std::string_view why)
+void AnimationSystem::Impl::bindClips(world::Registry& registry, world::Entity animator, Bound& bound, std::initializer_list<std::shared_ptr<AnimationClip>> clips)
+{
+    const bool stale = bound.hierarchyVersion != registry.hierarchyVersion() || bound.poseVersion != poseVersion;
+    if (stale)
     {
-        if (warnedAttachments.emplace(entity.id(), attachment.joint, attachment.socket).second)
-            log::warn("AnimationSystem: the JointAttachment of '{}' to {} {}; it stays where its Transform puts it", registry.get<Name>(entity).name, followed(attachment), why);
+        bound.bindings.clear();
+        bound.nodes.clear();
     }
+    else
+        std::erase_if(bound.bindings, [&](const Binding& binding) { return !std::ranges::contains(clips, binding.clip); });
 
-    // The attachment's Pose entity by attachedPose's rule, searched again only once the hierarchy, the Poses or its joint
-    // or socket changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still
-    // loads, and it searches again next update while that loads or while its socket is in no Pose below its parent.
-    auto resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
+    const auto isBound = [&](const std::shared_ptr<AnimationClip>& clip) { return !clip || std::ranges::contains(bound.bindings, clip, &Binding::clip); };
+    if (stale || !std::ranges::all_of(clips, isBound))
     {
-        auto& cached = attachments[entity.id()];
-        if (cached.hierarchyVersion == registry.hierarchyVersion() && cached.poseVersion == poseVersion && cached.joint == attachment.joint && cached.socket == attachment.socket)
-            return cached;
-
-        const auto found = findAttachedPose(registry, entity, attachment);
-        const auto parent = registry.parent(entity);
-        const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
-        // A socket no Pose below has may be added to a loaded skeleton in place (the editor's skeleton editor), which
-        // changes no version: search again next update
-        const bool retry = waiting || (!found.pose && found.posesBelow && !attachment.socket.empty());
-        // The registry's hierarchy version is never 0 once an entity exists
-        cached = Attached{ .joint = attachment.joint,
-            .socket = attachment.socket,
-            .hierarchyVersion = retry ? 0 : registry.hierarchyVersion(),
-            .poseVersion = poseVersion,
-            .pose = found.pose,
-            .below = found.below };
-        if (!found.pose && !waiting)
-            warnOnce(registry, entity, attachment, found.posesBelow ? "is in no Pose below its parent" : "has no Pose at or above its parent, or below it");
-        if (!found.others.empty() && warnedAmbiguous.emplace(entity.id(), attachment.joint, attachment.socket).second)
+        // While a scene instance or a Pose's skeleton below it loads, it binds the targets that exist without warning
+        // about the rest, and binds again next update (the registry's hierarchy version is never 0 once an entity
+        // exists), so the instance's targets and the skeleton's joints join once they are there
+        const bool waiting = waitsForLoading(registry, animator);
+        bound.poses = builtPoses(registry, animator);
+        for (const auto& clip : clips)
         {
-            std::string others;
-            for (const auto other : found.others)
-                others += std::format(", '{}'", registry.get<Name>(other).name);
-            log::warn("AnimationSystem: the JointAttachment of '{}' to {} finds it in more than one Pose below its parent: on '{}'{}; it follows the first",
-                registry.get<Name>(entity).name, followed(attachment), registry.get<Name>(found.pose).name, others);
+            if (!isBound(clip))
+                bound.bindings.push_back(bind(registry, animator, bound, clip, !waiting));
         }
-        return cached;
+        bound.hierarchyVersion = waiting ? 0 : registry.hierarchyVersion();
     }
+    bound.poseVersion = poseVersion;
+}
 
-    // The matrix of the joint 'attachment' follows in 'pose' times the socket's offset (identity without a socket),
-    // or none with a warning when the Pose's skeleton lacks the socket or the joint. A socket is looked up on every
-    // update, not cached: a skeleton has a handful, and an edit of a loaded skeleton's sockets shows on the next one.
-    auto followedMatrix(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, world::Entity poseEntity)
-        -> std::optional<math::Float4x4>
+auto AnimationSystem::Impl::bind(world::Registry& registry, world::Entity animator, Bound& bound, std::shared_ptr<AnimationClip> clip, bool warnMissing) -> Binding
+{
+    Binding binding{ .clip = std::move(clip), .joints = {}, .nodes = {} };
+
+    auto below = registry.subtree(animator);
+    std::erase(below, animator);
+
+    const auto& channels = binding.clip->channels;
+    for (std::uint32_t index = 0; index < channels.size(); ++index)
     {
-        const auto& pose = registry.get<Pose>(poseEntity);
-        const auto& skeleton = *pose.builtFor;
-        std::string_view joint = attachment.joint;
-        auto socketOffset = math::Float4x4::identity();
-        if (!attachment.socket.empty())
+        const auto& channel = channels[index];
+        if (!isValid(channel))
         {
-            const auto socket = std::ranges::find(skeleton.sockets, attachment.socket, &assets::Socket::name);
-            if (socket == skeleton.sockets.end())
-            {
-                warnOnce(registry, entity, attachment, std::format("is no socket of the Pose on '{}'", registry.get<Name>(poseEntity).name));
-                return std::nullopt;
-            }
-            joint = socket->joint;
-            socketOffset = math::transformMatrix(socket->translation, socket->rotation, socket->scale);
+            warnOnce(*binding.clip, channel, "has keys that don't fit it");
+            continue;
         }
-        const auto found = std::ranges::find(skeleton.joints, joint, &assets::Joint::name);
-        const auto index = static_cast<std::size_t>(found - skeleton.joints.begin());
-        if (found == skeleton.joints.end() || index >= pose.matrices.size())
+        if (bindJoints(registry, bound.poses, binding, index))
+            continue;
+        const auto entity = std::ranges::find_if(below, [&](world::Entity candidate) { return registry.get<Name>(candidate).name == channel.target; });
+        if (entity == below.end())
         {
-            const auto& poseName = registry.get<Name>(poseEntity).name;
-            warnOnce(registry, entity, attachment,
-                attachment.socket.empty() ? std::format("names no joint of the Pose on '{}'", poseName)
-                                          : std::format("sits on the joint '{}', which the Pose on '{}' has not", joint, poseName));
-            return std::nullopt;
+            if (warnMissing)
+                warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
+            continue;
         }
-        return pose.matrices[index] * socketOffset;
+        // Its JointAttachment rewrites its Transform after sampling, in the same update
+        if (registry.has<JointAttachment>(*entity))
+        {
+            warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
+            continue;
+        }
+        const auto node = std::ranges::find(bound.nodes, *entity);
+        binding.nodes.push_back(NodeTarget{ .channel = index, .node = static_cast<std::uint32_t>(node - bound.nodes.begin()) });
+        if (node == bound.nodes.end())
+            bound.nodes.push_back(*entity);
     }
+    return binding;
+}
 
-    // Writes each JointAttachment's Transform: its joint's matrix times its socket's offset times its own, in its
-    // parent's space. Parents go before their children, so an attachment below another composes with the other's new
-    // Transform.
-    void attach(world::Registry& registry, bool edit)
+void AnimationSystem::Impl::carryTime(Animator& animator, const PlayedClips& played, Bound& bound)
+{
+    const bool countsBlendClip = played.countsBlendClip();
+    const bool sameBlend = bound.clip == animator.clip && bound.blendClip == animator.blendClip;
+    if (sameBlend && bound.countedBlendClip && !countsBlendClip && played.blendClip && played.blendClip->duration > 0.0f)
+        animator.time = animator.time / played.blendClip->duration * played.duration(); // In this order the end stays the end
+    bound.clip = animator.clip;
+    bound.blendClip = animator.blendClip;
+    bound.countedBlendClip = bound.countedBlendClip && sameBlend && countsBlendClip;
+}
+
+void AnimationSystem::Impl::sample(const Bound& bound, const AnimationClip& clip, float seconds, Scratch& scratch)
+{
+    const auto& binding = bound.binding(clip);
+    scratch.pose.sample(binding, seconds);
+    scratch.nodes.start(bound.nodes.size());
+    scratch.nodes.sample(binding, seconds);
+}
+
+void AnimationSystem::Impl::sample(const world::Registry& registry, const Bound& bound, const PlayedClips& played, float time, bool loop, Scratch& scratch)
+{
+    const auto sampleClip = [&](const AnimationClip& clip, Scratch& into) { sample(bound, clip, played.secondsInto(clip, time, loop), into); };
+    if (played.blend >= 1.0f)
     {
-        // Attachments that are gone
-        std::erase_if(attachments, [&](const auto& entry) {
-            const world::Entity entity{ entry.first };
-            return !registry.valid(entity) || !registry.has<JointAttachment>(entity);
-        });
-
-        std::vector<std::pair<std::size_t, world::Entity>> attached;
-        for (auto&& [id, attachment] : registry.view<JointAttachment>().each())
-        {
-            const world::Entity entity{ id };
-            std::size_t depth = 0;
-            for (auto above = registry.parent(entity); above; above = registry.parent(above))
-                ++depth;
-            attached.emplace_back(depth, entity);
-        }
-        std::ranges::sort(attached, {}, [](const auto& entry) { return entry.first; });
-
-        for (const auto& [depth, entity] : attached)
-        {
-            const auto& attachment = registry.get<JointAttachment>(entity);
-            const auto resolved = resolve(registry, entity, attachment);
-            const auto poseEntity = resolved.pose;
-            const bool below = resolved.below;
-            if (!poseEntity || !registry.valid(poseEntity) || !registry.has<Pose>(poseEntity))
-                continue;
-            // A skeleton still loading has no joints yet
-            if (!registry.get<Pose>(poseEntity).builtFor)
-                continue;
-            const auto followed = followedMatrix(registry, entity, attachment, poseEntity);
-            if (!followed)
-                continue;
-
-            const auto offset = math::transformMatrix(attachment.location, attachment.rotation, attachment.scale);
-            const auto inPose = *followed * offset;
-            const auto parent = registry.parent(entity);
-            auto& transform = registry.get<Transform>(entity);
-            const auto before = transform;
-            if (below)
-            {
-                // The parent's matrix in the Pose entity's space is the inverse of the Transforms below the parent down
-                // to the Pose entity's, composed: those Transforms, composed, take the joint into the parent's space
-                auto poseInParent = registry.get<Transform>(poseEntity).matrix();
-                for (auto above = registry.parent(poseEntity); above && above != parent; above = registry.parent(above))
-                    poseInParent = registry.get<Transform>(above).matrix() * poseInParent;
-                const auto [location, rotation, scale] = math::decomposeTRS(poseInParent * inPose);
-                transform = Transform{ .location = location, .rotation = rotation, .scale = scale };
-            }
-            else
-            {
-                // The parent's matrix in the Pose entity's space: the Transforms from the parent up to the Pose entity's,
-                // that one left out, composed
-                auto parentInPose = math::Float4x4::identity();
-                for (auto above = parent; above && above != poseEntity; above = registry.parent(above))
-                    parentInPose = registry.get<Transform>(above).matrix() * parentInPose;
-                transform = world::toLocal(GlobalTransform{ .matrix = parentInPose }, inPose);
-            }
-            moved(registry, entity, before, edit);
-        }
+        sampleClip(*played.blendClip, scratch);
+        return;
     }
-};
+    sampleClip(*played.clip, scratch);
+    if (played.blend <= 0.0f)
+        return;
+    blendedIn.pose.startFromBind(registry, bound.poses);
+    sampleClip(*played.blendClip, blendedIn);
+    scratch.pose.blend(blendedIn.pose, played.blend);
+    scratch.nodes.blend(blendedIn.nodes, played.blend);
+}
+
+void AnimationSystem::Impl::show(world::Registry& registry, const Bound& bound, bool edit) const
+{
+    shown.pose.write(registry);
+    shown.nodes.write(registry, bound.nodes, 1.0f, edit);
+}
 
 AnimationSystem::AnimationSystem() :
     m_impl{ std::make_unique<Impl>() }
@@ -549,6 +484,7 @@ void AnimationSystem::onAttach(world::Registry& registry)
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onConstruct<Animator>().connect<&AnimationSystem::onAnimatorAdded>(this);
+    registry.onConstruct<AnimationLayer>().connect<&AnimationSystem::onLayerAdded>(this);
 }
 
 void AnimationSystem::onDetach(world::Registry& registry)
@@ -556,7 +492,9 @@ void AnimationSystem::onDetach(world::Registry& registry)
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
     registry.onConstruct<Animator>().disconnect(this);
+    registry.onConstruct<AnimationLayer>().disconnect(this);
     m_impl->bound.clear();
+    m_impl->boundLayers.clear();
     m_impl->attachments.clear();
 }
 
@@ -571,6 +509,12 @@ void AnimationSystem::onAnimatorAdded(entt::registry& registry, entt::entity ent
         startOnBegin(registry.get<Animator>(entity));
 }
 
+void AnimationSystem::onLayerAdded(entt::registry& registry, entt::entity entity)
+{
+    if (m_impl->begunInPlay)
+        startLayerOnBegin(registry.get<AnimationLayer>(entity));
+}
+
 void AnimationSystem::onBegin(world::Registry& registry)
 {
     m_impl->begunInPlay = registry.time().mode == world::UpdateMode::Play;
@@ -578,6 +522,8 @@ void AnimationSystem::onBegin(world::Registry& registry)
         return;
     for (auto&& [entity, animator] : registry.view<Animator>().each())
         startOnBegin(animator);
+    for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
+        startLayerOnBegin(layer);
 }
 
 void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
@@ -602,87 +548,93 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
     for (auto&& [id, animator] : registry.view<Animator>().each())
     {
         const world::Entity entity{ id };
-        auto clip = animator.clip.shared();
-        auto fadeFrom = animator.fadeFrom.shared();
-        // Neither clip loaded: its Poses show the bind pose
-        if (!clip && !fadeFrom)
+        const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+        auto fadeFrom = PlayedClips::loaded(animator.fadeFrom, animator.fadeFromBlendClip, animator.fadeFromBlend);
+        // No clip loaded: its Poses show the bind pose
+        if (!played && !fadeFrom)
             continue;
 
         auto& bound = impl.bound[id];
-        const bool stale = bound.hierarchyVersion != registry.hierarchyVersion() || bound.poseVersion != impl.poseVersion;
-        const bool rebindCurrent = stale || bound.current.clip != clip;
-        const bool rebindFadeFrom = stale || bound.fadeFrom.clip != fadeFrom;
-        if (rebindCurrent || rebindFadeFrom)
-        {
-            // While a scene instance or a Pose's skeleton below it loads, it binds the targets that exist without
-            // warning about the rest, and binds again next update (the registry's hierarchy version is never 0 once an
-            // entity exists), so the instance's targets and the skeleton's joints join once they are there
-            const bool waiting = waitsForLoading(registry, entity);
-            if (rebindCurrent)
-                bound.current = impl.bind(registry, entity, clip, !waiting);
-            if (rebindFadeFrom)
-                bound.fadeFrom = impl.bind(registry, entity, fadeFrom, !waiting);
-            bound.hierarchyVersion = waiting ? 0 : registry.hierarchyVersion();
-        }
-        bound.poseVersion = impl.poseVersion;
+        impl.bindClips(registry, entity, bound, { played.clip, played.blendClip, fadeFrom.clip, fadeFrom.blendClip });
+        impl.shown.pose.startFromPoses(registry, bound.poses);
 
-        if (!clip)
+        if (!played || (fadeFrom && (loading(animator.clip) || loading(animator.blendClip))))
         {
-            // A fade to a clip still loading holds the clip it fades from, where it is; the fade starts once the new
-            // clip has loaded
-            Impl::sample(registry, bound.fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), 1.0f, edit);
+            // A fade to a clip still loading holds what it fades from, where it is; the fade starts once the new clip has
+            // loaded, or both clips of a blend have
+            impl.sample(registry, bound, fadeFrom, animator.fadeFromTime, animator.loop, impl.shown);
+            impl.show(registry, bound, edit);
             continue;
         }
+
+        Impl::carryTime(animator, played, bound);
+        const float timeBefore = animator.time;
 
         // A start waited for the clip's duration (in edit mode too, so a paused play world shows the clip's start)
         if (animator.startPending)
         {
-            restart(animator, clip->duration);
+            animator.time = startTime(animator.time, animator.speed, played.duration());
             animator.startPending = false;
         }
 
-        if (!edit && animator.playing)
+        // A time scale of 0 moves and ends nothing
+        if (!edit && animator.playing && deltaSeconds > 0.0f)
         {
-            const float step = deltaSeconds * animator.speed;
-            animator.time += step;
-            if (animator.loop)
-                animator.time = clipTime(animator.time, clip->duration, true);
-            else
+            auto step = advance(animator, deltaSeconds, played.rate(), played.duration());
+            if (step.clip.ended)
             {
-                // Stops at the end it plays towards (the start, backwards)
-                const bool ended = animator.speed >= 0.0f ? animator.time >= clip->duration : animator.time <= 0.0f;
-                animator.time = std::clamp(animator.time, 0.0f, clip->duration);
-                if (ended)
-                {
-                    // A fade longer than what was left of the clip ends with it, rather than hold half-way
-                    animator.playing = false;
-                    animator.fadeElapsed = animator.fadeDuration;
-                }
+                // A fade longer than what was left of the clip ends with it, rather than hold half-way
+                animator.playing = false;
+                animator.fadeElapsed = animator.fadeDuration;
             }
             if (fadeFrom)
             {
-                animator.fadeFromTime = clipTime(animator.fadeFromTime + step, fadeFrom->duration, animator.loop);
-                animator.fadeElapsed += std::abs(deltaSeconds);
+                animator.fadeFromTime = advanceClip(animator.fadeFromTime, deltaSeconds, animator.speed * fadeFrom.rate(), fadeFrom.duration(), animator.loop).time;
+                animator.fadeElapsed += deltaSeconds;
             }
+
+            // Of two clips in step only the one with the larger share is heard
+            const bool blendClipHeard = played.blend >= 0.5f;
+            const auto& heard = blendClipHeard ? animator.blendClip : animator.clip;
+            const auto& heardClip = *(blendClipHeard ? played.blendClip : played.clip);
+            step.clip.from = played.inStep(heardClip, step.clip.from);
+            step.clip.time = played.inStep(heardClip, step.clip.time);
+            emitMarkers(registry, entity, heard, step);
+            if (step.finished)
+                registry.events().emit(ClipFinished{ .entity = entity, .clip = heard });
         }
+
+        // A time that nothing moved yet, such as a save game's, is still in seconds into 'clip'
+        if (animator.time != timeBefore)
+            bound.countedBlendClip = played.countsBlendClip();
 
         if (fadeFrom && animator.fadeElapsed >= animator.fadeDuration)
         {
             animator.fadeFrom = {};
-            fadeFrom = nullptr;
-            bound.fadeFrom = {};
+            animator.fadeFromBlendClip = {};
+            fadeFrom = {};
         }
 
-        if (fadeFrom)
+        if (!fadeFrom)
         {
-            const float weight = animator.fadeElapsed / animator.fadeDuration;
-            Impl::sample(registry, bound.fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), 1.0f, edit);
-            Impl::sample(registry, bound.current, clipTime(animator.time, clip->duration, animator.loop), weight, edit);
-            Impl::fadeToBind(registry, bound.fadeFrom, bound.current, weight);
+            impl.sample(registry, bound, played, animator.time, animator.loop, impl.shown);
+            impl.show(registry, bound, edit);
+            continue;
         }
-        else
-            Impl::sample(registry, bound.current, clipTime(animator.time, clip->duration, animator.loop), 1.0f, edit);
+
+        // The clip faded from starts at what the Poses hold, the one faded to at the bind pose: so a joint property only
+        // the old one drives fades to its bind value, and one only the new one drives fades in from what it held
+        const float weight = animator.fadeElapsed / animator.fadeDuration;
+        impl.sample(registry, bound, fadeFrom, animator.fadeFromTime, animator.loop, impl.shown);
+        impl.fadedTo.pose.startFromBind(registry, bound.poses);
+        impl.sample(registry, bound, played, animator.time, animator.loop, impl.fadedTo);
+        impl.shown.pose.blend(impl.fadedTo.pose, weight);
+        impl.show(registry, bound, edit);
+        // A Transform has no bind value, so the new clip's nodes are blended over what the old one wrote
+        impl.fadedTo.nodes.write(registry, bound.nodes, weight, edit);
     }
+
+    impl.applyLayers(registry, deltaSeconds, edit);
 
     for (auto&& [entity, pose] : registry.view<Pose>().each())
     {
@@ -699,6 +651,8 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
 {
     for (auto&& [entity, animator] : registry.view<Animator>().each())
         animator.stateSet = true;
+    for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
+        layer.stateSet = true;
 }
 
 namespace
@@ -716,11 +670,7 @@ auto animatorOrWarn(Entity entity, std::string_view call) -> Animator*
 auto animatorOrWarn(Entity entity, std::string_view call, const assets::AssetRef<AnimationClip>& clip) -> Animator*
 {
     auto* animator = animatorOrWarn(entity, call);
-    const auto failure = assets::loadFailure(clip);
-    if (!animator || !failure)
-        return animator;
-    entity.warnOnce(std::format("Cannot {} the animation: the clip {} is not loaded: {}", call, clip.id(), *failure));
-    return nullptr;
+    return animator && clipComesOrWarn(entity, call, "animation", clip) ? animator : nullptr;
 }
 }
 
@@ -734,10 +684,11 @@ auto play(Entity entity) -> bool
     {
         // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
         // AnimationSystem does that once it has loaded
-        if (animator.clip)
-            restart(animator, animator.clip->duration);
+        if (const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend))
+            animator.time = startTime(animator.time, animator.speed, played.duration());
         else
             animator.startPending = true;
+        animator.startMarkersDue = true;
     }
     animator.playing = true;
     return true;
@@ -759,9 +710,14 @@ auto play(Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
         return false;
     auto& animator = *found;
     animator.clip = std::move(clip);
+    animator.blendClip = {};
+    animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
+    animator.startMarkersDue = true;
     animator.fadeFrom = {};
+    animator.fadeFromBlendClip = {};
+    animator.fadeFromBlend = 0.0f;
     animator.fadeFromTime = 0.0f;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = 0.0f;
@@ -774,15 +730,89 @@ auto crossFade(Entity entity, assets::AssetRef<AnimationClip> clip, float second
     if (!found)
         return false;
     auto& animator = *found;
-    if (!animator.clip || !(seconds > 0.0f))
+    const auto played = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+    if (!played || !(seconds > 0.0f))
         return play(entity, std::move(clip));
-    animator.fadeFrom = std::move(animator.clip);
+    // The whole blend as it is, or the one of its clips that has loaded and so is what shows
+    animator.fadeFrom = played.clip ? animator.clip : animator.blendClip;
+    animator.fadeFromBlendClip = played.clip && played.blendClip ? animator.blendClip : assets::AssetRef<AnimationClip>{};
+    animator.fadeFromBlend = animator.blend;
     animator.fadeFromTime = animator.time;
     animator.fadeElapsed = 0.0f;
     animator.fadeDuration = seconds;
     animator.clip = std::move(clip);
+    animator.blendClip = {};
+    animator.blend = 0.0f;
     animator.time = 0.0f;
     animator.startPending = true;
+    animator.startMarkersDue = true;
+    animator.playing = true;
+    return true;
+}
+
+auto blendClips(Entity entity, std::span<const ClipPoint> points, float value, float fadeSeconds) -> bool
+{
+    auto* found = animatorOrWarn(entity, "blend");
+    if (!found)
+        return false;
+    if (points.empty())
+    {
+        entity.warnOnce("Cannot blend the animation: there are no points to blend between");
+        return false;
+    }
+
+    // The two points around the value, or the outer one alone
+    const auto above = std::ranges::find_if(points, [&](const ClipPoint& point) { return point.at > value; });
+    const bool alone = above == points.begin() || above == points.end();
+    const auto& lower = above == points.begin() ? points.front() : *std::prev(above);
+    const auto clip = lower.clip;
+    const auto blendClip = alone ? assets::AssetRef<AnimationClip>{} : above->clip;
+    const float blend = alone ? 0.0f : (value - lower.at) / (above->at - lower.at);
+    if (!clipComesOrWarn(entity, "blend", "animation", clip) || (!alone && !clipComesOrWarn(entity, "blend", "animation", blendClip)))
+        return false;
+
+    auto& animator = *found;
+    // How far the value is from the nearest point with a clip the Animator plays; none for a clip of no point
+    const auto distanceTo = [&](const assets::AssetRef<AnimationClip>& played) {
+        std::optional<float> nearest;
+        for (const auto& point : points)
+        {
+            const float distance = std::abs(point.at - value);
+            if ((played.id().valid() || played.slot()) && point.clip == played && (!nearest || distance < *nearest))
+                nearest = distance;
+        }
+        return nearest;
+    };
+    const auto toClip = distanceTo(animator.clip);
+    const auto toBlendClip = distanceTo(animator.blendClip);
+
+    if (!toClip && !toBlendClip)
+    {
+        crossFade(entity, clip, fadeSeconds);
+        animator.blendClip = blendClip;
+        animator.blend = blend;
+    }
+    else if (animator.clip == clip && animator.blendClip == blendClip)
+        animator.blend = blend;
+    else if (clip && (alone || blendClip))
+    {
+        const auto before = PlayedClips::loaded(animator.clip, animator.blendClip, animator.blend);
+        const auto after = PlayedClips::loaded(clip, blendClip, blend);
+        if (before.duration() > 0.0f)
+            animator.time = animator.time / before.duration() * after.duration(); // In this order the end stays the end
+        else
+        {
+            // No cycle to go on with: the new one starts
+            animator.time = 0.0f;
+            animator.startPending = true;
+            animator.startMarkersDue = true;
+        }
+        animator.clip = clip;
+        animator.blendClip = blendClip;
+        animator.blend = blend;
+    }
+    else
+        animator.blend = toBlendClip && (!toClip || *toBlendClip < *toClip) ? 1.0f : 0.0f;
     animator.playing = true;
     return true;
 }

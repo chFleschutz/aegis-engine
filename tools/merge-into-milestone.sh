@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Merges an issue's PR into its milestone branch and closes the issue: the coordinator's one merge.
+# Merges an issue's PR into its milestone branch, closes the issue and ticks it in the milestone PR's
+# ledger: the coordinator's one merge.
 #
 #   tools/merge-into-milestone.sh [--check] <pr> <issue>
 #
@@ -21,7 +22,7 @@ if [[ "${1:-}" == --check ]]; then
     shift
 fi
 if [[ $# -ne 2 ]]; then
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 fi
 pr=$1
@@ -90,3 +91,11 @@ fi
 # Refuses when the branch moved since the checks above.
 gh pr merge "$pr" --merge --match-head-commit "$commit"
 gh issue close "$issue" --comment "Merged into \`$base\` by #$pr; reaches main with the milestone PR."
+
+python=python3
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+    python=python # python3 can be the Microsoft Store's stub
+fi
+if ! "$python" "$(dirname "${BASH_SOURCE[0]}")/tick-ledger.py" "$pr" "$issue"; then
+    echo "warning: the merge is done, but the ledger isn't updated: tools/tick-ledger.py $pr $issue" >&2
+fi

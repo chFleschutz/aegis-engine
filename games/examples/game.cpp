@@ -29,6 +29,7 @@ void registerSoundPad(aegis::GameTypes& types);        // sound_pad.cpp
 void registerGameFlow(aegis::GameTypes& types);        // game_flow.cpp
 void registerWeapon(aegis::GameTypes& types);          // weapon.cpp
 void registerExpire(aegis::GameTypes& types);          // expire.cpp
+void registerRunner(aegis::GameTypes& types);          // runner.cpp
 
 /// @brief Rotates its entity around the up axis
 class Rotator : public aegis::Script
@@ -124,6 +125,7 @@ void registerTypes(aegis::GameTypes& types)
     registerGameFlow(types);
     registerWeapon(types);
     registerExpire(types);
+    registerRunner(types);
 }
 }
 

@@ -1,0 +1,28 @@
+{
+  "id": "6266418f409a3a1d",
+  "importer": "model",
+  "importerVersion": 1,
+  "settings": {
+    "upAxis": "Y",
+    "handedness": "Right",
+    "scale": 1,
+    "strictNames": false
+  },
+  "subAssets": {
+    "AnimationClip/Run": "b529faafe250a26b",
+    "AnimationClip/Walk": {
+      "id": "13f8e274af63faeb",
+      "markers": [
+        {
+          "name": "RearRight",
+          "time": 0.694
+        },
+        {
+          "name": "FrontLeft",
+          "time": 0
+        }
+      ]
+    },
+    "Skeleton/#0": "35e129819b99264f"
+  }
+}

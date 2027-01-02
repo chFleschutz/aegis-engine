@@ -20,8 +20,9 @@ proof. The workflow's rules are in AGENTS.md ("Milestone branches"); this file i
 
 The milestone PR's body, opened as a draft after the first issue merges (GitHub refuses a PR with
 no commits). It is the coordinator's memory: after a compaction or a restart, rebuild your state
-from it and from GitHub, never from recall. Rewrite it with `gh pr edit <pr> --body-file <file>`
-after every change:
+from it and from GitHub, never from recall. `tools/merge-into-milestone.sh` ticks each issue and copies
+its PR's provisional decisions; make every other change with `gh pr edit <pr> --body-file <file>`, from
+the body as it stands on GitHub:
 
 ```
 <The milestone's target, one sentence, from its description.>
@@ -56,9 +57,11 @@ and so is every turn after it until the owner writes again. The run is unattende
 stays on the chain, so:
 
 - **Wait in the foreground.** Every command runs in the foreground and ends by itself inside the
-  10-minute command limit, with room for what else its call does: `tools/wait-checks.sh <pr>` for a
-  PR's checks, `timeout 480 <command>` for anything else, each run again while it exits 124.
-- **End the turn only to wait for a session of yours or for the owner:** a session's report
+  10 minutes a Bash call gets by default, with room for what else its call does (one that overruns
+  goes to the background): `tools/wait-checks.sh <pr>` for a PR's checks, `tools/wait-sessions.sh
+  <n>...` for the issues' sessions (d), `timeout 480 <command>` for anything else, each run again
+  while it exits 124.
+- **End the turn only to wait for the last working session or for the owner:** a session's report
   continues you on the chain; a wakeup or a background command would continue you off it.
 - **The owner answers here:** the app holds back the report of a turn the owner typed into an issue
   session, and the run stands still until they write to you. So when you give the owner a session's
@@ -100,19 +103,21 @@ and nothing else: a card to start, a parked issue, a pause, and the milestone PR
 **a. Pick.** The next issue is open, unassigned, not parked, and every issue blocking it is closed
 (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`),
 and it shares no `area/*` label with an
-issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
---limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
+issue of this milestone being worked (open, assigned, no `needs-design`: `gh issue list --milestone
+"<title>" --state open --limit 100 --json number,assignees,labels`). Another
+milestone's work in the area holds nothing back: it lands on its own branch, so waiting for it brings
+none of it here. Among several, take the one that unblocks the most.
 
 An issue of this run is **in CI** while its PR is open and waits only for its checks (its session
-has reported, and nothing is back with it to fix). The issues it blocks and those of its area may
-start all the same, **stacked** on its PR (c), except:
+has reported or `tools/wait-sessions.sh` named the PR, and nothing is back with it to fix). The issues it
+blocks and those of its area may start all the same, **stacked** on its PR (c), except:
 - **Two PRs in CI** hold the issue back: it waits until one has merged, since a branch has one base.
 - **The PR in CI is itself stacked** on one that hasn't merged: it waits for that merge, so a stack is
   never higher than two.
 
-None left: while a session of yours runs, an issue is in CI, or an issue waits only for an area another
-milestone is working, wait (d); with no issue left open, go to step 3; otherwise **pause**, naming what
-holds each open issue (parked, or blocked by #<n> of another milestone).
+None left: while a session of yours runs or an issue is in CI, wait (d); with no issue left open, go to
+step 3; otherwise **pause**, naming what holds each open issue (parked, or blocked by #<n>
+of another milestone).
 
 **b. Sync main,** unless an issue of the run is in CI: the merge would put its PR behind and start
 its checks again, so put it off until none is. If `origin/main` has commits the milestone branch lacks
@@ -120,7 +125,8 @@ its checks again, so put it off until none is. If `origin/main` has commits the 
 && git pull --ff-only && git merge --no-edit origin/main`, and on a clean merge `git push` and
 `tools/init-submodules.sh --quiet`. On conflicts, `git merge --abort` and give it to a session (the
 brief in c, with "merge origin/main into the milestone branch, resolve, build and run the full
-`ctest -LE flaky`, push" as its task) before picking again.
+`ctest -LE flaky`, push" as its task) before picking again. Then read this file again if the merge
+changed it (`git diff --stat ORIG_HEAD HEAD -- .claude/skills AGENTS.md`), and go on by the new text.
 
 **c. Start the issue session**: one fresh session per issue (fresh context, `use_worktree: true`:
 its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>` or,
@@ -147,20 +153,23 @@ A refused start means you are off **the chain**: propose the card and notify the
 count: its session is idle until something goes back to it. Two is the cap until a third is measured:
 each session builds its own worktree, and each build already uses all of the PC's 12 threads.
 
-**d. Wait.** With no PR in CI left to wait for, end the turn while a session of yours runs. When a
-report (or the owner) continues you, look at every session you started (`list_sessions`, linked) and
-its PR (`gh pr list --state open --search "<n>"`), not only the one that reported: the app can hold a
-report back. Then, in that same turn:
+**d. Wait.** With no PR in CI left to wait for:
+- **Two sessions running:** `tools/wait-sessions.sh <n>...` with the issues that have no open PR yet. The
+  app holds back the first report until no session works; the script returns as soon as one of them has
+  opened its PR or stopped. What its report would say stands in the PR's **Notes** or in the issue's last
+  comment.
+- **Otherwise** (one session running, or two that each fix a PR they already opened): end the turn;
+  their report continues you.
+
+When the script, a report or the owner continues you, look at every session you started
+(`list_sessions`, linked) and its PR (`gh pr list --state open --search "<n>"`), not only the one that
+is done. Then, in that same turn:
 1. **Start first:** pick the next issue (a) and start its session (c), before any wait. The report
    put you on the chain, and the new session works while you wait.
 2. **Then wait for the PRs in CI,** the lower one of a stack first: `tools/wait-checks.sh <pr>`,
    again while it exits 124, then e, red or green. When the lower one goes back to its session, leave
    the stacked one until it has merged: the session's report comes only after this turn ends.
 3. Pick again (a): each merge frees issues.
-
-With no session running, no issue in CI and an issue waiting only for an area another milestone is
-working, wait for the area in the foreground (the chain): repeat 2a's area query in a
-`timeout 480 bash -c 'until <the area is free>; do sleep 120; done'`.
 
 **e. Gate and merge.** Merge only when both hold, checked on GitHub, not taken from the report:
 - `tools/merge-into-milestone.sh --check <pr> <n>` passes; it names each point that fails. Pending
@@ -170,11 +179,12 @@ working, wait for the area in the foreground (the chain): repeat 2a's area query
 - the PR body's **Notes** name the spec check's and `/code-review`'s findings as fixed or left with a
   reason.
 
-Then `tools/merge-into-milestone.sh <pr> <n>` (it merges with a merge commit and closes the issue),
-follow the branch (1), archive the issue session (`archive_session`; the app does it itself on
+Then `tools/merge-into-milestone.sh <pr> <n>` (it merges with a merge commit, closes the issue and ticks
+it in the ledger; for the first issue, open the milestone PR after the merge and run
+`tools/tick-ledger.py <pr> <n>`), follow the branch (1), archive the issue session (`archive_session`; the app does it itself on
 the merge when the owner's "auto-archive after PR merge" setting is on, and archiving removes its
-worktree; the SessionStart hook deletes the kept branch within a day), and update the ledger: tick the issue, copy
-the PR's **Provisional** notes and filed issues. A point that fails goes back to the session (follow
+worktree; the SessionStart hook deletes the kept branch within a day), and add the issues the
+PR's **Notes** filed to the ledger's **Follow-ups filed**. A point that fails goes back to the session (follow
 up with it, not a new one), which is running again until it reports; after 3 rounds, park the issue.
 Then pick again (a).
 

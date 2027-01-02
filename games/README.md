@@ -48,6 +48,22 @@ smoke and a bullet hole, which moves along with the moving target and has faded 
 `Weapon`'s `autoFire` above 0 it fires by itself, once in that many seconds. `aegis-test --headless --shots` fires it from
 scripted input.
 
+`scenes/locomotion.scene` shows a character whose animation follows what it does ([`docs/animation.md`](../docs/animation.md)):
+a Fox (`runner.cpp`) that stands, walks and runs by its speed, turns its head to look around without stopping, and raises
+dust and a sound where each foot lands:
+
+```
+build\windows-clang-debug\games\examples\Examples.exe --scene scenes/locomotion.scene
+```
+
+| | Keyboard | Gamepad |
+| --- | --- | --- |
+| Walk | WASD or the arrow keys | left stick or the D-pad |
+| Run (hold) | Left Shift | left stick pressed |
+| Look around | Q | Y |
+
+`aegis-test --headless --locomotion` plays it from scripted input.
+
 `scenes/flow_menu.scene` and `scenes/flow_level.scene` are a small game with a flow of its own (`game_flow.cpp`): a main
 menu and a level where a character walks to a goal against the clock. Start it in the menu:
 
