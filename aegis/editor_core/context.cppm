@@ -38,7 +38,9 @@ public:
     /// @brief Switches the panels to 'play', a copy of the edit world: the selection stays (the copy keeps the
     ///        StableIds), the edit world's history is set aside and edits made while playing get one of their own.
     void enterPlay(world::World& play);
-    /// @brief Back to the edit world from before enterPlay: the play history is dropped and the edit one restored.
+    /// @brief Back to the edit world from before enterPlay, with its history. The edits of documents (materials, sockets,
+    ///        import settings, UI documents) made while playing are added to it, as the documents keep them
+    ///        (UndoStack::appendDocumentEdits); the rest of the play history is dropped.
     void exitPlay();
     /// @brief Whether the panels show a play world (enterPlay).
     [[nodiscard]] auto playing() const -> bool { return m_editWorld != nullptr; }

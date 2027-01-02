@@ -280,6 +280,20 @@ void UndoStack::dropRedoSide()
     sealAll();
 }
 
+void UndoStack::appendDocumentEdits(UndoStack&& other)
+{
+    other.sealAll(); // The entry on top can still be open below an undone one
+    for (auto& entry : std::span{ other.m_entries }.first(other.m_applied))
+    {
+        std::erase_if(entry.edits, changesWorld);
+        if (entry.edits.empty())
+            continue;
+        push(std::move(entry));
+        m_groupContinues = false; // The entry a continuous group extends is no longer the last one
+    }
+    other.clear();
+}
+
 void UndoStack::markSaved()
 {
     seal();

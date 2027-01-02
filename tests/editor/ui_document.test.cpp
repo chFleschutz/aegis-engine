@@ -589,6 +589,30 @@ TEST_SUITE("editor::EditedUiDocument publishing")
         CHECK(context.unsaved());
         CHECK_FALSE(context.sceneUnsaved());
     }
+
+    TEST_CASE("a control edited before play and deleted during it is brought back after Stop, and then its edit undone")
+    {
+        const auto types = controlTypes();
+        World world;
+        World play;
+        aegis::editor::EditorContext context;
+        context.setTypes(types);
+        context.setWorld(world);
+        REQUIRE(context.uiDocuments().open(hud, "ui/hud.ui", parse(hudText, types), types).has_value());
+        const auto& document = *context.uiDocuments().find(hud);
+        REQUIRE(editControlFields(context.edits(), context.undoStack(), hud, std::array{ score }, "text", Value{ std::string{ "10" } }, VectorElements::All).has_value());
+
+        context.enterPlay(play);
+        REQUIRE(deleteControls(context.edits(), context.undoStack(), hud, std::array{ score }).has_value());
+        context.exitPlay();
+        CHECK_FALSE(document.tree().find(score));
+
+        REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), EditSide::Old).empty());
+        CHECK(labelText(document, score) == "10");
+        REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), EditSide::Old).empty());
+        CHECK(labelText(document, score) == "0");
+        CHECK_FALSE(context.undoStack().canUndo());
+    }
 }
 
 TEST_SUITE("editor::editControlFields")

@@ -37,7 +37,8 @@ void EditorContext::exitPlay()
 {
     assert(playing() && "EditorContext::exitPlay: not playing");
     m_world = std::exchange(m_editWorld, nullptr);
-    m_undo = std::exchange(m_editUndo, UndoStack{});
+    auto played = std::exchange(m_undo, std::exchange(m_editUndo, UndoStack{}));
+    m_undo.appendDocumentEdits(std::move(played)); // Both worlds share the documents, which keep these edits
 }
 
 void EditorContext::setAssetHooks(PrepareField prepare, ApplyMaterial applyMaterial, ApplySockets applySockets)

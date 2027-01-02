@@ -239,6 +239,50 @@ auto playAndStop() -> EditorScript
     return script;
 }
 
+// Moves the cube, edits its material while playing and stops: undo takes back first the material's edit and then the move.
+auto undoAfterPlay() -> EditorScript
+{
+    static constexpr math::Float3 moved{ 5.0f, 0.0f, 0.0f };
+    const auto window = editor::assetWindowTitle(fixture::material);
+    const auto before = std::make_shared<std::optional<double>>();
+    const auto edited = std::make_shared<std::optional<double>>();
+
+    EditorScript script{ "undo-after-play" };
+    script
+        .act("open red.material", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::material);
+            return {};
+        })
+        .expect("its editor is open", [window, before](auto& editor) {
+            *before = openRoughness(editor);
+            return *before && editor.title(window) == "red.material";
+        })
+        .click("Hierarchy/Cube")
+        .doubleClick("Inspector/Location/X")
+        .type("5")
+        .press(ImGuiKey_Enter)
+        .expect("the cube is at the location typed", [](auto& editor) { return cubeLocation(editor) == moved; })
+        .press(play)
+        .expect("the scene plays", [](auto& editor) { return editor.context().playing(); })
+        .drag(window + "/Roughness", "Hierarchy/Cube")
+        .expect("the drag raises the roughness", [window, before, edited](auto& editor) {
+            *edited = openRoughness(editor);
+            return *edited > *before && editor.title(window) == "red.material*";
+        })
+        .press(play)
+        .expect("play has stopped, and the material keeps its edit", [edited](auto& editor) { return !editor.context().playing() && openRoughness(editor) == *edited && cubeLocation(editor) == moved; })
+        .press(undo)
+        .expect("undo takes the material's edit back, not the move", [window, before](auto& editor) {
+            return openRoughness(editor) == *before && editor.title(window) == "red.material" && cubeLocation(editor) == moved;
+        })
+        .press(undo)
+        .expect("undo puts the cube back", [](auto& editor) { return cubeLocation(editor) == math::Float3{ 0.0f } && !editor.context().unsaved(); })
+        .press(redo)
+        .press(redo)
+        .expect("redo makes both again", [edited](auto& editor) { return cubeLocation(editor) == moved && openRoughness(editor) == *edited; });
+    return script;
+}
+
 // Finds a pass in the Renderer panel, goes from a texture it reads to that texture's preview, and closes it.
 auto inspectPass() -> EditorScript
 {
@@ -702,7 +746,7 @@ auto hideWhileDragging() -> EditorScript
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
-    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile),
+    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), undoAfterPlay(), inspectPass(), editMaterial(content / fixture::materialFile),
         deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile),
         movedFiles(content), saveWhileTyping(content), hideWhileDragging() };
 }
