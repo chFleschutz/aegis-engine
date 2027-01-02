@@ -84,7 +84,7 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
 func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out float4 color : SV_Target)
 {
     let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
-    let surface = applyTint<Surface>(evaluateSurface<Surface>(push.material, surfaceInput), push.tint);
+    let surface = applyTint<Surface>(evaluateSurface<Surface>(push.material, surfaceInput), push.tint, push.alphaMode == ALPHA_MODE_PREMULTIPLIED);
 
     lighting::SurfacePoint point;
     point.position = input.worldPosition;

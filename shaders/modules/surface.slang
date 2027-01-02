@@ -122,15 +122,16 @@ public func evaluateSurface<S : ISurface>(MaterialAddress material, SurfaceInput
 
 /// 'surface', which surface shader S evaluated, with the instance's tint. Its color multiplies the surface's: the albedo of
 /// a lit surface, the emission of an unlit one. Its emissive is added after that, and is lit as the material's own. The
-/// neutral tint changes no bit, and the alpha stays, so the alpha test needs no tint.
-public func applyTint<S : ISurface>(SurfaceOutput surface, InstanceTint tint) -> SurfaceOutput
+/// neutral tint changes no bit, and the alpha stays, so the alpha test needs no tint. 'premultiplied': the surface's color
+/// already holds its alpha (AlphaMode::Premultiplied), so the emissive is added times the alpha, none where nothing covers.
+public func applyTint<S : ISurface>(SurfaceOutput surface, InstanceTint tint, bool premultiplied = false) -> SurfaceOutput
 {
     SurfaceOutput tinted = surface;
     if (S.shadingModel() == ShadingModel.Unlit)
         tinted.emissive *= tint.unpackedColor;
     else
         tinted.albedo *= tint.unpackedColor;
-    tinted.emissive += tint.unpackedEmissive;
+    tinted.emissive += tint.unpackedEmissive * (premultiplied ? saturate(surface.alpha) : 1.0);
     return tinted;
 }
 

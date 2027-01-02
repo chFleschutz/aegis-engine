@@ -12,8 +12,9 @@ namespace aegis::test
 namespace
 {
 // Pairs of white cubes with one material in front of the camera, the upper one of each tinted once they have been drawn for
-// some frames, so that the change reaches every frame's copy of the instances. From left to right a lit, an unlit and a
-// blended pair with a red color, and a lit one with an emissive.
+// some frames, so that the change reaches every frame's copy of the instances. From left to right a lit pair with a red
+// color, a premultiplied one that covers nothing with a red emissive, which must not show, an unlit and a blended one with
+// a red color, and a lit one with an emissive.
 class TintCheck final : public SceneCheck
 {
 public:
@@ -44,6 +45,13 @@ public:
             const auto plain = meanColor(pixels, extent, pair.plainCenter);
             const auto text = std::format("the tinted cube of the {} pair shows ({:.0f}, {:.0f}, {:.0f}), its neighbour ({:.0f}, {:.0f}, {:.0f})",
                 pair.name, tinted.x, tinted.y, tinted.z, plain.x, plain.y, plain.z);
+            if (pair.uncovered)
+            {
+                if ((tinted.x - tinted.z) - (plain.x - plain.z) > 15.0f)
+                    return std::unexpected{ text };
+                std::println("Tint verified: {}", text);
+                continue;
+            }
             const bool white = std::min({ plain.x, plain.y, plain.z }) > 0.7f * std::max({ plain.x, plain.y, plain.z }) && plain.x > 60.0f;
             const bool glows = pair.tint.emissive != math::Float3{ 0.0f };
             const bool right = glows ? std::min({ tinted.x - plain.x, tinted.y - plain.y, tinted.z - plain.z }) > 20.0f
@@ -65,6 +73,7 @@ private:
         bool unlit{ false };
         bool blended{ false };
         bool dynamic{ false };
+        bool uncovered{ false }; // Premultiplied, black and with an alpha of 0: the sky behind shows
         world::Entity tintedCube{};
         world::Entity plainCube{};
         math::Float2 tintedCenter{}; // In the last frame, from 0 to 1 from its top left
@@ -82,7 +91,7 @@ private:
             if (!created)
                 return std::unexpected{ describe(created.error()) };
             const auto& material = *created;
-            if (auto set = material->setParameter(pair.unlit ? "color" : "albedo", math::Float3{ 1.0f }); !set)
+            if (auto set = material->setParameter(pair.unlit ? "color" : "albedo", math::Float3{ pair.uncovered ? 0.0f : 1.0f }); !set)
                 return std::unexpected{ assets::describe(set.error()) };
             if (pair.blended) // Nearly opaque, as the sky behind is bright
             {
@@ -91,13 +100,20 @@ private:
                 material->setAlphaMode(assets::AlphaMode::Blend);
             }
 
+            if (pair.uncovered)
+            {
+                if (auto set = material->setParameter("alpha", 0.0f); !set)
+                    return std::unexpected{ assets::describe(set.error()) };
+                material->setAlphaMode(assets::AlphaMode::Premultiplied);
+            }
+
             for (const bool tinted : { true, false })
             {
                 const auto cube = instantiateLoaded(context.assets, context.world, assets::engine::cube);
                 if (!cube)
                     return std::unexpected{ describe(cube.error()) };
                 registry.get<Transform>(*cube) = {
-                    .location = camera.location() + camera.forward() * 1.5f + camera.right() * (0.6f * static_cast<float>(i) - 0.9f) +
+                    .location = camera.location() + camera.forward() * 1.5f + camera.right() * (0.45f * static_cast<float>(i) - 0.9f) +
                                 camera.up() * (tinted ? 0.35f : -0.35f),
                     .rotation = camera.rotation(),
                     .scale = math::Float3{ 0.2f },
@@ -157,8 +173,9 @@ private:
     }
 
     static constexpr math::Float3 red{ 1.0f, 0.0f, 0.0f };
-    std::array<Pair, 4> m_pairs{ {
+    std::array<Pair, 5> m_pairs{ {
         { .name = "lit", .tint = { .color = red } },
+        { .name = "premultiplied", .tint = { .emissive = math::Float3{ 4.0f, 0.0f, 0.0f } }, .uncovered = true },
         { .name = "unlit", .tint = { .color = red }, .unlit = true, .dynamic = true },
         { .name = "blended", .tint = { .color = red }, .blended = true },
         { .name = "emissive", .tint = { .emissive = math::Float3{ 4.0f } }, .dynamic = true },
@@ -167,7 +184,7 @@ private:
 
 const RegisterSceneCheck<TintCheck> registered{ {
     .name = "tint",
-    .summary = "a Tint colors one of two cubes with the same material, lit, unlit and blended, and makes one glow",
+    .summary = "a Tint colors one of two cubes with the same material, lit, unlit and blended, and makes one glow, but not where a premultiplied one covers nothing",
 } };
 }
 }
