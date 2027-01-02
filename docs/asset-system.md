@@ -716,7 +716,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
-  of a new type loads from a scene file like the engine's. The library gets the type registry its scene files are
+  of a new type loads from a scene file like the engine's; the canvas system does it for the controls of every
+  canvas in every update, so an asset that a script sets by ID there loads too. The library gets the type registry its scene files are
   read against when it is created (`AssetLibrary::create`), so a `serialize::Scene` loads like any other type. Each engine loader of a file is a `prepare…` step and an
   `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the

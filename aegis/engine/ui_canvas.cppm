@@ -241,10 +241,11 @@ struct CanvasInput
 
 /// @brief Makes and keeps each canvas's control tree: once its document is ready, and again when the document field
 ///        changes or the document is hot-reloaded (a new object in its slot). A document named by an ID without a slot
-///        (one set by ID) is requested; the assets the tree's controls name (themes, textures, the fonts and textures of
-///        their theme overrides) are requested through the library. A document that can't be instantiated is logged
-///        once and shows nothing. Runs in edit mode too, so the editor's viewport shows canvases, and before the game's
-///        systems, so scripts find this frame's tree.
+///        (one set by ID) is requested, and so are the assets the trees' controls name by such an ID (themes, textures,
+///        the fonts and textures of their theme overrides), through the library: every update looks through every tree, a
+///        hidden canvas's too, so one that a script sets by ID, or a control it adds names, is requested in the next
+///        update. A document that can't be instantiated is logged once and shows nothing. Runs in edit mode too, so the
+///        editor's viewport shows canvases, and before the game's systems, so scripts find this frame's tree.
 ///        When 'input' names its world, it then routes the input to the canvases (routeCanvasInput) and emits their
 ///        events into the world, which scripts read in the next update.
 class UiCanvasSystem : public world::System
@@ -264,7 +265,7 @@ public:
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
 
 private:
-    // Makes the tree of 'canvas' from 'document' if it can, requesting what the controls name
+    // Makes the tree of 'canvas' from 'document' if it can
     void build(UiCanvas& canvas, const serialize::UiDocument& document);
 
     // Routes the input to the canvases of 'registry' and emits their events
