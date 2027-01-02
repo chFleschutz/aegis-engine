@@ -337,6 +337,12 @@ public:
 - **Another entity's script:** `enemy.script<Armor>()` is the script or null, and its public methods act on its
   own entity. They may be called before its `onCreate`. The class must be known there, so scripts that call
   each other go into one source file.
+- **Adding a script:** `addScript<T>()` gives an entity another script while the game plays, and returns it, so that its
+  fields can be set: `if (auto* mover = entity().addScript<Oscillator>()) mover->period = 2.0f;`. Its `onCreate` comes
+  when the scripts run next: for the script's own entity later in the same step or update, for another entity at the
+  latest in the next one. What is set before the running hook ends is there by then. A save game keeps the script with
+  its fields. Each call adds one more, so a script that wants one asks `script<T>()` first, in `onCreate` above all,
+  which runs again in a loaded save game.
 - **Finding:** `find(reference)` for an `EntityRef` field, `find<A, B>()` for the first entity with these
   components (`find<aegis::MainCamera>()`), `findAll<A, B>()` for all of them.
 - **The hierarchy:** `parent()`, `children()`, `subtree()` (itself and everything below), `setParent(other)`, and
@@ -362,7 +368,7 @@ public:
   keeps it, a scene file can hold it, and the editor shows it while you edit. [`effects.md`](effects.md#an-object-that-flashes)
   has the flash of a hit object.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
-  `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
+  `tryGet`, `script` or `addScript` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
 
 ## 5. Spawning and destroying
@@ -717,6 +723,8 @@ with `…` for what changes:
 | Warning | What it means |
 |---|---|
 | `… on '…' doesn't run: the entity has no …, which the script needs` | The script's `needs` isn't met, so no hook runs. Add the component. |
+| `Cannot add the script …: …` | `addScript<T>()` gave null. The type isn't registered (`types.script<T>("T")`), or it needs a component that isn't. |
+| `Cannot add a script: …` | The same, for an entity that is null, gone or being destroyed (a script's `onDestroy` is running), or a world made without the engine, which has no type registry. |
 | `Cannot spawn scene …: …` | The prefab field is empty or its file doesn't load (the reason follows), or the parent is gone (`its parent is not alive`). |
 | `Cannot set the linear velocity: the entity is null or gone` | Also `Cannot add a force:`, `Cannot add an impulse:`, `Cannot teleport:` and so on. The entity isn't there: an empty `EntityRef`, a `firstWith` that found nothing, or one destroyed since. |
 | `Cannot …: it has neither a Collider nor a CharacterController` | It has no body. After `spawn` this is the holder: use `holder.firstWith<aegis::RigidBody>()`. |

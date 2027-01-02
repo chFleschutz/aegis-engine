@@ -285,6 +285,8 @@ void WorldHost::setUpWorld(world::World& world)
     world.registry().setContext<scripting::Spawner>(*m_spawner);
     world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
+    world.registry().setContext<const reflect::TypeRegistry>(m_types); // Entity::addScript finds a script's type there
+
     m_player.attach(world.registry()); // The game state too, once Engine::start made it: not yet for the main world
     world.addSystem<audio::AudioSystem>(m_audio);
     if (m_worldSetup)
