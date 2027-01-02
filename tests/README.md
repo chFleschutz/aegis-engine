@@ -79,10 +79,10 @@ focus and goes fullscreen, so the test belongs to the CTest configuration `windo
 neither runs nor lists it. It also checks
 `platform::Input` with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With
 `--frames <n>` (6 or more) it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails
-unless the window has the monitor's size there and its first size at the end. A run of at least 552 frames first resizes
-its window between the loop's size check and the frame, so a frame meets a swapchain that no longer fits, and fails
-unless later frames have the new size. The same run asks its renderer for each present
+unless the window has the monitor's size there and its first size at the end. The same run asks its renderer for each present
 mode in turn (`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
+A run of at least 552 frames also resizes its window at the start, between the loop's size check and the frame, so a frame
+meets a swapchain that no longer fits, and back the same way. It fails unless the renderer follows to each size.
 
 **Writing a check.** One that looks at a scene is a *scene check*: a class and its registration, in a file of its own,
 `device/checks/scene/<name>.cpp`, and that file's line in the sources of `device/CMakeLists.txt`. Nothing else names it.

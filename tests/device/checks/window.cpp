@@ -298,8 +298,8 @@ auto Harness::stepResize(std::uint32_t frame) -> std::expected<void, std::string
         if (waited >= resizeWaitFrames)
             return std::unexpected{ std::format("{} frames after a resize {} {} the window has {} and the renderer {}",
                 waited, m_resizedExtent ? "back to" : "away from", m_extentBeforeResize, m_window->extent(), rendered) };
-        // X11 and Wayland resize when the window manager answers, which takes longer than a few fast frames
-        std::this_thread::sleep_for(std::chrono::milliseconds{ 10 });
+        // X11 and Wayland resize when the window manager answers: about 2 s in all, as verifyOpensFullscreen waits
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
         return {};
     }
 
