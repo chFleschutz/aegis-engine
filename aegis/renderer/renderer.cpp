@@ -152,7 +152,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
     }
 
     const auto& cmd = frameInfo->cmd;
-    cmd.begin();
+    if (auto begun = cmd.begin(); !begun)
+        return makeError(ErrorCode::FrameBeginFailed, "Failed to begin the frame's command buffer", begun.error());
     cmd.beginLabel("Frame");
     // Every frame redraws the whole target, so its previous contents are discarded.
     cmd.transitionImageLayout(frameInfo->target,
@@ -170,7 +171,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
             rhi::ResourceState::present);
     }
     cmd.endLabel();
-    cmd.end();
+    if (auto ended = cmd.end(); !ended)
+        return makeError(ErrorCode::QueueSubmitFailed, "Failed to end the frame's command buffer", ended.error());
 
     return endFrame();
 }

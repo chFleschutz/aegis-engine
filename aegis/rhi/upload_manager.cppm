@@ -123,7 +123,7 @@ public:
 
     /// @brief Submits the currently open batch and reclaims completed staging memory.
     /// @return The timeline value the submitted batch signals, or nullopt if nothing was submitted.
-    ///         The queue's submit error if the submission failed; the batch is dropped then.
+    ///         The error if ending or submitting the batch failed; the batch is dropped then.
     [[nodiscard]] auto flushPending(Queue& queue) -> std::expected<std::optional<TimelineValue>, Error>;
 
 private:
@@ -145,7 +145,7 @@ private:
         StagingBuffer stagingBuffer, std::uint64_t overflowThreshold);
 
     [[nodiscard]] auto stage(std::size_t size, std::size_t alignment) -> std::expected<Staging, Error>;
-    [[nodiscard]] auto openBatch() -> CommandBuffer&;
+    [[nodiscard]] auto openBatch() -> std::expected<CommandBuffer*, Error>;
     auto reclaimFront(const Queue& queue) -> void;
 
     Device* m_device;
