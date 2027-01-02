@@ -32,9 +32,9 @@ export namespace aegis::assets
 ///       channels with one warning per clip; a channel without a node (KHR_animation_pointer) is left out.
 /// @return ErrorCode::DecodeFailed if the document cannot be parsed, ErrorCode::UnsupportedFormat for an
 ///         unsupported topology, ErrorCode::InvalidData for inconsistent data (no scenes, a missing node,
-///         a node reached twice, an accessor of the wrong type, no POSITION, a skin joint outside the scene or listed
-///         twice, a weighted joint index past its skin's joints, an animation sampler whose key times are no floats, negative or
-///         decreasing, or whose values don't match its times or property).
+///         a node reached twice, an accessor of the wrong type or past its data, no POSITION, a skin joint outside
+///         the scene or listed twice, a weighted joint index past its skin's joints, an animation sampler whose key
+///         times are no floats, negative or decreasing, or whose values don't match its times or property).
 [[nodiscard]] auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory = {},
     std::string_view name = {}, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 
@@ -48,7 +48,8 @@ export namespace aegis::assets
 ///        material (.mtl files are ignored). The v texture coordinate is flipped to a top-left origin.
 ///        Corners without a normal get flat normals.
 /// @param name Names the model, usually the file's stem.
-/// @return ErrorCode::DecodeFailed if the stream is not a valid OBJ, ErrorCode::InvalidData if it has no faces.
+/// @return ErrorCode::DecodeFailed if the stream is not a valid OBJ, ErrorCode::InvalidData if it has no faces or a
+///         face names a position, normal or texture coordinate that the file lacks.
 [[nodiscard]] auto importObj(std::istream& stream, std::string_view name = {}) -> std::expected<ModelData, Error>;
 
 /// @brief Reads a .gltf / .glb / .obj file (by extension, case-insensitive) and imports it, a glTF's parts in
