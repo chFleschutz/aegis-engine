@@ -8,6 +8,7 @@ import std;
 import aegis.core;
 import aegis.editor;
 import aegis.math;
+import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
 import :editor_driver;
@@ -54,6 +55,33 @@ auto worldText(EditorDriver& editor) -> std::string
         return serialize::describe(scene.error());
     const auto text = serialize::writeScene(*scene);
     return text ? *text : serialize::describe(text.error());
+}
+
+// The roughness a material file sets; none for one that sets none.
+auto roughness(const serialize::MaterialFile& material) -> std::optional<double>
+{
+    const auto* value = material.parameters.find("roughness");
+    return value ? value->number() : std::nullopt;
+}
+
+// The roughness that the material file at 'path' sets; none too for a file that can't be read.
+auto fileRoughness(const std::filesystem::path& path) -> std::optional<double>
+{
+    const auto text = core::readText(path);
+    return text ? serialize::parseMaterial(*text).transform(roughness).value_or(std::nullopt) : std::nullopt;
+}
+
+// The fixture's material as its editor has it; null while it isn't open.
+auto openMaterial(EditorDriver& editor) -> const editor::MaterialDocument*
+{
+    return editor.context().materials().find(fixture::material);
+}
+
+// The roughness of that material in the editor; none too while it isn't open.
+auto openRoughness(EditorDriver& editor) -> std::optional<double>
+{
+    const auto* material = openMaterial(editor);
+    return material ? roughness(material->file()) : std::nullopt;
 }
 
 // Creates an entity from the Hierarchy's Create menu, which opens its rename; then a rename with F2, and both undone and
@@ -174,10 +202,57 @@ auto inspectPass() -> EditorScript
         .expect("the pass is still selected, under its filter", [](auto& editor) { return editor.count("Drawer/TemporalColor") == 1; });
     return script;
 }
+
+// Opens the cube's material, drags its roughness and saves it; then another program changes the file.
+auto editMaterial(const std::filesystem::path& materialFile) -> EditorScript
+{
+    static constexpr double writtenRoughness{ 0.25 }; // By the other program
+    const auto window = editor::assetWindowTitle(fixture::material);
+    const auto before = std::make_shared<std::optional<double>>();
+
+    EditorScript script{ "edit-material" };
+    script
+        .act("open red.material", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::material);
+            return {};
+        })
+        .expect("its editor is open, with nothing unsaved", [window, before](auto& editor) {
+            *before = openRoughness(editor);
+            return *before && editor.title(window) == "red.material" && !editor.context().unsaved();
+        })
+        .drag(window + "/Roughness", "Hierarchy/Cube")
+        .expect("the drag raises the roughness, and the title has the * of an unsaved change", [window, before](auto& editor) {
+            return openRoughness(editor) > *before && editor.title(window) == "red.material*";
+        })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the material file has the roughness of the editor", [materialFile, before](auto& editor) {
+            const auto written = fileRoughness(materialFile);
+            return written > *before && written == openRoughness(editor);
+        })
+        .expect("nothing is unsaved", [window](auto& editor) { return editor.title(window) == "red.material" && !editor.context().unsaved(); })
+        .act("change the roughness in the file", [materialFile](auto& editor) -> std::expected<void, std::string> {
+            const auto* material = openMaterial(editor);
+            if (!material)
+                return std::unexpected{ std::string{ "the material is not open" } };
+            auto file = material->file();
+            file.parameters.set("roughness", reflect::Node::makeNumber(writtenRoughness));
+            const auto text = serialize::writeMaterial(file);
+            if (!text)
+                return std::unexpected{ serialize::describe(text.error()) };
+            if (auto written = core::writeFileAtomically(materialFile, *text); !written)
+                return written;
+            editor.rescan();
+            return {};
+        })
+        .expect("the editor has the file's roughness, with nothing unsaved", [window](auto& editor) {
+            return openRoughness(editor) == writtenRoughness && editor.title(window) == "red.material";
+        });
+    return script;
+}
 }
 
-auto editorScripts(const std::filesystem::path& sceneFile) -> std::vector<EditorScript>
+auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
-    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(sceneFile), playAndStop(), inspectPass() };
+    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile) };
 }
 }

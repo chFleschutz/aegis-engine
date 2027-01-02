@@ -20,7 +20,6 @@ namespace
 {
 constexpr int dragMoves{ 4 }; // The frames a drag takes from one item to the other
 
-#ifdef IMGUI_ENABLE_TEST_ENGINE
 // 'text' without the icon it starts with (a glyph of the private use area, where Lucide's are) and the spaces after it.
 auto withoutIcon(std::string_view text) -> std::string_view
 {
@@ -34,6 +33,7 @@ auto withoutIcon(std::string_view text) -> std::string_view
     return text;
 }
 
+#ifdef IMGUI_ENABLE_TEST_ENGINE
 // A label or window title as a script names it: the ID after "###", which stands for the whole label, or what shows,
 // without its icon, or the ID after "##" when nothing shows.
 auto plainName(std::string_view label) -> std::string_view
@@ -91,16 +91,50 @@ void feedChord(ImGuiKeyChord chord, bool down)
     io.AddKeyEvent(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_), down);
 }
 
-// The inputs of a click where the mouse is. The second one of a double click must count as such however long the frames
-// take, and a single one never, however soon after the last it comes.
-void addClick(std::vector<EditorScript::Input>& inputs, bool second)
+void releaseMouse()
+{
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+}
+
+// The input that presses the button where the mouse is. The second click of a double click must count as such however long
+// the frames take, and a single one never, however soon after the last it comes.
+void addPress(std::vector<EditorScript::Input>& inputs, bool second)
 {
     inputs.emplace_back([second] {
         auto& io = ImGui::GetIO();
         io.MouseDoubleClickTime = second ? std::numeric_limits<float>::max() : 0.0f;
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
     });
-    inputs.emplace_back([] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
+}
+
+// The inputs of a click where the mouse is, 'second' as in addPress.
+void addClick(std::vector<EditorScript::Input>& inputs, bool second)
+{
+    addPress(inputs, second);
+    inputs.emplace_back(releaseMouse);
+}
+
+// The inputs that press the button on 'from' and move the mouse to 'to' over a few frames; the error is what they wait for.
+auto holdInputs(EditorDriver& editor, std::string_view from, std::string_view to) -> std::expected<std::vector<EditorScript::Input>, std::string>
+{
+    const auto target = editor.items().find(to);
+    if (!target)
+        return std::unexpected{ std::format("\"{}\": {}", to, target.error()) };
+    if (auto pointed = editor.pointAt(from); !pointed)
+        return std::unexpected{ pointed.error() };
+
+    std::vector<EditorScript::Input> inputs;
+    addPress(inputs, false);
+    const ImVec2 start = ImGui::GetIO().MousePos;
+    const ImVec2 way{ (*target)->x - start.x, (*target)->y - start.y };
+    for (int i = 1; i <= dragMoves; ++i)
+    {
+        const float part = static_cast<float>(i) / static_cast<float>(dragMoves);
+        inputs.emplace_back([position = ImVec2{ start.x + way.x * part, start.y + way.y * part }] {
+            ImGui::GetIO().AddMousePosEvent(position.x, position.y);
+        });
+    }
+    return inputs;
 }
 }
 
@@ -109,9 +143,9 @@ EditorScript::EditorScript(std::string name) :
 {
 }
 
-auto EditorScript::add(std::string text, std::string item, decltype(Step::begin) begin) -> EditorScript&
+auto EditorScript::add(std::string text, std::string item, decltype(Step::begin) begin, bool once) -> EditorScript&
 {
-    m_steps.push_back({ .text = std::move(text), .item = std::move(item), .begin = std::move(begin) });
+    m_steps.push_back({ .text = std::move(text), .item = std::move(item), .begin = std::move(begin), .once = once });
     return *this;
 }
 
@@ -140,25 +174,25 @@ auto EditorScript::doubleClick(std::string item) -> EditorScript&
 
 auto EditorScript::drag(std::string from, std::string to) -> EditorScript&
 {
-    return add(std::format("drag \"{}\" to \"{}\"", from, to), from, [from, to](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
-        const auto target = editor.items().find(to);
-        if (!target)
-            return std::unexpected{ std::format("\"{}\": {}", to, target.error()) };
-        if (auto pointed = editor.pointAt(from); !pointed)
-            return std::unexpected{ pointed.error() };
+    return add(std::format("drag \"{}\" to \"{}\"", from, to), from, [from, to](EditorDriver& editor) {
+        return holdInputs(editor, from, to).transform([](std::vector<Input> inputs) {
+            inputs.emplace_back(releaseMouse);
+            return inputs;
+        });
+    });
+}
 
-        std::vector<Input> inputs;
-        addClick(inputs, false);
-        const ImVec2 start = ImGui::GetIO().MousePos;
-        const ImVec2 way{ (*target)->x - start.x, (*target)->y - start.y };
-        for (int i = 1; i <= dragMoves; ++i)
-        {
-            const float part = static_cast<float>(i) / static_cast<float>(dragMoves);
-            inputs.insert(inputs.end() - 1, [position = ImVec2{ start.x + way.x * part, start.y + way.y * part }] {
-                ImGui::GetIO().AddMousePosEvent(position.x, position.y);
-            });
-        }
-        return inputs;
+auto EditorScript::hold(std::string from, std::string to) -> EditorScript&
+{
+    return add(std::format("hold \"{}\" and move to \"{}\"", from, to), from, [from, to](EditorDriver& editor) { return holdInputs(editor, from, to); });
+}
+
+auto EditorScript::release() -> EditorScript&
+{
+    return add("release", {}, [](EditorDriver&) -> std::expected<std::vector<Input>, std::string> {
+        if (!ImGui::GetIO().MouseDown[ImGuiMouseButton_Left])
+            return std::unexpected{ std::string{ "the mouse button is not down" } };
+        return std::vector<Input>{ releaseMouse };
     });
 }
 
@@ -190,6 +224,14 @@ auto EditorScript::expect(std::string what, Predicate holds) -> EditorScript&
             return std::unexpected{ std::string{ "it is not so" } };
         return std::vector<Input>{};
     });
+}
+
+auto EditorScript::act(std::string what, Action action) -> EditorScript&
+{
+    const auto begin = [action = std::move(action)](EditorDriver& editor) {
+        return action(editor).transform([] { return std::vector<Input>{}; });
+    };
+    return add(std::format("act: {}", what), {}, begin, true);
 }
 
 void EditorItems::clear()
@@ -225,14 +267,21 @@ auto EditorItems::find(std::string_view name) const -> std::expected<const Item*
 
 auto EditorItems::describeWindow(std::string_view name) const -> std::string
 {
-    const auto window = name.substr(0, name.find('/')); // A window's name has no slash
+    std::string_view window;
+    for (const auto& item : m_items)
+    {
+        if (item.window.size() > window.size() && name.starts_with(item.window) && name.substr(item.window.size()).starts_with('/'))
+            window = item.window;
+    }
+    if (window.empty())
+        return "its window is not open, or has no items";
     std::string names;
     for (const auto& item : m_items)
     {
         if (item.window == window && !item.name.empty())
             names += std::format("{}\"{}\"{}", names.empty() ? "" : ", ", item.name, item.inView ? "" : " (out of view)");
     }
-    return names.empty() ? std::format("no window \"{}\" with items is open", window) : std::format("the window has {}", names);
+    return names.empty() ? std::format("the window \"{}\" has no named items", window) : std::format("the window \"{}\" has {}", window, names);
 }
 
 auto EditorItems::nameOf(std::uint32_t id) const -> std::string
@@ -313,6 +362,15 @@ auto EditorDriver::typing() const -> bool
     return ImGui::GetIO().WantTextInput;
 }
 
+auto EditorDriver::title(std::string_view window) const -> std::string
+{
+    const ImGuiWindow* found = ImGui::FindWindowByName(editor::windowName(window).c_str());
+    if (!found || !found->Active)
+        return {};
+    const std::string_view label{ found->Name };
+    return std::string{ withoutIcon(label.substr(0, label.find("##"))) };
+}
+
 auto EditorDriver::pointAt(std::string_view item) -> std::expected<void, std::string>
 {
     const auto found = m_items.find(item);
@@ -360,10 +418,15 @@ void EditorDriver::advance(Engine& engine)
         m_waited = 0;
         return;
     }
-    if (++m_waited < maxWait)
-        return;
     const auto& step = steps[m_step];
-    m_outcome = std::unexpected{ std::format("step {} of {}, {}: {} after {} frames{}", m_step + 1, steps.size(), step.text, begun.error(), maxWait,
+    const auto now = std::chrono::steady_clock::now();
+    if (m_waited++ == 0)
+        m_waitStart = now;
+    const auto waited = now - m_waitStart;
+    if (!step.once && (m_waited < maxWait || waited < maxWaitTime))
+        return;
+    const auto wait = step.once ? std::string{} : std::format(" after {} frames and {:.1f} s", m_waited, std::chrono::duration<double>{ waited }.count());
+    m_outcome = std::unexpected{ std::format("step {} of {}, {}: {}{}{}", m_step + 1, steps.size(), step.text, begun.error(), wait,
         step.item.empty() ? "" : std::format("; {}", m_items.describeWindow(step.item))) };
     m_finished = true;
     engine.quit();
