@@ -83,6 +83,79 @@ TEST_SUITE("math::transform")
     }
 }
 
+TEST_SUITE("math::lookRotation")
+{
+    TEST_CASE_TEMPLATE("faces along forward with its up axis as near to up as it can be", T, float, double)
+    {
+        using V3 = math::Vector<T, 3>;
+        const T tolerance = T(oracle::tolerance<T> * 10.0);
+        std::mt19937 rng{ 21 };
+        for (int sample = 0; sample < 50; ++sample)
+        {
+            CAPTURE(sample);
+            const V3 forward = oracle::randomVector<V3>(rng); // Of any length, as up is
+            const V3 up = oracle::randomVector<V3>(rng);
+            const V3 along = math::normalize(forward);
+            REQUIRE(math::length(math::cross(along, math::normalize(up))) > T{ 0.01 });
+
+            const auto rotation = math::lookRotation(forward, up);
+            CHECK(math::nearlyEqual(math::length(rotation), T{ 1 }, tolerance));
+            CHECK(math::nearlyEqual(math::forward(rotation), along, tolerance));
+            // The nearest to up of all the directions across forward: up without its part along forward
+            CHECK(math::nearlyEqual(math::up(rotation), math::normalize(up - along * math::dot(up, along)), tolerance * T{ 10 }));
+        }
+    }
+
+    TEST_CASE("takes the world's up by default")
+    {
+        CHECK(math::nearlyEqual(math::lookRotation(math::worldForward), Quat::identity()));
+        const auto right = math::lookRotation(math::worldRight * 3.0f);
+        CHECK(math::nearlyEqual(math::forward(right), math::worldRight));
+        CHECK(math::nearlyEqual(math::up(right), math::worldUp));
+    }
+
+    TEST_CASE("straight up and straight down it takes the world's forward as up")
+    {
+        for (const auto& forward : { math::worldUp, -math::worldUp, math::worldUp * 5.0f })
+        {
+            CAPTURE(forward.z);
+            const auto rotation = math::lookRotation(forward);
+            CHECK(math::nearlyEqual(math::forward(rotation), math::normalize(forward)));
+            CHECK(math::nearlyEqual(math::up(rotation), math::worldForward));
+        }
+    }
+
+    TEST_CASE("along an up that is the world's forward it takes the world's right as up")
+    {
+        for (const auto& forward : { math::worldForward, -math::worldForward })
+        {
+            CAPTURE(forward.y);
+            const auto rotation = math::lookRotation(forward, math::worldForward);
+            CHECK(math::nearlyEqual(math::forward(rotation), forward));
+            CHECK(math::nearlyEqual(math::up(rotation), math::worldRight));
+        }
+    }
+
+    TEST_CASE("faces exactly along a forward that is nearly along up")
+    {
+        const auto up = math::normalize(Float3{ 1.0f, 2.0f, 3.0f });
+        for (const float off : { 1e-2f, 1e-4f, 1e-5f, 2e-6f, 1e-7f })
+        {
+            CAPTURE(off);
+            const auto forward = math::normalize(up + Float3{ off, 0.0f, 0.0f });
+            const auto rotation = math::lookRotation(forward, up);
+            CHECK(math::nearlyEqual(math::length(rotation), 1.0f));
+            CHECK(math::nearlyEqual(math::forward(rotation), forward));
+        }
+    }
+
+    TEST_CASE("a zero forward gives the identity")
+    {
+        CHECK(math::lookRotation(Float3{}) == Quat::identity());
+        CHECK(math::lookRotation(Float3{}, math::worldRight) == Quat::identity());
+    }
+}
+
 TEST_SUITE("math::decomposeTRS")
 {
     TEST_CASE_TEMPLATE("round-trips random transforms, mirrored ones included", T, float, double)

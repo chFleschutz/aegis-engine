@@ -278,4 +278,51 @@ TEST_SUITE("math::Vector geometry")
         CHECK_FALSE(math::nearlyEqual(a, b));
         CHECK(math::nearlyEqual(a, b, T{ 1 }));
     }
+
+    TEST_CASE_TEMPLATE("moveTowards goes the distance along the line and stops at the target", V, AEGIS_FLOAT_VECTORS)
+    {
+        using T = typename V::ValueType;
+        std::mt19937 rng{ 7 };
+        for (int sample = 0; sample < 50; ++sample)
+        {
+            CAPTURE(sample);
+            const V from = oracle::randomVector<V>(rng);
+            const V to = oracle::randomVector<V>(rng);
+            const T away = math::distance(from, to);
+            REQUIRE(away > T{ 0 });
+
+            const V quarter = math::moveTowards(from, to, away / T{ 4 });
+            CHECK(math::nearlyEqual(quarter, math::lerp(from, to, T{ 0.25 })));
+            CHECK(math::moveTowards(from, to, away) == to);
+            CHECK(math::moveTowards(from, to, away * T{ 2 }) == to);
+            CHECK(math::moveTowards(from, to, T{ 0 }) == from);
+            CHECK(math::moveTowards(from, to, T{ -1 }) == from);
+        }
+        const V point = sequence<V>(1, 1);
+        CHECK(math::moveTowards(point, point, T{ 0 }) == point);
+        CHECK(math::moveTowards(point, point, T{ -1 }) == point);
+    }
+
+    TEST_CASE_TEMPLATE("clampLength shortens a longer vector and leaves the others", V, AEGIS_FLOAT_VECTORS)
+    {
+        using T = typename V::ValueType;
+        const V v = sequence<V>(1, 1);
+        const T length = math::length(v);
+        const V halved = math::clampLength(v, length / T{ 2 });
+        CHECK(math::nearlyEqual(halved, v / T{ 2 }));
+        CHECK(math::clampLength(v, length) == v);
+        CHECK(math::clampLength(v, length * T{ 2 }) == v);
+        CHECK(math::clampLength(v, T{ 0 }) == V{});
+        CHECK(math::clampLength(v, T{ -1 }) == V{});
+    }
+
+    TEST_CASE_TEMPLATE("clampLength of the zero vector is zero", V, AEGIS_FLOAT_VECTORS)
+    {
+        using T = typename V::ValueType;
+        for (const T maximum : { T{ 1 }, T{ 0 }, T{ -1 } })
+        {
+            CAPTURE(maximum);
+            CHECK(math::clampLength(V{}, maximum) == V{});
+        }
+    }
 }

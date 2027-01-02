@@ -52,6 +52,28 @@ template<std::floating_point T>
     return rotation * world::up<T>;
 }
 
+/// @brief The rotation whose forward axis is `forward` and whose up axis is as near to `up` as it can be
+/// @param forward Of any length. The zero vector gives the identity.
+/// @param up Of any length. Along `forward`, where it says nothing about the up axis, world::forward takes its place, or
+///           world::right if it is along that too.
+template<std::floating_point T>
+[[nodiscard]] auto lookRotation(Vector<T, 3> forward, Vector<T, 3> up = world::up<T>) noexcept -> Quaternion<T>
+{
+    const Vector<T, 3> f = normalize(forward);
+    if (f == Vector<T, 3>{})
+        return Quaternion<T>::identity();
+
+    Vector<T, 3> side = cross(f, normalize(up));
+    for (const auto& axis : { world::forward<T>, world::right<T> })
+    {
+        if (!(length(side) > T{ 1e-6 }))
+            side = cross(f, axis);
+    }
+    // From the up axis, not from `side`: a short `side` is too rough to be perpendicular to f
+    const Vector<T, 3> u = normalize(cross(side, f));
+    return normalize(Quaternion<T>::fromMatrix(Matrix<T, 3, 3>::fromColumns(cross(f, u), f, u)));
+}
+
 /// @brief Composes a transformation matrix from location, rotation and scale: scale first, then rotate, then move
 template<std::floating_point T>
 [[nodiscard]] constexpr auto transformMatrix(Vector<T, 3> location, Quaternion<T> rotation, Vector<T, 3> scale) noexcept
