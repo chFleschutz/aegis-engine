@@ -461,7 +461,7 @@ void Engine::destroyWorld(world::World& world)
     }
     // A world created at its address later has other instances, and another camera
     std::erase_if(m_lastRendered, [&world](const auto& last) { return last.second == &world; });
-    std::erase_if(m_cameraSources, [&world](const auto& last) { return last.second.ownWorld && last.second.world == &world; });
+    m_cameraCuts.forget(world);
     m_host->destroy(world);
 }
 
@@ -830,9 +830,9 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // world's last update left them.
     auto& shown = shownWorld();
     RenderedWorlds rendered;
-    CameraSources cameraSources;
+    m_cameraCuts.beginFrame();
     std::vector<render_passes::InstanceStore*> drawnStores{ &syncDrawn({}, shown, rendered) };
-    const auto scene = frameScene(shown, *drawnStores.front(), views, cameraSources);
+    const auto scene = frameScene(shown, *drawnStores.front(), views);
     std::deque<BoundScene> ownScenes; // Bound until the end of this frame's iteration, as 'scene' is below
     const auto& targets = m_presentation->views();
     for (std::uint32_t index = 0; index < targets.size(); ++index)
@@ -844,7 +844,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         {
             auto& instances = syncDrawn(targets[index].name, *view->world, rendered);
             drawnStores.push_back(&instances);
-            ownScenes.emplace_back(ownWorldScene(index, *view, instances, cameraSources), source);
+            ownScenes.emplace_back(ownWorldScene(index, *view, instances), source);
         }
         else
         {
@@ -854,7 +854,6 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         }
     }
     m_lastRendered = std::move(rendered);
-    m_cameraSources = std::move(cameraSources);
     // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
     if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
         return std::unexpected{ followed.error() };
@@ -893,6 +892,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         // Recorded: the next frame needs only what changes after this one.
         for (auto* instances : drawnStores)
             instances->endFrame();
+        m_cameraCuts.frameDrawn();
     });
     if (!drawn)
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to render a frame: {}", aegis::renderer::describe(drawn.error()))) };
@@ -1216,15 +1216,12 @@ auto Engine::buildCanvases(world::World& shown, const std::vector<RenderView>& v
         contentScale(), others);
 }
 
-void Engine::followCamera(render_passes::FrameScene::View& view, const CameraSource& source, CameraSources& sources) const
+void Engine::followCamera(render_passes::FrameScene::View& view, const detail::CameraSource& source)
 {
-    const auto last = m_cameraSources.find(view.name);
-    if (last == m_cameraSources.end() || last->second != source)
-        view.camera->cut = true;
-    sources.emplace(view.name, source);
+    view.camera->cut = m_cameraCuts.follow(view.name, source, view.camera->cut);
 }
 
-auto Engine::ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances, CameraSources& sources)
+auto Engine::ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances)
     -> render_passes::FrameScene
 {
     auto& world = *view.world;
@@ -1236,12 +1233,12 @@ auto Engine::ownWorldScene(std::uint32_t index, const RenderView& view, const re
     target.camera = view.camera ? view.camera : mainCamera;
     // The world beside the shell's camera too: showing another world is a cut, moving that camera is not
     if (target.camera)
-        followCamera(target, { .world = &world, .mainCamera = view.camera ? world::Entity{} : world.mainCamera(), .ownWorld = true }, sources);
+        followCamera(target, { .world = &world, .mainCamera = view.camera ? world::Entity{} : world.mainCamera(), .ownWorld = true });
     aegis::resolvePostProcess(world, scene);
     return scene;
 }
 
-auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views, CameraSources& sources)
+auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
     -> render_passes::FrameScene
 {
     // A Sky that names no environment is drawn with the default one, and so is one whose environment is still pending
@@ -1255,7 +1252,7 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
     const auto mainCamera = scene.camera(0);
     const auto& targets = m_presentation->views();
     scene.views = m_presentation->viewPlan().sceneViews();
-    const CameraSource mainSource{ .world = &shown, .mainCamera = shown.mainCamera() };
+    const detail::CameraSource mainSource{ .world = &shown, .mainCamera = shown.mainCamera() };
     for (std::size_t index = 0; index < scene.views.size(); ++index)
     {
         auto& target = scene.views[index];
@@ -1272,10 +1269,10 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
             const bool throughShell = view && view->camera;
             target.camera = throughShell ? view->camera : mainCamera;
             if (throughShell)
-                source = CameraSource{};
+                source.mainCamera = {}; // The shown world still: showing another is a cut, moving the shell's camera is not
         }
         if (target.camera)
-            followCamera(target, source, sources);
+            followCamera(target, source);
     }
     aegis::resolvePostProcess(shown, scene);
     render_passes::fitShadowViews(scene);
