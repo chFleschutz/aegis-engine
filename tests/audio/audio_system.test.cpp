@@ -184,6 +184,46 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(peakFrom(50.0f, true) < 0.5f * peakFrom(1.0f, true));
     }
 
+    TEST_CASE("the listener stays at the camera it was placed on while another world updates")
+    {
+        const auto addCamera = [](world::World& world, const math::Float3& location) {
+            const auto camera = world.registry().create("Camera", location);
+            world.registry().get<GlobalTransform>(camera).matrix = math::transformMatrix(location, math::Quat::identity(), math::Float3{ 1.0f });
+            world.setMainCamera(camera);
+        };
+        Fixture fixture;
+        const math::Float3 location{ 3.0f, 2.0f, 1.0f };
+        addCamera(fixture.world, location);
+        world::World other;
+        other.addSystem<audio::AudioSystem>(*fixture.engine);
+        addCamera(other, { 0.0f, 1000.0f, 0.0f });
+        fixture.world.begin();
+        other.begin();
+
+        // At the camera itself: a sound beside it is panned, to about half on each side
+        REQUIRE(audio::play(fixture.registry(), makeClip(5.0f), { .spatial = true, .position = location }));
+        constexpr float step{ 1.0f / 60.0f };
+        for (int frame = 0; frame < 12; ++frame)
+        {
+            fixture.world.update(step, world::UpdateMode::Play);
+            audio::placeListener(*fixture.engine, fixture.registry());
+            other.update(step, world::UpdateMode::Play);
+            fixture.engine->advance(step);
+        }
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+
+        // A world without a main camera leaves it there
+        world::World empty;
+        audio::placeListener(*fixture.engine, empty.registry());
+        fixture.engine->advance(step);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+
+        audio::placeListener(*fixture.engine, other.registry());
+        for (int frame = 0; frame < 12; ++frame)
+            fixture.engine->advance(step);
+        CHECK(fixture.engine->stats().peak < 0.1f);
+    }
+
     TEST_CASE("a looping sound plays past its clip's end until it is stopped")
     {
         Fixture fixture;

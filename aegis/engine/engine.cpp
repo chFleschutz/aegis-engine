@@ -819,6 +819,8 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // derive from them (camera matrices included). In edit mode only the derived ones run.
     updateWorlds(begin);
     mark(timer, FrameTimer::Mark::Worlds);
+    // Every world's sounds are heard from the shown world's main camera, whichever worlds updated.
+    audio::placeListener(*m_platform->audio, shownWorld().registry());
     // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
     m_platform->audio->advance(frameTimeSec);
 
