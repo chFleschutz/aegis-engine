@@ -20,7 +20,8 @@ struct AssetSlot
 {
     AssetState state{ AssetState::Pending };
     std::shared_ptr<T> value;
-    std::string message; // Why it failed
+    std::string message;   // Why it failed
+    bool missing{ false }; // It failed because the project has no such asset, or its model no such part; false for a broken file
 };
 
 /// @brief A hard reference to an asset: its ID plus the shared slot the library loads it into. Serializers

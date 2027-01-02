@@ -735,7 +735,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   (`docs/adr/0001-one-error-type-per-module.md`). A cause of a module the library's interface does not import (audio,
   ui, the environment baker's text) goes into the message where it arises. The cache turns the error into text once
   (`AssetCache::fail`, a reload's `applyReload`): `describe(error)` is the failed slot's message and the logged line,
-  so a slot's message starts with its code ("NotFound: no asset has this ID"). A game's loader returns
+  so a slot's message starts with its code ("NotFound: no asset has this ID"). `AssetSlot::missing` says whether that code was
+  `NotFound`: the project has no such asset or its model no such part, which a broken file leaves open. A game's loader returns
   `makeError(AssetLibraryErrorCode::…, "…")`.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; the `jobs` `AssetLibrary::create` takes (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
