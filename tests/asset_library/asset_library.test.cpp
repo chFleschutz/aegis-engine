@@ -1418,6 +1418,28 @@ TEST_SUITE("AssetLibrary::resolve")
         CHECK(contains(project.messages(), "no asset loader for the asset type 'Dialogue'"));
     }
 
+    TEST_CASE("logs a reference of an asset type without a loader once per ID, and loads it once the type has a loader")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto& type = *componentTypes().find<DialogueHolder>();
+        const auto warnings = [&project](AssetId id) {
+            const auto text = std::format("Cannot load asset {} ", id);
+            return std::ranges::count_if(project.messages(), [&text](const auto& message) { return message.contains(text); });
+        };
+
+        const AssetId otherId{ 0x9999 };
+        DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = AssetRef<Dialogue>{ otherId } };
+        for (int call = 0; call < 3; ++call)
+            library.resolve(type, &holder);
+        CHECK(warnings(helloId) == 1);
+        CHECK(warnings(otherId) == 1);
+
+        REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
+        library.resolve(type, &holder);
+        CHECK(holder.line.state() == AssetState::Ready);
+    }
+
     TEST_CASE("leaves a reference with a slot and an empty one, and fails an unknown ID")
     {
         TempProject project;

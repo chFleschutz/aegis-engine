@@ -145,7 +145,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   `VULKAN_HPP_NO_EXCEPTIONS`, `resultCheck` runs `VULKAN_HPP_ASSERT_ON_RESULT` (`assert`) before the
   `std::expected` is built, so a `has_value()` fallback only runs in Release. A failure that is expected
   goes through the dispatcher: `Device::createPipelineCache` (`aegis/rhi/device.cpp`) does, because
-  NVIDIA rejects corrupt cache data whose header matched.
+  NVIDIA rejects corrupt cache data whose header matched. The exception is an out-of-date swapchain:
+  `VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS` (`aegis/rhi/CMakeLists.txt`) makes
+  `acquireNextImage` and `presentKHR` return `eErrorOutOfDateKHR`.
 
 ## Verifying
 

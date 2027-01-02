@@ -50,6 +50,11 @@ auto nameOf(rhi::PresentMode mode) -> std::string_view
     }
     std::unreachable();
 }
+
+// stepResize's frames between a resize and its check: at least a few drawn at the new size, at most as many as leave
+// both resizes done in the first sixth of a 600-frame run.
+constexpr std::uint32_t resizeSettleFrames{ 5 };
+constexpr std::uint32_t resizeWaitFrames{ 45 };
 }
 
 // Checks the window's title, content scale and close veto. The scale changes and close requests are
@@ -255,6 +260,58 @@ auto Harness::stepPresentMode(std::uint32_t frame) -> std::expected<void, std::s
     m_presentModesVerified = m_askedPresentMode == rhi::PresentMode::Fifo;
     m_askedPresentMode = *next;
     m_renderer->setPresentMode(*next);
+    return {};
+}
+
+auto Harness::resizesWindow() const -> bool
+{
+    // Both resizes, the first in frame 1, end before stepPresentMode and stepMode act
+    return m_window && m_options.frames / 6 > 1 + 2 * resizeWaitFrames;
+}
+
+// Between the loop's size check and the render of 'frame': resizes the window, so the frame meets a swapchain that no
+// longer fits it, and later back the same way. The renderer must follow the window to each size. Whether the driver calls
+// the swapchain out of date or only suboptimal is its own choice, so the check is on the size.
+auto Harness::stepResize(std::uint32_t frame) -> std::expected<void, std::string>
+{
+    if (!resizesWindow() || m_resizeVerified || frame == 0) // verifyWindow's messages may leave a resize for frame 0
+        return {};
+
+    GLFWwindow* const window = m_window->glfwWindow();
+    if (frame == 1)
+    {
+        glfwGetWindowSize(window, &m_sizeBeforeResize.first, &m_sizeBeforeResize.second);
+        m_extentBeforeResize = m_window->extent();
+        m_resizedAt = frame;
+        glfwSetWindowSize(window, m_sizeBeforeResize.first + 160, m_sizeBeforeResize.second + 120);
+        return {};
+    }
+
+    const auto waited = frame - m_resizedAt;
+    if (waited < resizeSettleFrames)
+        return {};
+
+    const std::pair rendered{ m_renderer->extent().x, m_renderer->extent().y };
+    const bool followed = rendered == m_window->extent() && (rendered == m_extentBeforeResize) == m_resizedExtent.has_value();
+    if (!followed)
+    {
+        if (waited >= resizeWaitFrames)
+            return std::unexpected{ std::format("{} frames after a resize {} {} the window has {} and the renderer {}",
+                waited, m_resizedExtent ? "back to" : "away from", m_extentBeforeResize, m_window->extent(), rendered) };
+        // X11 and Wayland resize when the window manager answers: about 2 s in all, as verifyOpensFullscreen waits
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+        return {};
+    }
+
+    if (m_resizedExtent)
+    {
+        m_resizeVerified = true;
+        std::println("Window resize verified: {} to {} and back", m_extentBeforeResize, *m_resizedExtent);
+        return {};
+    }
+    m_resizedExtent = rendered;
+    m_resizedAt = frame;
+    glfwSetWindowSize(window, m_sizeBeforeResize.first, m_sizeBeforeResize.second);
     return {};
 }
 }

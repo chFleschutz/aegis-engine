@@ -287,6 +287,8 @@ void UiCanvasSystem::onUpdate(world::Registry& registry, float /*deltaSeconds*/)
         }
         if (instance.tree)
         {
+            // Every frame, not only after a build: a script may name an asset by ID or add a control that does
+            requestControlAssets(m_assets, m_types, instance.tree->root());
             instance.tree->setScaleSettings(canvas.scaleSettings());
             instance.tree->setModal(canvas.modal);
         }
@@ -328,7 +330,6 @@ void UiCanvasSystem::build(UiCanvas& canvas, const serialize::UiDocument& docume
         log::warn("Cannot show UI document {} on a canvas: {}", canvas.document.id(), serialize::describe(tree.error()));
         return;
     }
-    requestControlAssets(m_assets, m_types, tree->root());
     canvas.m_instance.tree = std::make_unique<ui::ControlTree>(std::move(*tree));
 }
 }
