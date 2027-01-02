@@ -67,5 +67,9 @@ struct Time
     std::uint64_t steps{ 0 };                              ///< The fixed steps so far; within one, it counts that one too
     UpdateMode mode{ UpdateMode::Play };                   ///< How the world runs in this update (or the begin before it)
     UpdateMode beganIn{ UpdateMode::Play };                ///< Play once the world has begun in Play, resets included; Play while 'mode' is Edit is a play the editor paused
+
+    /// @brief The simulated time: the fixed steps so far times their length, for what follows the world's clock and doesn't
+    ///        wait (a Timer does). From the step count, not a sum of steps, so it doesn't drift.
+    [[nodiscard]] auto simulatedSeconds() const -> double { return static_cast<double>(steps) * static_cast<double>(fixedStepSeconds); }
 };
 }

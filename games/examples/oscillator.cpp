@@ -7,8 +7,8 @@ namespace math = aegis::math;
 
 namespace examples
 {
-/// @brief Moves its entity back and forth along 'offset' from where it starts, once every 'period' seconds, in the
-///        world's fixed steps: a kinematic body (a moving platform) follows it the same at any frame rate
+/// @brief Moves its entity back and forth along 'offset' from where and when it starts, once every 'period' seconds, in
+///        the world's fixed steps: a kinematic body (a moving platform) follows it the same at any frame rate
 class Oscillator : public aegis::Script
 {
 public:
@@ -17,6 +17,7 @@ public:
     // Where it starts, which it moves around. State, since a restored save game finds the entity mid-way.
     AEGIS_FIELD(center, .state = true) math::Float3 center{ 0.0f };
     AEGIS_FIELD(centerSet, .state = true) bool centerSet{ false };
+    AEGIS_FIELD(startSeconds, .unit = "s", .state = true) double startSeconds{ 0.0 }; // The simulated time it was created at
 
     void onCreate() override
     {
@@ -24,14 +25,14 @@ public:
             return;
         center = entity().get<aegis::Transform>().location;
         centerSet = true;
+        startSeconds = time().simulatedSeconds();
     }
 
     void onFixedUpdate(float) override
     {
         if (period <= 0.0f)
             return;
-        // From the step count, not a sum of steps, so it doesn't drift
-        const auto seconds = static_cast<double>(time().steps) * time().fixedStepSeconds;
+        const auto seconds = time().simulatedSeconds() - startSeconds;
         const auto phase = static_cast<float>(std::fmod(seconds / period, 1.0)) * 2.0f * std::numbers::pi_v<float>;
         entity().get<aegis::Transform>().location = center + offset * std::sin(phase);
     }

@@ -99,12 +99,12 @@ TEST_SUITE("core::Profiler")
     }
 }
 
-TEST_SUITE("core::Timer")
+TEST_SUITE("core::Stopwatch")
 {
     TEST_CASE("runs on a monotonic clock")
     {
-        static_assert(aegis::Timer::Clock::is_steady);
-        aegis::Timer timer;
-        CHECK(timer.elapsedMillis() >= 0.0);
+        static_assert(aegis::Stopwatch::Clock::is_steady);
+        aegis::Stopwatch stopwatch;
+        CHECK(stopwatch.elapsedMillis() >= 0.0);
     }
 }

@@ -113,6 +113,7 @@ TEST_SUITE("world::World phases")
             REQUIRE(steps == frame);
         }
         CHECK(scene.time().steps == 600);
+        CHECK(scene.time().simulatedSeconds() == doctest::Approx(600 * static_cast<double>(scene.fixedStep().step())));
         CHECK(scene.time().alpha == 0.0f);
     }
 
