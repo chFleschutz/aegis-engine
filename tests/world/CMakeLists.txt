@@ -9,6 +9,7 @@ aegis_add_test(
         registry.test.cpp
         world.test.cpp
         stable_id.test.cpp
+        timer.test.cpp
         transform_system.test.cpp
         types.test.cpp
         view_model.test.cpp

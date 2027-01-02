@@ -281,6 +281,14 @@ _Avoid_: game time, scene time
 The factor a world's frame deltas and fixed steps run at: 0 pauses its simulation, while its scripts keep running and canvases and menus go by the unscaled delta.
 _Avoid_: time dilation, pause flag
 
+**Simulated time**:
+How far a world's simulation has come, in seconds: its fixed steps so far times their length (`Time::simulatedSeconds`). The same in the same step at any frame rate, where the elapsed time is the sum of the frame deltas; a save game keeps it.
+_Avoid_: game time, physics time
+
+**Timer**:
+A wait of a script (`aegis::Timer`): a value that is started with some seconds, counts them down as its script ticks it, and tells once that they are over. It follows the clock of the hook that ticks it, calls nothing by itself, and is a field type, so a state field keeps it in a save game. What measures how long code takes is a `Stopwatch` (`aegis.core`).
+_Avoid_: countdown, cooldown, delay, alarm
+
 **Event**:
 A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `Script::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`); `Events::readCurrent`, and so `Script::events`, gives a step or a frame its own, whichever runs; what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
