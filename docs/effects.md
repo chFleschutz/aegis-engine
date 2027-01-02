@@ -47,7 +47,9 @@ Its limits:
 - Where one cuts through a wall it ends in a hard edge.
 - The texture's border must be transparent, or the quad's edge shows.
 
-To hide one for a moment, set `color.w` to 0, as `Weapon` does between shots.
+To hide one for a moment, call `setHidden(true)` on its entity, as `Weapon` does between shots. It hides the
+entity with everything below it, so a `PointLight` under the flash goes dark with it ([`scripting.md`](scripting.md),
+part 4).
 
 ## Particle emitters
 
@@ -169,7 +171,7 @@ see in front of a bright wall.
    and smoke, which are turned round to fly back out. On an entity with a `DynamicTag` the impact is
    that entity's child.
 3. It spawns `prefabs/tracer.scene` from the drawn muzzle to the hit.
-4. It shows the muzzle flash for 0.05 s.
+4. It shows the muzzle flash, which is hidden between shots, for 0.05 s.
 
 Both prefabs end themselves (`Expire`). `aegis-test --headless --shots` plays the scene and checks the
 impacts, the tracers and the flash, and that no entity stays behind.
