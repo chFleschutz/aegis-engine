@@ -1730,6 +1730,45 @@ TEST_SUITE("AssetCache::requestReload")
         CHECK(log.messages.size() == 2);
     }
 
+    TEST_CASE("A retry loads only a failed slot again, also of a loader that does not reload")
+    {
+        LogCapture log;
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        auto loader = reloadedLineLoader(lines);
+        loader.reloads = false;
+        REQUIRE(cache.registerLoader(std::move(loader)));
+        CHECK_FALSE(cache.retryFailed<Dialogue>(hello)); // No slot
+
+        lines.text = "broken";
+        const auto ref = cache.request<Dialogue>(hello);
+        CHECK_FALSE(cache.retryFailed<Dialogue>(hello)); // Pending
+        cache.waitForAll();
+        REQUIRE(ref.state() == assets::AssetState::Failed);
+        CHECK_FALSE(cache.requestReload<Dialogue>(hello));
+
+        // Broken still, then fixed
+        CHECK(cache.retryFailed<Dialogue>(hello));
+        CHECK(cache.jobsInFlight() == 1);
+        cache.waitForAll();
+        CHECK(ref.state() == assets::AssetState::Failed);
+        CHECK(cache.takeReloaded().size() == 1);
+        lines.text = "Hello";
+        CHECK(cache.retryFailed<Dialogue>(hello));
+        CHECK(ref.state() == assets::AssetState::Failed); // Until an update publishes it
+        cache.waitForAll();
+        REQUIRE(ref.state() == assets::AssetState::Ready);
+        CHECK(ref->text == "Hello");
+        CHECK(ref.slot()->message.empty());
+        CHECK(cache.takeReloaded().size() == 1);
+
+        lines.text = "Goodbye";
+        CHECK_FALSE(cache.retryFailed<Dialogue>(hello)); // Ready
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(ref->text == "Hello");
+    }
+
     TEST_CASE("A second reload supersedes the first, which publishes nothing once its job is done")
     {
         core::JobSystem jobs{ { .threads = 2 } };

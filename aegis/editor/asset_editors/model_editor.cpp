@@ -330,7 +330,7 @@ private:
         Loading loading;
         add(loading, model());
         // The scene publishes after its model if something else requested it first: an instance would have no entities yet.
-        // It can also have failed before the model came back: an instance would be the cube
+        // It can also fail though its model loaded (strict names): there is no instance to place then
         if (loading.state == assets::AssetState::Ready)
             add(loading, frame.assets.request<serialize::Scene>(AssetId{ asset() }));
         return loading;

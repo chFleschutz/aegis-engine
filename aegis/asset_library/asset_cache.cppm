@@ -94,7 +94,8 @@ struct AssetLoader
     ///        failures the caller returns as an error instead.
     bool logFailures{ true };
     /// @brief Whether a reload (AssetCache::reload, requestReload) loads a slot of this type again. Off for a type
-    ///        whose loaded objects stay as they are when their source changes (a scene: its instances are placed).
+    ///        whose loaded objects stay as they are when their source changes (a scene: its instances are placed); a
+    ///        failed slot of it still loads again through AssetCache::retryFailed.
     bool reloads{ true };
     /// @brief How a reload (AssetCache::reload) gives a loaded asset its new contents, for a type whose users hold the
     ///        object itself instead of its slot (a material holds a texture's descriptor): it updates 'loaded' from
@@ -232,7 +233,7 @@ public:
     ///        nothing and is dropped once its job is done. A reload of a pending slot that a request in flight fills
     ///        publishes after that request; another pending slot is skipped. It is dropped as a request is once nothing
     ///        outside the cache holds its slot, its asset or the parts it reloads. The other types reload at once
-    ///        (reload).
+    ///        (reload). A type whose loader does not reload is skipped, its failed slots too (see retryFailed).
     auto requestReload(assets::AssetId id, bool logFailures = true) -> ReloadRequest
     {
         return reloadTypes(id, logFailures, true);
@@ -245,6 +246,18 @@ public:
     auto requestReload(assets::AssetId id, bool logFailures = true) -> bool
     {
         return reloadAs<T>(id, logFailures, true) != Reload::Skipped;
+    }
+
+    /// @brief requestReload of 'id' as the type T only if its slot is failed, also for a T whose loader does not reload
+    ///        (AssetLoader::reloads): an asset that failed loads once its source is fixed, into the slot its users hold,
+    ///        and a ready or pending one stays as it is. A load that fails again leaves the slot failed, with the new
+    ///        message.
+    /// @return Whether it reloaded it or requested its reload.
+    template<Asset T>
+    auto retryFailed(assets::AssetId id) -> bool
+    {
+        const auto ref = find<T>(id);
+        return ref && ref->state() == assets::AssetState::Failed && reloadAs<T>(id, true, true, true) != Reload::Skipped;
     }
 
     /// @brief The slots that a reload gave new contents (or its fallback) since the last call, in that order: at once
@@ -679,9 +692,10 @@ private:
 
     // Reloads the slot of 'id' as a T, if it has one that is not pending and T's loader reloads: at once, or with
     // 'background', a job system and a prepare step, as a request that publishes into it (requestReload). A pending slot
-    // is reloaded only in the background, behind the request that fills it.
+    // is reloaded only in the background, behind the request that fills it. 'always': also if T's loader does not reload
+    // (retryFailed).
     template<Asset T>
-    auto reloadAs(assets::AssetId id, bool log, bool background) -> Reload
+    auto reloadAs(assets::AssetId id, bool log, bool background, bool always = false) -> Reload
     {
         m_mainThread.assertSameThread();
         const auto asset = TypedAssetId::of<T>(id);
@@ -697,7 +711,7 @@ private:
         if (found == type.slots.end())
             return Reload::Skipped;
         const auto slot = std::static_pointer_cast<assets::AssetSlot<T>>(found->second);
-        if (!loader || (!loader->load && !loader->prepare) || !loader->reloads)
+        if (!loader || (!loader->load && !loader->prepare) || (!loader->reloads && !always))
             return Reload::Skipped;
         if (slot->state == assets::AssetState::Pending && !(queued && m_queue.filler(asset)))
             return Reload::Skipped;

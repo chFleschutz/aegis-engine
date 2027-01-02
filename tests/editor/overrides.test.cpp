@@ -317,6 +317,20 @@ TEST_SUITE("editor::revertOverrides")
         CHECK(f.registry().get<Transform>(lamp).location == math::Float3{});
     }
 
+    TEST_CASE("fails for an entity the instance's scene no longer has, and keeps the override")
+    {
+        // A failed scene's slot holds the cube until its file is fixed, then other entities (AssetLibrary::reload)
+        Fixture f;
+        const auto lamp = f.member(2);
+        f.instance().scene = AssetRef<Scene>::ready(AssetId{ propId }, std::make_shared<Scene>(Scene{ .id = propId }));
+        const auto reverted = aegis::editor::revertOverrides(f.edits(), f.history, lamp, f.type("PointLight"));
+        REQUIRE_FALSE(reverted.has_value());
+        CHECK(reverted.error().message.contains("cannot read the scene's PointLight.intensity"));
+        CHECK(intensityOverride(f.instance(), 2) == 300.0f);
+        CHECK(f.registry().get<PointLight>(lamp).intensity == 300.0f);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
     TEST_CASE("records nothing without overrides and refuses an entity outside an instance")
     {
         Fixture f;

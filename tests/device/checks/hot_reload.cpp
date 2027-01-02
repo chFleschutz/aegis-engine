@@ -7,6 +7,7 @@ import aegis.core;
 import aegis.engine;
 import aegis.render_passes;
 import aegis.rhi;
+import aegis.serialize;
 import aegis.world;
 
 // --hot-reload: a texture changed on disk reaches the running engine (AssetLibrary::rescan and reload, what the editor
@@ -18,9 +19,10 @@ import aegis.world;
 // B: its part falls back to the engine's cube with one warning while A gets its new contents, and B comes back with its
 // ID once the file has it again. Moving the texture with its sidecar reloads nothing and warns about nothing: the cube
 // stays blue through the same object. Then rewriting only the external buffer of a second glTF gives its mesh C the
-// new geometry. Last, new import settings saved through the library (AssetLibrary::saveSidecar) reimport their file: the
+// new geometry. Then new import settings saved through the library (AssetLibrary::saveSidecar) reimport their file: the
 // swatch read as linear keeps its texture object with the new format, and the second glTF's embedded texture gets a new
-// object that its material then shows.
+// object that its material then shows. Last, a third glTF, broken from the start, fails its scene, which gives an
+// instance the cube; once the file is fixed and its model has reloaded, a new instance has the model's nodes.
 namespace aegis::test
 {
 namespace
@@ -31,6 +33,7 @@ constexpr std::string_view sceneFile{ "scenes/hot_reload.scene" };
 constexpr std::string_view modelFile{ "models/parts.gltf" };
 constexpr std::string_view bufferedFile{ "models/buffered.gltf" };
 constexpr std::string_view bufferFile{ "models/buffered.bin" };
+constexpr std::string_view fixedFile{ "models/fixed.gltf" }; // Broken until its step
 constexpr std::string_view movedTextureFile{ "textures/moved/swatch.bmp" };
 constexpr assets::AssetId textureId{ 0x5d0c9e2a71b4f386 };
 constexpr assets::AssetId modelId{ 0x93b1f5e07a2c6d48 };
@@ -38,6 +41,7 @@ constexpr assets::AssetId meshA{ 0x1c7f2a09e3b5d864 }; // "StaticMesh/A/0" in th
 constexpr assets::AssetId meshB{ 0x6e48d3b1f07a2c95 }; // "StaticMesh/B/0"
 constexpr assets::AssetId bufferedId{ 0x2f9a64c1d8e03b75 };
 constexpr assets::AssetId meshC{ 0xb3e07d2a5c6f1948 }; // "StaticMesh/C/0" in the buffered model's sidecar
+constexpr assets::AssetId fixedId{ 0x7d16b8f2c05e93a4 };
 
 // The engine content's cube mesh (content/cube.obj.meta, "StaticMesh/cube/0").
 constexpr std::string_view cubeMesh{ "ebb588c4f30352a9" };
@@ -173,6 +177,11 @@ auto modelSidecarText() -> std::string
     sidecar.subAssets.emplace("StaticMesh/A/0", meshA);
     sidecar.subAssets.emplace("StaticMesh/B/0", meshB);
     return assets::writeSidecar(sidecar);
+}
+
+auto fixedSidecarText() -> std::string
+{
+    return assets::writeSidecar(assets::Sidecar{ .id = fixedId, .importer = "model" });
 }
 
 auto materialText() -> std::string
@@ -315,7 +324,8 @@ auto colourPixels(std::span<const std::byte> pixels, const Colour& colour) -> st
 constexpr Colour magenta{ 255, 0, 255 }; // The checker's bright squares
 
 // The steps of the run, by frame: each reads the frame before it, then changes the texture's file and reloads it; the
-// next two change the model's, then the texture moves, the buffered model's buffer changes and the import settings do.
+// next two change the model's, then the texture moves, the buffered model's buffer changes, the import settings do, and
+// the broken model is fixed.
 constexpr std::uint32_t blueFrame{ 4 };
 constexpr std::uint32_t removeFrame{ 8 };
 constexpr std::uint32_t restoreFrame{ 12 };
@@ -324,8 +334,9 @@ constexpr std::uint32_t partRestoreFrame{ 20 };
 constexpr std::uint32_t moveFrame{ 24 };
 constexpr std::uint32_t bufferFrame{ 28 };
 constexpr std::uint32_t settingsFrame{ 32 };
-constexpr std::uint32_t lastFrame{ settingsFrame };
-constexpr std::size_t steps{ 10 };
+constexpr std::uint32_t fixFrame{ 36 };
+constexpr std::uint32_t lastFrame{ fixFrame };
+constexpr std::size_t steps{ 11 };
 
 // Reads the main view each step, and writes, deletes and rewrites the texture's file, reloading after each.
 class HotReloadShell final : public Shell
@@ -381,6 +392,8 @@ private:
             return moveTexture(frame);
         if (m_frame == settingsFrame)
             return changeTextureSettings(frame).and_then([&] { return changeEmbeddedSettings(frame); });
+        if (m_frame == fixFrame)
+            return fixModel(frame);
         if (m_frame != blueFrame && m_frame != removeFrame && m_frame != restoreFrame && m_frame != partRemoveFrame - 1 && m_frame != bufferFrame)
             return {};
 
@@ -566,6 +579,40 @@ private:
         return {};
     }
 
+    // The broken model's scene fails and gives an instance the cube. Fixed, the model reloads and its scene loads again
+    // into the slot that instance holds, so a new instance has the nodes A and B. Both are in a world of their own,
+    // which nothing draws.
+    auto fixModel(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        world::World world;
+        auto& registry = world.registry();
+        const auto place = [&] { return frame.assets.instantiateScene(world, fixedId, world::Entity{}); };
+        const auto names = [&](std::string_view name) {
+            return std::ranges::count_if(registry.view<Name>(), [&](const auto handle) { return registry.get<Name>(world::Entity{ handle }).name == name; });
+        };
+
+        const auto cube = place();
+        if (!cube)
+            return std::unexpected{ std::format("the broken model gives no instance: {}", describe(cube.error())) };
+        frame.engine.waitForAssets();
+        const auto scene = registry.get<serialize::SceneInstance>(*cube).scene;
+        if (scene.state() != assets::AssetState::Failed || !scene)
+            return std::unexpected{ "the broken model's scene is not a failed one with the cube" };
+
+        if (auto written = writeFile(m_content / fixedFile, gltfText(true)); !written)
+            return written;
+        if (auto reloaded = reload(frame, fixedId); !reloaded)
+            return std::unexpected{ reloaded.error() };
+        if (scene.state() != assets::AssetState::Ready)
+            return std::unexpected{ std::format("the scene is not ready once its model's file was fixed: {}", scene.slot()->message) };
+        if (const auto placed = place(); !placed)
+            return std::unexpected{ std::format("the fixed model gives no instance: {}", describe(placed.error())) };
+        if (names("A") != 1 || names("B") != 1)
+            return std::unexpected{ std::format("an instance of the fixed model has {} nodes A and {} nodes B, expected one each", names("A"), names("B")) };
+        m_counts.push_back("the fixed model's scene loaded");
+        return {};
+    }
+
     // The model loses B, then gets it back.
     auto changeModel(FrameContext& frame) -> std::expected<void, std::string>
     {
@@ -662,7 +709,8 @@ auto runHotReload(const Options& options) -> int
              std::pair{ content / materialFile, materialText() }, std::pair{ content / sceneFile, sceneText() },
              std::pair{ content / modelFile, gltfText(true) }, std::pair{ content / (std::string{ modelFile } + ".meta"), modelSidecarText() },
              std::pair{ content / bufferedFile, bufferedGltfText() }, std::pair{ content / (std::string{ bufferedFile } + ".meta"), bufferedSidecarText() },
-             std::pair{ content / bufferFile, bufferBytes(1.0f) } })
+             std::pair{ content / bufferFile, bufferBytes(1.0f) }, std::pair{ content / fixedFile, std::string{ "{ broken" } },
+             std::pair{ content / (std::string{ fixedFile } + ".meta"), fixedSidecarText() } })
     {
         if (auto written = writeFile(file, bytes); !written)
             return fail(written.error());
@@ -715,7 +763,7 @@ auto runHotReload(const Options& options) -> int
     std::println("Hot reload verified: the cube showed {}, then {} after a reload, {} once the texture was deleted and {} once it was back; "
                  "a glTF's removed part fell back with one warning and came back with its ID; the texture moved with its sidecar still showed "
                  "{} with no reload or warning; a glTF reloaded when only its buffer changed; a texture and an embedded one became "
-                 "linear once their import settings were saved",
+                 "linear once their import settings were saved; the scene of a glTF that was broken loaded once the file was fixed",
         counts[0], counts[1], counts[2], counts[3], counts[6]);
     return exitSuccess;
 }
