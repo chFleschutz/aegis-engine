@@ -93,8 +93,8 @@ public:
     /// @brief Writes the edited material files, sidecars (skeletons' sockets, import settings) and UI documents, then the
     ///        edit world to the open scene file, or opens Save As without one (SceneDocument::save). A file that fails to save
     ///        stops it, dropping the pending action. One that is gone (not in the asset database, or a sidecar's model or
-    ///        texture not on disk) doesn't: a warning names it, its edits stay unsaved in the editor (a sidecar's until
-    ///        the next rescan drops them), and the scene is written, but the pending action is dropped all the same.
+    ///        texture not on disk) doesn't: a warning names it, its edits stay unsaved in the editor, and the
+    ///        scene is written, but the pending action is dropped all the same.
     void save(FrameContext& frame);
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
@@ -161,8 +161,9 @@ private:
     void revertMaterials(FrameContext& frame);
     /// @brief The skeleton editor's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
     ///        without unsaved edits takes the sockets of the new skeleton; one with them keeps them, puts them on the new
-    ///        skeleton and warns. A skeleton the reload removed (it failed to load) leaves its document read-only, its
-    ///        unsaved edits dropped with a warning. Each reads its read-only reason again (sidecarReadOnlyReason).
+    ///        skeleton and warns. A skeleton its model no longer has (assets::AssetSlot::missing) leaves its document
+    ///        read-only, its unsaved edits dropped with a warning; one whose model failed to load keeps them, with a
+    ///        warning. Each reads its read-only reason again (sidecarReadOnlyReason).
     void reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons);
     /// @brief Writes the sockets of the skeletons with unsaved changes (SkeletonDocuments::unsaved) to their models'
     ///        sidecars, each read again first and written once through assets::ProjectStore::writeSidecar, which records
@@ -172,7 +173,8 @@ private:
     void revertSkeletons(FrameContext& frame);
     /// @brief The import settings documents of the files a rescan found changed or added, whether anything of the file is
     ///        loaded or not: each reads its sidecar and its read-only reason again; one with unsaved edits keeps them and
-    ///        warns if the settings changed. One whose file is gone turns read-only, its unsaved edits dropped with a warning.
+    ///        warns if the settings changed. One whose file is gone keeps them, with a warning, while the sidecar is there;
+    ///        once that is gone too it turns read-only, its unsaved edits dropped with a warning.
     void reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes);
     /// @brief Writes the files with unsaved import settings (ImportSettingsDocuments::unsaved) to their sidecars, each read
     ///        again first, and reimports them (AssetLibrary::saveSidecar): what is loaded of a file shows its settings once
