@@ -461,7 +461,7 @@ struct ShellReply
     /// @brief The worlds that update this frame, each once; the others stand still. None by default.
     std::vector<WorldUpdate> updates;
     /// @brief The world that renders this frame (FrameContext::render), in every view that names none of its own
-    ///        (RenderView::world); none: the main world.
+    ///        (RenderView::world); none: the main world. Every world's spatial sounds are heard from its main camera.
     world::World* render{ nullptr };
     /// @brief The input the game doesn't see: after onFrame, before the worlds update, so a shortcut the UI ran this
     ///        frame keeps its key from the game, and (with a window) at the next frame's start, before the input is
