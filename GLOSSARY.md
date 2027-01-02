@@ -103,6 +103,10 @@ _Avoid_: projector, sticker, sprite (it faces the camera)
 What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
 _Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported file)
 
+**Hidden**:
+What a world that began in Play doesn't draw: an entity with the tag `Hidden` and everything below it, its meshes with their shadows, billboards, decals, particles, point and spot lights. Only the drawing stops; physics, scripts, animation and sounds go on, and a ray still hits it. A script hides and shows an entity with `Entity::setHidden`.
+_Avoid_: invisible, disabled, inactive (the entity still runs); visible (a `UiCanvas`'s own field)
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)

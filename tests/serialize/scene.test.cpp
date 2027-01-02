@@ -461,6 +461,26 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a hidden entity")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto ghost = original.createWithId(0xc0ffee0000000009, "Ghost");
+        const auto shown = original.createWithId(0xc0ffee000000000a, "Below it");
+        REQUIRE(original.setParent(shown, ghost));
+        original.add<aegis::Hidden>(ghost);
+        const std::string text = saveText(original, types);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        CHECK(loaded.has<aegis::Hidden>(loaded.find(aegis::StableId{ 0xc0ffee0000000009 })));
+        CHECK_FALSE(loaded.has<aegis::Hidden>(loaded.find(aegis::StableId{ 0xc0ffee000000000a })));
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("keeps loading the golden scene file unchanged")
     {
         TypeRegistry types;

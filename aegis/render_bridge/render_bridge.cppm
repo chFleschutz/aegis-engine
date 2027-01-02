@@ -52,6 +52,10 @@ struct SkinnedRenderInstance
 ///        A renderer under an aegis::ViewModel is drawn where viewModelTransform puts it. In a world that began in Play it
 ///        is a dynamic instance whatever its DynamicTag, as its matrix depends on the main camera's: every sync() reads it.
 ///
+///        A renderer on or below an aegis::Hidden has no instance in a world that began in Play, whichever kind it is:
+///        every sync() walks what is below each Hidden. One that shows again is added anew, without motion, and a static
+///        one counts as read.
+///
 ///        Every sync() also hands the store the materials of the world's aegis::Decals (InstanceStore::holdMaterials),
 ///        which are no instances: extractFrameScene copies the decals themselves.
 class InstanceBridge
@@ -75,7 +79,7 @@ public:
     /// @brief Brings the store up to date with the world, after its update: every dynamic instance (the ones under a
     ///        ViewModel included), the static ones that changed (all of them if the static version moved), and the
     ///        batches of materials whose variant changed (static instances included), and the materials of the decals. Removes every RenderDirtyTag. A renderer is drawn while it has a
-    ///        mesh and a material.
+    ///        mesh and a material and is not hidden (Hidden).
     auto sync() -> void;
 
     /// @brief The static entities the last sync() read: all of them after the static version moved, otherwise the
@@ -98,6 +102,10 @@ private:
     /// @brief Whether the instance draws the mesh and material the renderer names now, or there is none and the renderer
     ///        cannot be drawn (without a mesh or material, or with one still loading). Leaves the transform out.
     [[nodiscard]] static auto isUpToDate(const RenderInstance& instance, const MeshRenderer& renderer) -> bool;
+    /// @brief Finds the hidden entities (m_hidden) and removes their instances. The passes of sync() skip them.
+    auto updateHidden() -> void;
+    /// @brief Whether the last updateHidden found the entity hidden
+    [[nodiscard]] auto isHidden(entt::entity entity) const -> bool;
     /// @brief Finds the renderers without a DynamicTag under a ViewModel (m_viewModelStatics) and moves the instances of
     ///        the ones that came to the dynamic set, and of the ones that left back to the static set.
     auto updateViewModelStatics() -> void;
@@ -119,8 +127,9 @@ private:
     std::vector<entt::entity> m_dirty;            // New static renderers and entities that became static, since the last sync
     // Sorted: the entities without a DynamicTag whose instance is dynamic for a ViewModel above, as of the last sync
     std::vector<entt::entity> m_viewModelStatics;
-    std::size_t m_staticReads{ 0 }; // The static entities the last sync() read
-    bool m_warned{ false };         // A renderer could not be stored as it is; logged once
+    std::vector<entt::entity> m_hidden; // Sorted: the entities with a Hidden and all below them, as of the last sync
+    std::size_t m_staticReads{ 0 };     // The static entities the last sync() read
+    bool m_warned{ false };             // A renderer could not be stored as it is; logged once
     // The skeletons whose pose mirrored a joint, warned about once each; weak, so a warned skeleton can still unload
     std::set<std::weak_ptr<assets::Skeleton>, std::owner_less<>> m_mirrorWarned;
 };
@@ -132,7 +141,8 @@ private:
 ///        whose box has a volume (sorted by Decal::order, then by entity), the environment of the first
 ///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending), the
 ///        first aegis::HeightFog with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
-///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
+///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). In a world that began in Play the point
+///        and spot lights, sprites and decals on or below an aegis::Hidden are left out. Reads the world, never writes it.
 [[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
     float deltaSeconds, const assets::Environment* fallbackSky = nullptr) -> render_passes::FrameScene;
 

@@ -122,6 +122,19 @@ struct DynamicTag
 {
 };
 
+/// @brief Hides its entity and everything below it: no mesh or skinned mesh (nor its shadow), billboard, decal, particle,
+///        point light or spot light of theirs is drawn. Scripts set it with Entity::setHidden.
+///
+/// Everything but drawing goes on: physics, scripts, animation, sounds and the particles' simulation, and rays still hit
+/// the entity. What belongs to the whole picture stays too: the directional and the ambient light, Sky, HeightFog,
+/// PostProcess and cameras. So does a UiCanvas, which has a 'visible' of its own.
+/// @note It acts only in a world that began in Play (world::Time::beganIn): the editor shows the entity while it edits.
+/// @note The tag may come and go at any time, and the next frame shows the change. What shows again has no motion in its
+///       first frame.
+struct Hidden
+{
+};
+
 /// @brief Marks the holder of a scene instance whose scene is still loading: it has none of the instance's entities
 ///        yet, and they are created below it once the scene has published, when the tag comes off.
 /// @note Not registered, so a scene file never holds it (a save game keeps it as "pending"); instantiating the saved

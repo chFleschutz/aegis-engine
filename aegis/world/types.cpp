@@ -157,6 +157,12 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<Hidden>(types, "Hidden");
+        if (builder)
+            builder->category("Rendering").tooltip("Draws nothing of this entity and what is below it: meshes, billboards, decals, particles, point and spot lights. Physics, scripts and sounds go on. It acts in play only: while you edit, the entity shows");
+        check(builder);
+    }
+    {
         auto builder = registerComponent<ViewModel>(types, "ViewModel");
         if (builder)
         {
