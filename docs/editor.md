@@ -714,12 +714,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
-  Cancel. Reload keeps the scene as it is when the file is no longer a scene file.
-  Save writes the other edited files first, and one that fails (a full disk, a read-only file) stops the scene's save. One
-  that is gone (not in the project, or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its
-  edits stay unsaved in the editor, and the scene and the other files are written. The New, Open or Quit that waited for
-  the save is dropped then, as it would lose those edits; asked again, the prompt names only that file, and Don't Save
-  loses only its edits. A file that comes back keeps them too, and the next Save writes them over it. `SceneDocument` (editor core) is
+  Cancel. Reload keeps the scene as it is when the file is no longer a scene file. Save writes the other edited files
+  first, and one that fails (a full disk, a read-only file) stops the scene's save. One that is gone (not in the project,
+  or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its edits stay unsaved in the editor
+  (a sidecar's only until the next rescan, which drops them with a warning), and the scene and the other files are written.
+  The New, Open or Quit that waited for the save is dropped then, as it would lose those edits; asked again, the prompt
+  names only that file, and Don't Save loses only its edits. A file that comes back keeps them too, and the next Save
+  writes them over it. `SceneDocument` (editor core) is
   the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, and its
   editor session (`EditorSession`) performs the engine calls the document asks for once the panels are drawn, and opens
   the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to

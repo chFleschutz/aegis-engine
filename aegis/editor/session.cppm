@@ -93,8 +93,8 @@ public:
     /// @brief Writes the edited material files, sidecars (skeletons' sockets, import settings) and UI documents, then the
     ///        edit world to the open scene file, or opens Save As without one (SceneDocument::save). A file that fails to save
     ///        stops it, dropping the pending action. One that is gone (not in the asset database, or a sidecar's model or
-    ///        texture not on disk) doesn't: a warning names it, its edits stay unsaved in the editor, and the scene is
-    ///        written, but the pending action is dropped all the same.
+    ///        texture not on disk) doesn't: a warning names it, its edits stay unsaved in the editor (a sidecar's until
+    ///        the next rescan drops them), and the scene is written, but the pending action is dropped all the same.
     void save(FrameContext& frame);
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
