@@ -329,7 +329,7 @@ public:
     ///        manifests list them; a moved source keeps its slots as they are (its IDs stay) and reloads only if it
     ///        changed too. Does nothing without the development store. The device idles before a reload swaps a slot's
     ///        contents, once per update() that publishes reloads (twice when a model's reload leaves a loaded part to
-    ///        fall back or a failed scene to load again), and old GPU objects are freed once their last user lets go
+    ///        fall back), and old GPU objects are freed once their last user lets go
     ///        (deferred). A loaded scene, a scene file's or a model file's (its node tree), is not read again, so new
     ///        instances of it keep the old tree, and placed scenes are not updated entity by entity. A failed one loads
     ///        again into its slot, a model file's once its model has published: new instances get its entities, and

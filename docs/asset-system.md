@@ -870,7 +870,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     slot stays as it was, ready or failed, never Pending, so the old contents keep drawing until then; publishing gives
     it the new contents as a reload at once does (`update` hook, new object or fallback), and the device idles once per
     `update()` that publishes reloads (`setBeforeReload`, `Gpu::beforeReload`; again when a model's reload leaves
-    loaded parts to fall back, or a failed scene to load again, after the update). A reload is a request in flight: it
+    loaded parts to fall back after the update; not for a failed scene's retry). A reload is a request in flight: it
     publishes in request order, counts toward the loads in flight, shows in the editor's "Loading N assets", and is
     dropped once nothing outside the cache holds its slot, its object or (a model's) its loaded parts. A newer reload
     of a slot supersedes one in flight, which publishes nothing once its job is done, so two quick saves publish only

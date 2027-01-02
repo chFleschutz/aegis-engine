@@ -1769,6 +1769,40 @@ TEST_SUITE("AssetCache::requestReload")
         CHECK(ref->text == "Hello");
     }
 
+    TEST_CASE("A retry of a type that does not reload leaves the hook before a reload to the reloads after it")
+    {
+        LogCapture log;
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        bool broken = true;
+        AssetLoader<Line> kept;
+        kept.load = [&broken](assets::AssetId) -> Loaded<Line> {
+            if (broken)
+                return makeError(AssetLibraryErrorCode::ReadFailed, "broken");
+            return std::make_shared<Line>();
+        };
+        kept.reloads = false;
+        REQUIRE(cache.registerLoader(std::move(kept)));
+        int prepared = 0;
+        cache.setBeforeReload([&prepared] { ++prepared; });
+        const auto line = cache.load<Line>(otherLine);
+        const auto ref = cache.load<Dialogue>(hello);
+        REQUIRE(line.state() == assets::AssetState::Failed);
+
+        // Between two updates, as the library retries a scene: a frame may be drawn before the next one
+        broken = false;
+        CHECK(cache.retryFailed<Line>(otherLine));
+        CHECK(line.state() == assets::AssetState::Ready);
+        CHECK(prepared == 0);
+        lines.text = "Goodbye";
+        CHECK(cache.requestReload<Dialogue>(hello));
+        updateUntilPublished(cache);
+        CHECK(ref->text == "Goodbye");
+        CHECK(prepared == 1);
+    }
+
     TEST_CASE("A second reload supersedes the first, which publishes nothing once its job is done")
     {
         core::JobSystem jobs{ { .threads = 2 } };

@@ -95,7 +95,8 @@ struct AssetLoader
     bool logFailures{ true };
     /// @brief Whether a reload (AssetCache::reload, requestReload) loads a slot of this type again. Off for a type
     ///        whose loaded objects stay as they are when their source changes (a scene: its instances are placed); a
-    ///        failed slot of it still loads again through AssetCache::retryFailed.
+    ///        failed slot of it still loads again through AssetCache::retryFailed, without the hook of
+    ///        AssetCache::setBeforeReload, so nothing a frame in flight draws may depend on such a slot.
     bool reloads{ true };
     /// @brief How a reload (AssetCache::reload) gives a loaded asset its new contents, for a type whose users hold the
     ///        object itself instead of its slot (a material holds a texture's descriptor): it updates 'loaded' from
@@ -739,12 +740,12 @@ private:
             // No work: its load step, at once, after the request ahead of it publishes (which would overwrite it)
             if (auto ahead = m_queue.filler(asset))
                 m_queue.finish(ahead);
-            beforeReload();
+            beforeReload(loader->reloads);
             const Loading loading{ *this, asset };
             applyReload<T>(id, slot, *loader, loader->load ? loader->load(id) : Loaded<T>{ std::unexpected{ noLoadStep() } }, log);
             return Reload::Done;
         }
-        beforeReload();
+        beforeReload(loader->reloads);
         const Loading loading{ *this, asset };
         applyReload<T>(id, slot, *loader, loadContents<T>(id, loader), log);
         return Reload::Done;
@@ -801,10 +802,11 @@ private:
         slot->message = std::move(message);
     }
 
-    // Runs the hook of setBeforeReload, once until the end of the next update.
-    auto beforeReload() -> void
+    // Runs the hook of setBeforeReload, once until the end of the next update. Not for a type that does not reload
+    // ('reloads'), whose retry swaps nothing a frame draws: run between two updates, it would use up the next one's.
+    auto beforeReload(bool reloads) -> void
     {
-        if (m_beforeReload && !std::exchange(m_reloadPrepared, true))
+        if (reloads && m_beforeReload && !std::exchange(m_reloadPrepared, true))
             m_beforeReload();
     }
 
@@ -945,7 +947,7 @@ public:
         if (reload)
         {
             // Into the slot it reloads, whatever the cache's table holds now
-            cache.beforeReload();
+            cache.beforeReload(m_loader->reloads);
             auto loaded = upload();
             auto failure = loaded ? std::nullopt : std::optional{ loaded.error() };
             cache.applyReload<T>(asset.id, std::static_pointer_cast<assets::AssetSlot<T>>(held.front()), *m_loader, std::move(loaded), !quiet);
