@@ -47,12 +47,14 @@ target_sources(
         checks/scene/color_lut.cpp
         checks/scene/color_lut_neutral.cpp
         checks/scene/culling.cpp
+        checks/scene/debug_draw.cpp
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
         checks/scene/fog.cpp
         checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
+        checks/scene/hidden.cpp
         checks/scene/late_ready.cpp
         checks/scene/mirrored.cpp
         checks/scene/moving_camera.cpp
@@ -64,6 +66,7 @@ target_sources(
         checks/scene/save_game.cpp
         checks/scene/shadow_atlas.cpp
         checks/scene/spawn.cpp
+        checks/scene/tint.cpp
         checks/scene/unlit.cpp
         checks/scene/unload.cpp
         checks/scene/view.cpp
@@ -72,6 +75,7 @@ target_sources(
         checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp
+        checks/targets.cpp
         checks/ui.cpp
         checks/uploads.cpp
         checks/view_worlds.cpp
@@ -90,12 +94,13 @@ target_link_libraries(
         aegis-assets-store
         aegis-audio # --gameplay plays music through a load, --flow through scene changes; --view-worlds a sound
         aegis-core
+        aegis-debug-draw # The script of the check "debug-draw"
         aegis-editor # --editor plays its scripts on the editor's shell
         aegis-engine # --scene runs through the app
         aegis-math
         aegis-particles # The emitters of the check "particles", --shots's sparks, --locomotion's dust
         aegis-paths
-        aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
+        aegis-physics # --gameplay, --movement, --shots and --targets read the scene's bodies, characters and colliders
         aegis-platform
         aegis-reflect
         aegis-render-bridge
@@ -103,10 +108,10 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # The script of the check "spawn", --flow's scene changes and player data
+        aegis-scripting # The scripts of the checks "spawn" and "debug-draw", --flow's scene changes and player data, the one --targets's target adds
         aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
-        aegis-test-support # --reference's rule
+        aegis-test-support # --reference's rule, the folder of --targets's save games
         aegis-ui # --canvas's draw list
         aegis-ui-render # --canvas's pass
         aegis-world
@@ -115,8 +120,8 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --flow, --gameplay, --locomotion, --movement, --shots and --ui play samples' scenes with the Examples game's scripts: its
-# module's objects come along.
+# --flow, --gameplay, --locomotion, --movement, --shots, --targets and --ui play samples' scenes with the Examples game's
+# scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

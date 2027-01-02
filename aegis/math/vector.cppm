@@ -408,6 +408,30 @@ template<FloatVector V>
     return v * scale;
 }
 
+/// @brief `v`, scaled down to the length `maximum` if it is longer
+/// @note A negative `maximum` counts as 0.
+template<FloatVector V>
+[[nodiscard]] auto clampLength(V v, typename V::ValueType maximum) noexcept -> V
+{
+    using T = typename V::ValueType;
+    const T limit = max(maximum, T{ 0 });
+    const T current = length(v);
+    return current > limit ? v * (limit / current) : v;
+}
+
+/// @brief `to` if it is at most `distance` away from `from`, else the point `distance` closer to it on the straight line
+/// @note A negative `distance` gives `from`: it never moves away.
+template<FloatVector V>
+[[nodiscard]] auto moveTowards(V from, V to, typename V::ValueType distance) noexcept -> V
+{
+    using T = typename V::ValueType;
+    if (distance <= T{ 0 })
+        return from;
+    const V offset = to - from;
+    const T away = length(offset);
+    return away <= distance ? to : from + offset * (distance / away);
+}
+
 // The :scalar helpers, component-wise
 
 template<FloatVector V>

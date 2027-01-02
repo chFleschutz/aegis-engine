@@ -18,6 +18,7 @@ module;
 //   :registry          Registry: the entities' storage, the hierarchy and the StableId lookup; warnOnce.
 //   :system            System, Phase and UpdateMode.
 //   :time              FixedStep, the accumulator of the fixed steps, and Time, a world's time.
+//   :timer             Timer, a wait that a script ticks and a save game keeps.
 //   :types             The registered components, reachable without naming their type (ComponentStorage).
 //   :transform_system  TransformSystem: the global transforms, from the hierarchy.
 //   :camera_system     CameraSystem: the cameras' matrices.
@@ -36,6 +37,7 @@ export import :registry;
 export import :render_components;
 export import :system;
 export import :time;
+export import :timer;
 export import :transform_system;
 export import :types;
 export import :view_model;

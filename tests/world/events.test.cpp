@@ -322,6 +322,28 @@ TEST_SUITE("world::World events")
         }
     }
 
+    TEST_CASE("inStep is true in a fixed step alone")
+    {
+        struct Asker : aegis::world::System
+        {
+            int steps{ 0 };
+            int updates{ 0 };
+
+            void onFixedUpdate(Registry& registry, float) override { steps += registry.events().inStep() ? 1 : 0; }
+            void onUpdate(Registry& registry, float) override { updates += registry.events().inStep() ? 1 : 0; }
+        };
+        World world;
+        world.addSystem<Asker>();
+        world.begin();
+        world.defer([](Registry& registry) { CHECK_FALSE(registry.events().inStep()); });
+        world.update(0.1f);
+        const auto& asker = *world.registry().context<Asker>();
+        CHECK(std::cmp_equal(asker.steps, world.time().steps));
+        CHECK(asker.steps > 1);
+        CHECK(asker.updates == 0);
+        CHECK_FALSE(world.registry().events().inStep());
+    }
+
     TEST_CASE("an event emitted just before a pause of 100 updates reaches one step after it, those of the pause none")
     {
         for (const auto mode : { UpdateMode::Play, UpdateMode::Edit })

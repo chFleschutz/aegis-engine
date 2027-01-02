@@ -10,7 +10,6 @@ aegis_add_game(
         spawner.cpp
         character_input.cpp
         action_spawner.cpp
-        oscillator.cpp
         contact_sound.cpp
         contact_mover.cpp
         launcher.cpp

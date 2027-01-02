@@ -11,6 +11,7 @@ import aegis.assets.data;
 import aegis.assets.store;
 import aegis.audio;
 import aegis.core;
+import aegis.debug_draw;
 import aegis.particles;
 import aegis.physics;
 import aegis.reflect;
@@ -271,7 +272,9 @@ void WorldHost::setUpWorld(world::World& world)
 {
     // The engine's systems, always present. Their phases order them (animation, scripts, physics, then
     // transforms, then cameras); the game's come after them (setGameSetup), in the phase they declare.
-    world.addSystem<animation::AnimationSystem>(); // PreUpdate: poses and attached colliders are current before the fixed steps
+    if (debug_draw::enabled)
+        world.addSystem<debug_draw::DebugDrawSystem>(); // First: what any other system draws in an update belongs to it
+    world.addSystem<animation::AnimationSystem>();      // PreUpdate: poses and attached colliders are current before the fixed steps
     // Headless, scripts see the input map and what checks apply, and have no cursor to change (a null device)
     world.addSystem<scripting::ScriptSystem>(m_input.state(), m_input.device());
     world.addSystem<physics::PhysicsSystem>(m_physics);                        // After the scripts, whose fixed steps move kinematic bodies
@@ -282,6 +285,8 @@ void WorldHost::setUpWorld(world::World& world)
     world.registry().setContext<scripting::Spawner>(*m_spawner);
     world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
+    world.registry().setContext<const reflect::TypeRegistry>(m_types); // Entity::addScript finds a script's type there
+
     m_player.attach(world.registry()); // The game state too, once Engine::start made it: not yet for the main world
     world.addSystem<audio::AudioSystem>(m_audio);
     if (m_worldSetup)

@@ -30,7 +30,7 @@ private:
 };
 
 /// @brief Fills the ProgressBar at 'bar' on its entity's canvas with the simulated seconds since 'launchSeconds' (the
-///        ball's Launcher's), up to the bar's maximum: from the world's fixed steps, as the Launcher counts, so it stands
+///        ball's Launcher's), up to the bar's maximum: counted from the world's start, in its fixed steps, so it stands
 ///        still while the game is paused
 class LaunchTimer : public aegis::Script
 {
@@ -43,8 +43,7 @@ public:
         auto* progress = ui::find<ui::ProgressBar>(entity(), bar);
         if (!progress)
             return;
-        const auto simulated = static_cast<double>(time().steps) * time().fixedStepSeconds;
-        const auto since = static_cast<float>(simulated - static_cast<double>(launchSeconds));
+        const auto since = static_cast<float>(time().simulatedSeconds() - static_cast<double>(launchSeconds));
         progress->setValue(std::clamp(since, progress->minimum(), std::max(progress->minimum(), progress->maximum())));
     }
 };

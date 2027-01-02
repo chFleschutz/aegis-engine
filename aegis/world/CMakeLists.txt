@@ -17,12 +17,14 @@ target_sources(
                 world.cppm
                 system.cppm
                 time.cppm
+                timer.cppm
                 systems/camera_system.cppm
                 systems/transform_system.cppm
     PRIVATE
         game_entity.cpp
         registry.cpp
         time.cpp
+        timer.cpp
         types.cpp
         view_model.cpp
         world.cpp
@@ -32,7 +34,7 @@ target_sources(
 
 # PUBLIC: the module interfaces import aegis.math, :render_components imports aegis.assets.data (not aegis.assets: the
 # world links no GPU library),
-# :types imports aegis.reflect, the primary interface imports aegis.core (its clock), and they export EnTT's names.
+# :types and :timer import aegis.reflect, the primary interface imports aegis.core (its clock), and they export EnTT's names.
 target_link_libraries(
     aegis-world
     PUBLIC aegis-assets-data aegis-core aegis-math aegis-reflect EnTT::EnTT

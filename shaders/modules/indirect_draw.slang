@@ -32,6 +32,7 @@ namespace indirectDraw
         public uint drawBatch;
         public uint flags; // common::INSTANCE_* bits
         public float3x4 previousModel; // Top three rows of last frame's model matrix (render_passes::Instance::previousModel)
+        public InstanceTint tint;
 
         public property bool mirrored
         {

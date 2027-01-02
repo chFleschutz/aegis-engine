@@ -8,6 +8,7 @@ module aegis.engine;
 import std;
 import aegis.animation;
 import aegis.asset_library.gpu;
+import aegis.debug_draw;
 import aegis.particles;
 import aegis.paths;
 import aegis.physics;
@@ -466,16 +467,22 @@ void Engine::destroyWorld(world::World& world)
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
-    Shell& shell, const CanvasPassSources* canvases) -> void
+    Shell& shell, const CanvasPassSources* canvases, const render_passes::DebugLines* debugLines) -> void
 {
     render_passes::addDefaultPasses(graph, desc,
-        [&game, &shell, canvases](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& viewDesc, const render_passes::ViewContext& view) {
+        [&game, &shell, canvases, debugLines](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& viewDesc, const render_passes::ViewContext& view) {
             // The game's and the shell's passes draw things of the shown world, so another world's view gets neither
             const bool ownWorld = viewDesc.views.view(view.index).ownWorld;
             if (game && !ownWorld)
                 game(graph, viewDesc, view);
             else
                 render_passes::addScenePasses(graph, viewDesc, view);
+            // The debug lines too are the shown world's. A game's own passes may create neither of what the pass reads.
+            const auto declares = [&graph, &view](std::string_view name) {
+                return graph.declarations().find(render_graph::scopedName(view.name, name)).has_value();
+            };
+            if (debugLines && !ownWorld && declares(render_passes::names::depth) && declares(render_passes::names::cameraData))
+                graph.add<render_passes::DebugLinePass>(*debugLines, viewDesc, view, render_passes::DebugLineNames{ .pass = "Debug Draw", .segments = "DebugDrawSegments" });
             // The shell's overlays draw in the world (debug lines), so under the game's UI, which draws over both
             if (!ownWorld)
                 shell.buildGraph(graph, viewDesc, view);
@@ -551,7 +558,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
         // The game's passes and the shell as they are when the graph is built (setGraphBuild, setShell)
         .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) {
             const CanvasPassSources canvases{ .source = m_presentation->canvasSource(), .atlases = m_presentation->glyphAtlases() };
-            buildFrameGraph(graph, desc, m_graphBuild, *m_shell, &canvases);
+            buildFrameGraph(graph, desc, m_graphBuild, *m_shell, &canvases, debug_draw::enabled ? &m_debugLines : nullptr);
         },
     });
     if (!presentation)
@@ -864,6 +871,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ followed.error() };
     // The passes read it until the end of this frame's iteration.
     const auto boundScene = m_presentation->frameScene().bind(scene);
+    takeDebugLines(shown);
     // The canvases the views show, which the canvas passes draw
     const auto boundCanvases = m_presentation->canvasSource().bind(buildCanvases(shown, views));
     // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
@@ -1216,6 +1224,16 @@ auto Engine::buildCanvases(world::World& shown, const std::vector<RenderView>& v
     }
     return m_canvasFrames->build(shown.registry(), m_reply.shownCanvases, m_presentation->viewPlan(), gameViewName, m_gpu->renderer->extent(),
         contentScale(), others);
+}
+
+void Engine::takeDebugLines(world::World& shown)
+{
+    m_debugLines.clear();
+    auto* system = shown.registry().context<debug_draw::DebugDrawSystem>();
+    if (!system)
+        return;
+    for (const auto& segment : system->due(shown.registry()))
+        m_debugLines.line(segment.from, segment.to, segment.color);
 }
 
 void Engine::followCamera(render_passes::FrameScene::View& view, const detail::CameraSource& source)

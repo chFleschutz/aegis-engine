@@ -36,6 +36,7 @@ add_subdirectory(asset_library)
 add_subdirectory(assets)
 add_subdirectory(audio)
 add_subdirectory(core)
+add_subdirectory(debug_draw)
 add_subdirectory(device) # aegis-test, the harness that checks a real device
 add_subdirectory(editor)
 add_subdirectory(engine)
@@ -343,6 +344,15 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS long
     )
     set_tests_properties(aegis-test-shots aegis-test-shots-gpu-driven PROPERTIES TIMEOUT 600)
+
+    # The target range (#1364) from scripted input at frame times of 1/30, 1/60 and 1/144 s: three hits take the target down,
+    # and it comes back the same number of fixed steps later, from then on swinging by an Oscillator it adds to itself. A
+    # fourth run saves and loads the game while the target is down and while it swings, and goes on the same. In the frames
+    # at 1/60 s a hit makes the target flash and not its neighbour, and while it is down its place and its shadow's look as
+    # they do in a run without it.
+    aegis_add_device_test(aegis-test-targets ARGS --headless --targets PATHS both LABELS long)
+    # About 1400 frames, most of them at a quarter of the shots' pixels
+    set_tests_properties(aegis-test-targets aegis-test-targets-gpu-driven PROPERTIES TIMEOUT 600)
 
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to

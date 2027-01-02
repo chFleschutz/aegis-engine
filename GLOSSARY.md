@@ -103,6 +103,14 @@ _Avoid_: projector, sticker, sprite (it faces the camera)
 What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
 _Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported file)
 
+**Hidden**:
+What a world that began in Play doesn't draw: an entity with the tag `Hidden` and everything below it, its meshes with their shadows, billboards, decals, particles, point and spot lights. Only the drawing stops; physics, scripts, animation and sounds go on, and a ray still hits it. A script hides and shows an entity with `Entity::setHidden`.
+_Avoid_: invisible, disabled, inactive (the entity still runs); visible (a `UiCanvas`'s own field)
+
+**Tint**:
+What one object changes of the look its materials give it: a `Tint` on an entity multiplies the color of its meshes and of those below it, and adds an emissive to the light they give off. The nearest one at or above a renderer counts, alone. The materials, which other objects share, stay as they are; the renderer draws each instance with its `InstanceTint`, the two colors packed.
+_Avoid_: material override, color override; material instance (a copy of the material, `AssetLibrary::copyMaterial`); tint alone for the `PostProcess` field, which is the white balance's
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
@@ -246,7 +254,7 @@ A field that names an entity by its stable ID (`EntityRef`), written in a scene 
 _Avoid_: entity pointer, entity link, entity handle
 
 **Static entity**:
-An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves.
+An entity without a `DynamicTag`: part of the static set the renderer keeps, and read again only in the frames it moves or its mesh or material changes.
 _Avoid_: fixed entity, immovable entity
 
 **Dynamic entity**:
@@ -273,6 +281,14 @@ _Avoid_: game time, scene time
 The factor a world's frame deltas and fixed steps run at: 0 pauses its simulation, while its scripts keep running and canvases and menus go by the unscaled delta.
 _Avoid_: time dilation, pause flag
 
+**Simulated time**:
+How far a world's simulation has come, in seconds: its fixed steps so far times their length (`Time::simulatedSeconds`). The same in the same step at any frame rate, where the elapsed time is the sum of the frame deltas; a save game keeps it.
+_Avoid_: game time, physics time
+
+**Timer**:
+A wait of a script (`aegis::Timer`): a value that is started with some seconds, counts them down as its script ticks it, and tells once that they are over. It follows the clock of the hook that ticks it, calls nothing by itself, and is a field type, so a state field keeps it in a save game. What measures how long code takes is a `Stopwatch` (`aegis.core`).
+_Avoid_: countdown, cooldown, delay, alarm
+
 **Event**:
 A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `Script::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`); `Events::readCurrent`, and so `Script::events`, gives a step or a frame its own, whichever runs; what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
@@ -280,6 +296,10 @@ _Avoid_: message, signal (entt's signals are component observers)
 **Spawn**:
 Instantiating a scene or model asset from a script at run time (`Script::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
+
+**Debug draw**:
+Lines in the world that show what code computes (`aegis.debug_draw`: `line`, `box`, `sphere`, `arrow`), drawn by scripts and systems with one call each. The world's `DebugDrawSystem` holds them until their step, frame or `seconds` are over, and the engine draws them into the main views under the game's UI. They are never saved, and a Shipping build draws none. The editor's own overlays (grid, selection, shapes) are not debug draw.
+_Avoid_: gizmo (the editor's handles), debug view (shows a render target)
 
 **Scene change**:
 Replacing a world's entities with a scene file from a script (`Script::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.

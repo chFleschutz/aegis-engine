@@ -120,6 +120,24 @@ public:
         return findScript(*this, std::type_identity<T>{});
     }
 
+    /// @brief Attaches a new script of type T, the one registered for it, after those it has, and gives it for its fields to
+    ///        be set: `if (auto* mover = entity().addScript<Oscillator>()) mover->period = 2.0f;`. Its onCreate comes when
+    ///        the scripts run next, which is later in the same round of hooks for the entity whose script is running and at
+    ///        the latest in the next one (the next fixed step or onUpdate) for another. What is set before the hook returns
+    ///        is there by then.
+    /// @return The script, or null after a warning (warnOnce), with nothing changed: T is not registered, or needs a
+    ///         component that isn't, the world has no reflect::TypeRegistry in its registry's context (the engine's worlds
+    ///         have it), or the entity is null, gone or being destroyed (its onDestroy is running)
+    /// @note It adds a second T beside one the entity has: ask script<T>() first where one is wanted, as in an onCreate,
+    ///       which runs again after a save game, with the script it added, is loaded. A component that T needs and the
+    ///       entity lacks is not added: the script waits for it.
+    /// @note As with script(), the pointer is for the running hook, not for a member.
+    template<typename T>
+    auto addScript() const -> T*
+    {
+        return attachScriptOf(*this, std::type_identity<T>{}); // scripting::attachScriptOf, found as findScript is
+    }
+
     /// @brief Its name; empty for one that is null or gone
     /// @note The reference lasts until the entity is renamed or gone.
     [[nodiscard]] auto name() const -> const std::string&;
@@ -156,6 +174,15 @@ public:
     /// @return Whether it is now; false after a warning (warnOnce), with nothing changed, if either is gone, this one is
     ///         null, or 'parent' is this entity or below it
     auto setParent(Entity parent) const -> bool;
+
+    /// @brief Hides it and everything below it from the next frame on, or shows it again (Hidden, which says what goes on
+    ///        meanwhile). Does nothing if it is so already, and warns (warnOnce) for one that is null or gone.
+    /// @note What is below another hidden entity stays hidden with that one.
+    void setHidden(bool hidden) const;
+
+    /// @brief Whether it is hidden itself (setHidden): false for one that only is below a hidden entity, which isn't drawn
+    ///        either, and for one that is null or gone
+    [[nodiscard]] auto hidden() const -> bool;
 
     /// @brief Destroys it and what is below it at the start of the next update (their scripts get onDestroy then); one that
     ///        is null, or gone by then, is skipped. Registry::destroy does it at once.

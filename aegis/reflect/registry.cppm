@@ -175,6 +175,13 @@ public:
         return *this;
     }
 
+    // What the editor says about the type while the mouse is over its name (TypeMeta::tooltip).
+    auto tooltip(std::string_view tooltip) -> TypeBuilder&
+    {
+        m_info->meta.tooltip = tooltip;
+        return *this;
+    }
+
     // Marks the type as one every entity has and none can remove (TypeMeta::required).
     auto required() -> TypeBuilder&
     {

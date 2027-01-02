@@ -32,3 +32,4 @@ issues and commits still resolve through the last column.
 | [0024](0024-declared-fields-repeat-their-name.md) | A field is registered beside its member by a macro that repeats its name | Accepted | |
 | [0025](0025-scripts-drive-animation.md) | Scripts drive animation through the Animator, without an animation graph | Accepted | |
 | [0026](0026-calls-for-scripts-report-their-own-failures.md) | Calls made for scripts report their own failures: a warning and something false, no `Error` | Accepted | |
+| [0027](0027-one-objects-look-is-a-component.md) | One object's look is a component with fixed fields, not a material of its own | Accepted | |

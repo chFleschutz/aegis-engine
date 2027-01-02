@@ -17,6 +17,7 @@ where it shows more.
 8. [Sound and animation](#8-sound-and-animation)
 9. [Saving, game state and scenes](#9-saving-game-state-and-scenes)
 10. [What goes wrong](#10-what-goes-wrong)
+11. [Seeing what a script does](#11-seeing-what-a-script-does)
 
 ## 1. A first script
 
@@ -70,10 +71,14 @@ In a scene file, a script stands beside the entity's components:
 
 **Names.** What a script names most is in `aegis::` itself (`Entity`, `Transform`, `RigidBody`, `Scene`,
 `Key` ...). What it calls is grouped by what it acts on: `aegis::physics`, `aegis::audio`,
-`aegis::animation`, `aegis::particles`, `aegis::ui`, `aegis::math`.
+`aegis::animation`, `aegis::particles`, `aegis::ui`, `aegis::debug_draw`, `aegis::math`.
 
 **Units.** Meters, seconds, kilograms and radians (`math::radians(50.0f)` converts degrees). The world is
 right-handed with z up: `math::worldRight` is +x, `math::worldForward` is +y and `math::worldUp` is +z.
+
+**Maths a script keeps needing:** `math::moveTowards(from, to, distance)` steps a number or a vector towards a
+target without passing it, `math::clampLength(v, maximum)` shortens a vector that is too long, and
+`math::lookRotation(direction)` is the rotation that faces along a direction.
 
 ## 2. Fields
 
@@ -102,12 +107,14 @@ private:
   `group`, `advanced`, `state`, `formerly`. Limits are doubles and guide only the editor: a file or a
   script can still store a value outside them.
 - **Types:** `bool`, every integer type, `float`, `double`, `std::string`, `math::Float2`, `Float3`, `Float4`,
-  `math::Quat`, `EntityRef`, `AssetRef<T>`, and an enum whose names are given (below). No lists and no structs.
+  `math::Quat`, `EntityRef`, `AssetRef<T>`, `Timer`, and an enum whose names are given (below). No lists and no other
+  structs.
 - **`EntityRef` names another entity** of the scene, chosen in the Inspector. It is an ID, not the entity:
   `find(target)` gives the entity, in the hook that needs it (part 4).
 - **`AssetRef<T>` names an asset** that loads with the scene: `aegis::Scene` (a prefab or a level),
   `aegis::AudioClip`, `aegis::AnimationClip`, `aegis::UiDocument`. Pass the field itself to the call that
   uses it (`spawn(shell)`).
+- **`Timer`** is a wait (part 3), always a state field, so that a loaded save game goes on with it.
 - **A state field** (`.state = true`) is what the script did so far: save games keep it, scene files don't,
   and the Inspector shows it read-only. `onCreate` runs again in a loaded save game, so whatever must not
   happen twice, or must go on where it was, is a state field: a door that has opened, seconds that have
@@ -180,7 +187,7 @@ Why the macro repeats the name:
 |---|---|---|
 | `onCreate()` | once, before the script's first other hook; again in a loaded save game | reading the scene, preparing |
 | `onFixedUpdate(float stepSeconds)` | once per fixed step, 1/60 s each: none, one or several per frame | forces, a character's walk, moving kinematic bodies, anything that must not depend on the frame rate |
-| `onUpdate(float deltaSeconds)` | once per frame, after the frame's steps | input, UI, the camera, timers, reacting to contacts |
+| `onUpdate(float deltaSeconds)` | once per frame, after the frame's steps | input, UI, the camera, reacting to contacts |
 | `onDestroy()` | once, before the entity goes, with the entity still whole | giving back what the script took |
 
 Override those the script needs, and leave out the name of a parameter the hook doesn't use:
@@ -209,16 +216,56 @@ public:
 
 - **Input** is read by the names the project gives its actions and axes (`"input"` in `project.aegis`):
   `input().action("Jump")` has `down()`, `pressed()` and `released()`, and `input().axis("MoveX")` is a value
-  from -1 to 1. `input().keyPressed(aegis::Key::F5)` reads a key itself. `down()` is true as long as it is
+  from -1 to 1. `input().axis2("MoveX", "MoveY")` reads two as a `math::Float2` at most 1 long.
+  `input().keyPressed(aegis::Key::F5)` reads a key itself. `down()` is true as long as it is
   held, `pressed()` once per press.
 - **Input and events are right in every hook.** In `onUpdate`, `pressed()` and `events<T>()` tell what happened
   since the last frame, in `onFixedUpdate` since the last step. So a press reaches exactly one step, whether
   the frame ran none or three. Read one in one hook only: a script that asks in both gets it in both.
 - **Events** are plain structs for everyone in the world who listens: `emit(Alarm{ ... })` sends one, and
   `for (const auto& alarm : events<Alarm>())` reads those of the last update. They need no registration.
-- **Time:** `time().elapsedSeconds` is the world's clock, `time().steps` counts its fixed steps.
+- **Time:** `time().elapsedSeconds` is the world's clock. `time().steps` counts its fixed steps, and
+  `time().simulatedSeconds()` is their time, the same at any frame rate: for what follows the clock and doesn't wait,
+  like a platform that goes to and fro.
   `setTimeScale(0.0f)` pauses: no fixed step runs, and `onUpdate` goes on with a delta of 0. What must move
   in a pause uses `time().unscaledDeltaSeconds`.
+- **Waiting** is a `Timer`, which the script starts and ticks itself:
+
+```cpp
+// Silent for 'delay' seconds, then it sounds once every 'interval'
+class Klaxon : public aegis::Script
+{
+public:
+    AEGIS_FIELD(delay, .min = 0.0, .unit = "s") float delay{ 2.0f };
+    AEGIS_FIELD(interval, .min = 0.1, .unit = "s") float interval{ 0.5f };
+    AEGIS_FIELD(wait, .state = true) aegis::Timer wait;
+
+    static void describe(auto& type) { type.template needs<aegis::AudioSource>(); }
+
+    void onCreate() override
+    {
+        if (!wait.started()) // In a loaded save game it goes on where it was
+            wait.start(delay);
+    }
+
+    void onFixedUpdate(float stepSeconds) override
+    {
+        if (!wait.tick(stepSeconds))
+            return;
+        aegis::audio::play(entity());
+        wait.repeat(interval);
+    }
+};
+```
+
+`tick` is true once, in the tick the timer runs out in. `start` again counts from now, `repeat` from the moment it ran
+out, so the intervals stay even at any frame rate. `stop` ends it, and `running()`, `started()` and `left()` tell how it
+stands. Tick it in one hook: in `onFixedUpdate` it runs out in the same step at any frame rate, in `onUpdate` in the
+frame that reaches it. In a pause it stands still in both. A script that destroys its entity at the end asks for
+`!wait.running()` after the tick, as `expire.cpp` does: `destroy()` waits for the next update, and a game saved before
+that would load with a timer that never ends again. `Target` (`games/examples/weapon.cpp`) waits with two: one for its
+flash, one for its return.
+
 - **A change over time** is how far it has come, in a state field, moved on by the hook's seconds and stopped
   exactly at its end:
 
@@ -290,7 +337,13 @@ public:
   `remove<T>()` change what it has.
 - **Another entity's script:** `enemy.script<Armor>()` is the script or null, and its public methods act on its
   own entity. They may be called before its `onCreate`. The class must be known there, so scripts that call
-  each other go into one source file.
+  each other go into one source file, as `Weapon` and the `Target` it hits do (`games/examples/weapon.cpp`).
+- **Adding a script:** `addScript<T>()` gives an entity another script while the game plays, and returns it, so that its
+  fields can be set: `if (auto* mover = entity().addScript<Oscillator>()) mover->period = 2.0f;`. Its `onCreate` comes
+  when the scripts run next: for the script's own entity later in the same step or update, for another entity at the
+  latest in the next one. What is set before the running hook ends is there by then. A save game keeps the script with
+  its fields. Each call adds one more, so a script that wants one asks `script<T>()` first, in `onCreate` above all,
+  which runs again in a loaded save game. `Target` gives itself its `Oscillator` this way, the first time it comes back.
 - **Finding:** `find(reference)` for an `EntityRef` field, `find<A, B>()` for the first entity with these
   components (`find<aegis::MainCamera>()`), `findAll<A, B>()` for all of them.
 - **The hierarchy:** `parent()`, `children()`, `subtree()` (itself and everything below), `setParent(other)`, and
@@ -301,8 +354,23 @@ public:
   `right()` and `up()` in world space and is right at once. The component `GlobalTransform` has the same, but
   as of the end of the last frame.
 - **Writing the `Transform` moves the entity** and what is below it, unless physics moves it (part 6).
+- **Writing the `MeshRenderer` changes what is drawn:** set its `mesh` or `material` and the entity shows it from the
+  next frame on. While the new one is still loading, or with none set, the entity is not drawn. Changing a parameter
+  of the material changes every entity that uses it.
+- **Hiding:** `setHidden(true)` hides the entity and everything below it from the next frame on: meshes with their
+  shadows, billboards, decals, particles, point and spot lights. `setHidden(false)` shows it again. Everything else goes
+  on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
+  below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
+  (the component `Hidden`). The editor shows a hidden entity until play starts. `Target` hides while it is shot down, and
+  asks `hidden()` in `hit()`, since rays still hit it.
+- **Tinting:** a `Tint` on an entity changes how its meshes and those of everything below it look, from the next frame
+  on, and nothing else that uses their materials. `color` multiplies the surface's color and can only darken;
+  `emissive` is light the surface gives off on top, and brightens. `getOrAdd<aegis::Tint>()` and write its fields;
+  `remove<aegis::Tint>()` takes it back. A `Tint` further down replaces the one above for what is below it. A save game
+  keeps it, a scene file can hold it, and the editor shows it while you edit. [`effects.md`](effects.md#an-object-that-flashes)
+  has the flash of a hit object, and `Target` one that stays as bright until its timer runs out.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
-  `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
+  `tryGet`, `script` or `addScript` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
 
 ## 5. Spawning and destroying
@@ -318,14 +386,19 @@ public:
     AEGIS_FIELD(crate) aegis::AssetRef<aegis::Scene> crate;
     AEGIS_FIELD(interval, .min = 0.1, .unit = "s") float interval{ 3.0f };
     AEGIS_FIELD(push, .unit = "m/s") float push{ 2.0f };
-    AEGIS_FIELD(wait, .state = true) float wait{ 0.0f };
+    AEGIS_FIELD(wait, .state = true) aegis::Timer wait;
+
+    void onCreate() override
+    {
+        if (!wait.started())
+            wait.start(interval);
+    }
 
     void onUpdate(float deltaSeconds) override
     {
-        wait -= deltaSeconds;
-        if (wait > 0.0f)
+        if (!wait.tick(deltaSeconds))
             return;
-        wait += interval;
+        wait.repeat(interval);
 
         const auto at = aegis::world::globalFromTransforms(world(), entity());
         const auto holder = spawn(crate, {}, { .location = at.location(), .rotation = at.rotation() });
@@ -472,7 +545,8 @@ public:
     {
         const auto& transform = entity().get<aegis::Transform>();
         auto& controller = entity().get<aegis::CharacterController>();
-        controller.desiredVelocity = (transform.right() * input().axis("MoveX") + transform.forward() * input().axis("MoveY")) * speed;
+        const auto move = input().axis2("MoveX", "MoveY"); // At most 1 long: a diagonal is no faster
+        controller.desiredVelocity = (transform.right() * move.x + transform.forward() * move.y) * speed;
         if (controller.grounded && input().action("Jump").pressed())
             controller.desiredVelocity += aegis::math::worldUp * jumpSpeed;
     }
@@ -651,6 +725,8 @@ with `…` for what changes:
 | Warning | What it means |
 |---|---|
 | `… on '…' doesn't run: the entity has no …, which the script needs` | The script's `needs` isn't met, so no hook runs. Add the component. |
+| `Cannot add the script …: …` | `addScript<T>()` gave null. The type isn't registered (`types.script<T>("T")`), or it needs a component that isn't. |
+| `Cannot add a script: …` | The same, for an entity that is null, gone or being destroyed (a script's `onDestroy` is running), or a world made without the engine, which has no type registry. |
 | `Cannot spawn scene …: …` | The prefab field is empty or its file doesn't load (the reason follows), or the parent is gone (`its parent is not alive`). |
 | `Cannot set the linear velocity: the entity is null or gone` | Also `Cannot add a force:`, `Cannot add an impulse:`, `Cannot teleport:` and so on. The entity isn't there: an empty `EntityRef`, a `firstWith` that found nothing, or one destroyed since. |
 | `Cannot …: it has neither a Collider nor a CharacterController` | It has no body. After `spawn` this is the holder: use `holder.firstWith<aegis::RigidBody>()`. |
@@ -678,6 +754,7 @@ with `…` for what changes:
 | `Cannot … the animation: the clip … is not loaded: …` | The clip's field is empty, or its file didn't load (the reason follows). Also `Cannot play the animation layer:`. |
 | `Cannot blend the animation: there are no points to blend between` | `blendClips` got an empty list. |
 | `Cannot … the particles: it has no ParticleEmitter` | The same for `particles::play` and `burst`. |
+| `Cannot draw more debug lines: the world has 65536 at a time at most` | What is drawn now is left out. Draw less, or with fewer `seconds`. |
 | `Cannot set the parent: …` | One of the two is gone, or the parent is below the child. |
 | `Cannot change the bindings of the input … '…': …` | A call like `setActionBindings` names no action or axis of the project, or an input that can't be bound. |
 | `Failed to change the scene: …` | An error, not a warning: the scene given to `loadScene` didn't load, and the world is empty now. |
@@ -693,3 +770,31 @@ with `…` for what changes:
 - **It happens twice after loading a save game:** the flag that it was done is no state field.
 - **It happens every frame:** `down()` instead of `pressed()`.
 - **It starts at the wrong place** below a parent: a `Transform` was read as a place in the world (part 4).
+
+## 11. Seeing what a script does
+
+`aegis::debug_draw` draws what a script computes as lines in the world: the ray it cast, the box it searches, the
+way it wants to go. There are `line`, `box`, `sphere` and `arrow`. Each takes the world first, then the shape in world
+space, then how to draw it:
+
+```cpp
+void onFixedUpdate(float) override
+{
+    const auto eye = entity().worldLocation();
+    const auto end = eye + aegis::math::worldForward * range;
+    const auto hit = aegis::physics::raycast(world(), eye, aegis::math::worldForward, { .maxDistance = range });
+    aegis::debug_draw::line(world(), eye, end, { .color = { 1.0f, 1.0f, 0.0f, 1.0f } });
+    if (hit)
+        aegis::debug_draw::sphere(world(), hit->point, 0.1f, { .color = { 1.0f, 0.0f, 0.0f, 1.0f }, .seconds = 1.0f });
+}
+```
+
+- **How long it stays:** without `seconds`, a line drawn while a fixed step runs (in `onFixedUpdate`, or the `onCreate`
+  and `onDestroy` a step causes) stays until the next step, and one drawn anywhere else for that frame. So draw in
+  every step or frame what should stay on screen. With `seconds` it stays that long, in scaled time: a paused game
+  keeps it. Nothing has to be cleared, and a scene change removes all lines.
+- **Where it shows:** in the runtime and in the editor's play, under the game's UI. Where something hides a line, it is
+  drawn dimmed. In a Shipping build the calls do nothing, so they can stay in the script.
+- **Behind a field:** a `bool` field switches the lines on for one entity in the Inspector, as `showRays` of `Weapon`
+  (`games/examples/weapon.cpp`) does for its shots, in `scenes/target_range.scene`. It draws them from the muzzle: seen
+  from the camera that casts it, the ray itself is a dot.

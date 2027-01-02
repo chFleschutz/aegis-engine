@@ -203,7 +203,6 @@ private:
         registry.get<MeshRenderer>(m_entity).mesh = m_meshes[shape];
         registry.get<Transform>(m_entity).rotation = math::Quat::fromEuler(math::radians(math::Float3{ shown.tilt, 0.0f, 0.0f }));
         registry.markStaticDirty(m_entity);
-        registry.invalidateStatic(); // The mesh: only new and moved instances are read again by themselves
         m_preview.setBounds({ .center = {}, .radius = shown.radius });
         m_preview.camera().closest = closestShare * shown.radius;
     }

@@ -67,6 +67,26 @@ auto Entity::setParent(Entity parent) const -> bool
     return changed.has_value();
 }
 
+void Entity::setHidden(bool hidden) const
+{
+    if (!*this)
+    {
+        warnOnce("Cannot hide or show: the entity is null or gone");
+        return;
+    }
+    if (hidden == this->hidden())
+        return;
+    if (hidden)
+        add<Hidden>();
+    else
+        remove<Hidden>();
+}
+
+auto Entity::hidden() const -> bool
+{
+    return has<Hidden>();
+}
+
 void Entity::destroy() const
 {
     if (!m_registry)

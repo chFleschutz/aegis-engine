@@ -923,20 +923,22 @@ TEST_SUITE("reflect::TypeMeta")
         const TypeInfo* info = types.find<Rotator>();
         CHECK(info->displayName() == "Rotator");
         CHECK(info->meta.category.empty());
+        CHECK(info->meta.tooltip.empty());
         CHECK_FALSE(info->meta.required);
     }
 
-    TEST_CASE("the builder sets the display name, category and required flag")
+    TEST_CASE("the builder sets the display name, category, tooltip and required flag")
     {
         TypeRegistry types;
         auto builder = types.component<Rotator>("Rotator");
         REQUIRE(builder.has_value());
-        builder->displayName("Spinning Thing").category("Motion").required().field("speed", &Rotator::speed);
+        builder->displayName("Spinning Thing").category("Motion").tooltip("Turns its entity").required().field("speed", &Rotator::speed);
         REQUIRE(builder->status().has_value());
 
         const TypeInfo* info = types.find("Rotator");
         CHECK(info->displayName() == "Spinning Thing");
         CHECK(info->meta.category == "Motion");
+        CHECK(info->meta.tooltip == "Turns its entity");
         CHECK(info->meta.required);
         CHECK(types.find("Spinning Thing") == nullptr); // Not a name it is found by
     }

@@ -392,8 +392,27 @@ template<class T>
 ///         registered (UnknownType), is no script (WrongCategory), cannot be created or needs a component that is not
 ///         registered with a world::ComponentStorage (UnknownType)
 /// @note The entity may lack what the script needs: the script then waits for it (ScriptSystem).
-/// @note onCreate runs when the ScriptSystem next updates (or at World::begin), not here. The script holds its entity
-///       from here on, so its methods can be called before that.
+/// @note onCreate runs when the ScriptSystem next runs the entity's scripts (or at World::begin), not here. The script
+///       holds its entity from here on, so its methods can be called before that.
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)
     -> std::expected<Script*, reflect::Error>;
+}
+
+namespace aegis::scripting
+{
+/// @brief attachScriptOf() for the script registered for the C++ type 'type'
+auto attachScriptOfType(const Entity& entity, std::type_index type) -> Script*;
+}
+
+export namespace aegis::scripting
+{
+/// @brief What Entity::addScript<T>() calls, which finds it by argument-dependent lookup: attaches a new T to 'entity'
+///        through the `const reflect::TypeRegistry` in its registry's context (world::Registry::setContext)
+/// @return The script, or null after a warning
+template<class T>
+    requires std::derived_from<T, Script>
+auto attachScriptOf(const Entity& entity, std::type_identity<T>) -> T*
+{
+    return dynamic_cast<T*>(attachScriptOfType(entity, std::type_index{ typeid(T) }));
+}
 }

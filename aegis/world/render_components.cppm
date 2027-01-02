@@ -15,6 +15,26 @@ struct MeshRenderer
     assets::AssetRef<assets::Material> material;
 };
 
+/// @brief Changes the look of one object without a material of its own: what the MeshRenderer and
+///        animation::SkinnedMeshRenderer of its entity and of every entity below it draw is multiplied by 'color' and gives
+///        off 'emissive' on top. With one Tint below another, the nearest at or above a renderer counts, alone: they don't
+///        multiply.
+///
+///  - On a lit surface 'color' multiplies the albedo, on an unlit one its emission, which is its color. 'emissive' is added
+///    after that, and counts as the material's own does: the lighting doubles it on a lit surface and not on an unlit one.
+///    On a premultiplied material it is added times the alpha, so what covers nothing doesn't glow.
+///  - The alpha stays, and with it what a masked or blended material shows through.
+///  - It is part of how the scene looks: the editor shows it while it edits too.
+/// @note The fields are for reading and writing at any time; the next frame shows the change. Drawn with 10 bits per
+///       channel of 'color' and 9 bits per channel of 'emissive' (render_passes::InstanceTint). A value out of range is
+///       clamped, and one that is not finite changes nothing.
+/// @note Billboards, decals and particles have colors of their own, which it leaves alone.
+struct Tint
+{
+    math::Float3 color{ 1.0f };    // Linear, 0 to 1: it can only darken, 'emissive' is what brightens
+    math::Float3 emissive{ 0.0f }; // Linear, from 0 on: far enough above 1 it blooms
+};
+
 /// @brief Marks what the player holds: the MeshRenderer, animation::SkinnedMeshRenderer and Billboard of the entity and
 ///        of every entity below it are drawn as the main camera would show them with the field of view 'fov', and
 ///        'depthScale' times as far from it, so no wall the camera cannot reach is in front of them. With one ViewModel

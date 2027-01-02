@@ -19,12 +19,9 @@ public:
 
     void onFixedUpdate(float) override
     {
-        auto walk = math::worldRight * input().axis("MoveX") + math::worldForward * input().axis("MoveY");
-        if (math::length(walk) > 1.0f)
-            walk = math::normalize(walk); // A diagonal is no faster
-
+        const auto move = input().axis2("MoveX", "MoveY");
         auto& controller = entity().get<aegis::CharacterController>();
-        controller.desiredVelocity = walk * speed;
+        controller.desiredVelocity = (math::worldRight * move.x + math::worldForward * move.y) * speed;
         if (input().action("Jump").pressed() && controller.grounded)
             controller.desiredVelocity += math::worldUp * jumpSpeed;
     }

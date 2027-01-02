@@ -11,7 +11,6 @@ namespace examples
 void registerSpawner(aegis::GameTypes& types);         // spawner.cpp
 void registerCharacterInput(aegis::GameTypes& types);  // character_input.cpp
 void registerActionSpawner(aegis::GameTypes& types);   // action_spawner.cpp
-void registerOscillator(aegis::GameTypes& types);      // oscillator.cpp
 void registerContactSound(aegis::GameTypes& types);    // contact_sound.cpp
 void registerContactMover(aegis::GameTypes& types);    // contact_mover.cpp
 void registerLauncher(aegis::GameTypes& types);        // launcher.cpp
@@ -107,7 +106,6 @@ void registerTypes(aegis::GameTypes& types)
     registerSpawner(types);
     registerCharacterInput(types);
     registerActionSpawner(types);
-    registerOscillator(types);
     registerContactSound(types);
     registerContactMover(types);
     registerLauncher(types);

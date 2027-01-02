@@ -68,6 +68,18 @@ template<std::floating_point T>
     return a * (T{ 1 } - t) + b * t;
 }
 
+/// @brief `to` if it is at most `distance` away from `from`, else the value `distance` closer to it
+/// @note A negative `distance` gives `from`: it never moves away.
+template<std::floating_point T>
+[[nodiscard]] constexpr auto moveTowards(T from, T to, T distance) noexcept -> T
+{
+    const T offset = to - from;
+    if (abs(offset) <= distance)
+        return to;
+    const T step = max(distance, T{ 0 });
+    return offset < T{ 0 } ? from - step : from + step;
+}
+
 /// @brief Clamps to [0, 1]
 template<std::floating_point T>
 [[nodiscard]] constexpr auto saturate(T x) noexcept -> T

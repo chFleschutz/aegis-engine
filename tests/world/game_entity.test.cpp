@@ -263,6 +263,42 @@ TEST_SUITE("Entity")
         CHECK(f.root.subtree() == Entities{ f.root, f.arm, f.hand, f.leg });
     }
 
+    TEST_CASE("setHidden hides and shows the entity itself, once however often it is called")
+    {
+        Fixture f;
+        const LogCapture log;
+        CHECK_FALSE(f.arm.hidden());
+        f.arm.setHidden(false);
+        CHECK_FALSE(f.arm.hidden());
+        f.arm.setHidden(true);
+        f.arm.setHidden(true);
+        CHECK(f.arm.hidden());
+        CHECK(f.arm.has<aegis::Hidden>());
+        CHECK_FALSE(f.root.hidden());
+        CHECK_FALSE(f.hand.hidden()); // Below it, so not drawn either, but it was not set itself
+        f.arm.setHidden(!f.arm.hidden());
+        CHECK_FALSE(f.arm.hidden());
+        CHECK_FALSE(f.arm.has<aegis::Hidden>());
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("setHidden warns once about an entity that is null or gone, which is not hidden")
+    {
+        Fixture f;
+        const LogCapture log;
+        for (int call = 0; call < 10; ++call)
+        {
+            for (const auto nobody : f.nobodies())
+            {
+                nobody.setHidden(true);
+                nobody.setHidden(false);
+                CHECK_FALSE(nobody.hidden());
+            }
+        }
+        CHECK(log.warnings.size() == 3);
+        CHECK(log.mentions("Cannot hide or show: the entity is null or gone"));
+    }
+
     TEST_CASE("destroy takes it and what is below it at the start of the next update")
     {
         Fixture f;

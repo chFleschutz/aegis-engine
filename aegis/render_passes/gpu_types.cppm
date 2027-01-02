@@ -150,6 +150,7 @@ struct InstanceData
     std::uint32_t drawBatch;
     InstanceFlags flags;
     math::Float3x4 previousModel = math::Float3x4::zero(); // Instance::previousModel: where its motion vectors start
+    InstanceTint tint;                                     // Instance::tint
 };
 
 /// @brief indirectDraw::DrawBatch: where a draw batch's instances live in the visibility and indirect
@@ -365,7 +366,18 @@ struct StaticMeshConstants
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;
     rhi::DeviceAddress previousModel{ 0 }; // math::Float3x4, the instance's entry of "PreviousModels"; 0: 'model' (no motion)
+    InstanceTint tint;                     // Instance::tint
 };
+
+/// @brief cpu_driven/forward.slang's ALPHA_MODE_SHIFT: where the alpha mode starts in ForwardConstants::flags, above every
+///        InstanceFlags bit.
+inline constexpr std::uint32_t alphaModeShift{ 8 };
+
+/// @brief ForwardConstants::flags: 'flags' with the alpha mode of the instance's variant above them.
+[[nodiscard]] constexpr auto forwardFlags(InstanceFlags flags, assets::AlphaMode alphaMode) noexcept -> std::uint32_t
+{
+    return static_cast<std::uint32_t>(flags) | static_cast<std::uint32_t>(alphaMode) << alphaModeShift;
+}
 
 /// @brief cpu_driven/forward.slang: an instance's constants, as StaticMeshConstants, with the view's lighting block and
 ///        the alpha mode its pipeline blends by.
@@ -375,13 +387,13 @@ struct ForwardConstants
     math::Float3 normalRow0;
     math::Float3 normalRow1;
     math::Float3 normalRow2;
-    InstanceFlags flags{ InstanceFlags::None }; // GpuTransform::flags: Mirrored flips the bitangent
+    // forwardFlags: Mirrored flips the bitangent, the alpha mode decides how the fog applies
+    std::uint32_t flags{ forwardFlags(InstanceFlags::None, assets::AlphaMode::Blend) };
     rhi::DeviceAddress camera;
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;
-    rhi::DeviceAddress lighting;                             // LightingUniforms
-    assets::AlphaMode alphaMode{ assets::AlphaMode::Blend }; // Of its variant: decides how the fog applies
-    std::uint32_t padding{ 0 };
+    rhi::DeviceAddress lighting; // LightingUniforms
+    InstanceTint tint;           // Instance::tint
 };
 
 /// @brief light_culling.slang
