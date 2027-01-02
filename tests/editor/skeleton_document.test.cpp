@@ -123,6 +123,18 @@ TEST_SUITE("editor::SkeletonDocument")
         CHECK(skeleton.editable());
     }
 
+    TEST_CASE("a moved model's document names the new file and sidecar, and keeps its key and edits")
+    {
+        auto skeleton = document();
+        skeleton.setSockets({});
+        skeleton.setPath("animals/Wolf.gltf");
+        CHECK(skeleton.path() == "animals/Wolf.gltf");
+        CHECK(skeleton.fileName() == "Wolf.gltf");
+        CHECK(skeleton.sidecarName() == "Wolf.gltf.meta");
+        CHECK(skeleton.key() == "Skeleton/#0");
+        CHECK(skeleton.dirty());
+    }
+
     TEST_CASE("is dirty until its sockets are back, saved or reverted")
     {
         auto skeleton = document();
@@ -253,6 +265,7 @@ TEST_SUITE("editor::SkeletonDocuments")
         opened.setSockets({});
         CHECK(documents.open(rig, fox, "models/fox/Fox.gltf", "Skeleton/#0", { hat() }).sockets().empty());
         CHECK(documents.dirty());
+        CHECK(documents.all().size() == 2);
         REQUIRE(documents.unsaved().size() == 1);
         CHECK(documents.unsaved().front()->asset() == rig);
 

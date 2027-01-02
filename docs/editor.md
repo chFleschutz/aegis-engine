@@ -557,10 +557,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. If the file names another template now, the version on disk wins: the document reads it again and
   its unsaved edits are dropped with a warning ([#1246]). A document holds its loaded material, so the reload reaches one
-  that no open scene uses. While the file names another template than an edit's, undo and redo step over the edit with a
-  warning. A material file removed from the project keeps its window and its unsaved edits, with a note that they can't be
-  saved and, while there are any, a Discard Edits button, which reverts that document alone and is no undo entry. A
-  model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
+  that no open scene uses. A file renamed or moved with its ID keeps its document, which takes the new path for its window,
+  the prompts and the warnings (`EditorSession::followMovedFiles`, the skeletons' and UI documents' too; [#1245]); only the
+  undo entries made before keep the old name in their titles. While the file names another template than an edit's, undo
+  and redo step over the edit with a warning. A material file removed from the project keeps its window and its unsaved
+  edits, with a note that they can't be saved and, while there are any, a Discard Edits button, which reverts that document
+  alone and is no undo entry. A model's materials don't open, and engine content opens read-only: "Extract material" is
+  [#245].
 - **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
   The mesh's edits nothing, the model's only its import settings (below). Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
   the bounds of what it shows once those are known.
@@ -654,7 +657,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. The rows change the tree ([#793]), each change one undo entry, through editor core's
+  published over it and warns. A document holds its asset slot, so this reaches one whose window is closed and that no
+  open scene shows ([#1245]). The rows change the tree ([#793]), each change one undo entry, through editor core's
   `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
   row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
   double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
@@ -1207,6 +1211,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1183]: https://github.com/chFleschutz/aegis-engine/issues/1183
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1244]: https://github.com/chFleschutz/aegis-engine/issues/1244
+[#1245]: https://github.com/chFleschutz/aegis-engine/issues/1245
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [#1254]: https://github.com/chFleschutz/aegis-engine/issues/1254
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
