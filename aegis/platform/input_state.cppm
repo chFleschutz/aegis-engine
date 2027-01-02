@@ -3,6 +3,7 @@ module;
 
 export module aegis.platform:input_state;
 import std;
+import aegis.math;
 import :key;
 import :input_map;
 
@@ -100,7 +101,7 @@ private:
 /// the gamepad are unaffected. The text capture (e.g. a focused text field) hides the typing: every key reads as up and
 /// no text was typed, while the gamepad stays readable.
 ///
-/// The input actions and axes of its InputMap are read by name (action, axis), computed from the same state and
+/// The input actions and axes of its InputMap are read by name (action, axis, axis2), computed from the same state and
 /// capture: an input of a captured device, or a captured key, counts as up.
 ///
 /// firstPressed alone reads past the capture: an options menu that asks for a key is what captures the keyboard.
@@ -217,6 +218,9 @@ public:
     /// @brief The value of the input axis 'name' of the map, from -1 to 1. An unknown name reads 0, and logs a warning
     ///        the first time.
     [[nodiscard]] auto axis(std::string_view name) const -> float;
+    /// @brief The values of the input axes 'x' and 'y', as axis reads each, scaled down together to a length of 1 if they
+    ///        are longer: two keys at once move no faster than one, and a stick pushed half-way stays half.
+    [[nodiscard]] auto axis2(std::string_view x, std::string_view y) const -> math::Float2;
 
     /// @brief The input that went down this frame, for "press a key": a key, mouse button or gamepad button, or a
     ///        gamepad axis that crossed the value from which an action reads it as down. Captured inputs count too, so

@@ -27,14 +27,6 @@ static auto horizontal(const math::Float3& v) -> math::Float3
     return v - up * math::dot(v, up);
 }
 
-// 'from' moved towards 'to' by at most 'distance'
-static auto moveTowards(const math::Float3& from, const math::Float3& to, float distance) -> math::Float3
-{
-    const auto offset = to - from;
-    const float length = math::length(offset);
-    return length <= distance ? to : from + offset * (distance / length);
-}
-
 /// @brief Moves its entity's CharacterController the way a first-person game does: it looks with the mouse and the axes
 ///        LookX and LookY, walks along the entity's own axes by MoveX and MoveY, sprints while Sprint is down, jumps on
 ///        Jump on the ground and in the air, runs along walls and slides on Crouch
@@ -121,9 +113,8 @@ public:
         }
 
         const auto& transform = entity().get<aegis::Transform>();
-        auto wish = horizontal(transform.right() * input().axis("MoveX") + transform.forward() * input().axis("MoveY"));
-        if (math::length(wish) > 1.0f)
-            wish = math::normalize(wish); // A diagonal is no faster
+        const auto move = input().axis2("MoveX", "MoveY");
+        const auto wish = horizontal(transform.right() * move.x + transform.forward() * move.y);
         const bool sprinting = input().action("Sprint").down();
 
         updateSlide(controller, sprinting && math::length(walk) > walkSpeed);
@@ -141,7 +132,7 @@ public:
         if (wall)
             target -= *wall * math::dot(target, *wall);
         if (controller.grounded || math::length(wish) > 0.0f)
-            walk = moveTowards(walk, target, change * stepSeconds);
+            walk = math::moveTowards(walk, target, change * stepSeconds);
 
         controller.desiredVelocity = walk;
         if (wall)

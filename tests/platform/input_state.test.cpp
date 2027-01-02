@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.math;
 import aegis.platform;
 
 namespace
@@ -454,6 +455,48 @@ TEST_SUITE("platform::InputState")
         gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = 0.2f;
         state.apply(gamepad);
         CHECK(state.axis("Move") == 0.25f);
+    }
+
+    TEST_CASE("axis2 reads two axes as a vector at most 1 long")
+    {
+        InputMap map;
+        REQUIRE(map.addAxis("MoveX", { { .source = AxisPair{ Key::A, Key::D } }, { .source = GamepadAxis::LeftX } }));
+        REQUIRE(map.addAxis("MoveY", { { .source = AxisPair{ Key::S, Key::W } }, { .source = GamepadAxis::LeftY } }));
+        map.setDeadZone(0.0f);
+        InputState state;
+        state.setMap(std::move(map));
+        CHECK(state.axis2("MoveX", "MoveY") == aegis::math::Float2{ 0.0f, 0.0f });
+
+        // One key: the axes as they are, in the order asked for
+        state.beginFrame();
+        state.apply(down(Key::A));
+        CHECK(state.axis2("MoveX", "MoveY") == aegis::math::Float2{ -1.0f, 0.0f });
+        CHECK(state.axis2("MoveY", "MoveX") == aegis::math::Float2{ 0.0f, -1.0f });
+
+        // Two keys: the diagonal is no longer than one key's
+        state.beginFrame();
+        state.apply(down(Key::W));
+        const auto diagonal = state.axis2("MoveX", "MoveY");
+        CHECK(diagonal.x == doctest::Approx(-std::sqrt(0.5f)));
+        CHECK(diagonal.y == doctest::Approx(std::sqrt(0.5f)));
+
+        // A stick pushed half-way stays half, and one pushed into the corner of its square is shortened
+        const auto stick = [](float x, float y) {
+            GamepadEvent gamepad{ .connected = true };
+            gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = x;
+            gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftY)] = y;
+            return gamepad;
+        };
+        state.beginFrame();
+        state.apply(up(Key::A));
+        state.apply(up(Key::W));
+        state.apply(stick(0.5f, 0.25f));
+        CHECK(state.axis2("MoveX", "MoveY") == aegis::math::Float2{ 0.5f, 0.25f });
+        state.beginFrame();
+        state.apply(stick(1.0f, 0.75f));
+        const auto corner = state.axis2("MoveX", "MoveY");
+        CHECK(corner.x == doctest::Approx(0.8f));
+        CHECK(corner.y == doctest::Approx(0.6f));
     }
 
     TEST_CASE("the cursor has no position until one is placed or moved to")
