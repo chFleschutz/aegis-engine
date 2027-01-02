@@ -64,7 +64,7 @@ private:
 
     void spawnImpact(const physics::RayHit& hit) const
     {
-        aegis::Transform placed{ .location = hit.point, .rotation = facing(-hit.normal) };
+        aegis::Transform placed{ .location = hit.point, .rotation = math::lookRotation(-hit.normal) };
         // The PhysicsSystem tags the entity of every body that moves. A static body stays where the ray hit it.
         const bool moves = hit.entity.has<aegis::DynamicTag>();
         // A child is placed in its parent's space. Composed from the Transforms: the GlobalTransform is last frame's, and
@@ -87,21 +87,13 @@ private:
         const auto start = aegis::viewModelTransform(world(), muzzle ? muzzle : entity()).location();
         const float length = math::length(end - start);
         if (length > 0.0f)
-            spawn(tracer, {}, { .location = (start + end) * 0.5f, .rotation = facing((end - start) / length), .scale = { 1.0f, length, 1.0f } });
+            spawn(tracer, {}, { .location = (start + end) * 0.5f, .rotation = math::lookRotation(end - start), .scale = { 1.0f, length, 1.0f } });
     }
 
     void showFlash(bool shown) const
     {
         if (const auto billboard = find(flash))
             billboard.setHidden(!shown);
-    }
-
-    // The rotation that faces along 'forward' (unit length), its up side towards the world's up where it can
-    static auto facing(const math::Float3& forward) -> math::Quat
-    {
-        const bool steep = std::abs(math::dot(forward, math::worldUp)) > 0.99f;
-        const auto right = math::normalize(math::cross(forward, steep ? math::worldForward : math::worldUp));
-        return math::normalize(math::Quat::fromMatrix(math::Float3x3::fromColumns(right, forward, math::cross(right, forward))));
     }
 
     float m_flashLeft{ 0.0f };     // Seconds

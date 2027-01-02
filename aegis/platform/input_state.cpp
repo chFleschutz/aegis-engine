@@ -2,6 +2,7 @@ module aegis.platform;
 
 import std;
 import aegis.core;
+import aegis.math;
 
 namespace aegis::platform
 {
@@ -110,6 +111,11 @@ auto InputState::axis(std::string_view name) const -> float
             value = bound;
     }
     return value;
+}
+
+auto InputState::axis2(std::string_view x, std::string_view y) const -> math::Float2
+{
+    return math::clampLength(math::Float2{ axis(x), axis(y) }, 1.0f);
 }
 
 auto InputState::firstPressed() const -> std::optional<InputSource>
