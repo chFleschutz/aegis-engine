@@ -48,6 +48,18 @@ smoke and a bullet hole, which moves along with the moving target and has faded 
 `Weapon`'s `autoFire` above 0 it fires by itself, once in that many seconds. `aegis-test --headless --shots` fires it from
 scripted input.
 
+`scenes/target_range.scene` shows a target that waits, hides, flashes and gets a script while the game plays (`Target` in
+`weapon.cpp`, beside the `Weapon` and the `Oscillator` it uses; [`docs/scripting.md`](../docs/scripting.md)). The camera is
+fixed again, with one target in the line of fire and one beside it:
+
+```
+build\windows-clang-debug\games\examples\Examples.exe --scene scenes/target_range.scene
+```
+
+The left mouse button or `F` fires, and each shot leaves a red debug line for a second. A hit makes the target flash, the
+third takes it down, and after 2 s it comes back and swings to and fro. `F5` saves and `F9` loads, also while it is gone.
+`aegis-test --headless --targets` plays it from scripted input at three frame rates and through two save games.
+
 `scenes/locomotion.scene` shows a character whose animation follows what it does ([`docs/animation.md`](../docs/animation.md)):
 a Fox (`runner.cpp`) that stands, walks and runs by its speed, turns its head to look around without stopping, and raises
 dust and a sound where each foot lands:

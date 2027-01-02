@@ -263,7 +263,8 @@ out, so the intervals stay even at any frame rate. `stop` ends it, and `running(
 stands. Tick it in one hook: in `onFixedUpdate` it runs out in the same step at any frame rate, in `onUpdate` in the
 frame that reaches it. In a pause it stands still in both. A script that destroys its entity at the end asks for
 `!wait.running()` after the tick, as `expire.cpp` does: `destroy()` waits for the next update, and a game saved before
-that would load with a timer that never ends again.
+that would load with a timer that never ends again. `Target` (`games/examples/weapon.cpp`) waits with two: one for its
+flash, one for its return.
 
 - **A change over time** is how far it has come, in a state field, moved on by the hook's seconds and stopped
   exactly at its end:
@@ -336,13 +337,13 @@ public:
   `remove<T>()` change what it has.
 - **Another entity's script:** `enemy.script<Armor>()` is the script or null, and its public methods act on its
   own entity. They may be called before its `onCreate`. The class must be known there, so scripts that call
-  each other go into one source file.
+  each other go into one source file, as `Weapon` and the `Target` it hits do (`games/examples/weapon.cpp`).
 - **Adding a script:** `addScript<T>()` gives an entity another script while the game plays, and returns it, so that its
   fields can be set: `if (auto* mover = entity().addScript<Oscillator>()) mover->period = 2.0f;`. Its `onCreate` comes
   when the scripts run next: for the script's own entity later in the same step or update, for another entity at the
   latest in the next one. What is set before the running hook ends is there by then. A save game keeps the script with
   its fields. Each call adds one more, so a script that wants one asks `script<T>()` first, in `onCreate` above all,
-  which runs again in a loaded save game.
+  which runs again in a loaded save game. `Target` gives itself its `Oscillator` this way, the first time it comes back.
 - **Finding:** `find(reference)` for an `EntityRef` field, `find<A, B>()` for the first entity with these
   components (`find<aegis::MainCamera>()`), `findAll<A, B>()` for all of them.
 - **The hierarchy:** `parent()`, `children()`, `subtree()` (itself and everything below), `setParent(other)`, and
@@ -360,13 +361,14 @@ public:
   shadows, billboards, decals, particles, point and spot lights. `setHidden(false)` shows it again. Everything else goes
   on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
   below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
-  (the component `Hidden`). The editor shows a hidden entity until play starts.
+  (the component `Hidden`). The editor shows a hidden entity until play starts. `Target` hides while it is shot down, and
+  asks `hidden()` in `hit()`, since rays still hit it.
 - **Tinting:** a `Tint` on an entity changes how its meshes and those of everything below it look, from the next frame
   on, and nothing else that uses their materials. `color` multiplies the surface's color and can only darken;
   `emissive` is light the surface gives off on top, and brightens. `getOrAdd<aegis::Tint>()` and write its fields;
   `remove<aegis::Tint>()` takes it back. A `Tint` further down replaces the one above for what is below it. A save game
   keeps it, a scene file can hold it, and the editor shows it while you edit. [`effects.md`](effects.md#an-object-that-flashes)
-  has the flash of a hit object.
+  has the flash of a hit object, and `Target` one that stays as bright until its timer runs out.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet`, `script` or `addScript` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
@@ -794,4 +796,5 @@ void onFixedUpdate(float) override
 - **Where it shows:** in the runtime and in the editor's play, under the game's UI. Where something hides a line, it is
   drawn dimmed. In a Shipping build the calls do nothing, so they can stay in the script.
 - **Behind a field:** a `bool` field switches the lines on for one entity in the Inspector, as `showRays` of `Weapon`
-  (`games/examples/weapon.cpp`) does for its shots.
+  (`games/examples/weapon.cpp`) does for its shots, in `scenes/target_range.scene`. It draws them from the muzzle: seen
+  from the camera that casts it, the ray itself is a dot.
