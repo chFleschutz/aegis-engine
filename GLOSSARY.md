@@ -107,6 +107,10 @@ _Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported 
 What a world that began in Play doesn't draw: an entity with the tag `Hidden` and everything below it, its meshes with their shadows, billboards, decals, particles, point and spot lights. Only the drawing stops; physics, scripts, animation and sounds go on, and a ray still hits it. A script hides and shows an entity with `Entity::setHidden`.
 _Avoid_: invisible, disabled, inactive (the entity still runs); visible (a `UiCanvas`'s own field)
 
+**Tint**:
+What one object changes of the look its materials give it: a `Tint` on an entity multiplies the color of its meshes and of those below it, and adds an emissive to the light they give off. The nearest one at or above a renderer counts, alone. The materials, which other objects share, stay as they are; the renderer draws each instance with its `InstanceTint`, the two colors packed.
+_Avoid_: material override, color override; material instance (a copy of the material, `AssetLibrary::copyMaterial`); tint alone for the `PostProcess` field, which is the white balance's
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
@@ -276,6 +280,14 @@ _Avoid_: game time, scene time
 **Time scale**:
 The factor a world's frame deltas and fixed steps run at: 0 pauses its simulation, while its scripts keep running and canvases and menus go by the unscaled delta.
 _Avoid_: time dilation, pause flag
+
+**Simulated time**:
+How far a world's simulation has come, in seconds: its fixed steps so far times their length (`Time::simulatedSeconds`). The same in the same step at any frame rate, where the elapsed time is the sum of the frame deltas; a save game keeps it.
+_Avoid_: game time, physics time
+
+**Timer**:
+A wait of a script (`aegis::Timer`): a value that is started with some seconds, counts them down as its script ticks it, and tells once that they are over. It follows the clock of the hook that ticks it, calls nothing by itself, and is a field type, so a state field keeps it in a save game. What measures how long code takes is a `Stopwatch` (`aegis.core`).
+_Avoid_: countdown, cooldown, delay, alarm
 
 **Event**:
 A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `Script::emit`): emitted during an update, read by every reader during the next one, then dropped. Fixed steps read each event exactly once, in the first step from then on (`Events::readStep`); `Events::readCurrent`, and so `Script::events`, gives a step or a frame its own, whichever runs; what is emitted in an update that could run no step (a time scale of 0, an editor's pause) reaches none. Events are not saved, so a type needs no registration.

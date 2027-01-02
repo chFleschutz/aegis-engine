@@ -89,6 +89,32 @@ struct BridgedWorld
         aegis::Entity{ world.registry(), entity }.setHidden(hidden);
     }
 
+    // A renderer of a skinned mesh, with a Pose entity of its own
+    auto addSkinned(aegis::world::Entity entity) -> void
+    {
+        auto& scene = world.registry();
+        auto skeleton = std::make_shared<aegis::assets::Skeleton>();
+        skeleton->joints = { { .name = "hand" } };
+        const auto rig = scene.create("Rig");
+        auto& pose = scene.add<aegis::animation::Pose>(rig);
+        pose.builtFor = skeleton;
+        pose.matrices = { math::Float4x4::identity() };
+        const auto drawnWith = renderer();
+        auto& skinned = scene.add<aegis::animation::SkinnedMeshRenderer>(entity);
+        skinned.mesh = drawnWith.mesh;
+        skinned.material = drawnWith.material;
+        skinned.pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
+    }
+
+    // What the entity's instance is tinted with
+    [[nodiscard]] auto tint(aegis::world::Entity entity) -> aegis::render_passes::InstanceTint
+    {
+        auto& scene = world.registry();
+        const auto id = scene.has<aegis::SkinnedRenderInstance>(entity) ? scene.get<aegis::SkinnedRenderInstance>(entity).id
+                                                                        : scene.get<aegis::RenderInstance>(entity).id;
+        return store.get(id.value()).tint;
+    }
+
     // The rows of the entity's own global transform
     [[nodiscard]] auto own(aegis::world::Entity entity) -> math::Float3x4
     {
@@ -907,6 +933,164 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridged.world.begin(aegis::world::UpdateMode::Edit);
         bridged.update(aegis::world::UpdateMode::Edit);
         CHECK(bridged.store.instanceCount() == 3);
+    }
+
+    TEST_CASE("the nearest Tint at or above a renderer counts, alone")
+    {
+        for (const bool outerFirst : { true, false })
+        {
+            CAPTURE(outerFirst);
+            BridgedWorld bridged;
+            auto& scene = bridged.world.registry();
+            const auto outside = scene.create("Outside");
+            const auto top = scene.create("Top");
+            const auto group = scene.create("Group"); // Draws nothing itself
+            const auto fixed = scene.create("Static");
+            const auto moving = scene.create("Dynamic");
+            const auto skinned = scene.create("Skinned");
+            const auto inner = scene.create("Inner");
+            const auto below = scene.create("Below the inner");
+            const auto plain = scene.create("Plain");
+            for (const auto& [child, parent] : { std::pair{ top, outside }, std::pair{ group, top }, std::pair{ fixed, group }, std::pair{ moving, group },
+                     std::pair{ skinned, moving }, std::pair{ inner, fixed }, std::pair{ below, inner }, std::pair{ plain, below } })
+                REQUIRE(scene.setParent(child, parent));
+            scene.add<aegis::DynamicTag>(moving);
+            for (const auto entity : { outside, top, fixed, moving, inner, below, plain })
+                scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+            bridged.addSkinned(skinned);
+            const aegis::Tint red{ .color = { 1.0f, 0.0f, 0.0f }, .emissive = { 0.0f, 2.0f, 0.0f } };
+            const aegis::Tint blue{ .color = { 0.0f, 0.0f, 1.0f } };
+            // Whichever came first
+            for (const auto& [entity, tint] : outerFirst ? std::array{ std::pair{ top, red }, std::pair{ inner, blue } }
+                                                         : std::array{ std::pair{ inner, blue }, std::pair{ top, red } })
+                scene.add<aegis::Tint>(entity, tint);
+            scene.add<aegis::Tint>(plain); // Its own look, in spite of those above
+            bridged.world.begin();
+            bridged.update();
+
+            const auto packed = [](const aegis::Tint& tint) { return aegis::render_passes::toInstanceTint(tint.color, tint.emissive); };
+            for (const auto entity : { top, fixed, moving, skinned })
+                CHECK(bridged.tint(entity) == packed(red));
+            for (const auto entity : { inner, below })
+                CHECK(bridged.tint(entity) == packed(blue));
+            for (const auto entity : { outside, plain })
+                CHECK(bridged.tint(entity) == aegis::render_passes::InstanceTint{});
+        }
+    }
+
+    TEST_CASE("a Tint that is added, changed, moved or removed reaches every kind of renderer in the next sync, in Edit too")
+    {
+        using aegis::render_passes::InstanceTint;
+        using aegis::world::UpdateMode;
+        for (const auto mode : { UpdateMode::Play, UpdateMode::Edit })
+        {
+            CAPTURE(static_cast<int>(mode));
+            BridgedWorld bridged;
+            auto& scene = bridged.world.registry();
+            const auto body = scene.create("Body");
+            const auto other = scene.create("Other");
+            const auto fixed = scene.create("Static");
+            const auto moving = scene.create("Dynamic");
+            const auto skinned = scene.create("Skinned");
+            const auto weapon = scene.create("Weapon");
+            const auto held = scene.create("Held");
+            const auto wall = scene.create("Wall");
+            const std::array parts{ fixed, moving, skinned, weapon };
+            for (const auto part : parts)
+                REQUIRE(scene.setParent(part, body));
+            REQUIRE(scene.setParent(held, weapon));
+            scene.add<aegis::DynamicTag>(moving);
+            scene.add<aegis::ViewModel>(weapon);
+            for (const auto entity : { fixed, moving, held, wall })
+                scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+            bridged.addSkinned(skinned);
+            bridged.world.begin(mode);
+
+            // Syncs twice: every renderer below the body, and no other, has 'tint' after the first, which reads a static
+            // one again if the tint changed, and the second updates nothing
+            const auto statics = mode == UpdateMode::Play ? 1u : 2u; // In Edit the held one is static
+            const auto expectTint = [&](const InstanceTint& tint, std::uint32_t staticReads) {
+                bridged.update(mode);
+                CHECK(bridged.bridge.staticReadCount() == staticReads);
+                for (const auto entity : { fixed, moving, skinned, held })
+                    CHECK(bridged.tint(entity) == tint);
+                CHECK(bridged.tint(wall) == InstanceTint{});
+                CHECK_FALSE(bridged.dynamic(fixed));
+                CHECK(bridged.dynamic(moving));
+                bridged.store.endFrame();
+                bridged.store.endFrame();
+                bridged.update(mode);
+                CHECK(bridged.bridge.staticReadCount() == 0);
+                CHECK(bridged.store.staticDirty().empty());
+                CHECK(bridged.store.dynamicDirty().empty());
+            };
+            expectTint({}, statics + 1); // With the wall
+
+            scene.add<aegis::Tint>(body, aegis::Tint{ .color = { 1.0f, 0.0f, 0.0f } });
+            expectTint(aegis::render_passes::toInstanceTint({ 1.0f, 0.0f, 0.0f }, {}), statics);
+
+            scene.get<aegis::Tint>(body).emissive = { 0.0f, 3.0f, 0.0f };
+            expectTint(aegis::render_passes::toInstanceTint({ 1.0f, 0.0f, 0.0f }, { 0.0f, 3.0f, 0.0f }), statics);
+
+            scene.remove<aegis::Tint>(body);
+            expectTint({}, statics);
+
+            // Moved below a tinted entity, and out from under it
+            scene.add<aegis::Tint>(other, aegis::Tint{ .color = { 0.0f, 1.0f, 0.0f } });
+            expectTint({}, 0);
+            REQUIRE(scene.setParent(body, other));
+            expectTint(aegis::render_passes::toInstanceTint({ 0.0f, 1.0f, 0.0f }, {}), statics);
+            REQUIRE(scene.removeParent(body));
+            expectTint({}, statics);
+
+            // The tinted entity goes and leaves what was below it
+            REQUIRE(scene.setParent(body, other));
+            expectTint(aegis::render_passes::toInstanceTint({ 0.0f, 1.0f, 0.0f }, {}), statics);
+            scene.destroyKeepingChildren(other);
+            expectTint({}, statics);
+        }
+    }
+
+    TEST_CASE("a static renderer keeps its tint when it gets another material, is hidden, or changes sets, and takes one set meanwhile")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto entity = scene.create();
+        scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        scene.add<aegis::Tint>(entity, aegis::Tint{ .color = { 0.0f, 1.0f, 0.0f } });
+        const auto current = [&] {
+            const auto& tint = scene.get<aegis::Tint>(entity);
+            return aegis::render_passes::toInstanceTint(tint.color, tint.emissive);
+        };
+        bridged.world.begin();
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
+
+        scene.get<aegis::MeshRenderer>(entity).material = bridged.renderer().material;
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
+
+        scene.add<aegis::DynamicTag>(entity);
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
+        scene.remove<aegis::DynamicTag>(entity);
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
+
+        bridged.setHidden(entity, true);
+        bridged.update();
+        scene.get<aegis::Tint>(entity).color = { 0.0f, 0.0f, 1.0f };
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 0);
+        bridged.setHidden(entity, false);
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
+
+        scene.remove<aegis::MeshRenderer>(entity);
+        bridged.update();
+        scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        bridged.update();
+        CHECK(bridged.tint(entity) == current());
     }
 
     TEST_CASE("a static renderer the store has no draw batch left for is drawn once one is free")

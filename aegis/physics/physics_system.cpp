@@ -745,7 +745,8 @@ void writePose(world::Registry& registry, world::Entity entity, const math::Floa
 // A call of one of the :forces setters.
 struct MotionRequest
 {
-    enum class Kind
+    // Save games hold the numbers (encodeRequests): a new kind goes last
+    enum class Kind : std::uint32_t
     {
         LinearVelocity,
         AngularVelocity,
@@ -1031,6 +1032,86 @@ auto readPhysicsState(std::string_view field) -> std::expected<SavedPhysics, std
     return SavedPhysics{ .body = JPH::BodyID{ header.body }, .state = std::move(state) };
 }
 
+// The header of an askedMotion field (RigidBody::askedMotion, CharacterController::askedMotion). The calls follow it,
+// each its kind, its value and its point.
+struct RequestsHeader
+{
+    std::uint32_t magic;
+    std::uint32_t version;
+    std::uint64_t checksum; // FNV-1a of the calls after the header
+};
+
+constexpr std::uint32_t REQUESTS_MAGIC{ 0x4d414541 }; // "AEAM"
+constexpr std::uint32_t REQUESTS_VERSION{ 1 };
+
+// What scripts asked of a body or character that isn't made yet as an askedMotion field.
+auto encodeRequests(std::span<const MotionRequest> requests) -> std::string
+{
+    ByteRecorder recorder;
+    for (const auto& request : requests)
+    {
+        recorder.Write(std::to_underlying(request.kind));
+        for (const auto& vector : { request.value, request.point })
+        {
+            for (const float component : { vector.x, vector.y, vector.z })
+                recorder.Write(component);
+        }
+    }
+    const auto calls = std::move(recorder).bytes();
+    const RequestsHeader header{ .magic = REQUESTS_MAGIC, .version = REQUESTS_VERSION, .checksum = fnv1a(calls) };
+    std::string bytes(sizeof(header), '\0');
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    bytes += calls;
+    return encodeBase64(bytes);
+}
+
+// An askedMotion field read back: what encodeRequests wrote.
+auto decodeRequests(std::string_view field) -> std::expected<std::vector<MotionRequest>, std::string>
+{
+    const auto bytes = decodeBase64(field);
+    if (!bytes)
+        return std::unexpected{ std::string{ "it is not base64" } };
+    RequestsHeader header{};
+    if (bytes->size() < sizeof(header))
+        return std::unexpected{ std::string{ "it is too short" } };
+    std::memcpy(&header, bytes->data(), sizeof(header));
+    auto calls = bytes->substr(sizeof(header));
+    if (header.magic != REQUESTS_MAGIC || fnv1a(calls) != header.checksum)
+        return std::unexpected{ std::string{ "it is damaged" } };
+    if (header.version != REQUESTS_VERSION)
+        return std::unexpected{ std::string{ "another version of the engine wrote it" } };
+
+    std::vector<MotionRequest> requests;
+    ByteRecorder recorder{ std::move(calls) };
+    while (!recorder.readAll())
+    {
+        std::uint32_t kind{ 0 };
+        recorder.Read(kind);
+        MotionRequest request{};
+        for (auto* vector : { &request.value, &request.point })
+        {
+            for (float* component : { &vector->x, &vector->y, &vector->z })
+                recorder.Read(*component);
+        }
+        if (recorder.IsFailed() || kind > std::to_underlying(MotionRequest::Kind::ImpulseAt))
+            return std::unexpected{ std::string{ "it holds no calls the physics knows" } };
+        request.kind = static_cast<MotionRequest::Kind>(kind);
+        requests.push_back(request);
+    }
+    return requests;
+}
+
+// The state field for what was asked of the entity's next body or character, or null without a component that has one: then
+// it gets no body that takes a call.
+auto askedMotionField(world::Registry& registry, world::Entity entity) -> std::string*
+{
+    if (registry.has<CharacterController>(entity))
+        return &registry.get<CharacterController>(entity).askedMotion;
+    if (registry.has<RigidBody>(entity))
+        return &registry.get<RigidBody>(entity).askedMotion;
+    return nullptr;
+}
+
 // The saved physics state a body or character is made from, taken out of its field; none for an empty field or, with a
 // warning, one that can't be read.
 auto takePhysicsState(world::Registry& registry, world::Entity entity, std::string& field) -> std::optional<SavedPhysics>
@@ -1109,10 +1190,11 @@ struct PhysicsSystem::Impl
     std::unordered_set<entt::entity> pending; // Entities whose Collider, RigidBody or CharacterController came or went since the last step
     std::unordered_set<entt::entity> waiting; // Entities whose collider's collision mesh is pending: each step tries again
     std::unordered_set<entt::entity> lost;    // Entities whose body went with their Collider since the last step: one the next step makes replaces it
-    // What scripts asked of the entities in those two, in call order, for the body or character the next step makes
+    // What scripts asked of the entities in pending and waiting, in call order, for the body or character a later step makes
     std::unordered_map<entt::entity, std::vector<MotionRequest>> requests;
-    std::vector<entt::entity> saved;    // Entities whose state fields onSnapshot set: the next step clears them again
-    std::vector<entt::entity> restored; // Made from a saved motion: they look for their ground once the rest is made
+    std::vector<entt::entity> saved;      // Entities whose state fields onSnapshot set: the next step clears them again
+    std::vector<entt::entity> savedAsked; // Entities whose askedMotion onSnapshot set, cleared likewise: what else one that waits for its mesh was restored with stays
+    std::vector<entt::entity> restored;   // Made from a saved motion: they look for their ground once the rest is made
     // Made from a saved physics state with their body's saved ID: Jolt gets their states back once the rest is made
     std::vector<std::pair<entt::entity, std::string>> restoring;
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
@@ -1377,6 +1459,7 @@ struct PhysicsSystem::Impl
         lost.clear();
         requests.clear();
         saved.clear();
+        savedAsked.clear();
         restored.clear();
         restoring.clear();
         touching.clear();
@@ -1821,9 +1904,11 @@ struct PhysicsSystem::Impl
     }
 
     // Gives each of the entities (valid ones, sorted by StableId) a body or character as createBody does. Those with a
-    // saved physics state come first, so no other body takes the ID one of them saved.
+    // saved physics state come first, so no other body takes the ID one of them saved. Then does what scripts asked of them
+    // before they were made.
     void createBodies(world::Registry& registry, std::vector<entt::entity>& entities)
     {
+        takeAsked(registry, entities);
         std::ranges::stable_partition(entities, [&registry](entt::entity handle) {
             const world::Entity entity{ handle };
             return (registry.has<Collider>(entity) && !registry.get<Collider>(entity).physicsState.empty()) || (registry.has<CharacterController>(entity) && !registry.get<CharacterController>(entity).physicsState.empty());
@@ -1832,6 +1917,44 @@ struct PhysicsSystem::Impl
             createBody(registry, world::Entity{ entity });
         restoreStates(registry);
         findGround(registry);
+        doAsked(entities);
+    }
+
+    // Takes what was asked of the entities before the save game they come from out of their state fields, to do it with what
+    // was asked since.
+    void takeAsked(world::Registry& registry, std::span<const entt::entity> entities)
+    {
+        for (const auto handle : entities)
+        {
+            const world::Entity entity{ handle };
+            auto* field = askedMotionField(registry, entity);
+            if (!field || field->empty())
+                continue;
+            auto asked = decodeRequests(std::exchange(*field, {}));
+            if (!asked)
+            {
+                log::warn("The entity '{}' ignores what was asked of its body before the save game ({})", nameOf(registry, entity), asked.error());
+                continue;
+            }
+            auto& kept = requests[handle];
+            kept.insert_range(kept.begin(), std::move(*asked));
+        }
+    }
+
+    // Does what was asked of the entities with the bodies and characters just made. It stays kept for one that waits for
+    // its collision mesh, and goes for one that got no body, or one that doesn't take it.
+    void doAsked(std::span<const entt::entity> entities)
+    {
+        for (const auto entity : entities)
+        {
+            if (waiting.contains(entity))
+                continue;
+            const auto asked = requests.extract(entity);
+            if (!asked)
+                continue;
+            for (const auto& request : asked.mapped())
+                apply(world::Entity{ entity }, request);
+        }
     }
 
     // Clears the state fields that onSnapshot set on this world's own bodies and characters, which keep moving: a body
@@ -1853,6 +1976,17 @@ struct PhysicsSystem::Impl
                 controller.saved.set = false;
                 controller.physicsState.clear();
             }
+        }
+        for (const auto handle : std::exchange(savedAsked, {}))
+        {
+            const world::Entity entity{ handle };
+            if (!registry.valid(entity))
+                continue;
+            // Both: a body may have turned into a character since
+            if (registry.has<RigidBody>(entity))
+                registry.get<RigidBody>(entity).askedMotion.clear();
+            if (registry.has<CharacterController>(entity))
+                registry.get<CharacterController>(entity).askedMotion.clear();
         }
     }
 
@@ -1891,8 +2025,7 @@ struct PhysicsSystem::Impl
     }
 
     // Creates the bodies of the entities whose Collider or RigidBody changed and of those waiting for a collision mesh
-    // (which wait again while it is pending), and removes the bodies of destroyed entities. Then does what scripts asked
-    // of the new ones meanwhile; what was asked of an entity that got no body, or one that doesn't take it, goes.
+    // (which wait again while it is pending), and removes the bodies of destroyed entities.
     void applyPending(world::Registry& registry)
     {
         auto entities = std::exchange(pending, {}) | std::ranges::to<std::vector>();
@@ -1908,16 +2041,6 @@ struct PhysicsSystem::Impl
         }
         createBodies(registry, valid);
         lost.clear();
-
-        const auto asked = std::exchange(requests, {});
-        for (const auto entity : valid)
-        {
-            const auto found = asked.find(entity);
-            if (found == asked.end())
-                continue;
-            for (const auto& request : found->second)
-                apply(world::Entity{ entity }, request);
-        }
     }
 };
 
@@ -2031,6 +2154,7 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
     if (!begun())
         return;
+    m_impl->clearSnapshotted(registry); // Of a save made since the last step
     // A gravity factor written since the last step wakes its body before its sleep is saved: the body a restored world
     // makes already has the factor, so nothing would wake it there
     m_impl->giveLiveFields(registry);
@@ -2043,9 +2167,15 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
             statics.push_back(body.id.GetIndexAndSequenceNumber());
     }
     std::ranges::sort(statics);
+    std::vector<entt::entity> replaced{ std::from_range, m_impl->lost };
     for (const auto& [id, body] : m_impl->bodies)
     {
         const world::Entity entity{ id };
+        if (m_impl->awaited(registry, entity)) // The next step replaces it
+        {
+            replaced.push_back(id);
+            continue;
+        }
         m_impl->saved.push_back(id);
         if (registry.has<Collider>(entity))
             registry.get<Collider>(entity).physicsState = savePhysicsState(physics, body.id, statics, nullptr);
@@ -2058,8 +2188,8 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         rigidBody.saved.rotation = body.rotation;
         rigidBody.saved.set = true;
     }
-    // A body the next step makes in place of a lost one starts at rest where its Transform is: a restored one does too
-    for (const auto id : m_impl->lost)
+    // A body the next step makes in place of another starts at rest where its Transform is: a restored one does too
+    for (const auto id : replaced)
     {
         const world::Entity entity{ id };
         if (m_impl->awaited(registry, entity) != Impl::Awaited::DynamicBody)
@@ -2077,6 +2207,14 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         const auto inner = character.character->GetInnerBodyID();
         controller.physicsState = inner.IsInvalid() ? std::string{} : savePhysicsState(physics, inner, statics, character.character.GetPtr());
         m_impl->saved.push_back(id);
+    }
+    for (const auto& [id, asked] : m_impl->requests)
+    {
+        auto* field = askedMotionField(registry, world::Entity{ id });
+        if (!field)
+            continue;
+        *field = encodeRequests(asked);
+        m_impl->savedAsked.push_back(id);
     }
 }
 

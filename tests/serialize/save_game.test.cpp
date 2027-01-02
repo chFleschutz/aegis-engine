@@ -61,6 +61,32 @@ public:
     bool launched{ false };
 };
 
+// A game's script that waits twice from its start, and notes the fixed steps it was done in
+class Waiter : public aegis::scripting::Script
+{
+public:
+    aegis::Timer shortWait;
+    aegis::Timer longWait;
+    std::vector<std::uint64_t> shortEnds;
+    std::vector<std::uint64_t> longEnds;
+
+    void onCreate() override
+    {
+        if (!shortWait.started())
+            shortWait.start(0.25f);
+        if (!longWait.started())
+            longWait.start(1.0f);
+    }
+
+    void onFixedUpdate(float stepSeconds) override
+    {
+        if (shortWait.tick(stepSeconds))
+            shortEnds.push_back(time().steps);
+        if (longWait.tick(stepSeconds))
+            longEnds.push_back(time().steps);
+    }
+};
+
 // A game's state at version 2, which renamed "points" to "score"
 struct RunState
 {
@@ -146,6 +172,9 @@ auto registerTypes(TypeRegistry& types) -> void
     auto launcher = aegis::scripting::registerScript<Launcher>(types, "Launcher");
     REQUIRE(launcher.has_value());
     REQUIRE(launcher->field("force", &Launcher::force).field("launched", &Launcher::launched).state().status().has_value());
+    auto waiter = aegis::scripting::registerScript<Waiter>(types, "Waiter");
+    REQUIRE(waiter.has_value());
+    REQUIRE(waiter->field("shortWait", &Waiter::shortWait).state().field("longWait", &Waiter::longWait).state().status().has_value());
 }
 
 auto sceneText(std::uint64_t id, std::string_view entities) -> std::string
@@ -373,6 +402,67 @@ TEST_SUITE("serialize::save games")
         CHECK(aegis::Entity{ after, entity(after, rootId) }.hidden());
         CHECK(aegis::Entity{ after, entity(after, member) }.hidden());
         CHECK_FALSE(aegis::Entity{ after, entity(after, other) }.hidden());
+    }
+
+    TEST_CASE("a save game keeps the tint a script gave an entity, in a scene instance too")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, propEntities);
+        World original;
+        Registry& before = original.registry();
+        const Entity plain = before.createWithId(rootId, "Plain");
+        REQUIRE(aegis::serialize::instantiate(before, types, scenes.ref(propId), plain, scenes.prepare(), movedHolder).has_value());
+        const std::uint64_t member = deriveEntityId(movedHolder, 1);
+        before.add<aegis::Tint>(entity(before, member), aegis::Tint{ .color = { 1.0f, 0.5f, 0.0f }, .emissive = { 4.0f, 0.0f, 2.0f } });
+
+        auto parsed = aegis::serialize::parseSaveGame(saveText(original, types), types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed, scenes.prepare()).has_value());
+        Registry& after = restored.registry();
+        REQUIRE(after.has<aegis::Tint>(entity(after, member)));
+        const auto& tint = after.get<aegis::Tint>(entity(after, member));
+        CHECK(tint.color == math::Float3{ 1.0f, 0.5f, 0.0f });
+        CHECK(tint.emissive == math::Float3{ 4.0f, 0.0f, 2.0f });
+        CHECK_FALSE(after.has<aegis::Tint>(entity(after, rootId)));
+    }
+
+    TEST_CASE("a save game keeps a timer: one that runs ends in the step it would have, one that is over stays over")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const auto play = [](World& world, int frames) {
+            for (int frame = 0; frame < frames; ++frame)
+                world.update(0.03f); // Not a multiple of the steps, so the save falls between two
+        };
+
+        World original;
+        const Entity waiting = original.registry().createWithId(rootId, "Waiting");
+        auto script = aegis::scripting::attachScript(original.registry(), types, waiting, "Waiter");
+        REQUIRE(script.has_value());
+        original.addSystem<aegis::scripting::ScriptSystem>();
+        original.begin();
+        play(original, 17); // 0.51 s
+        auto parsed = aegis::serialize::parseSaveGame(saveText(original, types), types);
+        REQUIRE(parsed.has_value());
+
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed).has_value());
+        restored.addSystem<aegis::scripting::ScriptSystem>();
+        restored.begin();
+        play(original, 50);
+        play(restored, 50);
+
+        const auto& ranOn = static_cast<const Waiter&>(**script);
+        const auto& entries = restored.registry().get<aegis::scripting::Scripts>(entity(restored.registry(), rootId)).entries;
+        REQUIRE(entries.size() == 1);
+        const auto& loaded = static_cast<const Waiter&>(*entries[0].script);
+        CHECK(ranOn.shortEnds == std::vector<std::uint64_t>{ 15 });
+        CHECK(ranOn.longEnds == std::vector<std::uint64_t>{ 60 });
+        CHECK(loaded.shortEnds.empty());
+        CHECK(loaded.longEnds == ranOn.longEnds);
     }
 
     TEST_CASE("a save game brings the game state back into the same instances, and leaves player data out")

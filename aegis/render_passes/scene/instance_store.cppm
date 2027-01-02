@@ -1,5 +1,6 @@
 export module aegis.render_passes.scene:instance_store;
 import std;
+import :instance_tint;
 import :instance_transform;
 import aegis.assets;
 import aegis.math;
@@ -112,6 +113,8 @@ struct Instance
     math::Float3x4 previousModel = detail::toModelRows(math::Float4x4::identity());
     std::shared_ptr<const assets::StaticMesh> mesh;
     std::shared_ptr<assets::Material> material;
+    /// @brief What this instance changes of the look its material gives it.
+    InstanceTint tint;
     /// @brief The skeleton a skinned instance's mesh is skinned by: its joints' radii bound the instance in the pose of
     ///        'palette' instead of the mesh's bounds (detail::skinnedBoundingSphere), unless the mesh has no skin weights.
     ///        None for an instance that isn't skinned.

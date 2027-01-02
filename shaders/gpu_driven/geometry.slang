@@ -75,11 +75,12 @@ func meshMain(
 func fragmentMain(MSOut input, bool isFrontFace : SV_IsFrontFace, out common::GBuffer output)
 {
     let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
-    let surface = evaluateSurface<Surface>(push.getInstance(input.instanceID).material, surfaceInput);
+    let instance = push.getInstance(input.instanceID);
+    let surface = evaluateSurface<Surface>(instance.material, surfaceInput);
 #if defined(ALPHA_MASK)
     alphaTest(surface);
 #endif
-    output = toGBuffer<Surface>(surfaceInput, surface, common::motionVector(input.currentClip, input.previousClip));
+    output = toGBuffer<Surface>(surfaceInput, applyTint<Surface>(surface, instance.tint), common::motionVector(input.currentClip, input.previousClip));
 }
 
 #if defined(ALPHA_MASK)

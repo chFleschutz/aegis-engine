@@ -35,7 +35,7 @@ TEST_SUITE("world::registerComponents")
     {
         TypeRegistry types;
         REQUIRE(aegis::world::registerComponents(types).has_value());
-        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "Hidden", "ViewModel", "Billboard", "Decal", "Sky", "HeightFog" })
+        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "Hidden", "Tint", "ViewModel", "Billboard", "Decal", "Sky", "HeightFog" })
         {
             CAPTURE(name);
             const auto* info = types.find(name);
@@ -110,6 +110,12 @@ TEST_SUITE("world::registerComponents")
         CHECK(hidden->fields.empty());
         CHECK(hidden->meta.category == "Rendering");
         CHECK(hidden->meta.tooltip.contains("in play only"));
+        const auto* tint = types.find<aegis::Tint>();
+        CHECK(tint->meta.category == "Rendering");
+        CHECK_FALSE(tint->meta.tooltip.empty());
+        CHECK(tint->findField("color")->meta.widget == FieldWidget::Color);
+        CHECK(tint->findField("emissive")->meta.min == 0.0);
+        CHECK_FALSE(tint->findField("emissive")->meta.max.has_value());
         const auto* viewModel = types.find<aegis::ViewModel>();
         CHECK(viewModel->displayName() == "View Model");
         CHECK(viewModel->meta.category == "Rendering");

@@ -66,6 +66,7 @@ target_sources(
         checks/scene/save_game.cpp
         checks/scene/shadow_atlas.cpp
         checks/scene/spawn.cpp
+        checks/scene/tint.cpp
         checks/scene/unlit.cpp
         checks/scene/unload.cpp
         checks/scene/view.cpp

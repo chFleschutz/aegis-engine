@@ -32,7 +32,8 @@ export namespace aegis::physics
 ///   Collider, RigidBody or CharacterController added or
 ///   removed later changes the bodies at the next fixed step, which first gives the new ones what scripts asked of them
 ///   since (setLinearVelocity, addImpulse, ...); a removed Collider, CharacterController or entity loses its body or
-///   character at once.
+///   character at once. A save game keeps what was asked until then (RigidBody::askedMotion,
+///   CharacterController::askedMotion), and the body or character made from it does it.
 /// - Each fixed step first gives a dynamic body the friction, restitution, damping and gravity factor its RigidBody
 ///   holds, and a kinematic one the friction and restitution, where a script changed them since the last step.
 /// - Each fixed step moves the kinematic bodies to their entity's pose and the characters by their desired velocity
@@ -53,7 +54,8 @@ export namespace aegis::physics
 ///   every entity and scale that names it; a mesh reloaded meanwhile changes the bodies at the next begin. A MeshShape
 ///   on a dynamic or kinematic body, or a mesh that isn't loaded or makes no shape, leaves its entity without a body
 ///   (with a warning). One whose mesh slot is still pending (a load that finishes later) waits instead: each step tries
-///   again, and the body comes once the mesh is ready (or the warning, if it failed).
+///   again, and the body comes once the mesh is ready (or the warning, if it failed). What was asked of it before stays
+///   kept until then.
 /// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
 ///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions find it:
@@ -86,11 +88,12 @@ public:
     /// @brief Writes each dynamic body's velocities and pose at the last step into its RigidBody's saved motion, and
     ///        each character's velocity and feet into its CharacterController's; writes each
     ///        body's and character's physics state (its Jolt body ID and Jolt's state of it) into its Collider's or
-    ///        CharacterController's physicsState. A dynamic body the next step makes in place of one that went with its
-    ///        Collider is saved at rest, as that step makes it, and a sleeping one whose gravity factor changed since the
-    ///        last step awake, as that step wakes it.
-    /// @note The next fixed step clears the saved motions and physics states again: this world's bodies keep moving, so one
-    ///       made for them later starts from its Transform.
+    ///        CharacterController's physicsState. A dynamic body the next step makes in place of another is saved at rest at
+    ///        its Transform, as that step makes it, with nothing of the old one, and a sleeping one whose gravity factor
+    ///        changed since the last step awake, as that step wakes it. What scripts asked of a body or character that is
+    ///        not made yet goes into its RigidBody's or CharacterController's askedMotion.
+    /// @note The next fixed step clears the saved motions, physics states and asked motions again: this world's bodies keep
+    ///       moving, so one made for them later starts from its Transform, and does what was asked once.
     void onSnapshot(world::Registry& registry) override;
 
     /// @brief The number of bodies in the simulation, static ones included

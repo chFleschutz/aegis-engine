@@ -14,13 +14,19 @@ class Expire : public aegis::Script
 public:
     AEGIS_FIELD(seconds, .min = 0.0, .step = 0.1, .unit = "s") float seconds{ 1.0f }; // How long it lives
     AEGIS_FIELD(fade, .min = 0.0, .step = 0.1, .unit = "s") float fade{ 0.0f };       // The seconds of them it fades out in
-    AEGIS_FIELD(age, .state = true) float age{ 0.0f };                                // Seconds. State, so a restored save game goes on where it was
+    AEGIS_FIELD(life, .state = true) aegis::Timer life;                               // State, so a restored save game goes on where it was
+
+    void onCreate() override
+    {
+        if (!life.started())
+            life.start(seconds);
+    }
 
     void onUpdate(float deltaSeconds) override
     {
         const float before = opacity();
-        age += deltaSeconds;
-        if (age >= seconds)
+        life.tick(deltaSeconds);
+        if (!life.running()) // Not only in the tick it ends: a save game can hold the entity as it waits for its destruction
         {
             expiring().destroy();
             return;
@@ -32,7 +38,7 @@ public:
 
 private:
     // 1 until the fade starts, then down to 0 at the end
-    auto opacity() const -> float { return fade > 0.0f ? std::clamp((seconds - age) / fade, 0.0f, 1.0f) : 1.0f; }
+    auto opacity() const -> float { return fade > 0.0f ? std::clamp(life.left() / fade, 0.0f, 1.0f) : 1.0f; }
 
     void scaleOpacity(float factor) const
     {

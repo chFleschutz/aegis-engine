@@ -107,12 +107,14 @@ private:
   `group`, `advanced`, `state`, `formerly`. Limits are doubles and guide only the editor: a file or a
   script can still store a value outside them.
 - **Types:** `bool`, every integer type, `float`, `double`, `std::string`, `math::Float2`, `Float3`, `Float4`,
-  `math::Quat`, `EntityRef`, `AssetRef<T>`, and an enum whose names are given (below). No lists and no structs.
+  `math::Quat`, `EntityRef`, `AssetRef<T>`, `Timer`, and an enum whose names are given (below). No lists and no other
+  structs.
 - **`EntityRef` names another entity** of the scene, chosen in the Inspector. It is an ID, not the entity:
   `find(target)` gives the entity, in the hook that needs it (part 4).
 - **`AssetRef<T>` names an asset** that loads with the scene: `aegis::Scene` (a prefab or a level),
   `aegis::AudioClip`, `aegis::AnimationClip`, `aegis::UiDocument`. Pass the field itself to the call that
   uses it (`spawn(shell)`).
+- **`Timer`** is a wait (part 3), always a state field, so that a loaded save game goes on with it.
 - **A state field** (`.state = true`) is what the script did so far: save games keep it, scene files don't,
   and the Inspector shows it read-only. `onCreate` runs again in a loaded save game, so whatever must not
   happen twice, or must go on where it was, is a state field: a door that has opened, seconds that have
@@ -185,7 +187,7 @@ Why the macro repeats the name:
 |---|---|---|
 | `onCreate()` | once, before the script's first other hook; again in a loaded save game | reading the scene, preparing |
 | `onFixedUpdate(float stepSeconds)` | once per fixed step, 1/60 s each: none, one or several per frame | forces, a character's walk, moving kinematic bodies, anything that must not depend on the frame rate |
-| `onUpdate(float deltaSeconds)` | once per frame, after the frame's steps | input, UI, the camera, timers, reacting to contacts |
+| `onUpdate(float deltaSeconds)` | once per frame, after the frame's steps | input, UI, the camera, reacting to contacts |
 | `onDestroy()` | once, before the entity goes, with the entity still whole | giving back what the script took |
 
 Override those the script needs, and leave out the name of a parameter the hook doesn't use:
@@ -222,9 +224,47 @@ public:
   the frame ran none or three. Read one in one hook only: a script that asks in both gets it in both.
 - **Events** are plain structs for everyone in the world who listens: `emit(Alarm{ ... })` sends one, and
   `for (const auto& alarm : events<Alarm>())` reads those of the last update. They need no registration.
-- **Time:** `time().elapsedSeconds` is the world's clock, `time().steps` counts its fixed steps.
+- **Time:** `time().elapsedSeconds` is the world's clock. `time().steps` counts its fixed steps, and
+  `time().simulatedSeconds()` is their time, the same at any frame rate: for what follows the clock and doesn't wait,
+  like a platform that goes to and fro.
   `setTimeScale(0.0f)` pauses: no fixed step runs, and `onUpdate` goes on with a delta of 0. What must move
   in a pause uses `time().unscaledDeltaSeconds`.
+- **Waiting** is a `Timer`, which the script starts and ticks itself:
+
+```cpp
+// Silent for 'delay' seconds, then it sounds once every 'interval'
+class Klaxon : public aegis::Script
+{
+public:
+    AEGIS_FIELD(delay, .min = 0.0, .unit = "s") float delay{ 2.0f };
+    AEGIS_FIELD(interval, .min = 0.1, .unit = "s") float interval{ 0.5f };
+    AEGIS_FIELD(wait, .state = true) aegis::Timer wait;
+
+    static void describe(auto& type) { type.template needs<aegis::AudioSource>(); }
+
+    void onCreate() override
+    {
+        if (!wait.started()) // In a loaded save game it goes on where it was
+            wait.start(delay);
+    }
+
+    void onFixedUpdate(float stepSeconds) override
+    {
+        if (!wait.tick(stepSeconds))
+            return;
+        aegis::audio::play(entity());
+        wait.repeat(interval);
+    }
+};
+```
+
+`tick` is true once, in the tick the timer runs out in. `start` again counts from now, `repeat` from the moment it ran
+out, so the intervals stay even at any frame rate. `stop` ends it, and `running()`, `started()` and `left()` tell how it
+stands. Tick it in one hook: in `onFixedUpdate` it runs out in the same step at any frame rate, in `onUpdate` in the
+frame that reaches it. In a pause it stands still in both. A script that destroys its entity at the end asks for
+`!wait.running()` after the tick, as `expire.cpp` does: `destroy()` waits for the next update, and a game saved before
+that would load with a timer that never ends again.
+
 - **A change over time** is how far it has come, in a state field, moved on by the hook's seconds and stopped
   exactly at its end:
 
@@ -315,6 +355,12 @@ public:
   on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
   below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
   (the component `Hidden`). The editor shows a hidden entity until play starts.
+- **Tinting:** a `Tint` on an entity changes how its meshes and those of everything below it look, from the next frame
+  on, and nothing else that uses their materials. `color` multiplies the surface's color and can only darken;
+  `emissive` is light the surface gives off on top, and brightens. `getOrAdd<aegis::Tint>()` and write its fields;
+  `remove<aegis::Tint>()` takes it back. A `Tint` further down replaces the one above for what is below it. A save game
+  keeps it, a scene file can hold it, and the editor shows it while you edit. [`effects.md`](effects.md#an-object-that-flashes)
+  has the flash of a hit object.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
@@ -332,14 +378,19 @@ public:
     AEGIS_FIELD(crate) aegis::AssetRef<aegis::Scene> crate;
     AEGIS_FIELD(interval, .min = 0.1, .unit = "s") float interval{ 3.0f };
     AEGIS_FIELD(push, .unit = "m/s") float push{ 2.0f };
-    AEGIS_FIELD(wait, .state = true) float wait{ 0.0f };
+    AEGIS_FIELD(wait, .state = true) aegis::Timer wait;
+
+    void onCreate() override
+    {
+        if (!wait.started())
+            wait.start(interval);
+    }
 
     void onUpdate(float deltaSeconds) override
     {
-        wait -= deltaSeconds;
-        if (wait > 0.0f)
+        if (!wait.tick(deltaSeconds))
             return;
-        wait += interval;
+        wait.repeat(interval);
 
         const auto at = aegis::world::globalFromTransforms(world(), entity());
         const auto holder = spawn(crate, {}, { .location = at.location(), .rotation = at.rotation() });

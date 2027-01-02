@@ -17,6 +17,7 @@ struct PushConstants
     common::Mesh* mesh;
     MaterialAddress material;
     uint64_t previousModelAddress; // float3x4*: the instance's entry of "PreviousModels"; 0 (a shadow view): no motion
+    InstanceTint tint;
 
     property float4x4 modelMatrix
     {
@@ -90,7 +91,7 @@ func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out common:
 #if defined(ALPHA_MASK)
     alphaTest(surface);
 #endif
-    output = toGBuffer<Surface>(surfaceInput, surface, common::motionVector(input.currentClip, input.previousClip));
+    output = toGBuffer<Surface>(surfaceInput, applyTint<Surface>(surface, push.tint), common::motionVector(input.currentClip, input.previousClip));
 }
 
 #if defined(ALPHA_MASK)

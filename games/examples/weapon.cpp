@@ -23,21 +23,27 @@ public:
     AEGIS_FIELD(range, .min = 0.0, .step = 1.0, .unit = "m") float range{ 100.0f };
     AEGIS_FIELD(autoFire, .min = 0.0, .step = 0.1, .unit = "s", .tooltip = "Between shots without a press (0: it fires only on the action)") float autoFire{ 0.0f };
     AEGIS_FIELD(showRays, .tooltip = "Draws each shot's ray as a debug line for a second") bool showRays{ false };
-    AEGIS_FIELD(shots, .state = true) std::int32_t shots{ 0 }; // How many it has fired
+    AEGIS_FIELD(shots, .state = true) std::int32_t shots{ 0 };            // How many it has fired
+    AEGIS_FIELD(flashTimer, .state = true) aegis::Timer flashTimer;       // Runs while the muzzle flash shows
+    AEGIS_FIELD(autoFireTimer, .state = true) aegis::Timer autoFireTimer; // Runs until the next shot without a press
 
-    void onCreate() override { showFlash(false); }
+    void onCreate() override { showFlash(flashTimer.running()); }
 
     void onUpdate(float deltaSeconds) override
     {
-        m_flashLeft -= deltaSeconds;
-        m_untilAutoFire -= deltaSeconds;
-        if (input().action(action).pressed() || (autoFire > 0.0f && m_untilAutoFire <= 0.0f))
+        flashTimer.tick(deltaSeconds);
+        autoFireTimer.tick(deltaSeconds);
+        const bool pressed = input().action(action).pressed();
+        if (pressed || (autoFire > 0.0f && !autoFireTimer.running()))
         {
             shoot();
-            m_flashLeft = flashSeconds;
-            m_untilAutoFire = autoFire;
+            flashTimer.start(flashSeconds);
+            if (pressed)
+                autoFireTimer.start(autoFire); // From the press on
+            else
+                autoFireTimer.repeat(autoFire); // From when it was due, so the rate is the same at any frame rate
         }
-        showFlash(m_flashLeft > 0.0f);
+        showFlash(flashTimer.running());
     }
 
 private:
@@ -95,9 +101,6 @@ private:
         if (const auto billboard = find(flash))
             billboard.setHidden(!shown);
     }
-
-    float m_flashLeft{ 0.0f };     // Seconds
-    float m_untilAutoFire{ 0.0f }; // Seconds
 };
 
 void registerWeapon(aegis::GameTypes& types)

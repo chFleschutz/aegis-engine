@@ -66,6 +66,7 @@ inline constexpr const char* dynamic = lucide::zap;
 inline constexpr const char* mainCamera = lucide::video;
 inline constexpr const char* ambientLight = lucide::sunDim;
 inline constexpr const char* viewModel = lucide::hand;
+inline constexpr const char* tint = lucide::palette;
 inline constexpr const char* script = lucide::fileCode;
 inline constexpr const char* genericComponent = lucide::puzzle;
 // An open and a closed section of the inspector.
