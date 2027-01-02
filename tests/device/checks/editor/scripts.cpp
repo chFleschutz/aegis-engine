@@ -576,12 +576,134 @@ auto movedFiles(const std::filesystem::path& content) -> EditorScript
         .expect("its editor shows the document with the change", [uiWindow, hasControl](auto& editor) { return editor.title(uiWindow) == "menu.ui" && hasControl(editor, "Begin"); });
     return script;
 }
+
+// Saves, asks to close and asks for a new scene with a name still in its field: a socket's, then a control's in its row.
+auto saveWhileTyping(const std::filesystem::path& content) -> EditorScript
+{
+    static constexpr int save{ ImGuiMod_Ctrl | ImGuiKey_S };
+    const auto sidecarFile = assets::sidecarPath(content / fixture::modelFile);
+    const auto uiFile = content / fixture::uiDocumentFile;
+    const auto window = editor::assetWindowTitle(fixture::skeleton);
+    const auto uiWindow = editor::assetWindowTitle(fixture::uiDocument);
+    // The skeleton's one socket has the name 'name'
+    const auto isNamed = [](EditorDriver& editor, std::string_view name) { return openSockets(editor) == std::vector{ std::format("{} on tip", name) }; };
+    const auto isSaved = [sidecarFile, isNamed](EditorDriver& editor, std::string_view name) {
+        const auto sidecar = readSidecar(sidecarFile);
+        return isNamed(editor, name) && !editor.context().unsaved() && sidecar && sidecar->partSockets.contains("Skeleton/rig") &&
+               socketTexts(sidecar->partSockets.at("Skeleton/rig")) == openSockets(editor);
+    };
+    const auto hasControl = [](std::string_view text, std::string_view name) { return text.contains(std::format("\"name\": \"{}\"", name)); };
+
+    EditorScript script{ "save-while-typing" };
+    script
+        .act("open the skeleton", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::skeleton);
+            return {};
+        })
+        .click(window + "/name")
+        .type("Helm")
+        .expect("the socket has its old name while the new one is typed", [isNamed](auto& editor) { return isNamed(editor, "Hat") && editor.typing(); })
+        .press(save)
+        .expect("the sidecar has the name typed, and the field keeps the keyboard", [isSaved](auto& editor) { return isSaved(editor, "Helm") && editor.typing(); })
+        .type("et")
+        .act("ask to close the editor", [](auto& editor) -> std::expected<void, std::string> {
+            if (editor.canClose())
+                return std::unexpected{ std::string{ "it closes, without the name typed" } };
+            return {};
+        })
+        .expect("the prompt asks about the new name", [isNamed](auto& editor) { return isNamed(editor, "Helmet") && editor.count("Unsaved Changes/Cancel") == 1; })
+        .click("Unsaved Changes/Cancel")
+        .press(undo)
+        .expect("undo takes back what was typed after the save", [isSaved](auto& editor) { return isSaved(editor, "Helm"); })
+        .press(undo)
+        .expect("undo takes back what was typed before it", [isNamed](auto& editor) { return isNamed(editor, "Hat") && editor.context().unsaved(); })
+        // Escape drops what was typed since the save, not what was saved
+        .click(window + "/name")
+        .type("Cap")
+        .press(save)
+        .expect("the sidecar has the name typed", [isSaved](auto& editor) { return isSaved(editor, "Cap"); })
+        .type("s")
+        .press(ImGuiKey_Escape)
+        .expect("Escape leaves the socket as it was saved", [isSaved](auto& editor) { return isSaved(editor, "Cap") && !editor.typing(); })
+        .click(window + "/name")
+        .press(ImGuiKey_Delete)
+        .press(save)
+        .expect("a socket without a name is refused, and keeps the old one", [isSaved](auto& editor) { return isSaved(editor, "Cap") && logged(editor, "Cannot rename the socket 'Cap'") == 1; })
+        .press(ImGuiKey_Escape)
+        .act("open hud.ui", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::uiDocument);
+            return {};
+        })
+        .expect("its editor is open", [uiWindow](auto& editor) { return editor.title(uiWindow) == "hud.ui"; })
+        .act("rename the control Start", [](auto& editor) -> std::expected<void, std::string> {
+            auto& context = editor.context();
+            const auto* document = context.uiDocuments().find(fixture::uiDocument);
+            const auto* control = document ? document->tree().find("Start") : nullptr;
+            if (!control)
+                return std::unexpected{ std::string{ "the document has no control Start" } };
+            context.controlSelection().select(fixture::uiDocument, control->id());
+            context.requestControlRename();
+            return {};
+        })
+        .type("Begin")
+        .press(save)
+        .expect("the document's file has the name typed, and the rename has ended", [uiFile, hasControl](auto& editor) {
+            return hasControl(core::readText(uiFile).value_or(std::string{}), "Begin") && !editor.context().unsaved() && !editor.typing();
+        })
+        .press(ImGuiKey_F2)
+        .type("Go")
+        .press(ImGuiMod_Ctrl | ImGuiKey_N)
+        .click("Unsaved Changes/Save")
+        .expect("the new scene is open, and the document's file has the name typed", [uiFile, hasControl](auto& editor) {
+            return !editor.context().scene() && !editor.context().unsaved() && hasControl(core::readText(uiFile).value_or(std::string{}), "Go");
+        });
+    return script;
+}
+
+// Hides the window of a material while its roughness is dragged, and drags it again once it shows: two undo entries.
+auto hideWhileDragging() -> EditorScript
+{
+    const auto window = editor::assetWindowTitle(fixture::material);
+    const auto before = std::make_shared<std::optional<double>>();
+    const auto first = std::make_shared<std::optional<double>>(); // After the first drag
+    const auto openMaterialWindow = [](EditorDriver& editor) -> std::expected<void, std::string> {
+        editor.openAsset(fixture::material);
+        return {};
+    };
+
+    EditorScript script{ "hide-while-dragging" };
+    script.act("open red.material", openMaterialWindow)
+        .expect("its editor is open", [window, before](auto& editor) {
+            *before = openRoughness(editor);
+            return *before && editor.count(window + "/Roughness") == 1;
+        })
+        .hold(window + "/Roughness", "Hierarchy/Cube")
+        .expect("the drag raises the roughness", [before, first](auto& editor) {
+            *first = openRoughness(editor);
+            return *first > *before;
+        })
+        .act("open skinned.gltf in front of it", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::model);
+            return {};
+        })
+        .expect("the material's window is hidden", [window](auto& editor) { return editor.count(window + "/Roughness") == 0; })
+        .release()
+        .act("show red.material again", openMaterialWindow)
+        .expect("it has the roughness of the drag", [window, first](auto& editor) { return editor.count(window + "/Roughness") == 1 && openRoughness(editor) == *first; })
+        .drag(window + "/Roughness", window + "/Sphere")
+        .expect("the second drag lowers the roughness", [first](auto& editor) { return openRoughness(editor) < *first; })
+        .press(undo)
+        .expect("undo takes back the second drag alone", [first](auto& editor) { return openRoughness(editor) == *first; })
+        .press(undo)
+        .expect("undo takes back the first drag", [before](auto& editor) { return openRoughness(editor) == *before; });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
     return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile),
         deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile),
-        movedFiles(content) };
+        movedFiles(content), saveWhileTyping(content), hideWhileDragging() };
 }
 }

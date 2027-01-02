@@ -517,7 +517,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
-  unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
+  unsaved-changes prompt covers, and opening the asset again shows them. An edit still going on counts ([#1255]): Save, Save
+  As, New, Open and the editor's close request first apply a name still being typed and end the undo entry of a drag
+  (`AssetEditor::commitEdits`), as closing or hiding the window does. A socket's name field keeps the keyboard, and what is
+  typed or dragged after it is a new edit. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
   "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame, a headless check that its editor showed
   the asset (one with a preview: that it drew something; a UI document's: that its image showed the laid-out controls); that
@@ -1214,5 +1217,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1245]: https://github.com/chFleschutz/aegis-engine/issues/1245
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [#1254]: https://github.com/chFleschutz/aegis-engine/issues/1254
+[#1255]: https://github.com/chFleschutz/aegis-engine/issues/1255
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

@@ -773,6 +773,12 @@ void Workspace::dockAssetEditors()
     ImGui::DockBuilderFinish(m_dockspace);
 }
 
+void Workspace::commitAssetEdits()
+{
+    for (const auto& editor : m_assetEditors)
+        editor->commitEdits(m_editor);
+}
+
 void Workspace::drawAssetEditors(FrameContext& frame)
 {
     std::vector<std::uint64_t> closed;

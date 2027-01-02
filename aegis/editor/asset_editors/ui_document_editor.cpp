@@ -174,11 +174,10 @@ public:
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     }
 
-    // The name still being typed renames its control, as a click elsewhere does: a middle click on the tab closes the
-    // window, and Ctrl+Tab hides it, with the field active. So does a size still being typed
-    void finishEdits(EditorContext& editor, FrameContext&) override
+    // The name still being typed renames its control, as a click elsewhere does, which ends the rename. A size still being
+    // typed applies too
+    void commitEdits(EditorContext& editor) override
     {
-        m_drawn = false;
         if (m_freeSize)
             applyTypedSize();
         const auto* document = editor.uiDocuments().find(asset());
@@ -186,6 +185,13 @@ public:
         if (control && !rename(*document, *control, editor))
             log::warn("Cannot rename '{}': {}", control->name(), m_renameError);
         m_renaming.reset();
+    }
+
+    // A middle click on the tab closes the window, and Ctrl+Tab hides it, with a field active
+    void finishEdits(EditorContext& editor, FrameContext&) override
+    {
+        m_drawn = false;
+        commitEdits(editor);
     }
 
     void close(FrameContext& frame) override
