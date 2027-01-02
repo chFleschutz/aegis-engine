@@ -334,6 +334,14 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(model.error().message.contains("twice"));
     }
 
+    TEST_CASE("inverse bind matrices past their buffer view are an error naming the skin")
+    {
+        const auto model = import(skinned(R"("byteOffset": 112, "byteLength": 192)", R"("byteOffset": 112, "byteLength": 188)"));
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::InvalidData);
+        CHECK(model.error().message.contains("glTF skin 0"));
+    }
+
     TEST_CASE("JOINTS without WEIGHTS is an error")
     {
         const auto model = import(skinned(R"(, "WEIGHTS_0": 1 })", " }"));
