@@ -268,9 +268,32 @@ void EditorSession::pollAssets(FrameContext& frame)
         if (m_document.fileChanged(database.absolutePath(*entry)))
             log::warn("'{}' changed on disk; the editor keeps the scene as it was opened, and Save asks before it overwrites the change", entry->path);
     }
+    followMovedFiles(frame); // First, so the warnings of the reloads name the files as they are now
     reloadImportSettings(frame, *changes);
     const auto reloaded = frame.assets.reload(*changes);
     applyReloaded(frame, reloaded.resync, reloaded.reloaded);
+}
+
+void EditorSession::followMovedFiles(FrameContext& frame)
+{
+    const auto& database = projectDatabase(frame.assets);
+    // Whether 'document', of the file 'file', got another path
+    const auto follow = [&database](auto& document, std::uint64_t file) {
+        const auto* entry = database.find(assets::AssetId{ file });
+        if (!entry || entry->path == document.path())
+            return false;
+        document.setPath(entry->path);
+        return true;
+    };
+    for (auto* document : m_context.materials().all())
+        follow(*document, document->asset());
+    for (auto* document : m_context.uiDocuments().all())
+        follow(*document, document->asset());
+    for (auto* document : m_context.skeletons().all())
+    {
+        if (follow(*document, document->model()))
+            document->setReadOnlyReason(sidecarReadOnlyReason(frame, document->model(), document->path()));
+    }
 }
 
 void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
@@ -500,8 +523,11 @@ void EditorSession::reloadImportSettings(FrameContext& frame, const assets::Sour
     {
         const assets::AssetId file{ document->asset() };
         const auto* entry = store.find(file);
-        if (entry)
-            document->setPath(entry->path); // It may have moved, which keeps the ID
+        if (entry && entry->path != document->path())
+        {
+            document->setPath(entry->path); // It moved, which keeps the ID
+            document->setReadOnlyReason(sidecarReadOnlyReason(frame, file.value, document->path()));
+        }
         if (!entry)
         {
             if (document->markRemoved())
@@ -589,12 +615,14 @@ auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> 
     const auto parsed = serialize::parseUiDocument(*text, frame.types);
     if (!parsed)
         return makeError(parsed.error(), std::format("Cannot open '{}'", entry->path));
-    if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
+    auto opened = documents.open(asset, entry->path, *parsed, frame.types);
+    if (!opened)
     {
         auto error = std::move(opened.error()); // Keeps its cause
         error.message = std::format("Cannot open '{}': {}", entry->path, error.message);
         return std::unexpected{ std::move(error) };
     }
+    (*opened)->keepLoaded(frame.assets.request<serialize::UiDocument>(assets::AssetId{ asset }));
     return {};
 }
 

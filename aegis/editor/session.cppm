@@ -105,7 +105,8 @@ public:
     ///        files as saved, then discards the scene's changes (SceneDocument::discard), which runs the pending action.
     void discardChanges(FrameContext& frame);
     /// @brief Opens the UI document file 'asset' for its asset editor: reads and parses it against the game's types and
-    ///        instantiates it (EditedUiDocuments::open; one opened before keeps its edits).
+    ///        instantiates it (EditedUiDocuments::open; one opened before keeps its edits). The document holds its asset slot
+    ///        from then on (EditedUiDocument::keepLoaded), so a change on disk reaches it with its window closed.
     /// @return Why it can't be opened: no such file, or one that can't be read or parsed (with its line)
     [[nodiscard]] auto openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>;
 
@@ -146,6 +147,10 @@ private:
     ///        published at the last safe point (AssetLibrary::takeReloaded), and with them what reload changed at once
     ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
+    /// @brief Gives the open material files, skeletons and UI documents the paths their files have in the asset database now:
+    ///        a move keeps the ID, and nothing reloads for it. A document whose file is gone keeps its last path, which the
+    ///        messages name. A skeleton whose model moved reads its read-only reason again, which names the sidecar.
+    void followMovedFiles(FrameContext& frame);
     /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
     ///        worlds, the previews' too, read their static sets again, and the documents of reloaded material files, skeletons and UI documents
     ///        read them.
@@ -174,7 +179,8 @@ private:
     /// @brief The import settings documents of the files a rescan found changed or added, whether anything of the file is
     ///        loaded or not: each reads its sidecar and its read-only reason again; one with unsaved edits keeps them and
     ///        warns if the settings changed. One whose file is gone keeps them, with a warning, while the sidecar is there;
-    ///        once that is gone too it turns read-only, its unsaved edits dropped with a warning.
+    ///        once that is gone too it turns read-only, its unsaved edits dropped with a warning. One whose file moved takes
+    ///        its new path, and reads its read-only reason again.
     void reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes);
     /// @brief Writes the files with unsaved import settings (ImportSettingsDocuments::unsaved) to their sidecars, each read
     ///        again first, and reimports them (AssetLibrary::saveSidecar): what is loaded of a file shows its settings once

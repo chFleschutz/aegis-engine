@@ -112,6 +112,14 @@ auto SkeletonDocuments::find(std::uint64_t skeleton) const -> const SkeletonDocu
     return found == m_documents.end() ? nullptr : &found->second;
 }
 
+auto SkeletonDocuments::all() -> std::vector<SkeletonDocument*>
+{
+    std::vector<SkeletonDocument*> documents;
+    for (auto& [asset, document] : m_documents)
+        documents.push_back(&document);
+    return documents;
+}
+
 auto SkeletonDocuments::dirty() const -> bool
 {
     return std::ranges::any_of(m_documents, [](const auto& entry) { return entry.second.dirty(); });

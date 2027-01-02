@@ -37,8 +37,9 @@ inline constexpr std::uint64_t uiDocument{ 0x1be8d3705f6ac942 };
 // What a user does at the editor and must then see, one step per call. A step names an item by its window and its label,
 // "Hierarchy/Cube": the label as it shows, without the icon before it, the name the editor gives an item that shows none
 // (editor::theme::nameItem), or the ID after "##" of one that has neither. The window is named by its title, an asset
-// editor's by editor::assetWindowTitle; an open popup or menu is "Popup". A step waits until it can act, and fails the
-// script once it has waited both EditorDriver::maxWait frames and EditorDriver::maxWaitTime.
+// editor's by editor::assetWindowTitle; an open popup or menu is "Popup". A window's close button, also
+// the one on its tab, is "<window>/#CLOSE", ImGui's own ID for it. A step waits until it can act, and fails the script
+// once it has waited both EditorDriver::maxWait frames and EditorDriver::maxWaitTime.
 class EditorScript
 {
 public:
@@ -104,6 +105,8 @@ public:
     void clear();
     // The item 'id', a new one unless it was reported before.
     auto at(std::uint32_t id) -> Item&;
+    // Gives the item 'id' of 'window' the label 'label', if it was reported.
+    void name(std::uint32_t id, std::string_view window, std::string_view label);
 
     [[nodiscard]] auto count(std::string_view name) const -> std::size_t;
     // The one item of this name, which must be in view; the error is why there is none.

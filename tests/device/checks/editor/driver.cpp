@@ -77,6 +77,18 @@ void keepItem(ImGuiContext& context, ImGuiID id, const ImRect* rect, const char*
     if (const auto name = label ? plainName(label) : std::string_view{}; !name.empty())
         item.name = std::format("{}/{}", item.window, name);
 }
+
+// Names the close buttons of the windows, which ImGui reports without a label: a docked window's is on its tab, with the
+// same ID as on a title bar.
+void nameCloseButtons(EditorItems& items)
+{
+    static constexpr const char* label{ "#CLOSE" };
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+    {
+        if (window->Active && window->RootWindow == window)
+            items.name(ImHashStr(label, 0, window->ID), windowName(*window), label);
+    }
+}
 #endif
 
 // The modifiers and the key of 'chord' go down or up.
@@ -248,6 +260,16 @@ auto EditorItems::at(std::uint32_t id) -> Item&
     return m_items[found->second];
 }
 
+void EditorItems::name(std::uint32_t id, std::string_view window, std::string_view label)
+{
+    const auto found = m_index.find(id);
+    if (found == m_index.end())
+        return;
+    auto& item = m_items[found->second];
+    item.window = window; // ImGui reports a tab's button as the dock node's
+    item.name = std::format("{}/{}", window, label);
+}
+
 auto EditorItems::count(std::string_view name) const -> std::size_t
 {
     return static_cast<std::size_t>(std::ranges::count(m_items, name, &Item::name));
@@ -327,6 +349,9 @@ void EditorDriver::onFrame(FrameContext& frame)
 {
     m_items.clear();
     m_shell.onFrame(frame);
+#ifdef IMGUI_ENABLE_TEST_ENGINE
+    nameCloseButtons(m_items);
+#endif
     if (!m_finished)
         advance(frame.engine);
 }

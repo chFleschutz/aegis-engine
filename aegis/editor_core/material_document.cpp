@@ -141,6 +141,14 @@ auto MaterialDocuments::find(std::uint64_t asset) const -> const MaterialDocumen
     return found == m_documents.end() ? nullptr : &found->second;
 }
 
+auto MaterialDocuments::all() -> std::vector<MaterialDocument*>
+{
+    std::vector<MaterialDocument*> documents;
+    for (auto& [asset, document] : m_documents)
+        documents.push_back(&document);
+    return documents;
+}
+
 auto MaterialDocuments::dirty() const -> bool
 {
     return std::ranges::any_of(m_documents, [](const auto& entry) { return entry.second.dirty(); });

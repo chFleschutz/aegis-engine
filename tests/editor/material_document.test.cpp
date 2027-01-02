@@ -189,6 +189,24 @@ TEST_SUITE("editor::MaterialDocument modes")
 
 TEST_SUITE("editor::MaterialDocuments")
 {
+    TEST_CASE("a moved file's document has the new name and keeps its edits")
+    {
+        MaterialDocuments documents;
+        documents.open(brick, "materials/brick.material", brickFile()).setParameter("roughness", number(0.1));
+        documents.open(checker, "other.material", brickFile());
+        const auto all = documents.all();
+        REQUIRE(all.size() == 2);
+        auto& moved = *documents.find(brick);
+        CHECK(std::ranges::contains(all, &moved));
+
+        moved.setPath("walls/clinker.material");
+        CHECK(moved.path() == "walls/clinker.material");
+        CHECK(moved.fileName() == "clinker.material");
+        CHECK(documents.unsaved() == std::vector{ &moved });
+        CHECK(floatOf(moved, "roughness") == 0.1);
+        CHECK(documents.find(checker)->path() == "other.material");
+    }
+
     TEST_CASE("a material document holds its loaded material while no scene does")
     {
         using aegis::assets::Material;

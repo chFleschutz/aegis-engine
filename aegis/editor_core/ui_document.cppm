@@ -1,5 +1,6 @@
 export module aegis.editor.core:ui_document;
 import std;
+import aegis.assets.data;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.ui;
@@ -21,6 +22,8 @@ public:
     /// @brief The document's asset ID.
     [[nodiscard]] auto asset() const -> std::uint64_t { return m_asset; }
     [[nodiscard]] auto path() const -> const std::string& { return m_path; }
+    /// @brief The file moved.
+    void setPath(std::string path) { m_path = std::move(path); }
     /// @brief The file's name without its folder ("hud.ui").
     [[nodiscard]] auto fileName() const -> std::string_view;
 
@@ -59,6 +62,11 @@ public:
     /// @return Whether the tree changed; SerializeFailed if the saved text no longer reads (nothing changes then)
     auto revert(const reflect::TypeRegistry& types) -> std::expected<bool, Error>;
 
+    /// @brief Holds the document's asset slot for as long as the document lives, also while no window or scene uses it: the
+    ///        asset library reloads only assets in use, so a file changed on disk reaches the document (reload), and
+    ///        unsaved edits stay in the slot.
+    void keepLoaded(assets::AssetRef<serialize::UiDocument> slot) { m_loaded = std::move(slot); }
+
 private:
     EditedUiDocument(std::uint64_t asset, std::string path, ui::ControlTree tree, std::string saved);
 
@@ -69,6 +77,7 @@ private:
     mutable std::shared_ptr<serialize::UiDocument> m_captured; ///< capture() of the tree, until it changes
     mutable std::optional<std::string> m_text;                 ///< text() of the tree, until it changes
     bool m_unpublished{ false };
+    assets::AssetRef<serialize::UiDocument> m_loaded;
 };
 
 /// @brief The UI document files the editor has opened in this session, each with its edits, by asset ID. They outlive

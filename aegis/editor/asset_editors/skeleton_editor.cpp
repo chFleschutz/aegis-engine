@@ -74,8 +74,13 @@ public:
 
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::skeleton; }
 
-    // The model file's name and the part's key: a model's skeletons have a window each
-    [[nodiscard]] auto title(const EditorContext&) const -> std::string override { return std::format("{} · {}", fileName(), m_part.key); }
+    // The model file's name and the part's key: a model's skeletons have a window each. From the document once it is open,
+    // which follows a moved file also while the window's tab is hidden and nothing here is drawn.
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.skeletons().find(asset());
+        return std::format("{} · {}", document ? document->fileName() : fileName(), m_part.key);
+    }
 
     [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
     {

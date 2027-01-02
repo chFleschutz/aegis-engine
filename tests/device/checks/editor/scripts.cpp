@@ -464,11 +464,124 @@ auto brokenExport(const std::filesystem::path& modelFile, const std::filesystem:
         .expect("its editor has no combo, as the model has no other skeleton", [other](auto& editor) { return editor.count(*other + "/Add Socket") == 1 && editor.count(*other + "/Skeleton") == 0; });
     return script;
 }
+
+// Renames the files of an open material, model and UI document, as a file manager does: the open documents take the new
+// names, and Save writes to them. Then another program changes the UI document while no window or scene shows it.
+auto movedFiles(const std::filesystem::path& content) -> EditorScript
+{
+    static constexpr std::string_view newMaterialFile{ "materials/crimson.material" };
+    static constexpr std::string_view newModelFile{ "models/rigged.gltf" };
+    static constexpr std::string_view newUiDocumentFile{ "ui/menu.ui" };
+    const auto sidecarFile = assets::sidecarPath(content / fixture::modelFile);
+    const auto materialWindow = editor::assetWindowTitle(fixture::material);
+    const auto modelWindow = editor::assetWindowTitle(fixture::model);
+    const auto skeletonWindow = editor::assetWindowTitle(fixture::skeleton);
+    const auto uiWindow = editor::assetWindowTitle(fixture::uiDocument);
+    const auto before = std::make_shared<std::optional<double>>();
+    const auto edited = std::make_shared<std::optional<double>>();
+    const auto open = [](std::uint64_t asset) {
+        return [asset](EditorDriver& editor) -> std::expected<void, std::string> {
+            editor.openAsset(asset);
+            return {};
+        };
+    };
+    // The skeleton and the import settings are read-only, for a reason that names 'sidecar'
+    const auto readOnlyBy = [](EditorDriver& editor, std::string_view sidecar) {
+        const auto* skeleton = editor.context().skeletons().find(fixture::skeleton);
+        const auto* settings = editor.context().importSettings().find(fixture::model);
+        return skeleton && skeleton->readOnlyReason().contains(sidecar) && settings && settings->readOnlyReason().contains(sidecar);
+    };
+    // The UI document has a control called 'name', and nothing unsaved
+    const auto hasControl = [](EditorDriver& editor, std::string_view name) {
+        const auto* document = editor.context().uiDocuments().find(fixture::uiDocument);
+        const auto text = document ? document->text(editor.types()).value_or(std::string{}) : std::string{};
+        return text.contains(std::format("\"name\": \"{}\"", name)) && !document->dirty(editor.types());
+    };
+
+    EditorScript script{ "moved-files" };
+    script.act("open red.material", open(fixture::material))
+        .expect("its editor is open", [materialWindow, before](auto& editor) {
+            *before = openRoughness(editor);
+            return *before && editor.title(materialWindow) == "red.material";
+        })
+        .drag(materialWindow + "/Roughness", "Hierarchy/Cube")
+        .expect("the drag raises the roughness", [materialWindow, before, edited](auto& editor) {
+            *edited = openRoughness(editor);
+            return *edited > *before && editor.title(materialWindow) == "red.material*";
+        })
+        .act("open skinned.gltf", open(fixture::model))
+        .expect("its import settings are open", [modelWindow](auto& editor) { return editor.title(modelWindow) == "skinned.gltf" && editor.context().importSettings().find(fixture::model); })
+        .act("open its skeleton", open(fixture::skeleton))
+        .expect("the skeleton's editor is open", [skeletonWindow](auto& editor) { return editor.title(skeletonWindow) == "skinned.gltf · Skeleton/rig" && !openSockets(editor).empty(); })
+        .act("open hud.ui", open(fixture::uiDocument))
+        .expect("its editor is open", [uiWindow, hasControl](auto& editor) { return editor.title(uiWindow) == "hud.ui" && hasControl(editor, "Start"); })
+        // Not in the written form, so the editor leaves it alone
+        .act("edit the sidecar by hand", [sidecarFile](auto& editor) -> std::expected<void, std::string> {
+            const auto text = core::readText(sidecarFile);
+            return text ? changeFile(editor, sidecarFile, *text + "\n") : std::unexpected{ text.error() };
+        })
+        .expect("the skeleton and the import settings are read-only", [readOnlyBy](auto& editor) { return readOnlyBy(editor, "'skinned.gltf.meta'"); })
+        .act("rename the files", [content](auto& editor) -> std::expected<void, std::string> {
+            // The model before its sidecar: a rescan between the two writes no new one for it
+            for (const auto& [from, to] : std::initializer_list<std::pair<std::filesystem::path, std::filesystem::path>>{
+                     { fixture::materialFile, newMaterialFile },
+                     { fixture::modelFile, newModelFile },
+                     { assets::sidecarPath(fixture::modelFile), assets::sidecarPath(newModelFile) },
+                     { fixture::uiDocumentFile, newUiDocumentFile },
+                 })
+            {
+                std::error_code error;
+                std::filesystem::rename(content / from, content / to, error);
+                if (error)
+                    return std::unexpected{ std::format("cannot rename '{}': {}", from.string(), error.message()) };
+            }
+            editor.rescan();
+            return {};
+        })
+        .expect("the open documents have the new paths", [](auto& editor) {
+            auto& context = editor.context();
+            return context.materials().find(fixture::material)->path() == newMaterialFile && context.skeletons().find(fixture::skeleton)->path() == newModelFile &&
+                   context.importSettings().find(fixture::model)->path() == newModelFile && context.uiDocuments().find(fixture::uiDocument)->path() == newUiDocumentFile;
+        })
+        .expect("their windows have the new names", [materialWindow, skeletonWindow, uiWindow](auto& editor) {
+            return editor.title(materialWindow) == "crimson.material*" && editor.title(skeletonWindow) == "rigged.gltf · Skeleton/rig" &&
+                   editor.title(uiWindow) == "menu.ui";
+        })
+        .expect("the read-only notes name the new sidecar", [readOnlyBy](auto& editor) { return readOnlyBy(editor, "'rigged.gltf.meta'"); })
+        .press(undo)
+        .expect("undo takes back the edit made before the move", [before](auto& editor) { return openRoughness(editor) == *before; })
+        .press(redo)
+        .expect("redo makes it again", [edited](auto& editor) { return openRoughness(editor) == *edited; })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the moved material file has the edit, nothing is unsaved, and the old file is not back", [content, edited](auto& editor) {
+            return fileRoughness(content / newMaterialFile) == *edited && !editor.context().unsaved() && !std::filesystem::exists(content / fixture::materialFile);
+        })
+        .click(uiWindow + "/#CLOSE")
+        .expect("the UI document's window is closed", [uiWindow](auto& editor) { return editor.title(uiWindow).empty(); })
+        .press(ImGuiMod_Ctrl | ImGuiKey_N)
+        .expect("a new scene is open", [](auto& editor) { return !editor.context().scene() && has(editor, "Cube", 0) && has(editor, "Hud", 0); })
+        .act("rename a control in menu.ui", [content](auto& editor) -> std::expected<void, std::string> {
+            static constexpr std::string_view from{ "\"name\": \"Start\"" };
+            auto text = core::readText(content / newUiDocumentFile);
+            if (!text)
+                return std::unexpected{ text.error() };
+            const auto at = text->find(from);
+            if (at == std::string::npos)
+                return std::unexpected{ std::string{ "it has no control Start" } };
+            return changeFile(editor, content / newUiDocumentFile, text->replace(at, from.size(), "\"name\": \"Begin\""));
+        })
+        // Before it opens again: a window would load the changed file itself
+        .expect("the closed document has the change", [hasControl](auto& editor) { return hasControl(editor, "Begin"); })
+        .act("open menu.ui again", open(fixture::uiDocument))
+        .expect("its editor shows the document with the change", [uiWindow, hasControl](auto& editor) { return editor.title(uiWindow) == "menu.ui" && hasControl(editor, "Begin"); });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
     return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile),
-        deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile) };
+        deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile),
+        movedFiles(content) };
 }
 }
