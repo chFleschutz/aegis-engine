@@ -564,8 +564,8 @@ public:
     /// @brief Asked when the user closes the window: false keeps it open, e.g. to ask about unsaved changes first and
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
-    /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and
-    ///        before the game's canvases (ui::CanvasPass) and the output passes (UI, present), so they can draw onto the
+    /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and the
+    ///        world's debug lines (aegis.debug_draw) and before the game's canvases (ui::CanvasPass) and the output passes (UI, present), so they can draw onto the
     ///        view's "Final" under the game's HUD, as the world does: the editor's overlays in the world, such as its
     ///        render_passes::DebugLinePass. None by default. Runs in each view's scope on every rebuild of the frame
     ///        graph: the reply's views (their names) or its graphRevision changing. Not for a view with a world of its own
@@ -599,12 +599,14 @@ struct CanvasPassSources
 };
 
 /// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
-///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then the shell's
-///        (Shell::buildGraph), then with 'canvases' a ui::CanvasPass drawing the view's canvases over both. A view with a
-///        world of its own (render_passes::ViewPlan::View::ownWorld) gets addScenePasses and the canvases alone: the
-///        game's and the shell's passes draw things of the shown world.
+///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then with 'debugLines' a
+///        render_passes::DebugLinePass, "Debug Draw", drawing them, then the shell's (Shell::buildGraph), then with
+///        'canvases' a ui::CanvasPass drawing the view's canvases over them all. The debug lines need the view's "Depth"
+///        and "CameraData": where the game's passes create only one of them or none, there is no such pass. A view with
+///        a world of its own (render_passes::ViewPlan::View::ownWorld) gets addScenePasses and the canvases alone: the
+///        game's and the shell's passes and the debug lines are of the shown world. 'debugLines' outlives the graph.
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
-    Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
+    Shell& shell, const CanvasPassSources* canvases = nullptr, const render_passes::DebugLines* debugLines = nullptr) -> void;
 
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
 ///        editor::runGame installs the editor's shell. A flavor that runs on the project keeps its save games in the
@@ -1020,6 +1022,9 @@ private:
     /// @brief This frame's scene of the world of 'view', the view at 'index' of the plan, which has one of its own: every
     ///        view of the plan, that one alone with a camera, 'view''s or the world's main one. Unshadowed.
     auto ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances) -> render_passes::FrameScene;
+    /// @brief Refills m_debugLines with what the scripts and systems of 'shown' drew that is still due (aegis.debug_draw),
+    ///        after its update.
+    void takeDebugLines(world::World& shown);
     /// @brief Sets FrameScene::Camera::cut of the camera of 'view', which comes from 'source' (detail::CameraCuts::follow).
     void followCamera(render_passes::FrameScene::View& view, const detail::CameraSource& source);
     /// @brief Brings the instances of 'world' up to date for the passes that read the frame scene source of the view
@@ -1096,6 +1101,7 @@ private:
     ShellReply m_lastReply;
     RenderedWorlds m_lastRendered;                 // Last frame's: the worlds whose instances the passes' buffers hold
     render_passes::InstanceStore m_noInstances;    // What a view with a world of its own draws while the reply names none
+    render_passes::DebugLines m_debugLines;        // The shown world's debug lines this frame; the frame graph's passes read it
     bool m_waitForPipelines{ false };              // A wait for assets ran: the next prepare waits for its pipelines
     detail::CameraCuts m_cameraCuts;               // Told of each frame's cameras, and of a frame that was drawn
     bool m_quit{ false };                          // quit(): run() ends after this frame

@@ -19,6 +19,7 @@ target_link_libraries(
         aegis-assets-store # aegis.game re-exports it
         aegis-audio # aegis.game re-exports it: GameContext::audio, and scripts play sounds
         aegis-core
+        aegis-debug-draw # aegis.game re-exports it: scripts draw debug lines
         aegis-math # aegis.game re-exports it
         aegis-particles # aegis.game re-exports it: scripts play and stop particle emitters
         aegis-physics # aegis.game re-exports it: scripts drive characters and query the physics

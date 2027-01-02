@@ -62,6 +62,17 @@ public:
     void buildGraph(GraphBuilder& graph, const DefaultPassesDesc& /*desc*/, const ViewContext& /*view*/) override { graph.add<OverlayPass>("Shell Overlay"); }
 };
 
+// Draws lines of its own, as the editor does.
+class LinesShell final : public aegis::Shell
+{
+public:
+    void onFrame(aegis::FrameContext& /*frame*/) override {}
+    void buildGraph(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) override { graph.add<DebugLinePass>(m_lines, desc, view); }
+
+private:
+    DebugLines m_lines;
+};
+
 // The names of the planned passes, in the order they run.
 auto plannedNames(const GraphBuilder& builder) -> std::vector<std::string_view>
 {
@@ -191,6 +202,83 @@ TEST_SUITE("engine::buildFrameGraph")
 
         CHECK(builder.plan().has_value());
         CHECK(builder.declarations().find("Main/DirectionalShadowMap").has_value());
+    }
+
+    TEST_CASE("the world's debug lines draw after the game's passes and before the shell's, whose own lines are another pass")
+    {
+        for (const bool gpuDriven : { false, true })
+        {
+            CAPTURE(gpuDriven);
+            GraphBuilder builder;
+            LinesShell shell;
+            const DebugLines lines;
+            const aegis::ui::CanvasSource source;
+            aegis::ui::GlyphAtlasImages atlases;
+            const aegis::CanvasPassSources canvases{ .source = source, .atlases = atlases };
+            const aegis::GraphBuild game = [](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+                addScenePasses(graph, desc, view);
+                graph.add<OverlayPass>("Game Overlay");
+            };
+            buildFrameGraph(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true }, game, shell, &canvases, &lines);
+
+            const auto names = plannedNames(builder);
+            CHECK(position(names, "Main/Game Overlay") < position(names, "Main/Debug Draw"));
+            CHECK(position(names, "Main/Debug Draw") < position(names, "Main/Debug Lines"));
+            CHECK(position(names, "Main/Debug Lines") < position(names, "Main/Canvas"));
+            CHECK(builder.declarations().find("Main/DebugDrawSegments").has_value());
+            CHECK(builder.declarations().find("Main/DebugLineSegments").has_value());
+        }
+    }
+
+    TEST_CASE("each main view of the shown world draws the debug lines, and a view with a world of its own doesn't")
+    {
+        GraphBuilder builder;
+        aegis::GameShell shell;
+        const DebugLines lines;
+        const FrameSceneSource ownScene;
+        RenderSettings ownSettings;
+        buildFrameGraph(builder,
+            {
+                .scene = scene,
+                .pipelines = pipelines,
+                .settings = settings,
+                .gpuDriven = false,
+                .targetFormat = targetFormat,
+                .ui = true,
+                .views = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" }, { .name = "Preview", .ownWorld = true } } }),
+                .shownViews = true,
+                .ownWorlds = { { 2u, OwnWorld{ .scene = &ownScene, .settings = &ownSettings } } },
+            },
+            {}, shell, nullptr, &lines);
+
+        const auto names = plannedNames(builder);
+        CHECK(std::ranges::contains(names, "Edit/Debug Draw"));
+        CHECK(std::ranges::contains(names, "Play/Debug Draw"));
+        CHECK_FALSE(std::ranges::contains(names, "Preview/Debug Draw"));
+    }
+
+    TEST_CASE("a game whose own passes create only Final, or Final and a depth, builds without the debug lines")
+    {
+        for (const bool depth : { false, true })
+        {
+            CAPTURE(depth);
+            GraphBuilder builder;
+            aegis::GameShell shell;
+            const DebugLines lines;
+            const aegis::GraphBuild game = [depth](GraphBuilder& graph, const DefaultPassesDesc& /*desc*/, const ViewContext& /*view*/) {
+                graph.add<FinalPass>();
+                if (depth)
+                    graph.addPass("Game Depth", [](ResourceDeclarations& declarations) {
+                        declarations.addTexture(names::depth, access::depthAttachment, { .format = aegis::rhi::Format::D32_SFLOAT });
+                        return [](ResourcePool& /*pool*/, const FrameInfo& /*frameInfo*/) {};
+                    });
+            };
+            buildFrameGraph(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true }, game, shell, nullptr, &lines);
+
+            const auto names = plannedNames(builder);
+            CHECK(std::ranges::contains(names, "Main/Game Final"));
+            CHECK_FALSE(std::ranges::contains(names, "Main/Debug Draw"));
+        }
     }
 
     TEST_CASE("each view gets the game's and the shell's passes in its own scope")
