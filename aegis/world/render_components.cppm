@@ -22,6 +22,7 @@ struct MeshRenderer
 ///
 ///  - On a lit surface 'color' multiplies the albedo, on an unlit one its emission, which is its color. 'emissive' is added
 ///    after that, and counts as the material's own does: the lighting doubles it on a lit surface and not on an unlit one.
+///    On a premultiplied material it is added times the alpha, so what covers nothing doesn't glow.
 ///  - The alpha stays, and with it what a masked or blended material shows through.
 ///  - It is part of how the scene looks: the editor shows it while it edits too.
 /// @note The fields are for reading and writing at any time; the next frame shows the change. Drawn with 10 bits per
