@@ -6,13 +6,13 @@ import :thread_check;
 // Stays in namespace aegis (not aegis::core): the engine and the scene use these names unqualified.
 export namespace aegis
 {
-/// @brief Stopwatch on the monotonic clock.
-class Timer
+/// @brief Measures the time since it was made or restarted, on the monotonic clock
+class Stopwatch
 {
 public:
     using Clock = std::chrono::steady_clock;
 
-    Timer() :
+    Stopwatch() :
         m_start{ Clock::now() }
     {
     }
@@ -164,7 +164,7 @@ public:
     }
 
 private:
-    Timer m_timer;
+    Stopwatch m_timer;
     std::string m_name;
     Profiler& m_profiler;
 };
