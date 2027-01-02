@@ -1285,7 +1285,11 @@ auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const
 
 auto draggedTransform(DragKind kind, const Transform& start, const GlobalTransform& parentGlobal, const math::Float4x4& world) -> Transform
 {
-    Transform dragged = world::toLocal(parentGlobal, world);
+    // The decomposition gives a mirrored axis back as a negative x scale and another rotation, which would not go with the
+    // part kept from the start: it gets the matrix without the start's mirrors, which the gizmo never changes
+    const math::Float3 mirror{ std::copysign(1.0f, start.scale.x), std::copysign(1.0f, start.scale.y), std::copysign(1.0f, start.scale.z) };
+    Transform dragged = world::toLocal(parentGlobal, world * Transform{ .scale = mirror }.matrix());
+    dragged.scale *= mirror;
     if (kind != DragKind::Rotate)
         dragged.rotation = start.rotation;
     if (kind != DragKind::Scale)

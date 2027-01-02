@@ -1920,6 +1920,33 @@ TEST_SUITE("editor::TransformDrag")
         CHECK(near(dragged.rotation * math::Float3{ 0.0f, 0.0f, 1.0f }, whole * local.rotation * math::Float3{ 0.0f, 0.0f, 1.0f }));
     }
 
+    TEST_CASE("a scale or rotation keeps the mirrored axes of the start")
+    {
+        // The decomposition gives every mirror back as a negative x scale and another rotation
+        for (const auto& mirror : { math::Float3{ -1.0f, 1.0f, 1.0f }, math::Float3{ 1.0f, -1.0f, 1.0f }, math::Float3{ 1.0f, 1.0f, -1.0f }, math::Float3{ -1.0f, -1.0f, 1.0f }, math::Float3{ -1.0f } })
+        {
+            CAPTURE(mirror.x);
+            CAPTURE(mirror.y);
+            CAPTURE(mirror.z);
+            const Transform parent{ .rotation = turned(0.7f), .scale = math::Float3{ -2.0f, 2.0f, 2.0f } };
+            const Transform local{ .rotation = turned(0.4f), .scale = mirror * math::Float3{ 1.5f, 0.3f, 2.1f } };
+
+            Fixture scaling;
+            const auto scaled = dragChild(scaling, parent, local, DragKind::Scale, Transform{ .scale = math::Float3{ 2.0f } }.matrix());
+            CHECK(scaled.rotation == local.rotation);
+            CHECK(near(scaled.scale, local.scale * 8.0f));
+
+            Fixture turning;
+            const auto turn = turned(0.2f);
+            const auto rotated = dragChild(turning, parent, local, DragKind::Rotate, Transform{ .rotation = turn }.matrix());
+            CHECK(rotated.scale == local.scale);
+            const auto expected = Transform{ .rotation = turn * turn * turn }.matrix() * parent.matrix() * local.matrix();
+            const auto world = parent.matrix() * rotated.matrix();
+            for (std::size_t axis = 0; axis < 3; ++axis)
+                CHECK(near(math::Float3{ world.column(axis) }, math::Float3{ expected.column(axis) }));
+        }
+    }
+
     TEST_CASE("a move keeps the rotation and scale of a child its parent shears")
     {
         Fixture f;
