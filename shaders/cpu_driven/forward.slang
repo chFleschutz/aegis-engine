@@ -13,6 +13,8 @@ import SURFACE_MODULE;
 // assets::AlphaMode
 static const uint ALPHA_MODE_ADDITIVE = 3;
 static const uint ALPHA_MODE_PREMULTIPLIED = 4;
+// Where it starts in PushConstants::flags (render_passes::alphaModeShift)
+static const uint ALPHA_MODE_SHIFT = 8;
 
 struct PushConstants
 {
@@ -20,13 +22,12 @@ struct PushConstants
     float3 normalRow0;
     float3 normalRow1;
     float3 normalRow2;
-    uint flags; // common::INSTANCE_* bits
+    uint flags; // common::INSTANCE_* bits, and the alpha mode from ALPHA_MODE_SHIFT on (render_passes::forwardFlags)
     common::Camera* camera;
     common::Mesh* mesh;
     MaterialAddress material;
     lighting::Lighting* lighting; // The view's, which its lighting pass wrote this frame
-    uint alphaMode; // ALPHA_MODE_*; any other blends with straight alpha
-    uint padding;
+    InstanceTint tint;
 
     property float4x4 modelMatrix
     {
@@ -46,6 +47,11 @@ struct PushConstants
     property bool mirrored
     {
         get { return (flags & common::INSTANCE_MIRRORED) != 0; }
+    }
+
+    property uint alphaMode // ALPHA_MODE_*; any other blends with straight alpha
+    {
+        get { return flags >> ALPHA_MODE_SHIFT; }
     }
 }
 
@@ -78,7 +84,7 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
 func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out float4 color : SV_Target)
 {
     let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
-    let surface = evaluateSurface<Surface>(push.material, surfaceInput);
+    let surface = applyTint<Surface>(evaluateSurface<Surface>(push.material, surfaceInput), push.tint);
 
     lighting::SurfacePoint point;
     point.position = input.worldPosition;

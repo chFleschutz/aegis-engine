@@ -361,6 +361,32 @@ TEST_SUITE("render_passes::InstanceStore")
         CHECK(store.get(id).model[0, 3] == 5.0f);
     }
 
+    TEST_CASE("an update to another tint marks the instance dirty once, in its set alone, and a move between the sets keeps it")
+    {
+        InstanceStore store;
+        const auto variant = makeVariant();
+        add(store, variant);
+        const auto fixed = add(store, variant, 1.0f);
+        const auto moving = add(store, variant, 2.0f, true);
+        CHECK(store.get(fixed).tint == aegis::render_passes::InstanceTint{});
+        store.endFrame();
+
+        auto tinted = at(1.0f);
+        tinted.tint.color = 0;
+        REQUIRE(store.update(fixed, tinted, variant));
+        CHECK(store.get(fixed).tint == tinted.tint);
+        CHECK(store.staticDirty() == DirtyRange{ 1, 2 });
+        CHECK(store.dynamicDirty().empty());
+        store.endFrame();
+        CHECK(store.staticDirty().empty());
+
+        REQUIRE(store.update(fixed, tinted, variant));
+        CHECK(store.staticDirty().empty());
+        store.setDynamic(fixed, true);
+        CHECK(store.get(fixed).tint == tinted.tint);
+        CHECK(store.get(moving).tint == aegis::render_passes::InstanceTint{});
+    }
+
     TEST_CASE("a new instance has no motion: its previous model is its model")
     {
         InstanceStore store;

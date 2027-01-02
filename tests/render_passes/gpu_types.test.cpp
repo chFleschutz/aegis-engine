@@ -49,7 +49,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(aegis::render_graph::Frustum) == 96);
     }
 
-    TEST_CASE("InstanceData matches indirectDraw::Instance with a 160 byte stride")
+    TEST_CASE("InstanceData matches indirectDraw::Instance with a 168 byte stride")
     {
         CHECK(offsetof(InstanceData, model) == 0);
         CHECK(offsetof(InstanceData, normalRow0) == 48);
@@ -61,7 +61,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(InstanceData, drawBatch) == 104);
         CHECK(offsetof(InstanceData, flags) == 108);
         CHECK(offsetof(InstanceData, previousModel) == 112);
-        CHECK(sizeof(InstanceData) == 160);
+        CHECK(offsetof(InstanceData, tint) == 160);
+        CHECK(sizeof(InstanceData) == 168);
     }
 
     TEST_CASE("DrawBatchData matches indirectDraw::DrawBatch")
@@ -322,7 +323,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(StaticMeshConstants, mesh) == 96);
         CHECK(offsetof(StaticMeshConstants, material) == 104);
         CHECK(offsetof(StaticMeshConstants, previousModel) == 112);
-        CHECK(sizeof(StaticMeshConstants) == 120);
+        CHECK(offsetof(StaticMeshConstants, tint) == 120);
+        CHECK(sizeof(StaticMeshConstants) == 128);
     }
 
     TEST_CASE("ForwardConstants matches cpu_driven/forward.slang")
@@ -336,11 +338,28 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(ForwardConstants, mesh) == 96);
         CHECK(offsetof(ForwardConstants, material) == 104);
         CHECK(offsetof(ForwardConstants, lighting) == 112);
-        CHECK(offsetof(ForwardConstants, alphaMode) == 120);
-        CHECK(sizeof(ForwardConstants::alphaMode) == 4);
+        CHECK(offsetof(ForwardConstants, tint) == 120);
         CHECK(sizeof(ForwardConstants) == 128);
         CHECK(std::to_underlying(aegis::assets::AlphaMode::Additive) == 3);      // ALPHA_MODE_ADDITIVE
         CHECK(std::to_underlying(aegis::assets::AlphaMode::Premultiplied) == 4); // ALPHA_MODE_PREMULTIPLIED
+    }
+
+    TEST_CASE("the forward flags hold the instance's flags below the alpha mode, as forward.slang reads them")
+    {
+        using aegis::assets::AlphaMode;
+        constexpr auto all = InstanceFlags::Mirrored | InstanceFlags::Skinned;
+        static_assert(static_cast<std::uint32_t>(all) < 1u << alphaModeShift);
+        CHECK(alphaModeShift == 8); // ALPHA_MODE_SHIFT
+        CHECK(forwardFlags(InstanceFlags::None, AlphaMode::Additive) == 3u << 8);
+        CHECK(forwardFlags(all, AlphaMode::Premultiplied) == (4u << 8 | 3u));
+        CHECK(ForwardConstants{}.flags == forwardFlags(InstanceFlags::None, AlphaMode::Blend));
+    }
+
+    TEST_CASE("InstanceTint matches surface.slang: the color, then the emissive")
+    {
+        CHECK(offsetof(InstanceTint, color) == 0);
+        CHECK(offsetof(InstanceTint, emissive) == 4);
+        CHECK(sizeof(InstanceTint) == 8);
     }
 
     TEST_CASE("LightingConstants matches lighting.slang")
@@ -581,6 +600,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(CompactionConstants) <= limit);
         CHECK(sizeof(GpuDrivenGeometryConstants) <= limit);
         CHECK(sizeof(StaticMeshConstants) <= limit);
+        CHECK(sizeof(ForwardConstants) <= limit);
         CHECK(sizeof(LightingConstants) <= limit);
         CHECK(sizeof(AmbientOcclusionConstants) <= limit);
         CHECK(sizeof(AmbientOcclusionDenoiseConstants) <= limit);

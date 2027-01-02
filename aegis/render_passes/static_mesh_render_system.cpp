@@ -140,6 +140,7 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
             .mesh = instances.meshAddress(idAt(index), context.frameIndex),
             .material = instances.parameterAddress(*instance.material, context.frameIndex),
             .previousModel = context.previousModels != 0 ? context.previousModels + sizeof(math::Float3x4) * index : 0,
+            .tint = instance.tint,
         };
         if (m_technique == Technique::Forward)
         {
@@ -148,12 +149,12 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
                 .normalRow0 = constants.normalRow0,
                 .normalRow1 = constants.normalRow1,
                 .normalRow2 = constants.normalRow2,
-                .flags = constants.flags,
+                .flags = forwardFlags(constants.flags, instances.batches()[instance.drawBatch].variant.alphaMode),
                 .camera = constants.camera,
                 .mesh = constants.mesh,
                 .material = constants.material,
                 .lighting = context.lighting,
-                .alphaMode = instances.batches()[instance.drawBatch].variant.alphaMode,
+                .tint = constants.tint,
             });
         }
         else
