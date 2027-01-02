@@ -7,6 +7,7 @@
 //   :actions        ActionRegistry: the actions the menus and the shortcuts share.
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
 //   :asset_editor   AssetEditor, the window of one open asset, and the factory that opens it.
+//   :asset_files    saveAssetFile and createAssetFile: the editor's writes of asset files, which the asset database records.
 //   :control_image  (internal) A canvas's controls in an image: picking and outlining them.
 //   :preview_scene  PreviewScene, an asset editor's preview in a world of its own, and PreviewViews, the views they show in.
 //   :editor_shell   EditorShell.
@@ -25,6 +26,7 @@ export module aegis.editor;
 export import aegis.editor.core;
 export import :actions;
 export import :asset_editor;
+export import :asset_files;
 export import :editor_shell;
 export import :options;
 export import :panel;
