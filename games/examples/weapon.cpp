@@ -92,8 +92,8 @@ private:
 
     void showFlash(bool shown) const
     {
-        if (auto* billboard = find(flash).tryGet<aegis::Billboard>())
-            billboard->color.w = shown ? 1.0f : 0.0f;
+        if (const auto billboard = find(flash))
+            billboard.setHidden(!shown);
     }
 
     // The rotation that faces along 'forward' (unit length), its up side towards the world's up where it can

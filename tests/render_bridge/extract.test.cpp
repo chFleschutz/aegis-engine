@@ -536,6 +536,75 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(aegis::extractFrameScene(world, instances, 0.0f).decals.empty());
     }
 
+    TEST_CASE("leaves out the lights, sprites and decals below a hidden entity in a world that began in Play")
+    {
+        enum class Kind : std::uint8_t
+        {
+            Static,
+            Dynamic,
+            ViewModel,
+        };
+        using aegis::world::UpdateMode;
+        for (const auto kind : { Kind::Static, Kind::Dynamic, Kind::ViewModel })
+        {
+            for (const auto beganIn : { UpdateMode::Play, UpdateMode::Edit })
+            {
+                CAPTURE(static_cast<int>(kind));
+                CAPTURE(static_cast<int>(beganIn));
+                aegis::world::World world;
+                world.addSystem<aegis::particles::ParticleSystem>();
+                const InstanceStore instances;
+                auto& registry = world.registry();
+                const auto top = registry.create("Top");
+                const auto add = [&]<typename T>(std::string_view name, T component) {
+                    const auto entity = registry.create(std::string{ name });
+                    REQUIRE(registry.setParent(entity, top));
+                    registry.add<T>(entity, std::move(component));
+                    if (kind == Kind::Dynamic)
+                        registry.add<aegis::DynamicTag>(entity);
+                    return entity;
+                };
+                if (kind == Kind::ViewModel)
+                    registry.add<aegis::ViewModel>(top);
+                add("Point", aegis::PointLight{});
+                add("Spot", aegis::SpotLight{});
+                add("Flash", aegis::Billboard{});
+                add("Hole", aegis::Decal{ .material = decalMaterial(1) });
+                const auto smoke = add("Smoke", aegis::particles::ParticleEmitter{ .rate = 0.0f, .burst = 3, .lifetime = 10.0f, .seed = 1 });
+                // What belongs to the whole picture
+                add("Sun", aegis::DirectionalLight{});
+                add("Ambient", aegis::AmbientLight{});
+                add("Fog", aegis::HeightFog{});
+                registry.add<aegis::Billboard>(registry.create("Elsewhere"));
+
+                world.begin(beganIn);
+                world.update(0.5f, beganIn);
+                const auto live = [&] { return registry.get<aegis::particles::EmitterState>(smoke).simulation.particles().size(); };
+                const auto shows = [&](bool shown) {
+                    const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+                    const std::size_t each = shown ? 1 : 0;
+                    CHECK(scene.pointLights.size() == each);
+                    CHECK(scene.spotLights.size() == each);
+                    CHECK(scene.decals.size() == each);
+                    CHECK(scene.sprites.size() == 1 + (shown ? 1 + live() : 0));
+                    CHECK(scene.directionalLight.has_value());
+                    CHECK(scene.ambientLight.has_value());
+                    CHECK(scene.fog.has_value());
+                };
+                REQUIRE(live() == 3);
+                shows(true);
+
+                aegis::Entity{ registry, top }.setHidden(true);
+                shows(beganIn == UpdateMode::Edit);
+                world.update(0.5f, beganIn);
+                CHECK(live() == 3); // Simulated all the same
+                shows(beganIn == UpdateMode::Edit);
+                aegis::Entity{ registry, top }.setHidden(false);
+                shows(true);
+            }
+        }
+    }
+
     TEST_CASE("takes the first height fog with its height from its entity's Z")
     {
         aegis::world::World world;

@@ -20,8 +20,8 @@
 //         AEGIS_FIELD(intensity, .min = 0.0, .unit = "W") float intensity{ 1.0f };
 //     };
 //
-// The editor's metadata goes on the same builder: per type a display name, a category and `required`, per
-// field a FieldMeta (a widget hint, limits, read-only, a tooltip). Serializers ignore it, so it never
+// The editor's metadata goes on the same builder: per type a display name, a category, a tooltip and
+// `required`, per field a FieldMeta (a widget hint, limits, read-only, a tooltip). Serializers ignore it, so it never
 // changes a file:
 //
 //     types.component<PointLight>("PointLight")

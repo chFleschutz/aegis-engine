@@ -157,6 +157,15 @@ public:
     ///         null, or 'parent' is this entity or below it
     auto setParent(Entity parent) const -> bool;
 
+    /// @brief Hides it and everything below it from the next frame on, or shows it again (Hidden, which says what goes on
+    ///        meanwhile). Does nothing if it is so already, and warns (warnOnce) for one that is null or gone.
+    /// @note What is below another hidden entity stays hidden with that one.
+    void setHidden(bool hidden) const;
+
+    /// @brief Whether it is hidden itself (setHidden): false for one that only is below a hidden entity, which isn't drawn
+    ///        either, and for one that is null or gone
+    [[nodiscard]] auto hidden() const -> bool;
+
     /// @brief Destroys it and what is below it at the start of the next update (their scripts get onDestroy then); one that
     ///        is null, or gone by then, is skipped. Registry::destroy does it at once.
     /// @note Does nothing, with a warning, in a registry without a World.

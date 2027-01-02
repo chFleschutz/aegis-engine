@@ -305,6 +305,11 @@ public:
 - **Writing the `MeshRenderer` changes what is drawn:** set its `mesh` or `material` and the entity shows it from the
   next frame on. While the new one is still loading, or with none set, the entity is not drawn. Changing a parameter
   of the material changes every entity that uses it.
+- **Hiding:** `setHidden(true)` hides the entity and everything below it from the next frame on: meshes with their
+  shadows, billboards, decals, particles, point and spot lights. `setHidden(false)` shows it again. Everything else goes
+  on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
+  below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
+  (the component `Hidden`). The editor shows a hidden entity until play starts.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.
