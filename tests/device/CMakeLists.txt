@@ -75,6 +75,7 @@ target_sources(
         checks/scene/worlds.cpp
         checks/shots.cpp
         checks/skinning.cpp
+        checks/targets.cpp
         checks/ui.cpp
         checks/uploads.cpp
         checks/view_worlds.cpp
@@ -99,7 +100,7 @@ target_link_libraries(
         aegis-math
         aegis-particles # The emitters of the check "particles", --shots's sparks, --locomotion's dust
         aegis-paths
-        aegis-physics # --gameplay, --movement and --shots read the scene's bodies, characters and colliders
+        aegis-physics # --gameplay, --movement, --shots and --targets read the scene's bodies, characters and colliders
         aegis-platform
         aegis-reflect
         aegis-render-bridge
@@ -107,10 +108,10 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # The scripts of the checks "spawn" and "debug-draw", --flow's scene changes and player data
+        aegis-scripting # The scripts of the checks "spawn" and "debug-draw", --flow's scene changes and player data, the one --targets's target adds
         aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
-        aegis-test-support # --reference's rule
+        aegis-test-support # --reference's rule, the folder of --targets's save games
         aegis-ui # --canvas's draw list
         aegis-ui-render # --canvas's pass
         aegis-world
@@ -119,8 +120,8 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --flow, --gameplay, --locomotion, --movement, --shots and --ui play samples' scenes with the Examples game's scripts: its
-# module's objects come along.
+# --flow, --gameplay, --locomotion, --movement, --shots, --targets and --ui play samples' scenes with the Examples game's
+# scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)
