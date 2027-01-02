@@ -135,8 +135,13 @@ void EditorSession::start(Engine& engine, std::optional<assets::AssetId> startup
             log::warn("The editor preferences are not kept: no user config folder");
         else if (auto loaded = loadPreferences(m_preferencesFile))
             m_context.preferences() = std::move(*loaded);
+        else if (const auto kept = keepBrokenPreferences(m_preferencesFile))
+            log::warn("The editor preferences are reset, and their file is kept as '{}': {}", kept->string(), describe(loaded.error()));
         else
-            log::warn("The editor preferences are reset: {}", describe(loaded.error()));
+        {
+            log::warn("The editor preferences are reset, and not saved in this session, so their file stays as it is: {}; {}", describe(loaded.error()), describe(kept.error()));
+            m_preferencesFile.clear();
+        }
         m_savedPreferences = m_context.preferences(); // What the file holds
         if (!engine.project().empty())
             m_context.preferences().addRecentProject(engine.project());
