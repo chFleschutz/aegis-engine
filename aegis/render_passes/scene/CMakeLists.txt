@@ -21,8 +21,9 @@ target_sources(
                 scene.cppm
                 frame_scene.cppm
                 instance_store.cppm
+                instance_tint.cppm
                 instance_transform.cppm
                 shadows.cppm
                 view_plan.cppm
-    PRIVATE frame_scene.cpp instance_store.cpp shadows.cpp view_plan.cpp
+    PRIVATE frame_scene.cpp instance_store.cpp instance_tint.cpp shadows.cpp view_plan.cpp
 )

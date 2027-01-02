@@ -77,6 +77,31 @@ public struct MaterialAddress
     uint64_t address;
 }
 
+/// What an instance changes of the look its material gives it (render_passes::InstanceTint, which packs it): 'color' red,
+/// green and blue from 0 to 1 in 10 bits each, 'emissive' in 9 bits each with a shared exponent in the top 5, red in the
+/// lowest bits. Its members are visible only in this module: a technique passes it on to applyTint.
+public struct InstanceTint
+{
+    uint color;
+    uint emissive;
+
+    property float3 unpackedColor
+    {
+        // Times the reciprocal, which gives exactly 1 for 1023: a division need not
+        get { return float3(color & 1023, (color >> 10) & 1023, (color >> 20) & 1023) * (1.0 / 1023.0); }
+    }
+
+    property float3 unpackedEmissive
+    {
+        get
+        {
+            // 2 to the power of the exponent - 24, by its bits
+            let scale = asfloat(((emissive >> 27) + 127 - 24) << 23);
+            return float3(emissive & 511, (emissive >> 9) & 511, (emissive >> 18) & 511) * scale;
+        }
+    }
+}
+
 public interface ISurface
 {
     /// The material's parameter block, laid out by its template (scalar rules, see README.md). The template's
@@ -93,6 +118,21 @@ public interface ISurface
 public func evaluateSurface<S : ISurface>(MaterialAddress material, SurfaceInput input) -> SurfaceOutput
 {
     return S.evaluate((S.Params*)material.address, input);
+}
+
+/// 'surface', which surface shader S evaluated, with the instance's tint. Its color multiplies the surface's: the albedo of
+/// a lit surface, the emission of an unlit one. Its emissive is added after that, and is lit as the material's own. The
+/// neutral tint changes no bit, and the alpha stays, so the alpha test needs no tint. 'premultiplied': the surface's color
+/// already holds its alpha (AlphaMode::Premultiplied), so the emissive is added times the alpha, none where nothing covers.
+public func applyTint<S : ISurface>(SurfaceOutput surface, InstanceTint tint, bool premultiplied = false) -> SurfaceOutput
+{
+    SurfaceOutput tinted = surface;
+    if (S.shadingModel() == ShadingModel.Unlit)
+        tinted.emissive *= tint.unpackedColor;
+    else
+        tinted.albedo *= tint.unpackedColor;
+    tinted.emissive += tint.unpackedEmissive * (premultiplied ? saturate(surface.alpha) : 1.0);
+    return tinted;
 }
 
 /// The world-space normal of a surface point: the surface's tangent-space normal (or the vertex normal, if it gives

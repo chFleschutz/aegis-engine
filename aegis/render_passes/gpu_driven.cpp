@@ -63,6 +63,7 @@ auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTrans
         .drawBatch = instance.drawBatch,
         .flags = skinned ? gpuTransform.flags | InstanceFlags::Skinned : gpuTransform.flags,
         .previousModel = instance.previousModel,
+        .tint = instance.tint,
     };
 }
 }

@@ -163,6 +163,11 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
         current.material = std::move(instance.material);
         markDirty(set(dynamic).dirty, position);
     }
+    if (instance.tint != current.tint)
+    {
+        current.tint = instance.tint;
+        markDirty(set(dynamic).dirty, position);
+    }
     bool boundsChanged{ false };
     if (instance.mesh != current.mesh)
     {

@@ -119,6 +119,11 @@ builds each one once per surface shader, with `-DSURFACE_MODULE=surfaces.<name>`
 shader's block into `surfaces/<name>.layout.json`. A render pass picks the file for a batch's material variant with
 `render_passes::techniqueShader`.
 
+**An instance's tint.** A G-buffer or forward technique passes what `evaluateSurface` gives through `applyTint` with the
+instance's `InstanceTint` (`render_passes::InstanceTint`, 8 bytes): a color times the surface's own, and an emissive added to
+it, which a forward technique has scaled by the alpha for `AlphaMode::Premultiplied` (`applyTint`'s `premultiplied`). With
+the tint the push constants of both CPU-driven techniques are full at 128 bytes: the next value per draw needs a buffer.
+
 **Masked and double-sided materials.** A technique's masked build calls `alphaTest`, which discards a fragment whose
 `SurfaceOutput.alpha` is below its `alphaCutoff` (the PBR surface: the albedo map's alpha times the `alpha`
 parameter, against the `alphaCutoff` parameter); only masked materials (`AlphaMode::Mask`) draw with it, so opaque

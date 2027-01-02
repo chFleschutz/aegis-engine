@@ -56,6 +56,10 @@ struct SkinnedRenderInstance
 ///        every sync() walks what is below each Hidden. One that shows again is added anew, without motion, and a static
 ///        one counts as read.
 ///
+///        A renderer on or below an aegis::Tint is drawn with the nearest one's color and emissive (Instance::tint), in Edit
+///        too: every sync() walks what is below each Tint and reads the static renderers that are drawn with another one than
+///        theirs now, which stay static.
+///
 ///        Every sync() also hands the store the materials of the world's aegis::Decals (InstanceStore::holdMaterials),
 ///        which are no instances: extractFrameScene copies the decals themselves.
 class InstanceBridge
@@ -100,7 +104,7 @@ private:
     /// @brief Refreshes the static entities whose MeshRenderer was written since their instance was (isUpToDate).
     auto refreshWrittenStatics() -> void;
     /// @brief Whether the instance draws the mesh and material the renderer names now, or there is none and the renderer
-    ///        cannot be drawn (without a mesh or material, or with one still loading). Leaves the transform out.
+    ///        cannot be drawn (without a mesh or material, or with one still loading). Leaves the transform and the tint out.
     [[nodiscard]] static auto isUpToDate(const RenderInstance& instance, const MeshRenderer& renderer) -> bool;
     /// @brief Finds the hidden entities (m_hidden) and removes their instances. The passes of sync() skip them.
     auto updateHidden() -> void;
@@ -109,9 +113,14 @@ private:
     /// @brief Finds the renderers without a DynamicTag under a ViewModel (m_viewModelStatics) and moves the instances of
     ///        the ones that came to the dynamic set, and of the ones that left back to the static set.
     auto updateViewModelStatics() -> void;
-    /// @brief Adds, updates or removes an entity's instance from its components.
+    /// @brief Finds the tints of the renderers (m_tints) and has the static ones whose instance is drawn with another tint
+    ///        read by this sync().
+    auto updateTints() -> void;
+    /// @brief The tint the last updateTints found for the renderer: the neutral one without a Tint at or above it
+    [[nodiscard]] auto tintOf(entt::entity entity) const -> render_passes::InstanceTint;
+    /// @brief Adds, updates or removes an entity's instance from its components and its tint (tintOf).
     auto refresh(RenderInstance& instance, const MeshRenderer& renderer,
-        const GlobalTransform& transform, bool dynamic) -> void;
+        const GlobalTransform& transform, render_passes::InstanceTint tint, bool dynamic) -> void;
     /// @brief Adds, updates or removes the instance of an entity's SkinnedMeshRenderer from it and its Pose entity.
     auto refreshSkinned(SkinnedRenderInstance& instance, entt::entity entity) -> void;
     /// @brief Adds or updates 'drawn' as the instance 'id' names, which it sets on an add.
@@ -128,8 +137,10 @@ private:
     // Sorted: the entities without a DynamicTag whose instance is dynamic for a ViewModel above, as of the last sync
     std::vector<entt::entity> m_viewModelStatics;
     std::vector<entt::entity> m_hidden; // Sorted: the entities with a Hidden and all below them, as of the last sync
-    std::size_t m_staticReads{ 0 };     // The static entities the last sync() read
-    bool m_warned{ false };             // A renderer could not be stored as it is; logged once
+    // Sorted by entity: the renderers on and below a Tint with the nearest one's, as of the last sync
+    std::vector<std::pair<entt::entity, render_passes::InstanceTint>> m_tints;
+    std::size_t m_staticReads{ 0 }; // The static entities the last sync() read
+    bool m_warned{ false };         // A renderer could not be stored as it is; logged once
     // The skeletons whose pose mirrored a joint, warned about once each; weak, so a warned skeleton can still unload
     std::set<std::weak_ptr<assets::Skeleton>, std::owner_less<>> m_mirrorWarned;
 };
