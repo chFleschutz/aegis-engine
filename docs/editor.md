@@ -475,6 +475,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
   is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
   console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
+  An edit of a file that is gone doesn't stop undo and redo ([#1244]): they step over one of a removed skeleton's sockets
+  or of a removed file's import settings with a warning, and one whose loaded material or skeleton refuses the value
+  changes the document alone, with a warning, so the asset shows it once it loads again. A new edit that the loaded asset
+  refuses changes nothing.
 - **Hierarchy:** rows come from the entity hierarchy, read through `Registry::parent` / `Registry::children` and
   walked iteratively, with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
   rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
@@ -1190,6 +1194,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
 [#1183]: https://github.com/chFleschutz/aegis-engine/issues/1183
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
+[#1244]: https://github.com/chFleschutz/aegis-engine/issues/1244
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

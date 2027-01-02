@@ -5,6 +5,7 @@ import aegis.assets.data;
 import aegis.editor.core;
 import aegis.reflect;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -314,6 +315,28 @@ TEST_SUITE("editor::changeImportSetting")
         REQUIRE_FALSE(unopened);
         CHECK(unopened.error().code == ErrorCode::MissingSettings);
         CHECK_FALSE(test.history.canUndo());
+    }
+
+    TEST_CASE("undo and redo step over the edits of a file that is gone and reach the entries before them")
+    {
+        Fixture test;
+        auto& gone = test.documents.open(painting, "textures/painting.png", paintingSidecar(true));
+        auto& kept = test.documents.open(crate, "models/crate.glb", crateSidecar());
+        REQUIRE(changeImportSetting(test.edits, test.history, crate, label, ImportSetting::Srgb, true));
+        REQUIRE(changeImportSetting(test.edits, test.history, painting, {}, ImportSetting::Srgb, false));
+        gone.markRemoved();
+
+        const test_support::LogCapture log;
+        test.undo();
+        CHECK(gone.value({}, ImportSetting::Srgb) == true);
+        CHECK(log.count("painting.png") == 1);
+        test.undo();
+        CHECK(kept.value(label, ImportSetting::Srgb) == false);
+        test.redo();
+        CHECK(kept.value(label, ImportSetting::Srgb) == true);
+        test.redo();
+        CHECK(gone.value({}, ImportSetting::Srgb) == true);
+        CHECK(log.count("painting.png") == 2);
     }
 
     TEST_CASE("leaves the editor with unsaved changes until the settings are saved")

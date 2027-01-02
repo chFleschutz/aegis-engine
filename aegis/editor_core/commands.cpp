@@ -905,7 +905,9 @@ auto changeImportSetting(const EditWorld& world, UndoStack& history, std::uint64
     const auto* document = world.importSettings ? world.importSettings->find(file) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingSettings, std::format("the import settings of {:016x} are not open in the editor", file));
-    if (!document->removed() && !document->editable())
+    if (document->removed())
+        return makeError(ErrorCode::MissingSettings, std::format("'{}' is gone", document->fileName()));
+    if (!document->editable())
         return makeError(ErrorCode::NotEditable, std::format("the import settings of '{}' are read-only: {}", document->fileName(), document->readOnlyReason()));
     return perform(world, history,
         ImportSettingsEdit{
