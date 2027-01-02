@@ -249,8 +249,9 @@ unless the shell renders another.
 
 - **Edit world:** instantiated from the open scene file. It never runs scripts. In `Edit` mode only the
   systems that opt in run (TransformSystem, CameraSystem, AnimationSystem, ParticleSystem), so moved entities update and nothing
-  plays; an Animator shows its clip at its time, 0, the pose the game starts with. Particle emitters are the
-  exception: they play as a preview, and start over when they are done or one of their fields is edited.
+  plays; an Animator shows its clip at its time, 0, the pose the game starts with, and an
+  AnimationLayer adds nothing to it. Particle emitters are the exception: they play as a preview, and start over when they
+  are done or one of their fields is edited.
 - **Play world:** Play captures the edit world with `serialize::saveScene` (in memory, no text) and
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
@@ -505,7 +506,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   does it at once.
 - **Asset editors** ([#1176]): an asset opens in a window of its own, one per asset ID, titled by its file's name as
   written (not in capitals, as file names differ by case), a part's
-  followed by its key ("Fox.gltf · Skeleton/#0"), with a `*` while it has unsaved edits. Opening an open asset focuses
+  followed by its key ("Fox.gltf · Skeleton/Fox"), with a `*` while it has unsaved edits. Opening an open asset focuses
   its window. `assetEditorKind` (editor core) names the kind of editor that opens an asset, and the `Workspace`
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.

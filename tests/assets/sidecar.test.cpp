@@ -6,6 +6,7 @@ import aegis.core;
 import aegis.math;
 
 using aegis::assets::AssetId;
+using aegis::assets::ClipMarker;
 using aegis::assets::ErrorCode;
 using aegis::assets::Sidecar;
 using aegis::assets::Socket;
@@ -358,6 +359,65 @@ TEST_SUITE("assets::Sidecar")
         REQUIRE_FALSE(parsed);
         CHECK(parsed.error().code == ErrorCode::DecodeFailed);
         CHECK(parsed.error().message.contains("'Hat' rotation"));
+    }
+
+    TEST_CASE("the golden sidecar with markers keeps loading and is written back byte for byte")
+    {
+        const auto text = readGolden("Walk.gltf.meta");
+        REQUIRE_FALSE(text.empty());
+
+        const auto sidecar = aegis::assets::parseSidecar(text);
+        REQUIRE(sidecar);
+        CHECK(sidecar->subAssets.at("AnimationClip/Walk") == AssetId{ 0x13f8e274af63faebULL });
+        CHECK(sidecar->partSettings.empty());
+        CHECK(sidecar->partSockets.empty());
+        REQUIRE(sidecar->partMarkers.size() == 1);
+        CHECK(sidecar->partMarkers.at("AnimationClip/Walk") == std::vector{ ClipMarker{ .name = "RearRight", .time = 0.694f }, ClipMarker{ .name = "FrontLeft", .time = 0.0f } });
+        CHECK(aegis::assets::writeSidecar(*sidecar) == text);
+    }
+
+    TEST_CASE("a sidecar with markers round-trips in the order kept, repeated names and times included")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId::generate();
+        sidecar.importer = "model";
+        sidecar.subAssetId("AnimationClip/Run");
+        sidecar.subAssetId("AnimationClip/Walk");
+        sidecar.subAssetId("Skeleton/Hero");
+        sidecar.partSettings["AnimationClip/Run"].scale = 2.0;
+        sidecar.partSockets["Skeleton/Hero"] = { Socket{ .name = "Head", .joint = "head" } };
+        sidecar.partMarkers["AnimationClip/Run"] = { ClipMarker{ .name = "Step", .time = 1.0f / 3.0f } };
+        sidecar.partMarkers["AnimationClip/Walk"] = { ClipMarker{ .name = "Step", .time = 0.75f }, ClipMarker{ .name = "Step", .time = 0.25f },
+            ClipMarker{ .name = "Breath", .time = 0.25f } };
+
+        const auto text = aegis::assets::writeSidecar(sidecar);
+        const auto parsed = aegis::assets::parseSidecar(text);
+        REQUIRE(parsed);
+        CHECK(*parsed == sidecar);
+        CHECK(aegis::assets::writeSidecar(*parsed) == text);
+    }
+
+    TEST_CASE("a part without markers is written as its ID")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId{ 1 };
+        sidecar.subAssets.emplace("AnimationClip/Walk", AssetId{ 2 });
+        sidecar.partMarkers["AnimationClip/Walk"] = {};
+        CHECK(aegis::assets::writeSidecar(sidecar).contains(std::format(R"("AnimationClip/Walk": "{}")", AssetId{ 2 }.toString())));
+    }
+
+    TEST_CASE("a marker whose time is missing, negative or not a number is a decode error that names it")
+    {
+        for (const std::string_view time : { "", R"(, "time": null)", R"(, "time": -0.5)", R"(, "time": "soon")", R"(, "time": [1])", R"(, "time": 1e999)" })
+        {
+            CAPTURE(time);
+            const auto parsed = aegis::assets::parseSidecar(std::format(R"({{"id":"a3f09c2e4b1d7788","importer":"model","subAssets":{{
+                "AnimationClip/Walk":{{"id":"13f8e274af63faeb","markers":[{{"name":"Step"{}}}]}}}}}})",
+                time));
+            REQUIRE_FALSE(parsed);
+            CHECK(parsed.error().code == ErrorCode::DecodeFailed);
+            CHECK(parsed.error().message.contains("subAssets['AnimationClip/Walk'] marker 'Step'"));
+        }
     }
 
     TEST_CASE("the sidecar of a file is its full name plus meta")

@@ -494,6 +494,10 @@ _Avoid_: push, kick
 An asset of keyed translations, rotations and scales over time, each channel naming the joint or node it drives by name. Imported from a model file as one of its parts (`AnimationClip`).
 _Avoid_: animation, take, sequence
 
+**Clip marker**:
+A named moment of an animation clip, in seconds from its start, such as a foot landing. Authored in its model's sidecar and read when the clip loads (`ClipMarker`). Several markers of a clip may share a name. An animator or an animation layer whose clip passes one tells the world's scripts (`ClipMarkerReached`).
+_Avoid_: event (what a world's systems and scripts send each other), notify, keyframe
+
 **Skeleton**:
 An asset holding a skinned model's joints: their names, hierarchy, bind pose and inverse bind matrices. Imported from a glTF skin.
 _Avoid_: rig, armature, skin
@@ -511,8 +515,12 @@ The component that holds a character's current joint transforms for the skeleton
 _Avoid_: skeleton instance, animated skeleton
 
 **Animator**:
-The component that plays an animation clip, with its speed, loop and time, into the poses at or below its entity and the node entities its clip names.
+The component that plays an animation clip, or a blend, with its speed, loop and time, into the poses at or below its entity and the node entities its clips name. Its **blend** is two clips played in step, both at the same share of their length, and mixed by the second one's share: a walk half-way to a run.
 _Avoid_: animation player, animation controller
+
+**Animation layer**:
+The component that plays an animation clip over the poses at or below its entity after every animator has written them, on one joint and those below it or on all joints (`AnimationLayer`). Its *level* is how far it is faded in, its *weight* its share at full strength. How a character reloads while it runs.
+_Avoid_: overlay, montage, slot
 
 **Node animation**:
 An animation clip's channels that drive entities' transforms, found by name, rather than a pose's joints.

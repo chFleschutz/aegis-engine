@@ -42,8 +42,11 @@ using audio::MusicDesc;
 using audio::SoundDesc;
 using audio::SoundId;
 
-// Animation and particles
+// Animation, with the events that tell scripts what a clip reached, and particles
+using animation::AnimationLayer;
 using animation::Animator;
+using animation::ClipFinished;
+using animation::ClipMarkerReached;
 using animation::JointAttachment;
 using animation::Pose;
 using particles::ParticleEmitter;

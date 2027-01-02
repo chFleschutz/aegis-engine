@@ -61,6 +61,9 @@ TEST_SUITE("aegis.game names")
         CHECK_FALSE(aegis::AudioSource{}.clip.id().valid());
 
         CHECK(aegis::Animator{}.playOnBegin);
+        CHECK_FALSE(aegis::AnimationLayer{}.playOnBegin);
+        CHECK(aegis::ClipMarkerReached{ .entity = {}, .clip = {}, .marker = "Step" }.marker == "Step");
+        CHECK_FALSE(aegis::ClipFinished{}.clip.id().valid());
         CHECK(aegis::JointAttachment{}.location == aegis::math::Float3{ 0.0f });
         CHECK(aegis::Pose{}.joints.empty());
         CHECK(aegis::ParticleEmitter{}.coneAngle > 0.0f);

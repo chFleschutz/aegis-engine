@@ -1,3 +1,5 @@
+#include "../assets/animated_gltf.h"
+
 #include <doctest/doctest.h>
 
 import std;
@@ -42,6 +44,8 @@ constexpr AssetId triMeshId{ 0xd1 };
 constexpr AssetId triMaterialId{ 0xd2 };
 constexpr AssetId triImageId{ 0xd3 };
 constexpr AssetId triEmbeddedId{ 0xd4 };
+constexpr AssetId animatedId{ 0xe0 };
+constexpr AssetId walkId{ 0xe1 };
 constexpr AssetId missingId{ 0xdead };
 
 // A component of a game whose asset reference is no engine component's.
@@ -784,6 +788,29 @@ TEST_CASE("cookPak packs a model from the load that imported it, with the bytes 
     const auto cached = cookedBytes(project.library(), { triId }, project.pak("Cached.pak"));
     CHECK(assets::detail::decodedImageCount() - decodes == 1);
     CHECK(imported == cached);
+}
+
+TEST_CASE("A clip loaded from a cooked pak has the markers of its model's sidecar")
+{
+    CookProject project;
+    const std::vector<assets::ClipMarker> markers{ { .name = "Step", .time = 0.5f }, { .name = "Step", .time = 1.5f } };
+    assets::Sidecar sidecar;
+    sidecar.id = animatedId;
+    sidecar.importer = "model";
+    sidecar.subAssets.emplace("AnimationClip/walk", walkId);
+    sidecar.partMarkers.emplace("AnimationClip/walk", markers);
+    project.write("models/animated.gltf", animatedGltf);
+    project.write("models/animated.gltf.meta", assets::writeSidecar(sidecar));
+    const auto path = project.pak("Game.pak");
+    (void)cookedBytes(project.library(), { walkId }, path);
+
+    auto store = assets::PakStore::open(path);
+    REQUIRE_MESSAGE(store, (store ? std::string{} : assets::describe(store.error())));
+    auto library = AssetLibrary::create(std::move(*store), cookTypes());
+    REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
+    const auto clip = library->load<assets::AnimationClip>(walkId);
+    REQUIRE_MESSAGE(clip.state() == assets::AssetState::Ready, clip.slot()->message);
+    CHECK(clip->markers == markers);
 }
 
 TEST_CASE("A cook that changes nothing leaves the pak's write time alone, and one that does replaces the pak")

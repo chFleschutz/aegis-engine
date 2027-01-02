@@ -559,7 +559,9 @@ public:
 
 - `audio::play(entity())` starts the entity's `AudioSource`, `audio::play(world(), clip, { ... })` a sound of its own
   (a bus, a pitch, a loop), and `audio::playMusic(world(), clip)` the level's music: [`audio.md`](audio.md).
-- `animation::play(entity(), clip)` switches at once, `crossFade` over some seconds, `stop` holds the pose.
+- `animation::play(entity(), clip)` switches at once, `crossFade` over some seconds, `stop` holds the pose. `blendClips`
+  mixes a walk and a run by the speed, `playLayer` plays a clip on a part of the body, and the events
+  `ClipMarkerReached` and `ClipFinished` tell of a footstep and of a clip's end: [`animation.md`](animation.md).
 - Flashes, sparks and bullet holes: [`effects.md`](effects.md).
 
 Like the physics calls, these warn by themselves and return something false when they can't do it, so a script
@@ -672,7 +674,9 @@ with `…` for what changes:
 | `Cannot play the music: …` | The same for `playMusic`. |
 | `An AudioSource does not play: …` | It had to wait for its clip, or has `playOnBegin`, and the clip didn't load. The same for music that had to wait: `The music does not play: …`. |
 | `Cannot … the animation: it has no Animator` | The `Animator` may be on another entity, in a model often below. |
-| `Cannot … the animation: the clip … is not loaded: …` | The clip's field is empty, or its file didn't load (the reason follows). |
+| `Cannot … the animation layer: it has no AnimationLayer` | The same for `playLayer` and `stopLayer`. |
+| `Cannot … the animation: the clip … is not loaded: …` | The clip's field is empty, or its file didn't load (the reason follows). Also `Cannot play the animation layer:`. |
+| `Cannot blend the animation: there are no points to blend between` | `blendClips` got an empty list. |
 | `Cannot … the particles: it has no ParticleEmitter` | The same for `particles::play` and `burst`. |
 | `Cannot set the parent: …` | One of the two is gone, or the parent is below the child. |
 | `Cannot change the bindings of the input … '…': …` | A call like `setActionBindings` names no action or axis of the project, or an input that can't be bound. |
