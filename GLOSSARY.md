@@ -128,7 +128,7 @@ A main view's sub-pixel offset of where the world lands on its pixels, different
 _Avoid_: subpixel offset, camera shake
 
 **Camera cut**:
-A frame in which a main view's camera comes from elsewhere than in the last frame (another camera, another world, the shell's camera instead of the main camera): nothing the view kept of earlier frames carries over.
+A frame in which a main view's camera comes from elsewhere than in the last drawn frame (another camera, another world, the shell's camera instead of the main camera): nothing the view kept of earlier frames carries over.
 _Avoid_: camera switch, history reset
 
 **Auto exposure**:
