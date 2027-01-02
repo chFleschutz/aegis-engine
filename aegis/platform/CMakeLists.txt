@@ -1,7 +1,7 @@
 add_library(aegis-platform STATIC)
 
-# PUBLIC: the module interfaces include GLFW (window handle, key codes) and aegis/core/flags.h.
-target_link_libraries(aegis-platform PUBLIC aegis-core glfw)
+# PUBLIC: the module interfaces include GLFW (window handle, key codes) and aegis/core/flags.h, and import aegis.math.
+target_link_libraries(aegis-platform PUBLIC aegis-core aegis-math glfw)
 
 target_sources(
     aegis-platform

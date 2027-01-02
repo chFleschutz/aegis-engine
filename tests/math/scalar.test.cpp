@@ -81,6 +81,28 @@ TEST_SUITE("math::scalar helpers")
     }
 }
 
+TEST_SUITE("math::moveTowards")
+{
+    TEST_CASE_TEMPLATE("moves a number by the distance in either direction and stops at the target", T, float, double)
+    {
+        CHECK(math::moveTowards(T{ 1 }, T{ 5 }, T{ 1.5 }) == T{ 2.5 });
+        CHECK(math::moveTowards(T{ 1 }, T{ -5 }, T{ 1.5 }) == T{ -0.5 });
+        CHECK(math::moveTowards(T{ 1 }, T{ 5 }, T{ 4 }) == T{ 5 });
+        CHECK(math::moveTowards(T{ 1 }, T{ -5 }, T{ 100 }) == T{ -5 });
+        CHECK(math::moveTowards(T{ 1 }, T{ 5 }, T{ 0 }) == T{ 1 });
+        CHECK(math::moveTowards(T{ 5 }, T{ 5 }, T{ 0 }) == T{ 5 });
+    }
+
+    TEST_CASE("leaves a number where it is for a negative distance")
+    {
+        CHECK(math::moveTowards(1.0f, 5.0f, -2.0f) == 1.0f);
+        CHECK(math::moveTowards(1.0f, -5.0f, -2.0f) == 1.0f);
+        CHECK(math::moveTowards(5.0f, 5.0f, -2.0f) == 5.0f);
+    }
+
+    static_assert(math::moveTowards(0.0f, 1.0f, 0.25f) == 0.25f);
+}
+
 TEST_SUITE("math::nearlyEqual")
 {
     TEST_CASE("is absolute near zero and relative for large values")

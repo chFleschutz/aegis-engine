@@ -76,6 +76,10 @@ In a scene file, a script stands beside the entity's components:
 **Units.** Meters, seconds, kilograms and radians (`math::radians(50.0f)` converts degrees). The world is
 right-handed with z up: `math::worldRight` is +x, `math::worldForward` is +y and `math::worldUp` is +z.
 
+**Maths a script keeps needing:** `math::moveTowards(from, to, distance)` steps a number or a vector towards a
+target without passing it, `math::clampLength(v, maximum)` shortens a vector that is too long, and
+`math::lookRotation(direction)` is the rotation that faces along a direction.
+
 ## 2. Fields
 
 A **registered field** is a member that the editor shows and files keep. Declare it with `AEGIS_FIELD`, on
@@ -210,7 +214,8 @@ public:
 
 - **Input** is read by the names the project gives its actions and axes (`"input"` in `project.aegis`):
   `input().action("Jump")` has `down()`, `pressed()` and `released()`, and `input().axis("MoveX")` is a value
-  from -1 to 1. `input().keyPressed(aegis::Key::F5)` reads a key itself. `down()` is true as long as it is
+  from -1 to 1. `input().axis2("MoveX", "MoveY")` reads two as a `math::Float2` at most 1 long.
+  `input().keyPressed(aegis::Key::F5)` reads a key itself. `down()` is true as long as it is
   held, `pressed()` once per press.
 - **Input and events are right in every hook.** In `onUpdate`, `pressed()` and `events<T>()` tell what happened
   since the last frame, in `onFixedUpdate` since the last step. So a press reaches exactly one step, whether
@@ -487,7 +492,8 @@ public:
     {
         const auto& transform = entity().get<aegis::Transform>();
         auto& controller = entity().get<aegis::CharacterController>();
-        controller.desiredVelocity = (transform.right() * input().axis("MoveX") + transform.forward() * input().axis("MoveY")) * speed;
+        const auto move = input().axis2("MoveX", "MoveY"); // At most 1 long: a diagonal is no faster
+        controller.desiredVelocity = (transform.right() * move.x + transform.forward() * move.y) * speed;
         if (controller.grounded && input().action("Jump").pressed())
             controller.desiredVelocity += aegis::math::worldUp * jumpSpeed;
     }
