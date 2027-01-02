@@ -1345,6 +1345,36 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         CHECK(library.load<serialize::Scene>(propId)->entities.size() == 2);
     }
 
+    TEST_CASE("a scene file that failed loads again into its slot once it changes")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto scene = library.load<serialize::Scene>(brokenId);
+        REQUIRE(scene.state() == AssetState::Failed);
+        const auto firstMessage = scene.slot()->message;
+        const auto reload = [&library] {
+            const auto changes = library.rescan();
+            REQUIRE(changes);
+            REQUIRE(changes->changed.size() == 1);
+            return library.reload(*changes).reloaded;
+        };
+
+        // Broken in another way: failed again, with the new reason
+        project.write("scenes/broken.scene", std::format(R"({{ "type": "Scene", "id": "{:016x}", "version": 99 }})", brokenId.value));
+        CHECK(reload() == std::vector<AssetId>{ brokenId });
+        CHECK(scene.state() == AssetState::Failed);
+        CHECK(scene.slot()->message != firstMessage);
+
+        project.write("scenes/broken.scene", sceneText(brokenId, { entityText(1, "Lamp") }));
+        CHECK(reload() == std::vector<AssetId>{ brokenId });
+        REQUIRE(scene.state() == AssetState::Ready);
+        CHECK(scene->entities.size() == 1);
+        world::World world;
+        CHECK(library.instantiateScene(world, brokenId, world::Entity{}));
+        CHECK(project.messages().empty()); // Instantiating it returns its failure
+    }
+
     TEST_CASE("an instance fails for a holder ID in use, a scene that does not load and a model without a device")
     {
         TempProject project;
@@ -1430,6 +1460,28 @@ TEST_SUITE("AssetLibrary::resolve")
         CHECK(holder.line.id() == helloId);
         CHECK_FALSE(holder.line.slot());
         CHECK(contains(project.messages(), "no asset loader for the asset type 'Dialogue'"));
+    }
+
+    TEST_CASE("logs a reference of an asset type without a loader once per ID, and loads it once the type has a loader")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto& type = *componentTypes().find<DialogueHolder>();
+        const auto warnings = [&project](AssetId id) {
+            const auto text = std::format("Cannot load asset {} ", id);
+            return std::ranges::count_if(project.messages(), [&text](const auto& message) { return message.contains(text); });
+        };
+
+        const AssetId otherId{ 0x9999 };
+        DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = AssetRef<Dialogue>{ otherId } };
+        for (int call = 0; call < 3; ++call)
+            library.resolve(type, &holder);
+        CHECK(warnings(helloId) == 1);
+        CHECK(warnings(otherId) == 1);
+
+        REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
+        library.resolve(type, &holder);
+        CHECK(holder.line.state() == AssetState::Ready);
     }
 
     TEST_CASE("leaves a reference with a slot and an empty one, and fails an unknown ID")
@@ -2412,6 +2464,113 @@ auto registerStandIns(AssetLibrary& library, StandInJobs& standIn, const Helmet&
         },
     }));
 }
+}
+
+namespace
+{
+// A CPU-only stand-in of the GPU assets' model loader: a model of one node, named by the file's first line, or a failure
+// if that is "broken". The engine's cube, the fallback, has no node.
+auto registerNodeModels(AssetLibrary& library) -> void
+{
+    auto context = library.loaders();
+    REQUIRE(library.registerLoader<assets::Model>({
+        .prepare = [context](AssetId id) -> std::expected<AssetJob<assets::Model>, AssetLibraryError> {
+            return AssetJob<assets::Model>{ .run = [context, id, entry = *context.store().find(id)]() -> std::expected<AssetUpload<assets::Model>, AssetLibraryError> {
+                auto model = std::make_shared<assets::Model>();
+                model->name = "Cube";
+                if (id != assets::engine::cube)
+                {
+                    const auto text = context.store().read(entry).value();
+                    const auto line = text.substr(0, text.find('\n'));
+                    if (line == "broken")
+                        return makeError(AssetLibraryErrorCode::ReadFailed, "the model is broken");
+                    model->name = "Box";
+                    model->nodes.push_back({ .name = line });
+                }
+                return AssetUpload<assets::Model>{ .upload = [model]() -> Loaded<assets::Model> { return model; } };
+            } };
+        },
+        .fallback = [context](AssetId id) { return id != assets::engine::cube ? context.cache().load<assets::Model>(assets::engine::cube).shared() : nullptr; },
+    }));
+}
+
+auto hasEntity(const serialize::Scene& scene, std::string_view name) -> bool
+{
+    return std::ranges::contains(scene.entities, name, &serialize::SceneEntity::name);
+}
+}
+
+TEST_SUITE("AssetLibrary::reload of a model file's scene")
+{
+    TEST_CASE("a scene that failed with its model loads again once the model has, and a loaded one stays")
+    {
+        TempProject project;
+        project.writeBox("models/box.obj");
+        project.write("models/box.obj", "broken\n");
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        registerNodeModels(library);
+        const auto change = [&](std::string_view text) {
+            project.write("models/box.obj", text);
+            const auto changes = library.rescan();
+            REQUIRE(changes);
+            REQUIRE(changes->changed.size() == 1);
+            (void)library.reload(*changes);
+            library.waitForAssets();
+        };
+
+        world::World world;
+        const auto holder = library.instantiateScene(world, boxId, world::Entity{}, 0x40);
+        REQUIRE(holder);
+        library.waitForAssets();
+        const auto scene = world.registry().get<serialize::SceneInstance>(*holder).scene;
+        REQUIRE(scene.state() == AssetState::Failed);
+        REQUIRE(scene);
+        CHECK(hasEntity(*scene, "Cube"));
+        (void)serialize::placePendingInstances(world.registry(), componentTypes());
+        const auto placedAsCube = world.registry().entityCount();
+
+        // With the model's slot, and without it once a collect took it: the instance holds only the scene's
+        bool collected = false;
+        SUBCASE("whose model is loaded") {}
+        SUBCASE("whose model was collected")
+        {
+            collected = true;
+        }
+        if (collected)
+        {
+            (void)library.collect();
+            REQUIRE_FALSE(library.loaders().cache().find<assets::Model>(boxId));
+        }
+
+        change("broken\nstill\n");
+        CHECK(scene.state() == AssetState::Failed);
+        CHECK(scene.slot()->message.contains("the model is broken"));
+
+        if (collected)
+        {
+            (void)library.collect();
+            REQUIRE_FALSE(library.loaders().cache().find<assets::Model>(boxId));
+        }
+        change("Lid\n");
+        REQUIRE(scene.state() == AssetState::Ready);
+        CHECK(hasEntity(*scene, "Lid"));
+        CHECK(library.jobsInFlight() == 0);
+
+        // The instance stays the cube and is saved as its holder alone; a new one has the model's nodes
+        CHECK(world.registry().entityCount() == placedAsCube);
+        const auto saved = serialize::saveScene(world.registry(), componentTypes(), levelId.value);
+        REQUIRE(saved);
+        CHECK(saved->entities.size() == 1);
+        REQUIRE(library.instantiateScene(world, boxId, world::Entity{}));
+        CHECK(world.registry().entityCount() == placedAsCube + 1 + scene->entities.size());
+
+        // Loaded now: a later change leaves it
+        const auto* loaded = scene.get();
+        change("Handle\n");
+        CHECK(scene.get() == loaded);
+        CHECK(hasEntity(*scene, "Lid"));
+    }
 }
 
 TEST_SUITE("AssetLibrary::request")

@@ -192,6 +192,7 @@ auto runGroundGrid(const Options& options) -> int;
 // checks/view_worlds.cpp: --view-worlds, the test scene in the view "Main" and the animation scene in "Second", a view with a
 // world of its own (RenderView::world), through the engine: each renders alone as it does beside the other, and the main
 // view's mode, the shown canvases, a third world in "Second" and the second world's end each change one view only.
+// A sound at the shown world's main camera is heard from there, wherever the other worlds' cameras are.
 // --screenshot saves "Main" at the end.
 auto runViewWorlds(const Options& options) -> int;
 // checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell
@@ -320,9 +321,11 @@ private:
         if (!cmd)
             return std::unexpected{ std::format("{}: failed to create command buffer", name) };
 
-        cmd->begin(true);
+        if (!cmd->begin(true))
+            return std::unexpected{ std::format("{}: failed to begin the command buffer", name) };
         record(*cmd);
-        cmd->end();
+        if (!cmd->end())
+            return std::unexpected{ std::format("{}: failed to end the command buffer", name) };
 
         auto timeline = m_device->graphicsQueue().submit(*cmd);
         if (!timeline)
@@ -336,6 +339,9 @@ private:
     auto switchesMode() const -> bool; // Whether run() switches the window to fullscreen and back
     auto stepMode(std::uint32_t frame) -> std::expected<void, std::string>;
     auto stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto resizesWindow() const -> bool; // Whether run() resizes the window and back
+    auto stepResize(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto verifySwapchainViewsFreed() -> std::expected<void, std::string>; // Destroys the renderer
 
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
@@ -361,6 +367,7 @@ private:
     std::optional<rhi::Pipeline> m_pipeline;
     std::optional<rhi::Pipeline> m_overlayPipeline;
     rhi::Texture m_depthTexture;
+    std::vector<rhi::ImageViewHandle> m_drawnTargets; // The distinct targets drawn to since the last resize
     std::vector<FrameTimer> m_frameTimers;
     std::uint32_t m_timedFrames{ 0 };
     std::uint32_t m_frameTimeErrors{ 0 };
@@ -371,6 +378,12 @@ private:
     bool m_modeVerified{ false };                                     // stepMode saw the window back at both
     rhi::PresentMode m_askedPresentMode{ rhi::PresentMode::Mailbox }; // The renderer's default, then stepPresentMode's
     bool m_presentModesVerified{ false };                             // stepPresentMode saw all three
+
+    std::pair<int, int> m_sizeBeforeResize;                                 // Before stepResize, in screen coordinates
+    std::pair<std::uint32_t, std::uint32_t> m_extentBeforeResize;           // The same size in pixels
+    std::uint32_t m_resizedAt{ 0 };                                         // The frame of stepResize's last resize
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> m_resizedExtent; // What it resized to, once it goes back
+    bool m_resizeVerified{ false };                                         // stepResize saw the new size and the first one again
 };
 }
 

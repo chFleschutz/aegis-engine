@@ -14,6 +14,7 @@ target_link_libraries(
     PRIVATE
         # Decodes audio clips and resolves AudioSource's clip
         aegis-audio
+        aegis-math # A material file's vectors
         aegis-paths
         aegis-ui # The cook reads the fonts and textures of UI documents' and themes' styles
 )

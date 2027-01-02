@@ -151,6 +151,31 @@ TEST_SUITE("assets::importGltf animations")
         CHECK(model.error().message.contains("not float scalars"));
     }
 
+    TEST_CASE("key times or values past their buffer view are InvalidData naming the channel")
+    {
+        std::string text;
+        SUBCASE("times")
+        {
+            text = animated(R"json({"buffer": 1, "byteOffset": 0, "byteLength": 8})json", R"json({"buffer": 1, "byteOffset": 0, "byteLength": 4})json");
+        }
+        SUBCASE("rotations")
+        {
+            text = animated(R"json("byteOffset": 20, "byteLength": 32)json", R"json("byteOffset": 20, "byteLength": 28)json");
+        }
+        const auto model = import(text);
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::InvalidData);
+        CHECK(model.error().message.contains("glTF animation 'walk', channel 0"));
+    }
+
+    TEST_CASE("translations past their buffer view are InvalidData naming the channel")
+    {
+        const auto model = import(animated(R"json("byteOffset": 52, "byteLength": 36)json", R"json("byteOffset": 52, "byteLength": 32)json"));
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::InvalidData);
+        CHECK(model.error().message.contains("glTF animation 'walk', channel 1"));
+    }
+
     TEST_CASE("a model without animations has no clips")
     {
         const auto model = import(animated(R"("animations": [)", R"("unused": [)"));

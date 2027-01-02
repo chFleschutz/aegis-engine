@@ -43,6 +43,18 @@ private:
 
 auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Renderer>, Error>
 {
+    auto commandPool = desc.device.createCommandPool({
+        .name = "FrameCmdPool",
+        .queueFamily = desc.device.graphicsQueue().family(),
+    });
+    if (!commandPool)
+        return makeError(ErrorCode::RHIInitializationFailed, "Failed to create the frame command pool", commandPool.error());
+
+    auto frameContext = createFrameContext(desc.device, *commandPool);
+    if (!frameContext)
+        return std::unexpected{ std::move(frameContext.error()) };
+
+    // After everything else that can fail: until the renderer owns the swapchain, no one frees its image views.
     std::optional<rhi::Swapchain> swapchain;
     auto extent = desc.offscreen.extent;
     auto format = desc.offscreen.format;
@@ -60,17 +72,6 @@ auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Rendere
         format = created->surfaceFormat();
         swapchain.emplace(std::move(*created));
     }
-
-    auto commandPool = desc.device.createCommandPool({
-        .name = "FrameCmdPool",
-        .queueFamily = desc.device.graphicsQueue().family(),
-    });
-    if (!commandPool)
-        return makeError(ErrorCode::RHIInitializationFailed, "Failed to create the frame command pool", commandPool.error());
-
-    auto frameContext = createFrameContext(desc.device, *commandPool);
-    if (!frameContext)
-        return std::unexpected{ std::move(frameContext.error()) };
 
     auto renderer = std::unique_ptr<Renderer>{ new Renderer(
         desc.device,
@@ -110,6 +111,11 @@ Renderer::Renderer(rhi::Device& device,
 Renderer::~Renderer()
 {
     m_device.waitIdle();
+    if (m_swapchain)
+    {
+        for (const auto view : m_swapchain->imageViews())
+            m_device.free(view);
+    }
     for (const auto& target : m_offscreenTargets)
         rhi::freeTexture(m_device, target);
 }
@@ -146,7 +152,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
     }
 
     const auto& cmd = frameInfo->cmd;
-    cmd.begin();
+    if (auto begun = cmd.begin(); !begun)
+        return makeError(ErrorCode::FrameBeginFailed, "Failed to begin the frame's command buffer", begun.error());
     cmd.beginLabel("Frame");
     // Every frame redraws the whole target, so its previous contents are discarded.
     cmd.transitionImageLayout(frameInfo->target,
@@ -164,7 +171,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
             rhi::ResourceState::present);
     }
     cmd.endLabel();
-    cmd.end();
+    if (auto ended = cmd.end(); !ended)
+        return makeError(ErrorCode::QueueSubmitFailed, "Failed to end the frame's command buffer", ended.error());
 
     return endFrame();
 }

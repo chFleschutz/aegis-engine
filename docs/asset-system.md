@@ -716,7 +716,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
-  of a new type loads from a scene file like the engine's. The library gets the type registry its scene files are
+  of a new type loads from a scene file like the engine's; the canvas system does it for the controls of every
+  canvas in every update, so an asset that a script sets by ID there loads too. The library gets the type registry its scene files are
   read against when it is created (`AssetLibrary::create`), so a `serialize::Scene` loads like any other type. Each engine loader of a file is a `prepare…` step and an
   `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
@@ -856,16 +857,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
   A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose manifests list it, and a moved
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
-  A source nothing loaded only updates the index; a scene file and a model's node tree are not read again (the scene loader's `AssetLoader::reloads` is off)
+  A source nothing loaded only updates the index; a loaded scene file and a loaded model's node tree are not read again
+  (the scene loader's `AssetLoader::reloads` is off)
   (placed scenes are not updated entity by entity; the editor's Save asks before it overwrites a change of the open
-  scene's file, `docs/editor.md`).
+  scene's file, `docs/editor.md`). A scene that failed is loaded again into its slot (`AssetCache::retryFailed`, #1295):
+  a scene file's when the file changes, a model file's once its model's reload has published, so a model placed after
+  its file is fixed has its nodes. An instance placed as the cube before stays the cube until it is placed again or its
+  level is loaded again.
   - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot
     (`AssetCache::requestReload`): its prepare step runs at once, its job on a worker, and `update()` publishes it at
     the safe point through the same upload budget, so saving a large glTF or a texture no longer stalls the frame. Its
     slot stays as it was, ready or failed, never Pending, so the old contents keep drawing until then; publishing gives
     it the new contents as a reload at once does (`update` hook, new object or fallback), and the device idles once per
     `update()` that publishes reloads (`setBeforeReload`, `Gpu::beforeReload`; again when a model's reload leaves
-    loaded parts to fall back after the update). A reload is a request in flight: it
+    loaded parts to fall back after the update; not for a failed scene's retry). A reload is a request in flight: it
     publishes in request order, counts toward the loads in flight, shows in the editor's "Loading N assets", and is
     dropped once nothing outside the cache holds its slot, its object or (a model's) its loaded parts. A newer reload
     of a slot supersedes one in flight, which publishes nothing once its job is done, so two quick saves publish only
@@ -875,7 +880,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     collision mesh reloads in the background on its own; a model whose slot was collected while parts of it are loaded
     is requested instead, and its upload fills them. `reload` returns what changed at once: the IDs that left the
     database (`SourceChanges::gone`), which fall back and supersede a reload in flight, and the types loaded without
-    `prepare` (scene files are not reloaded; a game's types). `AssetLibrary::takeReloaded` gives what published since,
+    `prepare` (a scene file that had failed; a game's types). `AssetLibrary::takeReloaded` gives what published since,
     apart from `takeReadied` (a reloaded slot never left Ready); the editor takes it every frame (`pollAssets`), one
     frame after the safe point that published it, so its static instances draw the old mesh object for that frame.
     `waitForAssets()` waits for the reloads too.
@@ -929,8 +934,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
 
 ## Import cache and cooking
 
-- **Cache:** in `.aegis/cache/`, keyed by an XXH3 hash of source bytes, settings, importer version and
-  platform, so a changed importer invalidates its own entries. It holds the cooked format: one format
+- **Cache:** in `.aegis/cache/`, keyed by an XXH3 hash of source bytes, settings, importer version,
+  platform and, for a model, the file's name without its folder and extension (#1123: it names an OBJ's mesh and a
+  glTF model without a scene name), so a changed importer invalidates its own entries. It holds the cooked format: one format
   for development and shipping. A game's import cache is in its project (`.aegis/cache/imported/`),
   or in `$AEGIS_CACHE_DIR/imported/` when that is set; runs without a project (`aegis-test`) use
   `<build>/.aegis/imported/` (`paths::cache()`). The index is still `.aegis/index`.
@@ -941,7 +947,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   bytes and the empty use marker `used`; a texture entry holds `texture.ktx2` and `used`; an audio entry
   holds the source's bytes unchanged as `audio.bin` and `used` (#465: no transcoding yet); the
   manifests are in `manifests/<source key>.json`. Switching branches back and forth reimports nothing, and two checkouts that point
-  `AEGIS_CACHE_DIR` at one folder share it. Entries hold no asset IDs, so identical files share one.
+  `AEGIS_CACHE_DIR` at one folder share it. Entries hold no asset IDs, so identical files share one,
+  models only if they have the same name.
   An external image is an asset of its own: the entry keeps its URI, and changing the image reloads
   the texture, not the model.
 - **Textures (#169)** are entries of their own, keyed by the image's bytes and its settings, for
@@ -952,9 +959,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   one mip, and the cube and its maps are still made on the GPU at load. Entries have no manifest:
   they depend on no other file.
 - **Lookup in two steps:** the key covers the files the import read besides the source, known only
-  after an import. A first key from the source bytes, settings, importer version and platform names
+  after an import. A first key from the source bytes and name, settings, importer version and platform names
   a small manifest listing those files; their contents then give the entry's key. Both are checked
-  on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
+  on every load, so a changed source, buffer or setting reimports. Identical sources of one name in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
   (the `jobs` `AssetLibrary::create` takes; a cook has one of its own): its embedded images decode in jobs and its primitives' meshes are
@@ -992,7 +999,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   records it (`detail::recordModelParts`, which both call), before the walk takes the model's parts and packs its file, so a model
   cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
   sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
-  (hand edits, the engine content). `cook.exclude` only takes away starting points: an asset it names that the game
+  (hand edits, the engine content), and on a material file the game could not load: one whose template ID names no
+  material template, or with parameters its template cannot take, a failure for each that names its line
+  (`detail::materialFileParameter`, the load's own check, #1261). `cook.exclude` only takes away starting points: an asset it names that the game
   still reaches is cooked, with a warning in the `CookReport`, and a file that `cook.include` names ships from an
   excluded folder. Excluding the game's startup scene, or a path no asset of the project has, fails the cook.
   The same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,

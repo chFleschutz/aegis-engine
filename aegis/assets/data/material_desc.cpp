@@ -17,4 +17,10 @@ auto parameterTypeName(ParameterType type) -> std::string_view
     }
     return "unknown";
 }
+
+auto parameterType(const ParameterDefault& defaultValue) -> ParameterType
+{
+    static_assert(std::variant_size_v<ParameterDefault> == static_cast<std::size_t>(ParameterType::Texture) + 1);
+    return static_cast<ParameterType>(defaultValue.index());
+}
 }

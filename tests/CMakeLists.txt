@@ -188,8 +188,8 @@ if(TARGET compile_shaders)
         PATHS both
     )
     # Hot reload (#143): a texture changed on disk reaches the running engine through a rescan and a reload, and falls
-    # back while it is deleted; a part removed from a glTF falls back and comes back. A temporary project, so it runs
-    # without the samples.
+    # back while it is deleted; a part removed from a glTF falls back and comes back; a broken glTF's scene loads once
+    # the file is fixed. A temporary project, so it runs without the samples.
     aegis_add_device_test(aegis-test-hot-reload ARGS --headless --hot-reload --frames 24 PATHS both)
     # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
     # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.

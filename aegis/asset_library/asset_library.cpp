@@ -170,7 +170,8 @@ public:
             m_cache.registerLoader<assets::AnimationClip>(animationClipLoader()),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
             // file's scene was logged by its model. A hot reload leaves a loaded scene as it is: its instances are
-            // placed, and reading a changed scene file again is the editor's.
+            // placed, and reading a changed scene file again is the editor's. It loads a failed one again (reloadFile,
+            // takeCacheReloads).
             m_cache.registerLoader<serialize::Scene>({
                 .load = [this](AssetId id) { return loadSceneAsset(id); },
                 .prepare = [this](AssetId id) { return requestSceneAsset(id); },
@@ -197,7 +198,8 @@ public:
     }
 
     // Requests the assets a component read from a scene file names by ID only (a reference without a slot): every
-    // AssetRef field of its type, through the asset loader of the field's asset type.
+    // AssetRef field of its type, through the asset loader of the field's asset type. One of a type without a loader
+    // stays without a slot and is logged once: the canvas system resolves every control in every update.
     auto resolve(const reflect::TypeInfo& type, void* component) -> void
     {
         for (const reflect::FieldInfo& field : type.fields)
@@ -209,7 +211,7 @@ public:
                 continue;
             if (auto slot = m_cache.requestSlot(field.assetType, AssetId{ id }))
                 field.assetSlot->setSlot(component, std::move(slot));
-            else
+            else if (m_warnedWithoutLoader.emplace(field.assetType, AssetId{ id }).second)
                 log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
         }
     }
@@ -451,12 +453,19 @@ private:
 
     // Starts the reload of the loaded assets of one source file (AssetCache::requestReload): its main asset, and for a
     // model file its loaded parts, which its model's reload fills once it publishes (reloadParts). A model file whose
-    // model was collected while parts of it are loaded requests its model, whose upload fills them.
+    // model was collected while parts of it are loaded requests its model, whose upload fills them. A scene of the file
+    // that failed loads again: at once, or after the model that reloads here (takeCacheReloads).
     auto reloadFile(const assets::SourceFile& file) -> void
     {
         const auto main = m_store->find(file.root, file.path);
         if (!main)
             return; // A removed native file or sidecar: its IDs are in SourceChanges::gone
+        // Copied: a reload at once may load a model, which moves the database's entries
+        const auto id = *main;
+        const auto reloadsModel = [](const ReloadRequest& started) {
+            const auto model = assets::AssetTypeName<assets::Model>::value;
+            return std::ranges::contains(started.reloaded, model) || std::ranges::contains(started.requested, model);
+        };
         std::vector<AssetId> parts;
         for (const auto& entry : m_store->entries())
         {
@@ -465,33 +474,37 @@ private:
         }
         if (parts.empty())
         {
-            (void)m_cache.requestReload(*main, true);
+            // A scene file, or a model file that was broken from the start, among others
+            if (!reloadsModel(m_cache.requestReload(id, true)))
+                (void)m_cache.retryFailed<serialize::Scene>(id);
             return;
         }
 
-        // Copied: a reload at once may load a model, which moves the database's entries
-        const auto id = *main;
         auto& reload = m_modelReloads[id];
         reload.parts = std::move(parts);
         reload.requested = {}; // A reload of the model replaces its request
-        const auto started = m_cache.requestReload(id, true);
-        const auto model = assets::AssetTypeName<assets::Model>::value;
-        if (std::ranges::contains(started.reloaded, model) || std::ranges::contains(started.requested, model))
+        if (reloadsModel(m_cache.requestReload(id, true)))
             return;
         // A model whose slot was collected while its parts stay loaded is requested again: its upload fills the parts
         // with new objects (the old ones are freed deferred, so it needs no idle) and the rest fall back (reloadParts).
         // Without the GPU assets no part is filled by a model: each reloads on its own (reloadParts)
         const auto& left = m_modelReloads.at(id);
         if (m_cache.hasLoader<assets::Model>() && std::ranges::any_of(left.parts, [this](AssetId part) { return m_cache.loaded(part); }))
+        {
             m_modelReloads.at(id).requested = m_cache.request<assets::Model>(id);
-        else if (m_cache.hasLoader<assets::Model>())
+            return;
+        }
+        if (m_cache.hasLoader<assets::Model>())
             m_modelReloads.erase(id);
         else
             reloadParts(id, m_reloaded);
+        // No model is on its way: the scene requests it
+        (void)m_cache.retryFailed<serialize::Scene>(id);
     }
 
     // Takes the reloads that published since the last call (AssetCache::takeReloaded) into 'result', and once a model's
-    // reload (or the request reloadFile made) has published, reloads its parts (reloadParts), until none is left.
+    // reload (or the request reloadFile made) has published, reloads its parts (reloadParts) and its scene if that failed,
+    // until none is left. The scene only now: started with the model's reload, it would read the model's old failure.
     auto takeCacheReloads(ReloadResult& result) -> void
     {
         for (;;)
@@ -512,12 +525,18 @@ private:
             for (const auto& asset : reloaded)
             {
                 noteReloaded(result, asset.id, asset.assetType);
-                if (asset.assetType == assets::AssetTypeName<assets::Model>::value && m_modelReloads.contains(asset.id))
+                if (asset.assetType != assets::AssetTypeName<assets::Model>::value)
+                    continue;
+                if (m_modelReloads.contains(asset.id))
                     reloadParts(asset.id, result);
+                (void)m_cache.retryFailed<serialize::Scene>(asset.id);
             }
-            // A new slot of the model, which no user held: only its parts are reloaded
+            // A new slot of the model, which no user held: only its parts and its scene are reloaded
             for (const auto id : requested)
+            {
                 reloadParts(id, result);
+                (void)m_cache.retryFailed<serialize::Scene>(id);
+            }
         }
     }
 
@@ -1047,6 +1066,7 @@ private:
     std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
+    std::set<std::pair<std::string, AssetId>> m_warnedWithoutLoader; // The asset types and IDs 'resolve' warned about
     // A model file's reload in flight (reloadFile): its parts in the database when it began, the parts its model's upload
     // filled (registerParts), and the request of its model if it had none loaded
     struct ModelReload

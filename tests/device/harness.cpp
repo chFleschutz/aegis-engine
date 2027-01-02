@@ -278,11 +278,18 @@ auto Harness::run() -> int
                     return 1;
                 }
                 m_window->resetResized();
+                m_drawnTargets.clear();
                 if (auto recreated = rhi::recreateTexture(*m_device, m_depthTexture, depthDesc()); !recreated)
                 {
                     std::println("Depth resize failed");
                     return 1;
                 }
+            }
+            if (auto stepped = stepResize(frames); !stepped)
+            {
+                std::println("Window resize check failed: {}", stepped.error());
+                m_device->waitIdle();
+                return 1;
             }
         }
 
@@ -316,6 +323,11 @@ auto Harness::run() -> int
         std::println("Present mode check failed: the window closed before every mode had its turn");
         result = 1;
     }
+    if (resizesWindow() && !m_resizeVerified)
+    {
+        std::println("Window resize check failed: the window closed before it was back at its first size");
+        result = 1;
+    }
     if (m_renderer->offscreen())
     {
         if (auto offscreen = verifyOffscreenFrame(); !offscreen)
@@ -323,6 +335,11 @@ auto Harness::run() -> int
             std::println("Offscreen frame check failed: {}", offscreen.error());
             result = 1;
         }
+    }
+    else if (auto freed = verifySwapchainViewsFreed(); !freed) // Destroys the renderer
+    {
+        std::println("Swapchain view check failed: {}", freed.error());
+        result = 1;
     }
     if (const auto errors = rhi::Context::validationErrorCount(); errors > 0)
     {
@@ -335,6 +352,8 @@ auto Harness::run() -> int
 auto Harness::drawFrame(const renderer::Renderer::FrameInfo& frameInfo) -> void
 {
     const auto& [cmd, target, frameIndex, extent] = frameInfo;
+    if (!std::ranges::contains(m_drawnTargets, target))
+        m_drawnTargets.push_back(target);
 
     // beginFrame waited for the frame that last used this slot, so its timestamps are final.
     auto& timer = m_frameTimers[frameIndex];

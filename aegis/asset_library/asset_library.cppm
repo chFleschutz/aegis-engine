@@ -231,9 +231,10 @@ public:
     /// @brief Requests the asset references of 'component', an instance of 'type', that are IDs without a slot: what
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
     ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
-    ///        against the library's types); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
-    ///        without an environment keeps none and is drawn with defaultEnvironment(). The editor calls it after
-    ///        assigning an asset by ID.
+    ///        against the library's types); a field of a type without a loader keeps its ID without a slot and is logged,
+    ///        once per asset type and ID, however often and for whatever component it is resolved. A Sky without an
+    ///        environment keeps none and is drawn with defaultEnvironment(). The editor calls it after assigning an asset
+    ///        by ID, the canvas system for every control in every update (UiCanvasSystem).
     void resolve(const reflect::TypeInfo& type, void* component);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.
@@ -328,9 +329,11 @@ public:
     ///        manifests list them; a moved source keeps its slots as they are (its IDs stay) and reloads only if it
     ///        changed too. Does nothing without the development store. The device idles before a reload swaps a slot's
     ///        contents, once per update() that publishes reloads (twice when a model's reload leaves a loaded part to
-    ///        fall back), and old GPU objects are freed once their last user lets go (deferred). A
-    ///        model file's scene (its node tree) is not read again, so new instances of it keep the old tree, and placed
-    ///        scenes are not updated entity by entity.
+    ///        fall back), and old GPU objects are freed once their last user lets go
+    ///        (deferred). A loaded scene, a scene file's or a model file's (its node tree), is not read again, so new
+    ///        instances of it keep the old tree, and placed scenes are not updated entity by entity. A failed one loads
+    ///        again into its slot, a model file's once its model has published: new instances get its entities, and
+    ///        those placed as the fallback cube stay the cube.
     /// @return What changed at once.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
 
@@ -425,7 +428,9 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 ///        parts in parallel on the library's job system. A part its import gives that its sidecar lacks is recorded there
 ///        and in the database, as a load of the model does, so this may write into the project's sources. Needs no device.
 /// @return Every failure, one per line, naming the asset and the file that references it: a reference no asset has
-///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a model whose
+///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a material file
+///         whose template ID names no material template or a parameter of it that its template cannot take, with its line
+///         (InvalidValue, detail::materialFileParameter), a model whose
 ///         sidecar lacks parts and must not or cannot be written (ReadFailed: the engine content's, or one with hand
 ///         edits, FileSidecar). Then a line per sidecar it wrote all the same.
 [[nodiscard]] auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)

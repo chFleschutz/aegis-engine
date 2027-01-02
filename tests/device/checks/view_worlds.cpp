@@ -5,6 +5,8 @@ module aegis.test;
 
 import std;
 import aegis.assets;
+import aegis.assets.data;
+import aegis.audio;
 import aegis.engine;
 import aegis.math;
 import aegis.reflect;
@@ -42,6 +44,12 @@ constexpr std::uint32_t freezeFrame{ 10 };
 constexpr std::uint32_t thirdWorldFrame{ 1 };
 // The frame that puts the third world's cube in front of the second one's camera, whose place is known by then
 constexpr std::uint32_t cubeFrame{ 3 };
+// The frame that starts the sound at the shown world's main camera, whose place its first update gave it, early enough
+// for the mixer to settle until freezeFrame
+constexpr std::uint32_t soundFrame{ 1 };
+constexpr float soundLevel{ 0.5f };
+// Where the third world's main camera is: far from the sound, which would be all but silent there
+constexpr math::Float3 farAway{ 1000.0f, 0.0f, 0.0f };
 // The frames each step takes: the views it asks for reach the frame graph in the next frame, which the one after reads
 constexpr std::uint32_t stepFrames{ 2 };
 
@@ -59,6 +67,17 @@ auto differingShare(const Pixels& a, const Pixels& b) -> double
     for (std::size_t i = 0; i < a.size(); i += 4)
         differing += std::memcmp(a.data() + i, b.data() + i, 4) != 0 ? 1 : 0;
     return static_cast<double>(differing) / static_cast<double>(a.size() / 4);
+}
+
+// A clip whose samples are all soundLevel, so the mix's peak is its volume as it is heard
+auto constantClip() -> assets::AssetRef<assets::AudioClip>
+{
+    auto clip = std::make_shared<assets::AudioClip>();
+    clip->channels = 1;
+    clip->sampleRate = 48000;
+    clip->frames = 48000;
+    clip->samples.assign(clip->frames, soundLevel);
+    return assets::AssetRef<assets::AudioClip>::ready(assets::AssetId{ 1290 }, std::move(clip));
 }
 
 // Turns temporal AA off for the views of 'graph': those with a world of their own read other settings than the main ones
@@ -103,7 +122,8 @@ auto skinnedIn(const render_graph::FrameGraph& graph, std::string_view scope) ->
 
 // Renders the test scene into "Main" and a second world into "Second", a view with a world of its own, and reads both back
 // after each change: together and alone, with another view mode, without canvases, with a third world, and with the second
-// one destroyed. Nothing done to one view may change the other.
+// one destroyed. Nothing done to one view may change the other. While the worlds update, a sound at the shown world's main
+// camera must be heard from there, though the third world updates last and its main camera is far away.
 class ViewWorldsShell final : public Shell
 {
 public:
@@ -131,8 +151,12 @@ public:
             auto stepped = disableEveryTemporalAa(frame.frameGraph);
             if (stepped && m_frame == thirdWorldFrame)
                 stepped = checkNewCamera();
+            if (stepped && m_frame == soundFrame)
+                stepped = playSound(frame.world);
             if (stepped && m_frame == cubeFrame)
                 placeCube();
+            if (stepped && m_frame == freezeFrame)
+                stepped = checkSound(frame.engine);
             if (stepped)
                 stepped = step(frame);
             if (!stepped)
@@ -186,7 +210,7 @@ private:
             return std::unexpected{ describe(cube.error()) };
         m_cube = *cube;
         auto& third = m_third->registry();
-        m_thirdCamera = third.create("Camera");
+        m_thirdCamera = third.create("Camera", farAway);
         third.add<Camera>(m_thirdCamera);
         m_third->setMainCamera(m_thirdCamera);
         third.add<DirectionalLight>(third.create("Sun", {}, math::Quat::fromEuler(math::Float3{ math::radians(50.0f), 0.0f, math::radians(30.0f) })));
@@ -320,6 +344,29 @@ private:
         return {};
     }
 
+    // Exactly at the camera: a sound beside it is panned, to about half on each side
+    static auto playSound(world::World& shown) -> std::expected<void, std::string>
+    {
+        auto& registry = shown.registry();
+        const auto camera = shown.mainCamera();
+        if (!camera)
+            return std::unexpected{ "the shown world has no main camera" };
+        const auto location = registry.get<GlobalTransform>(camera).location();
+        if (!audio::play(registry, constantClip(), { .loop = true, .spatial = true, .position = location }))
+            return std::unexpected{ "the sound at the shown world's main camera does not play" };
+        return {};
+    }
+
+    // The peak of the last frame in which the worlds updated
+    static auto checkSound(Engine& engine) -> std::expected<void, std::string>
+    {
+        const auto peak = engine.audio().stats().peak;
+        if (std::abs(peak - soundLevel) > 0.01f)
+            return std::unexpected{ std::format("a sound at the shown world's main camera is heard at {:.3f}, expected {:.3f}", peak, soundLevel) };
+        std::println("--view-worlds: a sound at the shown world's main camera is heard at {:.3f}", peak);
+        return {};
+    }
+
     void placeCube()
     {
         const auto& camera = m_second->registry().get<GlobalTransform>(m_second->mainCamera());
@@ -375,7 +422,7 @@ private:
     world::World* m_third{ nullptr };
     world::Entity m_secondCanvas;
     world::Entity m_cube;        // In the third world
-    world::Entity m_thirdCamera; // Its main camera, which no view renders through
+    world::Entity m_thirdCamera; // Its main camera, far away, which no view renders through
     // What the next frame shows
     bool m_showMain{ true };
     world::World* m_drawn{ nullptr };           // By "Second"; none: no such view
@@ -448,7 +495,7 @@ auto runViewWorlds(const Options& options) -> int
         std::println(stderr, "--view-worlds: {}", error);
     if (!errors.empty())
         return 1;
-    std::println("--view-worlds: two worlds rendered in one frame, each view as it renders alone");
+    std::println("--view-worlds: two worlds rendered in one frame, each view as it renders alone, heard from the shown one's camera");
     return 0;
 }
 }

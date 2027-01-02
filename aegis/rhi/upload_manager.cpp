@@ -196,7 +196,10 @@ auto UploadManager::upload(const Buffer& dst, std::span<const std::byte> data, s
         return std::unexpected{ staging.error() };
 
     std::memcpy(staging->data, data.data(), data.size());
-    openBatch().copyBuffer(staging->buffer, dst, data.size(), staging->offset, dstOffset);
+    auto cmd = openBatch();
+    if (!cmd)
+        return std::unexpected{ cmd.error() };
+    (*cmd)->copyBuffer(staging->buffer, dst, data.size(), staging->offset, dstOffset);
     return {};
 }
 
@@ -227,7 +230,10 @@ auto UploadManager::upload(ImageHandle dst, std::span<const std::byte> data, boo
     for (auto& region : plan->regions)
         region.bufferOffset += staging->offset;
 
-    auto& cmd = openBatch();
+    auto batch = openBatch();
+    if (!batch)
+        return std::unexpected{ batch.error() };
+    const auto& cmd = **batch;
     cmd.transitionImageLayout(dst, ResourceState::unknown, ResourceState::copyDst);
     cmd.copyBufferToImage(staging->buffer, dst, plan->regions);
 
@@ -258,7 +264,10 @@ auto UploadManager::uploadRegion(ImageHandle dst, const ImageRegion& region, std
 
     // From the caller's state, not unknown: a transition from layout Undefined would discard the texels the copy
     // keeps. Its source stage also orders the copy after earlier submissions' reads of the image.
-    auto& cmd = openBatch();
+    auto batch = openBatch();
+    if (!batch)
+        return std::unexpected{ batch.error() };
+    const auto& cmd = **batch;
     cmd.transitionImageLayout(dst, current, ResourceState::copyDst);
     cmd.copyBufferToImage(staging->buffer, dst, std::span{ &*copy, 1 });
     cmd.transitionImageLayout(dst, ResourceState::copyDst, finalState);
@@ -280,11 +289,9 @@ auto UploadManager::flushPending(Queue& queue) -> std::expected<std::optional<Ti
     // Uploaded buffers are read by later submissions with no barrier of their own; images still get
     // their layout transition from the caller.
     cmd.makeTransferWritesVisible();
-    cmd.end();
+    auto timelineValue = cmd.end().and_then([&] { return queue.submit(cmd); });
 
     m_batchOpen = false;
-
-    auto timelineValue = queue.submit(cmd);
 
     // Freed now, released by the Device once the queue passes this submission.
     for (const auto handle : m_overflowBuffers)
@@ -349,16 +356,17 @@ auto UploadManager::stage(std::size_t size, std::size_t alignment) -> std::expec
     };
 }
 
-auto UploadManager::openBatch() -> CommandBuffer&
+auto UploadManager::openBatch() -> std::expected<CommandBuffer*, Error>
 {
     auto& cmd = m_cmds[m_recordIndex];
     if (!m_batchOpen)
     {
         // Safe to (re)record: a previous flush guaranteed this command buffer is not in flight.
-        cmd.begin(true);
+        if (auto begun = cmd.begin(true); !begun)
+            return std::unexpected{ begun.error() };
         m_batchOpen = true;
     }
-    return cmd;
+    return &cmd;
 }
 
 auto UploadManager::reclaimFront(const Queue& queue) -> void

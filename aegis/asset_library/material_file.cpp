@@ -3,6 +3,7 @@ module aegis.asset_library;
 import std;
 import aegis.assets.data;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
 
@@ -20,6 +21,20 @@ auto MaterialTemplates::find(assets::AssetId id) const -> std::shared_ptr<const 
 
 namespace aegis::detail
 {
+namespace
+{
+// The value of a parameter that is a T, not a texture.
+template<typename T>
+auto readValue(const reflect::Node& value) -> std::expected<MaterialFileParameter, AssetLibraryError>
+{
+    using Conversion = reflect::FieldConversion<T>;
+    auto read = reflect::fromNode(Conversion::kind, value).and_then(Conversion::fromValue);
+    if (!read)
+        return makeError(AssetLibraryErrorCode::InvalidValue, read.error(), std::format("'{}' is not a value of the parameter's kind", value.key));
+    return assets::MaterialValue{ *read };
+}
+}
+
 auto materialFileTemplate(const serialize::MaterialFile& file, const MaterialTemplates& templates)
     -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, AssetLibraryError>
 {
@@ -29,33 +44,33 @@ auto materialFileTemplate(const serialize::MaterialFile& file, const MaterialTem
     return materialTemplate;
 }
 
+auto materialFileParameter(std::optional<assets::ParameterType> type, const reflect::Node& value)
+    -> std::expected<MaterialFileParameter, AssetLibraryError>
+{
+    if (!type)
+        return makeError(AssetLibraryErrorCode::InvalidValue, std::format("the template has no parameter '{}'", value.key));
+
+    switch (*type)
+    {
+    case assets::ParameterType::Int: return readValue<std::int32_t>(value);
+    case assets::ParameterType::UInt: return readValue<std::uint32_t>(value);
+    case assets::ParameterType::Float: return readValue<float>(value);
+    case assets::ParameterType::Vec2: return readValue<math::Float2>(value);
+    case assets::ParameterType::Vec3: return readValue<math::Float3>(value);
+    case assets::ParameterType::Vec4: return readValue<math::Float4>(value);
+    case assets::ParameterType::Texture: break; // Read below
+    }
+    auto textureId = reflect::fromNode(reflect::FieldKind::AssetRef, value);
+    if (!textureId)
+        return makeError(AssetLibraryErrorCode::InvalidValue, textureId.error(), std::format("'{}' names no texture", value.key));
+    return assets::AssetId{ std::get<std::uint64_t>(*textureId) };
+}
+
 auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value)
     -> std::expected<MaterialFileParameter, AssetLibraryError>
 {
     const auto* parameter = materialTemplate.parameter(value.key);
-    if (!parameter)
-        return makeError(AssetLibraryErrorCode::InvalidValue, std::format("the template has no parameter '{}'", value.key));
-
-    return std::visit(
-        [&](const auto& defaultValue) -> std::expected<MaterialFileParameter, AssetLibraryError> {
-            using T = std::decay_t<decltype(defaultValue)>;
-            if constexpr (std::same_as<T, std::shared_ptr<assets::Texture>>)
-            {
-                auto textureId = reflect::fromNode(reflect::FieldKind::AssetRef, value);
-                if (!textureId)
-                    return makeError(AssetLibraryErrorCode::InvalidValue, textureId.error(), std::format("'{}' names no texture", value.key));
-                return assets::AssetId{ std::get<std::uint64_t>(*textureId) };
-            }
-            else
-            {
-                using Conversion = reflect::FieldConversion<T>;
-                auto read = reflect::fromNode(Conversion::kind, value).and_then(Conversion::fromValue);
-                if (!read)
-                    return makeError(AssetLibraryErrorCode::InvalidValue, read.error(), std::format("'{}' is not a value of the parameter's kind", value.key));
-                return assets::MaterialValue{ *read };
-            }
-        },
-        parameter->defaultValue);
+    return materialFileParameter(parameter ? std::optional{ assets::parameterType(parameter->defaultValue) } : std::nullopt, value);
 }
 
 auto materialFileValue(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value, const MaterialTextureLoader& loadTexture)

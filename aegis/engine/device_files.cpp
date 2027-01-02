@@ -69,7 +69,7 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
     auto cmd = device.createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
     if (!cmd)
         return failed("create the readback's command buffer", cmd.error());
-    // Created last, so that only the submit and the wait have it to free when they fail
+    // Created last, so that only the recording, the submit and the wait have it to free when they fail
     auto readback = device.createBuffer({
         .name = "ScreenshotReadback",
         .size = byteSize,
@@ -81,11 +81,19 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
 
     // The image goes back to the state it was in, so the next frame's barriers still hold.
     const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
-    cmd->begin(true);
+    if (auto begun = cmd->begin(true); !begun)
+    {
+        device.free(*readback);
+        return failed("begin the readback's command buffer", begun.error());
+    }
     cmd->transitionImageLayout(image.view, state, rhi::ResourceState::copySrc);
     cmd->copyImageToBuffer(image.image, device.get(*readback), regions);
     cmd->transitionImageLayout(image.view, rhi::ResourceState::copySrc, state);
-    cmd->end();
+    if (auto ended = cmd->end(); !ended)
+    {
+        device.free(*readback);
+        return failed("end the readback's command buffer", ended.error());
+    }
     auto submitted = device.graphicsQueue().submit(*cmd);
     if (!submitted)
     {

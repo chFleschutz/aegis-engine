@@ -49,6 +49,7 @@ target_sources(
     aegis-engine
     PRIVATE
         args.cpp
+        camera_cuts.cpp
         canvas_frames.cpp
         device_files.cpp
         frame_limiter.cpp
@@ -71,6 +72,7 @@ target_sources(
     PUBLIC
         FILE_SET CXX_MODULES
             FILES
+                camera_cuts.cppm
                 canvas_frames.cppm
                 device_files.cppm
                 engine.cppm

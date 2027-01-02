@@ -31,6 +31,8 @@ aegis.game;` brings in; `world` is the world's registry (`Script::world()`).
 - **A sound that can't play** (no `AudioSource`, a clip that failed to load or was never loaded, no
   `AudioSystem`): the call logs one warning with the reason and returns false, so a script checks
   nothing. A clip that is still loading is no failure and logs nothing.
+- **Where a sound with a place is heard from:** the main camera of the world that renders, for the
+  sounds of every world. A view with a world or camera of its own doesn't move it.
 - **Repeats that don't sound alike:** set `pitchVariation` and `volumeVariation`, in `SoundDesc` or on
   the `AudioSource`. Each play draws its own pitch and volume when it starts.
 

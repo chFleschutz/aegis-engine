@@ -63,11 +63,13 @@ auto submitPending(rhi::Device& device, std::string_view name, Record&& record) 
     if (!cmd)
         return makeError(ErrorCode::SubmitFailed, std::format("{}: failed to create command buffer", name), cmd.error());
 
-    cmd->begin(true);
+    if (auto begun = cmd->begin(true); !begun)
+        return makeError(ErrorCode::SubmitFailed, std::format("{}: failed to begin the command buffer", name), begun.error());
     cmd->beginLabel(name);
     record(*cmd);
     cmd->endLabel();
-    cmd->end();
+    if (auto ended = cmd->end(); !ended)
+        return makeError(ErrorCode::SubmitFailed, std::format("{}: failed to end the command buffer", name), ended.error());
 
     auto submitted = device.graphicsQueue().submit(*cmd);
     if (!submitted)

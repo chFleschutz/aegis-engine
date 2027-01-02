@@ -47,7 +47,10 @@ auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<T
 
     auto view = device.createImageView(*image, viewDesc(desc, device.get(*image).mipLevels()));
     if (!view)
+    {
+        device.free(*image);
         return std::unexpected{ view.error() };
+    }
 
     return Texture{ *image, *view };
 }
