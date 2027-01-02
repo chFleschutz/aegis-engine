@@ -115,11 +115,6 @@ void AudioSystem::Impl::update(world::Registry& registry)
         return;
     }
 
-    if (const auto camera = registry.first<MainCamera, GlobalTransform>())
-    {
-        const auto& transform = registry.get<GlobalTransform>(camera);
-        m_engine->setListener(transform.location(), transform.forward(), transform.up());
-    }
     startAdded(registry);
     startWaiting(registry);
     startWaitingMusic(registry);
@@ -294,6 +289,15 @@ void AudioSystem::onSourceAdded(entt::registry&, entt::entity entity)
 {
     if (m_impl->m_beganInPlay)
         m_impl->m_added.emplace_back(entity);
+}
+
+void placeListener(AudioEngine& engine, const world::Registry& registry)
+{
+    if (const auto camera = registry.first<MainCamera, GlobalTransform>())
+    {
+        const auto& transform = registry.get<GlobalTransform>(camera);
+        engine.setListener(transform.location(), transform.forward(), transform.up());
+    }
 }
 
 auto play(Entity entity) -> bool

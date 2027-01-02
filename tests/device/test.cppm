@@ -192,6 +192,7 @@ auto runGroundGrid(const Options& options) -> int;
 // checks/view_worlds.cpp: --view-worlds, the test scene in the view "Main" and the animation scene in "Second", a view with a
 // world of its own (RenderView::world), through the engine: each renders alone as it does beside the other, and the main
 // view's mode, the shown canvases, a third world in "Second" and the second world's end each change one view only.
+// A sound at the shown world's main camera is heard from there, wherever the other worlds' cameras are.
 // --screenshot saves "Main" at the end.
 auto runViewWorlds(const Options& options) -> int;
 // checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell

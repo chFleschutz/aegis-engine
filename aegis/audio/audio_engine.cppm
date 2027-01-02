@@ -145,7 +145,8 @@ public:
 
     [[nodiscard]] auto busVolume(Bus bus) const -> float;
 
-    /// @brief Places the listener the spatial sounds are heard from (a world's main camera).
+    /// @brief Places the listener the spatial sounds are heard from: one for every world's. audio::placeListener puts it
+    ///        on a world's main camera, which the Engine does each frame for the world that renders.
     void setListener(const math::Float3& position, const math::Float3& forward, const math::Float3& up);
 
     /// @brief Once per frame. Without a device, mixes 'deltaSeconds' of audio (and drops it), so sounds advance by

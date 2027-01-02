@@ -716,7 +716,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
-  of a new type loads from a scene file like the engine's. The library gets the type registry its scene files are
+  of a new type loads from a scene file like the engine's; the canvas system does it for the controls of every
+  canvas in every update, so an asset that a script sets by ID there loads too. The library gets the type registry its scene files are
   read against when it is created (`AssetLibrary::create`), so a `serialize::Scene` loads like any other type. Each engine loader of a file is a `prepare…` step and an
   `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::prepareModel` and `assets::Loader::upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
@@ -929,8 +930,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
 
 ## Import cache and cooking
 
-- **Cache:** in `.aegis/cache/`, keyed by an XXH3 hash of source bytes, settings, importer version and
-  platform, so a changed importer invalidates its own entries. It holds the cooked format: one format
+- **Cache:** in `.aegis/cache/`, keyed by an XXH3 hash of source bytes, settings, importer version,
+  platform and, for a model, the file's name without its folder and extension (#1123: it names an OBJ's mesh and a
+  glTF model without a scene name), so a changed importer invalidates its own entries. It holds the cooked format: one format
   for development and shipping. A game's import cache is in its project (`.aegis/cache/imported/`),
   or in `$AEGIS_CACHE_DIR/imported/` when that is set; runs without a project (`aegis-test`) use
   `<build>/.aegis/imported/` (`paths::cache()`). The index is still `.aegis/index`.
@@ -941,7 +943,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   bytes and the empty use marker `used`; a texture entry holds `texture.ktx2` and `used`; an audio entry
   holds the source's bytes unchanged as `audio.bin` and `used` (#465: no transcoding yet); the
   manifests are in `manifests/<source key>.json`. Switching branches back and forth reimports nothing, and two checkouts that point
-  `AEGIS_CACHE_DIR` at one folder share it. Entries hold no asset IDs, so identical files share one.
+  `AEGIS_CACHE_DIR` at one folder share it. Entries hold no asset IDs, so identical files share one,
+  models only if they have the same name.
   An external image is an asset of its own: the entry keeps its URI, and changing the image reloads
   the texture, not the model.
 - **Textures (#169)** are entries of their own, keyed by the image's bytes and its settings, for
@@ -952,9 +955,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   one mip, and the cube and its maps are still made on the GPU at load. Entries have no manifest:
   they depend on no other file.
 - **Lookup in two steps:** the key covers the files the import read besides the source, known only
-  after an import. A first key from the source bytes, settings, importer version and platform names
+  after an import. A first key from the source bytes and name, settings, importer version and platform names
   a small manifest listing those files; their contents then give the entry's key. Both are checked
-  on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
+  on every load, so a changed source, buffer or setting reimports. Identical sources of one name in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
   (the `jobs` `AssetLibrary::create` takes; a cook has one of its own): its embedded images decode in jobs and its primitives' meshes are

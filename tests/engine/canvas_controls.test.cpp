@@ -12,7 +12,8 @@ import aegis.ui;
 import aegis.world;
 import test_support;
 
-// What a script asks about the controls of a canvas: ui::find, ui::pressed and its siblings.
+// What a script asks about the controls of a canvas (ui::find, ui::pressed and its siblings), and the assets that the
+// canvas system requests for what a script changes in them.
 
 namespace
 {
@@ -22,18 +23,32 @@ constexpr std::string_view menuText{ R"({
   "type": "UiDocument",
   "id": "00000000000000aa",
   "version": 1,
-  "types": { "Button": 1, "Control": 1, "Label": 1 },
+  "types": { "Button": 1, "Control": 1, "Label": 1, "TextureRect": 1 },
   "root": {
     "id": "0000000000000001", "name": "Root", "type": "Control",
     "children": [
       { "id": "0000000000000002", "name": "Menu", "type": "Control",
         "children": [
           { "id": "0000000000000003", "name": "Resume", "type": "Button" },
-          { "id": "0000000000000004", "name": "Title", "type": "Label" }
+          { "id": "0000000000000004", "name": "Title", "type": "Label" },
+          { "id": "0000000000000005", "name": "Icon", "type": "TextureRect" }
         ] }
     ]
   }
 })" };
+
+// An asset type of a game that registered no loader for it
+struct Voice
+{
+    static constexpr std::string_view assetType{ "Voice" };
+};
+
+// A game's control that names one
+class Speaker : public ui::Control
+{
+public:
+    assets::AssetRef<Voice> voice;
+};
 
 // A world whose canvases show the menu above, once update() made their control trees
 class Canvases
@@ -42,6 +57,9 @@ public:
     Canvases()
     {
         REQUIRE(ui::registerControls(m_types));
+        auto speaker = ui::registerControl<Speaker>(m_types, "Speaker");
+        REQUIRE(speaker);
+        REQUIRE(speaker->field("voice", &Speaker::voice).status());
         auto document = serialize::parseUiDocument(menuText, m_types);
         REQUIRE_MESSAGE(document, (document ? std::string{} : serialize::describe(document.error())));
         m_menu = std::make_shared<serialize::UiDocument>(std::move(*document));
@@ -291,5 +309,49 @@ TEST_SUITE("ui::pressed and its siblings")
                 CHECK(other.items.empty());
             }
         }
+    }
+}
+
+TEST_SUITE("UiCanvasSystem")
+{
+    TEST_CASE("requests a texture set by ID after the tree was built, in a control of the document and in one added in code")
+    {
+        Canvases canvases;
+        const auto canvas = canvases.add("Menu");
+        canvases.world.update(0.0f);
+
+        auto* icon = ui::find<ui::TextureRect>(canvas, "Menu/Icon");
+        REQUIRE(icon != nullptr);
+        auto& added = icon->parent()->addChild(std::make_unique<ui::TextureRect>());
+        for (auto* control : { icon, &added })
+        {
+            control->setTexture(assets::AssetRef<assets::Texture>{ assets::engine::checker });
+            REQUIRE(control->texture().slot() == nullptr);
+        }
+        canvases.world.update(0.0f);
+
+        REQUIRE(ui::find(canvas, "Menu/Icon") == icon); // Still the same tree
+        for (const auto* control : { icon, &added })
+        {
+            CHECK(control->texture().id() == assets::engine::checker);
+            CHECK(control->texture().slot() != nullptr); // A failed one without a device, but requested
+        }
+    }
+
+    TEST_CASE("warns once about a control's asset of a type without a loader")
+    {
+        Canvases canvases;
+        const auto canvas = canvases.add("Menu");
+        canvases.world.update(0.0f);
+        auto* menu = ui::find(canvas, "Menu");
+        REQUIRE(menu != nullptr);
+        auto& speaker = menu->addChild(std::make_unique<Speaker>());
+        speaker.voice = assets::AssetRef<Voice>{ assets::AssetId{ 0xbb } };
+
+        const test_support::LogCapture capture;
+        canvases.world.update(0.0f);
+        canvases.world.update(0.0f);
+        CHECK(speaker.voice.slot() == nullptr);
+        CHECK(capture.count("no asset loader for the asset type 'Voice'") == 1);
     }
 }

@@ -197,7 +197,8 @@ public:
     }
 
     // Requests the assets a component read from a scene file names by ID only (a reference without a slot): every
-    // AssetRef field of its type, through the asset loader of the field's asset type.
+    // AssetRef field of its type, through the asset loader of the field's asset type. One of a type without a loader
+    // stays without a slot and is logged once: the canvas system resolves every control in every update.
     auto resolve(const reflect::TypeInfo& type, void* component) -> void
     {
         for (const reflect::FieldInfo& field : type.fields)
@@ -209,7 +210,7 @@ public:
                 continue;
             if (auto slot = m_cache.requestSlot(field.assetType, AssetId{ id }))
                 field.assetSlot->setSlot(component, std::move(slot));
-            else
+            else if (m_warnedWithoutLoader.emplace(field.assetType, AssetId{ id }).second)
                 log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
         }
     }
@@ -1023,6 +1024,7 @@ private:
     std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
+    std::set<std::pair<std::string, AssetId>> m_warnedWithoutLoader; // The asset types and IDs 'resolve' warned about
     // A model file's reload in flight (reloadFile): its parts in the database when it began, the parts its model's upload
     // filled (registerParts), and the request of its model if it had none loaded
     struct ModelReload

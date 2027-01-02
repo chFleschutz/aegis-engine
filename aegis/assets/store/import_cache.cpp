@@ -279,17 +279,19 @@ auto meshBlobName(std::size_t mesh, std::size_t primitive) -> std::string
     return std::format("mesh-{}-{}.mesh", mesh, primitive);
 }
 
-// The key of 'source' with 'dependencies' (relative to its folder) as they are on disk now.
-auto keyOf(std::span<const std::byte> source, const std::filesystem::path& sourceDirectory, std::span<const std::string> dependencies,
+// The key of the model file 'source', which holds 'sourceBytes', with 'dependencies' (relative to its folder) as they
+// are on disk now.
+auto keyOf(std::span<const std::byte> sourceBytes, const std::filesystem::path& source, std::span<const std::string> dependencies,
     const ImportSettings& settings) -> std::uint64_t
 {
     std::vector<std::optional<std::vector<std::byte>>> contents;
     contents.reserve(dependencies.size());
     for (const auto& dependency : dependencies)
-        contents.push_back(readBytes(sourceDirectory / utf8Path(dependency)));
+        contents.push_back(readBytes(source.parent_path() / utf8Path(dependency)));
 
-    ImportCacheKeyDesc desc{ .importer = "model", .importerVersion = modelImporterVersion, .settings = settings };
-    desc.files.emplace_back(source);
+    const auto name = source.stem().string(); // The importer names an OBJ's mesh and a glTF without a scene name by it
+    ImportCacheKeyDesc desc{ .importer = "model", .importerVersion = modelImporterVersion, .settings = settings, .name = name };
+    desc.files.emplace_back(sourceBytes);
     for (const auto& content : contents)
     {
         if (content)
@@ -919,6 +921,9 @@ auto importCacheKey(const ImportCacheKeyDesc& desc) -> std::uint64_t
         if (file)
             add(file->data(), file->size());
     }
+    // Last and only if there is one, so a key without a name is the hash of the fields above alone
+    if (!desc.name.empty())
+        addText(desc.name);
 
     const auto key = XXH3_64bits_digest(state);
     XXH3_freeState(state);
@@ -931,12 +936,11 @@ auto ImportCache::entryDirectory(const std::filesystem::path& source, const Impo
     const auto sourceBytes = readBytes(source);
     if (!sourceBytes)
         return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", source.string()));
-    const auto sourceDirectory = source.parent_path();
-    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, sourceDirectory, {}, settings));
+    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, source, {}, settings));
     const auto dependencies = readManifest(manifest);
     if (!dependencies)
         return makeError(ErrorCode::FileNotFound, std::format("No cache manifest '{}': '{}' has not been imported as it is now", manifest.generic_string(), source.generic_string()));
-    return m_directory / keyText(keyOf(*sourceBytes, sourceDirectory, *dependencies, settings));
+    return m_directory / keyText(keyOf(*sourceBytes, source, *dependencies, settings));
 }
 
 auto ImportCache::dependencies(const std::filesystem::path& source, const ImportSettings& settings) const
@@ -945,7 +949,7 @@ auto ImportCache::dependencies(const std::filesystem::path& source, const Import
     const auto sourceBytes = readBytes(source);
     if (!sourceBytes)
         return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", source.string()));
-    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, source.parent_path(), {}, settings));
+    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, source, {}, settings));
     auto dependencies = readManifest(manifest);
     if (!dependencies)
         return makeError(ErrorCode::FileNotFound, std::format("No cache manifest '{}': '{}' has not been imported as it is now", manifest.generic_string(), source.generic_string()));
@@ -973,14 +977,13 @@ auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSet
     const auto sourceBytes = readBytes(source);
     if (!sourceBytes)
         return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", source.string()));
-    const auto sourceDirectory = source.parent_path();
 
     // The source's key names the manifest; the files it lists, as they are now, give the entry's key.
-    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, sourceDirectory, {}, settings));
+    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, source, {}, settings));
     std::filesystem::path damaged;
     if (const auto dependencies = readManifest(manifest))
     {
-        const auto key = keyOf(*sourceBytes, sourceDirectory, *dependencies, settings);
+        const auto key = keyOf(*sourceBytes, source, *dependencies, settings);
         const auto directory = m_directory / keyText(key);
         if (const auto entry = readEntry(directory); entry && entry->key == keyText(key))
         {
@@ -1000,7 +1003,7 @@ auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSet
     if (!model)
         return std::unexpected{ std::move(model.error()) };
 
-    const auto key = keyOf(*sourceBytes, sourceDirectory, model->dependencies, settings);
+    const auto key = keyOf(*sourceBytes, source, model->dependencies, settings);
     const auto directory = m_directory / keyText(key);
     const auto staging = m_directory / scratchName("staging");
     auto written = publish(m_directory, staging, directory, directory == damaged, modelEntryFile, writeModel(*model, staging, key));

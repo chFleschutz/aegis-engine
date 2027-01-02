@@ -241,6 +241,7 @@ TEST_SUITE("assets::importCacheKey")
         CHECK(changed([](auto& d) { d.importer = "texture"; }));
         CHECK(changed([](auto& d) { d.importerVersion = 2; }));
         CHECK(changed([](auto& d) { d.platform = "linux"; }));
+        CHECK(changed([](auto& d) { d.name = "cube"; }));
         CHECK(changed([](auto& d) { d.settings.upAxis = "Z"; }));
         CHECK(changed([](auto& d) { d.settings.handedness = "Left"; }));
         CHECK(changed([](auto& d) { d.settings.scale = 0.01; }));
@@ -250,6 +251,13 @@ TEST_SUITE("assets::importCacheKey")
         CHECK(changed([&](auto& d) { d.files[0] = std::span<const std::byte>{ other }; }));
         CHECK(changed([](auto& d) { d.files.emplace_back(std::span<const std::byte>{}); }));
         CHECK(changed([](auto& d) { d.files.emplace_back(std::nullopt); }));
+    }
+
+    TEST_CASE("a key without a name is the one it was before keys had names")
+    {
+        // The textures' and the audio clips' entries have no name; another value here would make them all again
+        const std::array bytes{ std::byte{ 1 }, std::byte{ 2 } };
+        CHECK(assets::importCacheKey(keyDesc(bytes)) == 0x6cdbf4603b46194b);
     }
 
     TEST_CASE("the streamed setting leaves the key as it is")
@@ -584,6 +592,46 @@ TEST_SUITE("assets::ImportCache")
         const auto copy = fixture.root / "copy" / "tri.gltf";
         CHECK(other.loadModel(copy, {})->cached);
         CHECK(other.entryDirectory(copy, {}) == fixture.entryDirectory());
+    }
+
+    TEST_CASE("identical files of other names each get the names their import gives")
+    {
+        const Fixture fixture;
+        const std::string obj{ "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" };
+        fixture.write("box.obj", obj);
+        fixture.write("cube.obj", obj);
+        fixture.write("other.gltf", triangleGltf());
+        const auto assetPath = [&](std::string_view file) { return fixture.root / "assets" / file; };
+
+        // Imported, then read from the cache
+        for (const bool cached : { false, true })
+        {
+            CAPTURE(cached);
+            for (const std::string name : { "box", "cube" })
+            {
+                CAPTURE(name);
+                const auto loaded = fixture.cache.loadModel(assetPath(name + ".obj"), {});
+                REQUIRE(loaded);
+                CHECK(loaded->cached == cached);
+                REQUIRE(loaded->model.meshes.size() == 1);
+                CHECK(loaded->model.meshes[0].name == name);
+            }
+            // A glTF model whose scene has no name is called like its file
+            for (const std::string name : { "tri", "other" })
+            {
+                CAPTURE(name);
+                const auto loaded = fixture.cache.loadModel(assetPath(name + ".gltf"), {});
+                REQUIRE(loaded);
+                CHECK(loaded->cached == cached);
+                CHECK(loaded->model.name == name);
+            }
+        }
+        const auto box = fixture.cache.entryDirectory(assetPath("box.obj"), {});
+        const auto cube = fixture.cache.entryDirectory(assetPath("cube.obj"), {});
+        REQUIRE(box);
+        REQUIRE(cube);
+        CHECK(*box != *cube);
+        CHECK(fixture.cache.dependencies(assetPath("other.gltf"), {}) == std::vector<std::string>{ "tri.bin" });
     }
 
     TEST_CASE("an entry that exists is kept when the file is imported again")
