@@ -25,7 +25,9 @@ then that branch everywhere `origin/main` or `main` stands for the base: the wor
   Anything larger stays a stop with `needs-design`.
 - **Review gate:** after the spec check, call the Skill tool for "code-review" with `medium
   <base>...HEAD`, fix its findings, and name in **Notes** any you left and why.
-- **Hand-over:** the coordinator waits for CI and merges. Report to it as soon as the local checks
+- **Hand-over:** whatever your turn ends on reaches the coordinator as your report, so end it only
+  with the PR open and complete, or at a stop, and with nothing of yours left in the background. The
+  coordinator waits for CI and merges. Report to it as soon as the local checks
   passed, the PR is open and its body is complete: the PR number, that its checks are running, the
   provisional decisions, issues filed, a note for later issues if one is needed. Leave the PR's
   Auto-fix off: the coordinator sends you a red check. Fix it with a new commit, push, and report
@@ -130,6 +132,9 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   It checks each commit out detached, so it rewrites nothing and is safe on a PR under review; it
   prints one `OK` or `FAIL` line per commit, stops at the first failure with the build error or the
   failing tests and the log's path, and returns to the branch.
+- **Run long checks in the foreground:** a build, `ctest` or `tools/check-commits.sh` that may take
+  over 10 minutes gets `timeout: 1800000` on its Bash call (30 minutes, the most there is). One call
+  then returns the result, with no polling loop over a log.
 - **A test fails that the branch doesn't touch:** check `main`'s last runs
   (`gh run list --branch main --limit 3`). Red there too: file an issue, leave those tests out with
   `ctest -E "<words>"`, and name them in the PR body's **Real GPU** line.

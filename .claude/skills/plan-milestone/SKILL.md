@@ -23,8 +23,9 @@ stages, worked by `/start-milestone`, as many at once as the owner starts. Pick 
   or slot: it is open until its "done when" is met. Titles are `M<n>: <name>`, each `n` one past the
   highest ever used; the numbers are IDs, not the working order.
 - **Areas keep issues apart.** A milestone's areas are the `area/*` labels of its issues.
-  Several milestones may be planned and run at once, on shared areas too: the label keeps two issues
-  of one area from running in parallel (AGENTS.md) and puts neither first.
+  The label keeps two issues of one area from running in parallel into one branch (AGENTS.md) and puts
+  neither first. Several milestones may be planned and run at once, on shared areas too: each builds
+  without the other's changes, and the one that reaches main second resolves the conflicts.
 - **Blocked-by relations are the only order.** An "A before B" inside a milestone and a wait for
   another milestone both exist as relations between issues ([which ones](#drafting-issues)):
   whatever picks the next issue, a script included, reads relations and not prose. A description's

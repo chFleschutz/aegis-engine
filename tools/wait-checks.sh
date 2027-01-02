@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Waits for the CI of a PR's head commit and ends inside an agent's 10-minute command limit.
+# Waits for the CI of a PR's head commit and ends inside the 10 minutes an agent's Bash call gets
+# unless it sets a longer `timeout`.
 #
 #   tools/wait-checks.sh [--after <run id>] [--seconds <n>] <pr>
 #
@@ -20,7 +21,7 @@
 set -euo pipefail
 
 usage() {
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 

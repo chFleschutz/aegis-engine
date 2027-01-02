@@ -1,8 +1,8 @@
 # ADR Format
 
 ADRs live in `docs/adr/`, one file per decision, numbered in sequence: `0001-slug.md`,
-`0002-slug.md`. The slug says what was decided (`0007-engine-hosts-the-game.md`). Take the highest
-number in `docs/adr/` and add one.
+`0002-slug.md`. The slug says what was decided (`0007-engine-hosts-the-game.md`). `tools/adr-numbers.sh --next`
+prints the number to take: it also counts the ADRs of milestones that haven't reached main.
 
 ## Template
 
