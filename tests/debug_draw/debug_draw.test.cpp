@@ -273,6 +273,23 @@ TEST_SUITE("debug_draw: what a world holds")
         CHECK(log.warnings.empty());
     }
 
+    TEST_CASE("the last frame's lines don't count against what is drawn before the next update")
+    {
+        const LogCapture log;
+        Fixture fixture;
+        const auto fill = [](Registry& registry, float x) {
+            for (std::size_t i = 0; i < debug_draw::maxSegments; ++i)
+                mark(registry, x);
+        };
+        fill(fixture.registry(), 1.0f);
+        CHECK(fixture.frame(thirtyFps).size() == debug_draw::maxSegments);
+        fixture.world.defer([&fill](Registry& registry) { fill(registry, 2.0f); });
+        const auto shown = fixture.frame(thirtyFps);
+        CHECK(shown.size() == debug_draw::maxSegments);
+        CHECK(shown.front() == 2.0f);
+        CHECK(log.warnings.empty());
+    }
+
     TEST_CASE("a world without the system draws nothing and warns of nothing")
     {
         const LogCapture log;

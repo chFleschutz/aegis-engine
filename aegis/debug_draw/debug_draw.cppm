@@ -85,14 +85,16 @@ private:
         bool inStep;
     };
 
-    [[nodiscard]] auto over(const Line& line, std::uint64_t steps) const -> bool;
-    void dropOver(std::uint64_t steps);
+    /// @brief Whether 'line' no longer shows in the frame 'frame', after 'steps' fixed steps
+    [[nodiscard]] auto over(const Line& line, std::uint64_t steps, std::uint64_t frame) const -> bool;
+    void dropOver(std::uint64_t steps, std::uint64_t frame);
 
     std::vector<Line> m_lines;
     std::vector<Segment> m_due;     // What due() returned
     double m_seconds{ 0.0 };        // The scaled time played so far
     std::uint64_t m_frame{ 0 };     // Counts the updates
     bool m_frameOpen{ false };      // From an update's start until due()
-    std::uint64_t m_cleanStep{ 0 }; // The fixed step dropOver last ran in
+    std::uint64_t m_cleanStep{ 0 }; // The fixed step and the frame dropOver last ran for
+    std::uint64_t m_cleanFrame{ 0 };
 };
 }

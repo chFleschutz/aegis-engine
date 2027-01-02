@@ -112,7 +112,7 @@ void DebugDrawSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         m_seconds += deltaSeconds;
     ++m_frame;
     m_frameOpen = true;
-    dropOver(time.steps);
+    dropOver(time.steps, m_frame);
 }
 
 void DebugDrawSystem::add(world::Registry& registry, std::span<const Segment> shape, float seconds)
@@ -120,16 +120,18 @@ void DebugDrawSystem::add(world::Registry& registry, std::span<const Segment> sh
     if (!std::ranges::all_of(shape, [](const Segment& segment) { return finite(segment.from) && finite(segment.to); }))
         return;
     const auto steps = registry.time().steps;
-    // The steps of one update replace each other's lines: those that are over make room, looked for once per step
-    if (m_lines.size() + shape.size() > maxSegments && m_cleanStep != steps)
-        dropOver(steps);
+    const auto frame = m_frame + (m_frameOpen ? 0 : 1); // The one the shape shows in
+    // The steps of one update replace each other's lines, and a new frame those of the last one: what is over by then
+    // makes room, looked for once per step and frame
+    if (m_lines.size() + shape.size() > maxSegments && (m_cleanStep != steps || m_cleanFrame != frame))
+        dropOver(steps, frame);
     if (m_lines.size() + shape.size() > maxSegments)
     {
         world::warnOnce(registry, {}, std::format("Cannot draw more debug lines: the world has {} at a time at most", maxSegments));
         return;
     }
     const bool inStep = registry.events().inStep();
-    const auto born = inStep ? steps : m_frame + (m_frameOpen ? 0 : 1);
+    const auto born = inStep ? steps : frame;
     for (const auto& segment : shape)
         m_lines.push_back({ .segment = segment, .until = m_seconds + seconds, .born = born, .inStep = inStep });
 }
@@ -140,22 +142,23 @@ auto DebugDrawSystem::due(const world::Registry& registry) -> std::span<const Se
     m_due.clear();
     for (const auto& line : m_lines)
     {
-        if (!over(line, registry.time().steps))
+        if (!over(line, registry.time().steps, m_frame))
             m_due.push_back(line.segment);
     }
     return m_due;
 }
 
-auto DebugDrawSystem::over(const Line& line, std::uint64_t steps) const -> bool
+auto DebugDrawSystem::over(const Line& line, std::uint64_t steps, std::uint64_t frame) const -> bool
 {
     if (m_seconds < line.until)
         return false;
-    return line.born < (line.inStep ? steps : m_frame);
+    return line.born < (line.inStep ? steps : frame);
 }
 
-void DebugDrawSystem::dropOver(std::uint64_t steps)
+void DebugDrawSystem::dropOver(std::uint64_t steps, std::uint64_t frame)
 {
-    std::erase_if(m_lines, [&](const Line& line) { return over(line, steps); });
+    std::erase_if(m_lines, [&](const Line& line) { return over(line, steps, frame); });
     m_cleanStep = steps;
+    m_cleanFrame = frame;
 }
 }
