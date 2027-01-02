@@ -126,11 +126,15 @@ auto editWorldTree(EditorContext& editor, std::uint64_t document) -> const ui::C
 }
 
 // The laid-out tree that says where the controls of the UI document 'document' are: the edit world's canvas's, else the
-// one its window draws
+// one its window draws. While playing only the window's: the edit world doesn't update, so its canvas has the layout from
+// before Play
 auto laidOutCanvasTree(EditorContext& editor, std::uint64_t document) -> const ui::ControlTree*
 {
-    if (const auto* tree = editWorldTree(editor, document))
-        return tree;
+    if (!editor.playing())
+    {
+        if (const auto* tree = editWorldTree(editor, document))
+            return tree;
+    }
     const auto* tree = editor.windowCanvas(document);
     return laidOut(tree) ? tree : nullptr;
 }

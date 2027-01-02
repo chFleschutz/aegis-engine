@@ -38,7 +38,8 @@ auto redoEdit(EditorContext& editor) -> bool;
 ///        offsetsKeepingRect with the rectangles of the edit world's canvas that shows the document (uiCanvasShowing,
 ///        preferring the selected entity), as its last layout left them; without such a canvas, or when it was not laid
 ///        out (a hidden one outside UI mode), of the canvas the document's window draws (EditorContext::windowCanvas).
-///        None, so a move keeps the control's offsets, without either or when the canvas lacks one of the controls.
+///        While playing only of the window's: the edit world's canvas keeps its layout from before Play. None, so a move
+///        keeps the control's offsets, without such a canvas or when it lacks one of the controls.
 [[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
 
 /// @brief Where the controls of 'tree' (a canvas's) and their parents are, as its last layout left them: none for a
@@ -47,7 +48,8 @@ auto redoEdit(EditorContext& editor) -> bool;
 [[nodiscard]] auto shownRects(const ui::ControlTree* tree) -> FindShownRect;
 
 /// @brief shownRects of the edit world's canvas that shows the UI document 'document' (uiCanvasShowing, preferring the
-///        selected entity), else of the canvas its window draws, as keepRectOnCanvas; none without either.
+///        selected entity), else of the canvas its window draws, and while playing only of that one, as
+///        keepRectOnCanvas; none without such a canvas.
 [[nodiscard]] auto shownRectsOnCanvas(EditorContext& editor, std::uint64_t document) -> FindShownRect;
 
 /// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRootsBelowRoot of the selected
