@@ -348,6 +348,33 @@ TEST_SUITE("serialize::save games")
         CHECK(saveText(restored, types) == text);
     }
 
+    TEST_CASE("a save game keeps what a script hid and showed, in a scene instance too")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, propEntities);
+        World original;
+        Registry& before = original.registry();
+        const Entity plain = before.createWithId(rootId, "Plain");
+        REQUIRE(aegis::serialize::instantiate(before, types, scenes.ref(propId), plain, scenes.prepare(), movedHolder).has_value());
+        const std::uint64_t member = deriveEntityId(movedHolder, 1);
+        const std::uint64_t other = deriveEntityId(movedHolder, 2);
+        aegis::Entity{ before, plain }.setHidden(true);
+        aegis::Entity{ before, entity(before, member) }.setHidden(true);
+        aegis::Entity{ before, entity(before, other) }.setHidden(true);
+        aegis::Entity{ before, entity(before, other) }.setHidden(false);
+
+        auto parsed = aegis::serialize::parseSaveGame(saveText(original, types), types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed, scenes.prepare()).has_value());
+        Registry& after = restored.registry();
+        CHECK(aegis::Entity{ after, entity(after, rootId) }.hidden());
+        CHECK(aegis::Entity{ after, entity(after, member) }.hidden());
+        CHECK_FALSE(aegis::Entity{ after, entity(after, other) }.hidden());
+    }
+
     TEST_CASE("a save game brings the game state back into the same instances, and leaves player data out")
     {
         TypeRegistry types;

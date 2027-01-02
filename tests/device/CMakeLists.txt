@@ -54,6 +54,7 @@ target_sources(
         checks/scene/fog.cpp
         checks/scene/graph_revision.cpp
         checks/scene/helpers.cpp
+        checks/scene/hidden.cpp
         checks/scene/late_ready.cpp
         checks/scene/mirrored.cpp
         checks/scene/moving_camera.cpp

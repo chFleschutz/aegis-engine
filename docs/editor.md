@@ -425,7 +425,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   ComputedTransform, the hierarchy links and StaticDirtyTag never appear. Type metadata (R2) marks `Transform` as
   `required` (no remove button, since `Registry::create` always adds it). That replaces
   `ComponentTraits`. Tag types (DynamicTag, MainCamera) are components with no fields: they show a
-  header without a body.
+  header without a body. A type's tooltip (`TypeBuilder::tooltip`) shows over its header and its "Add..." row.
 - **Scripts:** a "Scripts" section lists the entity's `ScriptEntry`s, each with its registered fields
   through `ScriptEntry::object`. The one "Add..." popup lists the registry's script types after the components. Attach
   and detach are commands. Attaching a script also adds the components it needs (`TypeBuilder::needs`) that the entity
