@@ -770,11 +770,16 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
     Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
-    total, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
-    lifetime and size, sortable, and groups the passes by scope
-    ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); a click on a texture previews it below the
-    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)). It
-    lists the previews' views too, since they cost memory and time, but their textures can't be clicked.
+    total, in sections side by side where the panel is wide enough, folds the shadow views into one row with their
+    sums, and leaves the asset editors' previews out of its counts and its table of views; the Renderer panel has a tab of the
+    passes and one of the frame graph's resources, each a list on the left that a filter narrows, with the selected
+    row's details on the right. The passes are grouped by scope with their GPU times, the main view first and open, the
+    shadow views and the previews folded into a group each; a pass shows its settings and what it reads and writes, and a
+    click on one of those goes to the resource. The resources are listed once each with their format, extent and size,
+    sortable ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); the selected one adds its mips, layers and
+    lifetime, and a texture its preview, with its mip, layer, channels and range
+    ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)). The lists have the previews' views too, since they
+    cost memory and time, but their textures can't be previewed here.
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)), and scripted
     input that checks the commands ([#1281](https://github.com/chFleschutz/aegis-engine/issues/1281)).

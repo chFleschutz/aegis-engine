@@ -158,8 +158,10 @@ public:
             ImGui::PopTextWrapPos();
         }
         const ImVec2 window = ImGui::GetWindowSize();
+        // Side by side in a wide window, else one above the other; each orientation keeps its own share
+        const bool beside = window.x >= window.y;
         drawSplit(
-            window.x >= window.y,
+            beside, beside ? m_besideShare : m_aboveShare,
             [&] {
                 drawAddButton(*document, editor, frame);
                 if (ImGui::BeginChild("##rows"))
@@ -169,7 +171,8 @@ public:
             [&] {
                 drawSizePicker();
                 drawDocument(*document, editor, frame);
-            });
+            },
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     }
 
     // The name still being typed renames its control, as a click elsewhere does: a middle click on the tab closes the
@@ -193,37 +196,6 @@ public:
     }
 
 private:
-    // Draws 'rows' and 'image' into the window's free space, side by side or, unless 'beside', one above the other, with a
-    // line between them that a drag moves; each orientation keeps its own share.
-    void drawSplit(bool beside, const std::function<void()>& rows, const std::function<void()>& image)
-    {
-        const ImVec2 origin = ImGui::GetCursorScreenPos();
-        const ImVec2 area = ImGui::GetContentRegionAvail();
-        const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
-        const float line = std::max(1.0f, std::round(theme::scale()));
-        const float length = std::max((beside ? area.x : area.y) - 2.0f * gap - line, 2.0f);
-        const float least = std::min(4.0f * ImGui::GetFrameHeight(), length * 0.5f);
-        float& share = beside ? m_besideShare : m_aboveShare;
-        float first = std::clamp(std::floor(share * length), least, length - least);
-        float second = length - first;
-
-        const ImVec2 lineMin = beside ? ImVec2{ origin.x + first + gap, origin.y } : ImVec2{ origin.x, origin.y + first + gap };
-        const ImVec2 lineMax = beside ? ImVec2{ lineMin.x + line, origin.y + area.y } : ImVec2{ origin.x + area.x, lineMin.y + line };
-        if (ImGui::SplitterBehavior(ImRect{ lineMin, lineMax }, ImGui::GetID("##splitter"), beside ? ImGuiAxis_X : ImGuiAxis_Y, &first, &second, least, least, gap))
-            share = first / length;
-
-        ImGui::SetCursorScreenPos(origin);
-        if (ImGui::BeginChild("##controls", beside ? ImVec2{ first, area.y } : ImVec2{ area.x, first }))
-            rows();
-        ImGui::EndChild();
-        const float start = first + 2.0f * gap + line;
-        ImGui::SetCursorScreenPos(beside ? ImVec2{ origin.x + start, origin.y } : ImVec2{ origin.x, origin.y + start });
-        if (ImGui::BeginChild("##document", beside ? ImVec2{ second, area.y } : ImVec2{ area.x, second }, ImGuiChildFlags_NavFlattened,
-                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
-            image();
-        ImGui::EndChild();
-    }
-
     // The size the document is drawn at: one of canvasSizes, or a free one with a field per side, applied once a field is
     // left.
     void drawSizePicker()

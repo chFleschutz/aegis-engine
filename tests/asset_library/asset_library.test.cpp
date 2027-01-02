@@ -909,6 +909,20 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(skeleton->joints.size() == 3);
     }
 
+    TEST_CASE("a model file's bad names are warned of once, however many of its parts load")
+    {
+        TempProject project;
+        project.writeAnimated(); // Its second clip has no name
+        auto library = project.library();
+        REQUIRE(library.load<assets::AnimationClip>(walkId).state() == AssetState::Ready);
+        REQUIRE(library.load<assets::AnimationClip>(unnamedClipId).state() == AssetState::Ready);
+        REQUIRE(library.load<assets::Skeleton>(animatedRigId).state() == AssetState::Ready);
+        CHECK(std::ranges::count_if(project.messages(), [](const std::string& message) { return message.contains("without a name"); }) == 1);
+        CHECK(std::ranges::any_of(project.messages(), [](const std::string& message) {
+            return message.starts_with("'models/animated.gltf' has parts without a name (1 animation clip); ");
+        }));
+    }
+
     TEST_CASE("a loaded animation clip has its sidecar's markers sorted by time, without the one past its end")
     {
         TempProject project;

@@ -26,10 +26,10 @@ struct ModelTypes
 class ModelSceneBuilder
 {
 public:
-    ModelSceneBuilder(const ModelTypes& types, const ModelEntityId& entityId, bool strictNames) :
+    ModelSceneBuilder(const ModelTypes& types, const ModelEntityId& entityId, assets::SubAssetKeys& keys) :
         m_types{ types },
         m_entityId{ entityId },
-        m_keys{ strictNames }
+        m_keys{ keys }
     {
     }
 
@@ -122,7 +122,7 @@ private:
 
     const ModelTypes& m_types;
     const ModelEntityId& m_entityId;
-    assets::SubAssetKeys m_keys;
+    assets::SubAssetKeys& m_keys;
     std::vector<SceneEntity> m_entities;
 };
 
@@ -177,7 +177,7 @@ auto findTypes(const reflect::TypeRegistry& types, bool skinned) -> std::expecte
 }
 }
 
-auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::TypeRegistry& types, const ModelEntityId& entityId, bool strictNames)
+auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::TypeRegistry& types, const ModelEntityId& entityId, assets::SubAssetKeys& keys)
     -> std::expected<Scene, Error>
 {
     const auto modelTypes = findTypes(types, !model.skeletons.empty());
@@ -187,7 +187,7 @@ auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::Typ
     if (!poseNodesOf)
         return std::unexpected{ poseNodesOf.error() };
 
-    ModelSceneBuilder builder{ *modelTypes, entityId, strictNames };
+    ModelSceneBuilder builder{ *modelTypes, entityId, keys };
     std::vector<std::size_t> poseEntities(model.skeletons.size()); // Of each skeleton
     // Adds the Pose entities of the skeletons whose root joints `node` (none: the root) parents, to its entity `index`:
     // the entity itself for one skeleton, a child per skeleton for several.
@@ -233,7 +233,7 @@ auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::Typ
     }
 
     std::vector<std::optional<std::size_t>> entities(model.nodes.size()); // Of each node; none for a joint
-    std::vector<std::string> keys(model.nodes.size());
+    std::vector<std::string> nodeKeys(model.nodes.size());
     for (std::size_t i = 0; i < model.nodes.size(); ++i)
     {
         const auto& node = model.nodes[i];
@@ -255,7 +255,7 @@ auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::Typ
             if (auto attached = builder.attachMesh(*entity, *key, model.meshes.at(*node.mesh), std::nullopt); !attached)
                 return std::unexpected{ std::move(attached.error()) };
         }
-        keys[i] = std::move(*key);
+        nodeKeys[i] = std::move(*key);
     }
 
     for (std::size_t s = 0; s < model.skeletons.size(); ++s)
@@ -301,7 +301,7 @@ auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::Typ
         if (node.mesh && node.skeleton)
         {
             const auto pose = builder.id(poseEntities.at(*node.skeleton));
-            if (auto attached = builder.attachMesh(*entities[i], keys[i], model.meshes.at(*node.mesh), pose); !attached)
+            if (auto attached = builder.attachMesh(*entities[i], nodeKeys[i], model.meshes.at(*node.mesh), pose); !attached)
                 return std::unexpected{ std::move(attached.error()) };
         }
     }

@@ -11,20 +11,13 @@ using SortKey = std::variant<std::monostate, std::uint64_t, std::string_view>;
 
 auto sortKey(const GraphResourceRow& row, GraphResourceColumn column) -> SortKey
 {
-    const auto number = [](const auto& value) -> SortKey {
-        return value ? SortKey{ static_cast<std::uint64_t>(*value) } : SortKey{};
-    };
     switch (column)
     {
     case GraphResourceColumn::Name: return std::string_view{ row.name };
-    case GraphResourceColumn::Kind: return std::string_view{ row.kind };
     case GraphResourceColumn::Format: return row.format.empty() ? SortKey{} : SortKey{ std::string_view{ row.format } };
     case GraphResourceColumn::Extent:
         return row.extent ? SortKey{ std::uint64_t{ (*row.extent)[0] } * (*row.extent)[1] } : SortKey{};
-    case GraphResourceColumn::Mips: return number(row.mips);
-    case GraphResourceColumn::Layers: return number(row.layers);
-    case GraphResourceColumn::Lifetime: return std::string_view{ row.lifetime };
-    case GraphResourceColumn::Size: return number(row.size);
+    case GraphResourceColumn::Size: return row.size ? SortKey{ *row.size } : SortKey{};
     }
     return {};
 }
@@ -55,16 +48,17 @@ auto graphResourcesSize(std::span<const GraphResourceRow> rows) -> std::uint64_t
     return total;
 }
 
-auto groupPassesByScope(std::span<const std::string_view> scopes) -> std::vector<PassGroup>
+auto groupPassesByScope(std::span<const PassScope> scopes) -> std::vector<PassGroup>
 {
     std::vector<PassGroup> groups;
     for (std::size_t pass = 0; pass < scopes.size(); ++pass)
     {
-        auto group = std::ranges::find(groups, scopes[pass], &PassGroup::scope);
+        auto group = std::ranges::find(groups, scopes[pass].name, &PassGroup::scope);
         if (group == groups.end())
-            group = groups.insert(groups.end(), PassGroup{ .scope = std::string{ scopes[pass] }, .passes = {} });
+            group = groups.insert(groups.end(), PassGroup{ .scope = std::string{ scopes[pass].name }, .section = scopes[pass].section, .passes = {} });
         group->passes.push_back(pass);
     }
+    std::ranges::stable_sort(groups, {}, &PassGroup::section);
     return groups;
 }
 }

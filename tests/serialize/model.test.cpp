@@ -147,7 +147,8 @@ private:
 auto modelScene(const Model& model, const TypeRegistry& types, EntityIds& ids, bool strictNames = false)
     -> std::expected<Scene, aegis::serialize::Error>
 {
-    return aegis::serialize::modelScene(model, modelId, types, ids.callback(), strictNames);
+    aegis::assets::SubAssetKeys keys{ strictNames };
+    return aegis::serialize::modelScene(model, modelId, types, ids.callback(), keys);
 }
 
 // The entities of `scene` in `registry`, with their local IDs
@@ -560,7 +561,8 @@ TEST_SUITE("serialize::modelScene")
         Model model{ .name = "Model" };
         model.nodes = { ModelNode{ .name = "A" } };
 
-        auto scene = aegis::serialize::modelScene(model, modelId, types, [](const std::string&) { return std::uint64_t{ 7 }; });
+        aegis::assets::SubAssetKeys keys;
+        auto scene = aegis::serialize::modelScene(model, modelId, types, [](const std::string&) { return std::uint64_t{ 7 }; }, keys);
         REQUIRE_FALSE(scene.has_value());
         CHECK(scene.error().code == ErrorCode::DuplicateEntity);
     }

@@ -25,6 +25,33 @@ void drawReadOnlyNote(const std::string& reason)
     ImGui::PopStyleColor();
 }
 
+void drawSplit(bool beside, float& share, const std::function<void()>& first, const std::function<void()>& second, int secondFlags)
+{
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 area = ImGui::GetContentRegionAvail();
+    const float gap = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+    const float line = std::max(1.0f, std::round(theme::scale()));
+    const float length = std::max((beside ? area.x : area.y) - 2.0f * gap - line, 2.0f);
+    const float least = std::min(4.0f * ImGui::GetFrameHeight(), length * 0.5f);
+    float firstSize = std::clamp(std::floor(share * length), least, length - least);
+    float secondSize = length - firstSize;
+
+    const ImVec2 lineMin = beside ? ImVec2{ origin.x + firstSize + gap, origin.y } : ImVec2{ origin.x, origin.y + firstSize + gap };
+    const ImVec2 lineMax = beside ? ImVec2{ lineMin.x + line, origin.y + area.y } : ImVec2{ origin.x + area.x, lineMin.y + line };
+    if (ImGui::SplitterBehavior(ImRect{ lineMin, lineMax }, ImGui::GetID("##splitter"), beside ? ImGuiAxis_X : ImGuiAxis_Y, &firstSize, &secondSize, least, least, gap))
+        share = firstSize / length;
+
+    ImGui::SetCursorScreenPos(origin);
+    if (ImGui::BeginChild("##first", beside ? ImVec2{ firstSize, area.y } : ImVec2{ area.x, firstSize }))
+        first();
+    ImGui::EndChild();
+    const float start = firstSize + 2.0f * gap + line;
+    ImGui::SetCursorScreenPos(beside ? ImVec2{ origin.x + start, origin.y } : ImVec2{ origin.x, origin.y + start });
+    if (ImGui::BeginChild("##second", beside ? ImVec2{ secondSize, area.y } : ImVec2{ area.x, secondSize }, ImGuiChildFlags_NavFlattened, secondFlags))
+        second();
+    ImGui::EndChild();
+}
+
 void setControlTypePayload(const ControlTypePayload& payload)
 {
     // The document's ID, then the name

@@ -129,6 +129,7 @@ inline constexpr const char* genericControl = lucide::puzzle;
 inline constexpr const char* material = lucide::palette;
 inline constexpr const char* skeleton = lucide::bone; // A skeleton part, its editor and its joints
 inline constexpr const char* texture = lucide::image;
+inline constexpr const char* buffer = lucide::database; // A frame-graph buffer (the Renderer panel)
 inline constexpr const char* scene = lucide::clapperboard;
 inline constexpr const char* environment = lucide::cloudSun;
 inline constexpr const char* model = lucide::boxes;

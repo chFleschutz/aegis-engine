@@ -13,7 +13,7 @@ TEST_SUITE("assets::SubAssetKeys")
     {
         SubAssetKeys keys;
         CHECK(keys.name("Material", "HelmetMat", 0) == "Material/HelmetMat");
-        CHECK(keys.warnings().empty());
+        CHECK(keys.warning().empty());
     }
 
     TEST_CASE("a primitive adds its index")
@@ -24,13 +24,13 @@ TEST_SUITE("assets::SubAssetKeys")
         CHECK(SubAssetKeys::withIndex(*mesh, 2) == "StaticMesh/Helmet/2");
     }
 
-    TEST_CASE("a duplicate name gets a counter and a warning")
+    TEST_CASE("a duplicate name gets a counter and is warned of")
     {
         SubAssetKeys keys;
         CHECK(keys.name("StaticMesh", "Cube", 0) == "StaticMesh/Cube");
         CHECK(keys.name("StaticMesh", "Cube", 1) == "StaticMesh/Cube#1");
         CHECK(keys.name("StaticMesh", "Cube", 2) == "StaticMesh/Cube#2");
-        CHECK(keys.warnings().size() == 2);
+        CHECK(keys.warning() == "parts with a repeated name (2 static meshes such as 'Cube'); references to them follow file order until they are renamed");
     }
 
     TEST_CASE("the same name in another type is no duplicate")
@@ -38,14 +38,27 @@ TEST_SUITE("assets::SubAssetKeys")
         SubAssetKeys keys;
         CHECK(keys.name("StaticMesh", "Cube", 0) == "StaticMesh/Cube");
         CHECK(keys.name("Material", "Cube", 0) == "Material/Cube");
-        CHECK(keys.warnings().empty());
+        CHECK(keys.warning().empty());
     }
 
     TEST_CASE("an unnamed part is its position among its type")
     {
         SubAssetKeys keys;
         CHECK(keys.name("Texture", "", 3) == "Texture/#3");
-        CHECK(keys.warnings().size() == 1);
+        CHECK(keys.warning() == "parts without a name (1 texture); references to them follow file order until they are renamed");
+    }
+
+    TEST_CASE("one warning counts the bad names of every type")
+    {
+        SubAssetKeys keys;
+        for (std::size_t i = 0; i < 25; ++i)
+            CHECK(keys.name("Material", "", i));
+        CHECK(keys.name("StaticMesh", "", 0));
+        CHECK(keys.name(SubAssetKeys::entityType, "Lamp", 0));
+        CHECK(keys.name(SubAssetKeys::entityType, "Lamp", 1));
+        CHECK(keys.name("Sound", "", 0)); // A type without words of its own
+        CHECK(keys.warning() == "parts without a name (25 materials, 1 static mesh, 1 Sound) and parts with a repeated name (1 entity such as 'Lamp'); "
+                                "references to them follow file order until they are renamed");
     }
 
     TEST_CASE("separators in a name are escaped")

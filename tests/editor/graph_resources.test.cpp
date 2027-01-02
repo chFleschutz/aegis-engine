@@ -9,6 +9,8 @@ using aegis::editor::formatMegabytes;
 using aegis::editor::GraphResourceColumn;
 using aegis::editor::GraphResourceRow;
 using aegis::editor::groupPassesByScope;
+using aegis::editor::PassScope;
+using aegis::editor::PassSection;
 using aegis::editor::sortGraphResources;
 
 auto texture(std::string name, std::uint32_t width, std::uint32_t height, std::uint64_t size) -> GraphResourceRow
@@ -68,14 +70,14 @@ TEST_SUITE("editor::graph_resources")
     TEST_CASE("sorts text columns in byte order")
     {
         std::vector rows{ texture("View/Normal", 1, 1, 0), texture("Final", 1, 1, 0), texture("View/Albedo", 1, 1, 0) };
-        rows[0].lifetime = "Persistent";
-        rows[2].lifetime = "History";
+        rows[0].format = "RG16F";
+        rows[2].format = "R8";
         sortGraphResources(rows, GraphResourceColumn::Name, false);
         CHECK(names(rows) == std::vector<std::string>{ "Final", "View/Albedo", "View/Normal" });
-        sortGraphResources(rows, GraphResourceColumn::Lifetime, false);
-        CHECK(names(rows) == std::vector<std::string>{ "Final", "View/Albedo", "View/Normal" });
-        sortGraphResources(rows, GraphResourceColumn::Lifetime, true);
-        CHECK(names(rows) == std::vector<std::string>{ "View/Normal", "View/Albedo", "Final" });
+        sortGraphResources(rows, GraphResourceColumn::Format, false);
+        CHECK(names(rows) == std::vector<std::string>{ "View/Albedo", "View/Normal", "Final" });
+        sortGraphResources(rows, GraphResourceColumn::Format, true);
+        CHECK(names(rows) == std::vector<std::string>{ "Final", "View/Normal", "View/Albedo" });
     }
 
     TEST_CASE("adds up the sizes of the rows that have one")
@@ -87,15 +89,34 @@ TEST_SUITE("editor::graph_resources")
 
     TEST_CASE("groups passes by scope in the order of each group's first pass")
     {
-        const std::vector<std::string_view> scopes{ "", "Main", "Main", "Shadow0", "Main", "", "Shadow0" };
+        const std::vector<PassScope> scopes{ { "Side" }, { "Main" }, { "Main" }, { "Side" }, { "Main" } };
         const auto groups = groupPassesByScope(scopes);
-        REQUIRE(groups.size() == 3);
-        CHECK(groups[0].scope.empty());
-        CHECK(groups[0].passes == std::vector<std::size_t>{ 0, 5 });
+        REQUIRE(groups.size() == 2);
+        CHECK(groups[0].scope == "Side");
+        CHECK(groups[0].passes == std::vector<std::size_t>{ 0, 3 });
         CHECK(groups[1].scope == "Main");
         CHECK(groups[1].passes == std::vector<std::size_t>{ 1, 2, 4 });
-        CHECK(groups[2].scope == "Shadow0");
-        CHECK(groups[2].passes == std::vector<std::size_t>{ 3, 6 });
         CHECK(groupPassesByScope({}).empty());
+    }
+
+    TEST_CASE("groups views before shadow views, shared passes and previews, whatever runs first")
+    {
+        const std::vector<PassScope> scopes{
+            { "", PassSection::Shared },
+            { "Preview0", PassSection::Preview },
+            { "Shadow1", PassSection::Shadow },
+            { "Shadow0", PassSection::Shadow },
+            { "Main", PassSection::View },
+            { "", PassSection::Shared },
+        };
+        const auto groups = groupPassesByScope(scopes);
+        REQUIRE(groups.size() == 5);
+        CHECK(groups[0].scope == "Main");
+        CHECK(groups[1].scope == "Shadow1");
+        CHECK(groups[2].scope == "Shadow0");
+        CHECK(groups[3].scope.empty());
+        CHECK(groups[3].section == PassSection::Shared);
+        CHECK(groups[3].passes == std::vector<std::size_t>{ 0, 5 });
+        CHECK(groups[4].scope == "Preview0");
     }
 }

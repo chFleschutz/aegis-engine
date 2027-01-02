@@ -152,10 +152,32 @@ auto playAndStop() -> EditorScript
         .expect("the edited world is what it was before play", [before](auto& editor) { return worldText(editor) == *before; });
     return script;
 }
+
+// Finds a pass in the Renderer panel, goes from a texture it reads to that texture's preview, and closes it.
+auto inspectPass() -> EditorScript
+{
+    EditorScript script{ "inspect-pass" };
+    script.click("MainMenuBar/Debug")
+        .click("Popup/Renderer")
+        .expect("the main view's passes are listed, the shadow views' folded away",
+            [](auto& editor) { return editor.count("Drawer/Main") == 1 && editor.count("Drawer/Shadows") == 1 && editor.count("Drawer/MainShadow0") == 0; })
+        .click("Drawer/filter")
+        .type("bloom")
+        .expect("the filter leaves the pass alone", [](auto& editor) { return editor.count("Drawer/Bloom") == 1 && editor.count("Drawer/Shadows") == 0; })
+        .click("Drawer/Bloom")
+        .expect("the pass shows what it reads", [](auto& editor) { return editor.count("Drawer/TemporalColor") == 1; })
+        .click("Drawer/TemporalColor")
+        .expect("the texture is selected among the resources and previewed", [](auto& editor) { return editor.count("Drawer/Main/TemporalColor") == 1 && editor.count("Drawer/Reset") == 1; })
+        .click("Drawer/Close")
+        .expect("the preview is gone", [](auto& editor) { return editor.count("Drawer/Reset") == 0 && editor.count("Drawer/Close") == 0; })
+        .click("Drawer/Passes")
+        .expect("the pass is still selected, under its filter", [](auto& editor) { return editor.count("Drawer/TemporalColor") == 1; });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& sceneFile) -> std::vector<EditorScript>
 {
-    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(sceneFile), playAndStop() };
+    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(sceneFile), playAndStop(), inspectPass() };
 }
 }
