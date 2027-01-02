@@ -6,6 +6,7 @@ module aegis.test:editor_driver;
 import std;
 import aegis.editor;
 import aegis.engine;
+import aegis.math;
 import aegis.reflect;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -55,6 +56,8 @@ public:
     };
     using Predicate = std::function<bool(EditorDriver& editor)>;
     using Action = std::function<std::expected<void, std::string>(EditorDriver& editor)>;
+    // A point of the editor's window in pixels; none while there is none.
+    using Where = std::function<std::optional<math::Float2>(EditorDriver& editor)>;
 
     explicit EditorScript(std::string name);
 
@@ -65,6 +68,9 @@ public:
     // A drag that keeps the button down until release(). Between the two come only steps that leave the mouse alone:
     // press, act and expect.
     auto hold(std::string from, std::string to) -> EditorScript&;
+    // A hold of what is no item (the viewport's gizmo), which 'what' names for a failure: it presses the mouse on the point
+    // 'where' gives, once no item has the mouse there, and moves it by 'by' pixels.
+    auto holdAt(std::string what, Where where, math::Float2 by) -> EditorScript&;
     // Releases the button where the mouse is.
     auto release() -> EditorScript&;
     // A key with its modifiers, an ImGuiKeyChord: press(ImGuiMod_Ctrl | ImGuiKey_Z).
@@ -151,6 +157,8 @@ public:
     // The world the panels show: the play world while playing.
     [[nodiscard]] auto registry() -> world::Registry& { return context().world()->registry(); }
     [[nodiscard]] auto types() const -> const reflect::TypeRegistry& { return *m_types; }
+    // Where the viewport's image is in the editor's window; none while the viewport is hidden.
+    [[nodiscard]] auto viewportImage() const -> std::optional<editor::Viewport::Rect> { return m_shell.viewportImage(); }
     // How many items of this name the editor drew in the last frame. A list draws only the rows in view, and ImGui reports
     // the label only of an item in view.
     [[nodiscard]] auto count(std::string_view item) const -> std::size_t { return m_items.count(item); }
@@ -168,6 +176,8 @@ public:
     // For the steps: moves the mouse onto the item. It is there once ImGui says that the item has the mouse; the error is
     // why not yet (none of that name, two of them, out of view, disabled, covered).
     auto pointAt(std::string_view item) -> std::expected<void, std::string>;
+    // Moves the mouse to 'point', as above, where the item with the ID 'item' must have it, or none for 0.
+    auto pointAt(const math::Float2& point, std::uint32_t item) -> std::expected<void, std::string>;
     [[nodiscard]] auto items() const -> const EditorItems& { return m_items; }
 
 private:

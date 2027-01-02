@@ -49,6 +49,20 @@ auto cubeLocation(EditorDriver& editor) -> std::optional<math::Float3>
     return cube ? std::optional{ editor.registry().get<Transform>(cube).location } : std::nullopt;
 }
 
+// Where the cube of the world that is saved is, also while playing; none when it has no cube.
+auto editCubeLocation(EditorDriver& editor) -> std::optional<math::Float3>
+{
+    auto& registry = editor.context().editWorld()->registry();
+    const auto cube = findByName(registry, "Cube");
+    return cube ? std::optional{ registry.get<Transform>(cube).location } : std::nullopt;
+}
+
+// For holdAt: the middle of the viewport's image, where the gizmo of the entity is that F framed last.
+auto viewportMiddle(EditorDriver& editor) -> std::optional<math::Float2>
+{
+    return editor.viewportImage().transform([](const editor::Viewport::Rect& image) { return math::Float2{ image.x + image.width * 0.5f, image.y + image.height * 0.5f }; });
+}
+
 // The world the panels show as the text of the open scene's file; the error's text for one that can't be saved, which
 // equals no world's.
 auto worldText(EditorDriver& editor) -> std::string
@@ -280,6 +294,33 @@ auto undoAfterPlay() -> EditorScript
         .press(redo)
         .press(redo)
         .expect("redo makes both again", [edited](auto& editor) { return cubeLocation(editor) == moved && openRoughness(editor) == *edited; });
+    return script;
+}
+
+// Plays while the gizmo drags the cube, and releases the button in play: the drag ends with the start of play, as one
+// undo entry, and doesn't go on after Stop, where the mouse is elsewhere.
+auto gizmoDragIntoPlay() -> EditorScript
+{
+    const auto dragged = std::make_shared<std::optional<math::Float3>>();
+
+    EditorScript script{ "gizmo-drag-into-play" };
+    script.click("Hierarchy/Cube")
+        .press(ImGuiKey_F)
+        .holdAt("the cube's gizmo", viewportMiddle, math::Float2{ 80.0f, -40.0f })
+        .expect("the gizmo moves the cube, and the drag goes on", [](auto& editor) {
+            const auto at = cubeLocation(editor);
+            return at && at->x > 0.0f && at->z > 0.0f && !editor.context().undoStack().canUndo();
+        })
+        .press(play)
+        .expect("the scene plays, and the edited one has the cube where the drag left it", [dragged](auto& editor) {
+            *dragged = editCubeLocation(editor); // Only now: the Ctrl of the key inverted the snapping of the drag's last frame
+            return editor.context().playing() && *dragged && **dragged != math::Float3{ 0.0f };
+        })
+        .release()
+        .click("MainMenuBar/play") // Not the key: the mouse must move, or ImGuizmo has no change to report
+        .expect("play has stopped, and the cube is where the drag left it", [dragged](auto& editor) { return !editor.context().playing() && cubeLocation(editor) == *dragged; })
+        .press(undo)
+        .expect("undo takes the one drag back", [](auto& editor) { return cubeLocation(editor) == math::Float3{ 0.0f } && !editor.context().undoStack().canUndo(); });
     return script;
 }
 
@@ -746,7 +787,7 @@ auto hideWhileDragging() -> EditorScript
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
-    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), undoAfterPlay(), inspectPass(), editMaterial(content / fixture::materialFile),
+    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), undoAfterPlay(), gizmoDragIntoPlay(), inspectPass(), editMaterial(content / fixture::materialFile),
         deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile),
         movedFiles(content), saveWhileTyping(content), hideWhileDragging() };
 }

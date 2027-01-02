@@ -87,6 +87,8 @@ public:
     void onShutdown() override;
 
     [[nodiscard]] auto context() -> EditorContext& { return m_session.context(); }
+    /// @brief Where the viewport's image is on screen (Viewport::imageRect); none while the panel is hidden.
+    [[nodiscard]] auto viewportImage() const -> std::optional<Viewport::Rect> { return m_viewport.imageRect(); }
 
 private:
     /// @brief Fills the frame's reply, at the end of onFrame, once the UI is built:
