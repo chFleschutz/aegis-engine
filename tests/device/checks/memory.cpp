@@ -165,8 +165,8 @@ auto releaseRetired(rhi::Device& device) -> std::expected<void, std::string>
     auto cmd = device.createCommandBuffer({ .name = "MemoryRelease", .pool = *pool });
     if (!cmd)
         return std::unexpected{ "failed to create a command buffer" };
-    cmd->begin(true);
-    cmd->end();
+    if (!cmd->begin(true) || !cmd->end())
+        return std::unexpected{ "failed to record the command buffer" };
     auto submitted = device.graphicsQueue().submit(*cmd);
     if (!submitted || !device.graphicsQueue().wait(*submitted))
         return std::unexpected{ "failed to submit and wait" };

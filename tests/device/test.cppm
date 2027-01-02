@@ -321,9 +321,11 @@ private:
         if (!cmd)
             return std::unexpected{ std::format("{}: failed to create command buffer", name) };
 
-        cmd->begin(true);
+        if (!cmd->begin(true))
+            return std::unexpected{ std::format("{}: failed to begin the command buffer", name) };
         record(*cmd);
-        cmd->end();
+        if (!cmd->end())
+            return std::unexpected{ std::format("{}: failed to end the command buffer", name) };
 
         auto timeline = m_device->graphicsQueue().submit(*cmd);
         if (!timeline)
