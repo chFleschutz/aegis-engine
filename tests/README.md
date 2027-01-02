@@ -202,7 +202,8 @@ auto editInInspector() -> EditorScript
   title it shows, `EditorDriver::title(window)`, gains its `*`. An item that shows only an icon goes by its ID
   (`Hierarchy/create`, `theme::iconButton`), and one whose label doesn't say what it is by the name the editor gives it with
   `theme::nameItem` right after drawing it: a Hierarchy row by its entity's name, an Inspector number by its row's label and
-  component (`Inspector/Location/X`). Two items with one name fail the step: name one of them.
+  component (`Inspector/Location/X`). A window's close button is `<window>/#CLOSE`. Two items with one
+  name fail the step: name one of them.
 - **Check what the command did**, in the world, the undo history or a file, not pixels: the predicate gets the
   `EditorDriver`, with the editor's `context()`, the shown world's `registry()` and the `count` of the items of a name.
   Expect something after every input whose effect the next one needs.
