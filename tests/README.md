@@ -83,6 +83,7 @@ unless the window has the monitor's size there and its first size at the end. Th
 mode in turn (`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
 A run of at least 552 frames also resizes its window at the start, between the loop's size check and the frame, so a frame
 meets a swapchain that no longer fits, and back the same way. It fails unless the renderer follows to each size.
+After its last frame the run destroys the renderer and fails if a swapchain image view it drew to is still alive.
 
 **Writing a check.** One that looks at a scene is a *scene check*: a class and its registration, in a file of its own,
 `device/checks/scene/<name>.cpp`, and that file's line in the sources of `device/CMakeLists.txt`. Nothing else names it.
