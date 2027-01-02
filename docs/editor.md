@@ -773,7 +773,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   run in which an asset editor's preview got a view). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
-  `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
+  `.cpp`. A file the editor can't read or parse is renamed to `editor.json.bad` at the start, replacing the last one,
+  and the defaults are used; if it can't be renamed, that session saves no preferences ([#1110]). The Preferences window doesn't list the recent projects until something opens them (a welcome
   screen or a project switcher).
 - **Recent scenes** (File → Open Recent: the last 10 opened or saved, most recent first, missing ones
   dropped) are per project, in `<project>/.aegis/editor/recent_scenes.json` ([#281]).
@@ -1214,6 +1215,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1098]: https://github.com/chFleschutz/aegis-engine/issues/1098
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [#1109]: https://github.com/chFleschutz/aegis-engine/issues/1109
+[#1110]: https://github.com/chFleschutz/aegis-engine/issues/1110
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178

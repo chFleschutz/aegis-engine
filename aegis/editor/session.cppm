@@ -222,7 +222,7 @@ private:
     Hooks m_hooks;
     log::SinkId m_logSink{};
     Engine* m_engine{ nullptr };
-    std::filesystem::path m_preferencesFile; // Empty keeps none
+    std::filesystem::path m_preferencesFile; // Empty keeps none: no config folder, or a broken file that couldn't be renamed
     EditorPreferences m_savedPreferences;
     std::filesystem::path m_recentFile; // Next to the window layout; empty keeps none
     RecentScenes m_recent;

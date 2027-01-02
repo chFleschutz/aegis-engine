@@ -84,6 +84,11 @@ inline constexpr std::array<float, 6> uiScaleSteps{ 0.75f, 1.0f, 1.25f, 1.5f, 1.
 /// @return FileFailed when the file exists but cannot be read, JsonFailed when it does not parse.
 [[nodiscard]] auto loadPreferences(const std::filesystem::path& file) -> std::expected<EditorPreferences, Error>;
 
-/// @brief Writes 'file', creating its folder.
+/// @brief Keeps a preferences file that loadPreferences can't use, so the next save doesn't overwrite it: renames it to
+///        `<name>.bad` beside it, replacing the one kept before.
+/// @return The `.bad` file, or FileFailed when 'file' can't be renamed; it stays as it is then, so don't save over it.
+[[nodiscard]] auto keepBrokenPreferences(const std::filesystem::path& file) -> std::expected<std::filesystem::path, Error>;
+
+/// @brief Writes 'file', creating its folder. A failed write leaves the file as it was.
 [[nodiscard]] auto savePreferences(const EditorPreferences& preferences, const std::filesystem::path& file) -> std::expected<void, Error>;
 }
