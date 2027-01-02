@@ -92,23 +92,26 @@ auto Attachment::depthReadOnly(ImageViewHandle view, ShaderStage sampledBy) -> A
     };
 }
 
-auto CommandBuffer::begin(bool oneTimeSubmit) const -> void
+auto CommandBuffer::begin(bool oneTimeSubmit) const -> std::expected<void, Error>
 {
     m_graphicsSetBound = false;
     m_computeSetBound = false;
 
-    [[maybe_unused]] auto result = m_commandBuffer.begin({
+    auto result = m_commandBuffer.begin({
         .flags = oneTimeSubmit
                      ? vk::CommandBufferUsageFlagBits::eOneTimeSubmit
                      : vk::CommandBufferUsageFlags{},
     });
-    assert(result.has_value() && "Failed to begin command buffer");
+    if (!result.has_value())
+        return makeError(toRHI(result.error()));
+    return {};
 }
 
-auto CommandBuffer::end() const -> void
+auto CommandBuffer::end() const -> std::expected<void, Error>
 {
-    [[maybe_unused]] auto result = m_commandBuffer.end();
-    assert(result.has_value() && "Failed to end command buffer");
+    if (auto result = m_commandBuffer.end(); !result.has_value())
+        return makeError(toRHI(result.error()));
+    return {};
 }
 
 auto CommandBuffer::beginRendering(const RenderingCmd& desc) const -> void
