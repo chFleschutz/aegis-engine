@@ -35,10 +35,14 @@ export namespace aegis::detail
 ///        the ID of the texture it names.
 using MaterialFileParameter = std::variant<assets::MaterialValue, assets::AssetId>;
 
-/// @brief A material file's value of the parameter 'value.key', read as the kind of the parameter's default in
-///        'materialTemplate'. A texture value is the asset ID it names, not loaded.
+/// @brief A material file's value of the parameter 'value.key', read as 'type', the parameter's type in the file's
+///        template; none if the template has no such parameter. A texture value is the asset ID it names, not loaded.
 /// @return InvalidValue if the value cannot be taken: a parameter the template lacks, or a value of another kind (with
 ///         the reflection's error as its cause), naming the key.
+[[nodiscard]] auto materialFileParameter(std::optional<assets::ParameterType> type, const reflect::Node& value)
+    -> std::expected<MaterialFileParameter, AssetLibraryError>;
+
+/// @brief The same, with the type of the parameter's default in 'materialTemplate'.
 [[nodiscard]] auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value)
     -> std::expected<MaterialFileParameter, AssetLibraryError>;
 

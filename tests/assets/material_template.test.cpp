@@ -66,6 +66,21 @@ auto blockError(const SurfaceBlock& block) -> std::string
 }
 }
 
+TEST_SUITE("assets::parameterType")
+{
+    TEST_CASE("a template file's default has the type its parameter's value has")
+    {
+        CHECK(parameterType(ParameterDefault{ 1 }) == ParameterType::Int);
+        CHECK(parameterType(ParameterDefault{ 1u }) == ParameterType::UInt);
+        CHECK(parameterType(ParameterDefault{ 1.0f }) == ParameterType::Float);
+        CHECK(parameterType(ParameterDefault{ math::Float2{} }) == ParameterType::Vec2);
+        CHECK(parameterType(ParameterDefault{ math::Float3{} }) == ParameterType::Vec3);
+        CHECK(parameterType(ParameterDefault{ math::Float4{} }) == ParameterType::Vec4);
+        CHECK(parameterType(ParameterDefault{ DefaultTexture::White }) == ParameterType::Texture);
+        CHECK(parameterType(MaterialValue{ std::shared_ptr<Texture>{} }) == ParameterType::Texture);
+    }
+}
+
 TEST_SUITE("assets::MaterialTemplate::create")
 {
     TEST_CASE("lays the parameters out in the file's order and names its surface shader")

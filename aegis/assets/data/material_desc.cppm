@@ -32,6 +32,9 @@ enum class DefaultTexture
 /// @brief A parameter's default as a template file gives it: MaterialValue with a DefaultTexture for a texture.
 using ParameterDefault = std::variant<std::int32_t, std::uint32_t, float, math::Float2, math::Float3, math::Float4, DefaultTexture>;
 
+/// @brief The type of the parameter whose default is 'defaultValue' (ParameterType lists the alternatives in order).
+[[nodiscard]] auto parameterType(const ParameterDefault& defaultValue) -> ParameterType;
+
 struct TemplateParameter
 {
     std::string name;
