@@ -426,7 +426,9 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 ///        parts in parallel on the library's job system. A part its import gives that its sidecar lacks is recorded there
 ///        and in the database, as a load of the model does, so this may write into the project's sources. Needs no device.
 /// @return Every failure, one per line, naming the asset and the file that references it: a reference no asset has
-///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a model whose
+///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a material file
+///         whose template ID names no material template or a parameter of it that its template cannot take, with its line
+///         (InvalidValue, detail::materialFileParameter), a model whose
 ///         sidecar lacks parts and must not or cannot be written (ReadFailed: the engine content's, or one with hand
 ///         edits, FileSidecar). Then a line per sidecar it wrote all the same.
 [[nodiscard]] auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)

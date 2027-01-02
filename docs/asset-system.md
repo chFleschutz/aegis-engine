@@ -995,7 +995,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   records it (`detail::recordModelParts`, which both call), before the walk takes the model's parts and packs its file, so a model
   cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
   sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
-  (hand edits, the engine content). `cook.exclude` only takes away starting points: an asset it names that the game
+  (hand edits, the engine content), and on a material file the game could not load: one whose template ID names no
+  material template, or with parameters its template cannot take, a failure for each that names its line
+  (`detail::materialFileParameter`, the load's own check, #1261). `cook.exclude` only takes away starting points: an asset it names that the game
   still reaches is cooked, with a warning in the `CookReport`, and a file that `cook.include` names ships from an
   excluded folder. Excluding the game's startup scene, or a path no asset of the project has, fails the cook.
   The same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,

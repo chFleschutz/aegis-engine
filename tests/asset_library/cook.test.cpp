@@ -94,6 +94,19 @@ auto materialText(AssetId id, AssetId texture) -> std::string
         id.value, assets::engine::pbrTemplate.value, texture.value);
 }
 
+// The painted material with the template 'materialTemplate' and the members 'parameters', whose first line is the file's
+// line 4.
+auto paintedText(AssetId materialTemplate, std::string_view parameters) -> std::string
+{
+    return std::format(R"({{
+  "type": "Material", "id": "{:016x}", "version": 1, "template": "{:016x}",
+  "parameters": {{
+{}
+  }}
+}})",
+        paintedId.value, materialTemplate.value, parameters);
+}
+
 // A UI document whose root names a theme, with a TextureRect showing 'image' and a Label whose overrides name a font
 // of the project.
 auto uiText(AssetId image) -> std::string
@@ -423,6 +436,95 @@ TEST_CASE("collectCookSet fails on every missing reference, naming it and the fi
     CHECK(message.contains("2 failures"));
     CHECK(message.contains(std::format("'prefabs/prop.scene' references the asset {}", missingId)));
     CHECK(message.contains(std::format("'materials/painted.material' references the asset {}", AssetId{ missingId.value + 1 })));
+}
+
+TEST_CASE("collectCookSet fails on a material parameter its template cannot take, naming the file and the line")
+{
+    struct Case
+    {
+        AssetId materialTemplate;
+        std::string parameters;
+        std::vector<std::string> failures; // Each one's text after the file
+    };
+    const std::vector<Case> cases{
+        // A parameter the template lacks: a typo, and what a change of only the template leaves
+        { assets::engine::pbrTemplate, R"("roughness": 0.5,
+"bogus": 1)",
+            { "line 5: InvalidValue: the template has no parameter 'bogus'" } },
+        { assets::engine::unlitTemplate, R"("roughness": 0.5)", { "line 4: InvalidValue: the template has no parameter 'roughness'" } },
+        // A value of another kind, in both directions
+        { assets::engine::pbrTemplate, R"("roughness": [1, 1, 1])", { "line 4: InvalidValue: 'roughness' is not a value of the parameter's kind" } },
+        { assets::engine::pbrTemplate, R"("albedoMap": 7)", { "line 4: InvalidValue: 'albedoMap' names no texture" } },
+        // Two in one file are two failures
+        { assets::engine::pbrTemplate, R"("bogus": 1,
+"roughness": 0.5,
+"metallic": [1, 1])",
+            { "line 4: InvalidValue: the template has no parameter 'bogus'", "line 6: InvalidValue: 'metallic' is not a value of the parameter's kind" } },
+        // An ID is a reference only for a texture parameter, so one that names nothing is no second failure
+        { assets::engine::pbrTemplate, std::format(R"("bogus": "{0:016x}",
+"roughness": "{0:016x}")",
+                                           missingId.value),
+            { "line 4: InvalidValue: the template has no parameter 'bogus'", "line 5: InvalidValue: 'roughness' is not a value of the parameter's kind" } },
+    };
+    CookProject project;
+    project.writeProject();
+    for (const auto& each : cases)
+    {
+        CAPTURE(each.parameters);
+        project.write("materials/painted.material", paintedText(each.materialTemplate, each.parameters));
+        auto library = project.library();
+
+        const auto cooked = walk(library, { levelId });
+        REQUIRE_FALSE(cooked);
+        const auto& message = cooked.error().message;
+        CAPTURE(message);
+        CHECK(cooked.error().code == AssetLibraryErrorCode::InvalidValue);
+        CHECK(message.contains(std::format("({} failure{}):", each.failures.size(), each.failures.size() == 1 ? "" : "s")));
+        for (const auto& failure : each.failures)
+            CHECK(message.contains(std::format("'materials/painted.material': {}", failure)));
+    }
+}
+
+TEST_CASE("collectCookSet fails once on a material file that names no template")
+{
+    CookProject project;
+    project.writeProject();
+    const auto failureOf = [&](AssetId materialTemplate) {
+        // Nothing to check the parameter against, so it is no failure of its own
+        project.write("materials/painted.material", paintedText(materialTemplate, R"("bogus": 1)"));
+        auto library = project.library();
+        const auto cooked = walk(library, { levelId });
+        REQUIRE_FALSE(cooked);
+        CHECK(cooked.error().message.contains("(1 failure):"));
+        return cooked.error();
+    };
+
+    // Another asset
+    const auto other = failureOf(iconId);
+    CHECK(other.code == AssetLibraryErrorCode::InvalidValue);
+    CHECK(other.message.contains(std::format("'materials/painted.material': {} is not a material template", iconId)));
+    // Nothing
+    const auto missing = failureOf(missingId);
+    CHECK(missing.code == AssetLibraryErrorCode::NotFound);
+    CHECK(missing.message.contains(std::format("'materials/painted.material' references the asset {}, which does not exist", missingId)));
+}
+
+TEST_CASE("collectCookSet fails once on a template file it cannot parse, however many materials use it")
+{
+    CookProject project;
+    project.writeProject();
+    const auto engine = project.pak("engine");
+    std::filesystem::create_directories(engine);
+    std::ofstream{ engine / "pbr.template", std::ios::binary }
+        << std::format(R"({{ "type": "MaterialTemplate", "id": "{:016x}", "version": 1 }})", assets::engine::pbrTemplate.value);
+    auto library = project.library(engine);
+
+    const auto cooked = walk(library, { paintedId, woodId });
+    REQUIRE_FALSE(cooked);
+    const auto& message = cooked.error().message;
+    CAPTURE(message);
+    CHECK(message.contains("(1 failure):"));
+    CHECK(message.contains("'pbr.template' cannot be parsed"));
 }
 
 TEST_CASE("cookPak records the parts a model's sidecar lacks, reports them, and the next cook gives the same pak")

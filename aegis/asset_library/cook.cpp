@@ -37,6 +37,12 @@ auto folderPrefix(std::string_view path) -> std::string
 // The folder of the engine content for the editor alone, which is no starting point of a cook.
 constexpr std::string_view engineEditorFolder{ "editor/" };
 
+// Whether 'id' names a material template, as MaterialTemplates::find has it: the cook makes none to ask.
+auto isMaterialTemplate(AssetId id) -> bool
+{
+    return id == assets::engine::pbrTemplate || id == assets::engine::unlitTemplate;
+}
+
 // The failures of a cook, each its own line of one error.
 class Failures
 {
@@ -137,6 +143,12 @@ private:
 
     static auto isModelFile(const AssetEntry& entry) -> bool { return entry.key.empty() && assets::importerFor(entry.path) == "model"; }
 
+    // The failure of 'referrer', which references the asset 'id' that no store has.
+    static auto missingReference(const AssetEntry& referrer, AssetId id) -> std::string
+    {
+        return std::format("{} references the asset {}, which does not exist", nameOf(referrer), id);
+    }
+
     // Takes 'id', which 'referrer' references (null for a root).
     void take(AssetId id, const AssetEntry* referrer)
     {
@@ -145,9 +157,7 @@ private:
         const auto* entry = m_store.find(id);
         if (!entry)
         {
-            m_missing.emplace_back(id,
-                referrer ? std::format("{} references the asset {}, which does not exist", nameOf(*referrer), id)
-                         : std::format("the asset {} does not exist", id));
+            m_missing.emplace_back(id, referrer ? missingReference(*referrer, id) : std::format("the asset {} does not exist", id));
             return;
         }
         m_taken.insert(id);
@@ -174,8 +184,10 @@ private:
             return visitModel(entry);
         const auto failures = m_failures.size();
         visitReferences(entry);
-        // A file that failed is not packed: one that cannot be read would fail a second time
-        if (m_failures.size() == failures)
+        // A file that failed is not packed: one that cannot be read would fail a second time. A template may have failed
+        // before, for a material that names it
+        const auto found = m_templates.find(entry.id);
+        if (m_failures.size() == failures && (found == m_templates.end() || found->second))
             pack(entry);
     }
 
@@ -192,6 +204,8 @@ private:
             visitScene(entry);
         else if (entry.type == assets::Material::assetType)
             visitMaterial(entry);
+        else if (isMaterialTemplate(entry.id))
+            (void)templateOf(entry); // A file that fails is not packed
         else if (entry.type == serialize::UiDocument::assetType)
             visitUiDocument(entry);
         else if (entry.type == ui::Theme::assetType)
@@ -277,17 +291,46 @@ private:
         const auto material = serialize::parseMaterial(*text);
         if (!material)
             return parseFailed(entry, material.error());
-        take(AssetId{ material->templateId }, &entry);
-        // A texture's value is its ID; the others are numbers and vectors
-        for (const auto& parameter : material->parameters.items)
+        const AssetId templateId{ material->templateId };
+        const auto* templateEntry = m_store.find(templateId);
+        if (!isMaterialTemplate(templateId))
         {
-            if (parameter.kind != reflect::Node::Kind::String)
-                continue;
-            if (const auto id = AssetId::parse(parameter.text))
-                take(*id, &entry);
+            // Not left to the walk's end as take does: a part recorded by then is no template either
+            if (templateEntry)
+                m_failures.add(AssetLibraryErrorCode::InvalidValue, std::format("{}: {} is not a material template", nameOf(entry), templateId));
             else
-                m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{}: line {}: '{}' is no asset ID", nameOf(entry), parameter.line, parameter.text));
+                m_failures.add(AssetLibraryErrorCode::NotFound, missingReference(entry, templateId));
+            return;
         }
+        take(templateId, &entry);
+        const auto* materialTemplate = templateEntry ? templateOf(*templateEntry) : nullptr;
+        if (!materialTemplate)
+            return;
+        // Each value as the loader reads it, which draws the checker for a file with one it cannot take
+        for (const auto& value : material->parameters.items)
+        {
+            const auto parameter = std::ranges::find(materialTemplate->parameters, value.key, &assets::TemplateParameter::name);
+            const auto type = parameter != materialTemplate->parameters.end() ? std::optional{ assets::parameterType(parameter->defaultValue) } : std::nullopt;
+            const auto read = detail::materialFileParameter(type, value);
+            if (!read)
+                m_failures.add(read.error().code, std::format("{}: line {}: {}", nameOf(entry), value.line, describe(read.error())));
+            else if (const auto* texture = std::get_if<AssetId>(&*read))
+                take(*texture, &entry);
+        }
+    }
+
+    // The material template of the file 'entry', read once per walk; null after a failure, which the first call adds.
+    auto templateOf(const AssetEntry& entry) -> const assets::MaterialTemplateDesc*
+    {
+        const auto [found, added] = m_templates.try_emplace(entry.id);
+        if (const auto text = added ? read(entry) : std::nullopt)
+        {
+            if (auto file = serialize::parseTemplate(*text))
+                found->second = std::move(file->desc);
+            else
+                parseFailed(entry, file.error());
+        }
+        return found->second ? &*found->second : nullptr;
     }
 
     void takeControl(const serialize::UiControl& control, const AssetEntry& referrer)
@@ -396,7 +439,8 @@ private:
     std::optional<Packing> m_packing;                                            // None for a walk that only collects
     std::map<std::pair<std::size_t, std::string>, std::vector<AssetId>> m_files; // The IDs of each file's assets
     std::span<const std::string> m_exclude;
-    std::set<std::string> m_noted; // The excluded files it took (noteExcluded)
+    std::set<std::string> m_noted;                                              // The excluded files it took (noteExcluded)
+    std::map<AssetId, std::optional<assets::MaterialTemplateDesc>> m_templates; // Those read (templateOf), none for one that failed
     std::set<AssetId> m_taken;
     std::vector<AssetId> m_pending;                         // Taken but not visited yet, without the model files
     std::set<AssetId> m_models;                             // The model files taken but not visited yet
