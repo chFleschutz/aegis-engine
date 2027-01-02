@@ -1,7 +1,7 @@
 // aegis.game: what a game's code uses, in one import.
 //
 // The engine as a game sees it (GameContext, GameModule, runGame), the world and its components, scripts, physics,
-// audio, animation, particles, reflection, the asset library, asset data and the asset stores, scene descriptions and
+// audio, animation, particles, debug lines, reflection, the asset library, asset data and the asset stores, scene descriptions and
 // their defaults, UI controls and canvases, math and logging. A game's sources write `import aegis.game;`. The types that
 // scripts name most are in aegis:: itself (:names), those of aegis.platform and aegis.serialize among them, which it
 // doesn't re-export. Nothing here names the device or the frame graph, so an edit to the render modules rebuilds no
@@ -15,6 +15,7 @@ export import aegis.assets.data;
 export import aegis.assets.store;
 export import aegis.audio;
 export import aegis.core;
+export import aegis.debug_draw;
 export import aegis.defaults;
 export import aegis.math;
 export import aegis.particles;
