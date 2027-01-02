@@ -314,4 +314,29 @@ auto Harness::stepResize(std::uint32_t frame) -> std::expected<void, std::string
     glfwSetWindowSize(window, m_sizeBeforeResize.first, m_sizeBeforeResize.second);
     return {};
 }
+
+// After a windowed run's last frame: destroying the renderer must free the image views of its swapchain, of which the
+// run knows the ones it drew to.
+auto Harness::verifySwapchainViewsFreed() -> std::expected<void, std::string>
+{
+    const auto alive = [this] {
+        return std::ranges::count_if(m_drawnTargets, [this](auto view) { return m_device->isAlive(view); });
+    };
+    const auto drawn = std::ssize(m_drawnTargets);
+    if (drawn == 0 || alive() != drawn)
+        return std::unexpected{ std::format("{} of the {} image views drawn to are alive before the renderer's end", alive(), drawn) };
+
+    m_renderer.reset();
+    if (const auto left = alive(); left != 0)
+        return std::unexpected{ std::format("{} of the {} image views drawn to outlive the renderer", left, drawn) };
+
+    // The device destroys the freed views once a later submission completes: here, so that run() still counts the
+    // validation errors of it.
+    if (auto result = submitAndWait("SwapchainViewsRetire", [](const auto&) {}); !result)
+        return result;
+    m_device->setFrameCompleted(m_device->graphicsQueue().lastSubmitted());
+
+    std::println("Swapchain views verified: the {} drawn to were freed with the renderer", drawn);
+    return {};
+}
 }

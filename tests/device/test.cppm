@@ -338,6 +338,7 @@ private:
     auto stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>;
     auto resizesWindow() const -> bool; // Whether run() resizes the window and back
     auto stepResize(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto verifySwapchainViewsFreed() -> std::expected<void, std::string>; // Destroys the renderer
 
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
@@ -363,6 +364,7 @@ private:
     std::optional<rhi::Pipeline> m_pipeline;
     std::optional<rhi::Pipeline> m_overlayPipeline;
     rhi::Texture m_depthTexture;
+    std::vector<rhi::ImageViewHandle> m_drawnTargets; // The distinct targets drawn to since the last resize
     std::vector<FrameTimer> m_frameTimers;
     std::uint32_t m_timedFrames{ 0 };
     std::uint32_t m_frameTimeErrors{ 0 };

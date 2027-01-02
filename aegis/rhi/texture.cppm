@@ -35,6 +35,8 @@ struct Texture
 /// @brief Replaces the image and the view behind the texture's handles, which stay valid, with ones for 'desc'
 ///        (usually another extent). The old ones are freed once the GPU is done with them.
 /// @warning Rewrites the view's bindless descriptors: wait for the device to idle first.
+/// @note After an error only freeTexture is valid for the texture: its view may still be the one of the old image,
+///       which goes once the GPU is done with it.
 [[nodiscard]] auto recreateTexture(Device& device, const Texture& texture, const Texture::Desc& desc)
     -> std::expected<void, Error>;
 
