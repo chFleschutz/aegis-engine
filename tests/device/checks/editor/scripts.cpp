@@ -249,10 +249,70 @@ auto editMaterial(const std::filesystem::path& materialFile) -> EditorScript
         });
     return script;
 }
+
+// Edits the cube's material and moves the cube, deletes the material's file and saves: the scene is written, and the
+// material's edits stay, to be undone, redone and discarded.
+auto deletedMaterial(const std::filesystem::path& materialFile, const std::filesystem::path& sceneFile) -> EditorScript
+{
+    static constexpr math::Float3 moved{ 5.0f, 0.0f, 0.0f };
+    const auto window = editor::assetWindowTitle(fixture::material);
+    const auto before = std::make_shared<std::optional<double>>();
+    const auto edited = std::make_shared<std::optional<double>>();
+    const auto isEdited = [window, edited](EditorDriver& editor) { return openRoughness(editor) == *edited && editor.title(window) == "red.material*"; };
+    const auto isAsBefore = [window, before](EditorDriver& editor) { return openRoughness(editor) == *before && editor.title(window) == "red.material"; };
+
+    EditorScript script{ "deleted-material" };
+    script
+        .act("open red.material", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::material);
+            return {};
+        })
+        .expect("its editor is open", [window, before](auto& editor) {
+            *before = openRoughness(editor);
+            return *before && editor.title(window) == "red.material";
+        })
+        .drag(window + "/Roughness", "Hierarchy/Cube")
+        .expect("the drag raises the roughness", [before, edited, isEdited](auto& editor) {
+            *edited = openRoughness(editor);
+            return *edited > *before && isEdited(editor);
+        })
+        .click("Hierarchy/Cube")
+        .doubleClick("Inspector/Location/X")
+        .type("5")
+        .press(ImGuiKey_Enter)
+        .expect("the cube is at the location typed", [](auto& editor) { return cubeLocation(editor) == moved; })
+        .act("delete the material file", [materialFile](auto& editor) -> std::expected<void, std::string> {
+            std::error_code error;
+            if (!std::filesystem::remove(materialFile, error))
+                return std::unexpected{ std::format("cannot delete '{}': {}", materialFile.string(), error.message()) };
+            editor.rescan();
+            return {};
+        })
+        .expect("the editor says so and keeps the edit", [window, isEdited](auto& editor) { return editor.count(window + "/Discard Edits") == 1 && isEdited(editor); })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the scene file has the cube where it is now", [sceneFile](auto& editor) {
+            const auto file = core::readText(sceneFile);
+            return file && *file == worldText(editor) && cubeLocation(editor) == moved && !editor.context().sceneUnsaved();
+        })
+        .expect("the material's edit is still unsaved, which one warning says, and its file is not back", [materialFile, isEdited](auto& editor) {
+            const auto warnings = editor.context().console().entries({ .search = "Cannot save the edits of 'materials/red.material'" });
+            return isEdited(editor) && warnings.size() == 1 && !std::filesystem::exists(materialFile);
+        })
+        .press(undo)
+        .expect("undo puts the cube back", [isEdited](auto& editor) { return cubeLocation(editor) == math::Float3{ 0.0f } && isEdited(editor); })
+        .press(undo)
+        .expect("undo takes the material's edit back", isAsBefore)
+        .press(redo)
+        .expect("redo edits the material again", isEdited)
+        .click(window + "/Discard Edits")
+        .expect("the material is as its file was, and the button is gone", [window, isAsBefore](auto& editor) { return isAsBefore(editor) && editor.count(window + "/Discard Edits") == 0; });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
-    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile) };
+    return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile),
+        deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile) };
 }
 }

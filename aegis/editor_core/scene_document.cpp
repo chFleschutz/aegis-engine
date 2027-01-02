@@ -56,6 +56,8 @@ auto SceneDocument::takesShortcut(std::string_view action) const -> bool
 
 auto SceneDocument::save(const std::filesystem::path& file) -> bool
 {
+    if (m_context.documentsUnsaved())
+        m_pending.reset(); // It would lose them
     if (file.empty())
     {
         m_wait = Wait::SaveAs;
@@ -63,7 +65,7 @@ auto SceneDocument::save(const std::filesystem::path& file) -> bool
     }
     const bool edited = m_context.sceneUnsaved();
     if (!edited)
-        m_context.markSaved(); // The edits of the other files are on the history too
+        m_context.markSaved(); // Only edits of the other files are on the history
     // Leaving a scene that has nothing to write needs no answer
     if ((edited || !m_pending) && fileChanged(file))
     {

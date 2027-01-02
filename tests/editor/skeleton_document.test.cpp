@@ -6,6 +6,7 @@ import aegis.editor.core;
 import aegis.math;
 import aegis.reflect;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -417,10 +418,51 @@ TEST_SUITE("editor::SocketEdit")
         const auto removed = removeSocket(edits, history, rig, "Hat");
         REQUIRE_FALSE(removed);
         CHECK(removed.error().code == ErrorCode::MissingSkeleton);
-        // Its undo no longer applies either
-        const auto failures = applyEdits(edits, history.undo(), EditSide::Old);
-        REQUIRE(failures.size() == 1);
-        CHECK(failures.front().error.code == ErrorCode::MissingSkeleton);
+    }
+
+    TEST_CASE("undo and redo step over the edits of a removed skeleton and reach the entries before them")
+    {
+        constexpr std::uint64_t other{ 0x1234 };
+        Edits state;
+        auto& removed = state.documents.open(rig, fox, "models/fox/Fox.gltf", "Skeleton/#0", { hat() });
+        auto& kept = state.documents.open(other, 0x5678, "models/wolf.gltf", "Skeleton/#0", {});
+        const auto edits = state.edits();
+        UndoStack history;
+        REQUIRE(addSocket(edits, history, other, "root"));
+        REQUIRE(addSocket(edits, history, rig, "root"));
+        removed.markRemoved();
+        state.applied = 0;
+
+        const test_support::LogCapture log;
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(names(removed) == std::vector<std::string>{ "Hat" });
+        CHECK(log.count("Fox.gltf") == 1);
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(names(kept).empty());
+        CHECK(applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(names(kept) == std::vector<std::string>{ "Socket" });
+        CHECK(names(removed) == std::vector<std::string>{ "Hat" });
+        CHECK_FALSE(removed.dirty());
+        CHECK(log.count("Fox.gltf") == 2);
+        CHECK(state.applied == 2); // The other skeleton's
+    }
+
+    TEST_CASE("undo and redo keep their sockets while the loaded skeleton refuses them")
+    {
+        Edits state;
+        const auto& skeleton = state.documents.open(rig, fox, "models/fox/Fox.gltf", "Skeleton/#0", { hat() });
+        const auto edits = state.edits();
+        UndoStack history;
+        REQUIRE(addSocket(edits, history, rig, "root"));
+        state.refuse = true; // Its model is broken on disk
+
+        const test_support::LogCapture log;
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(names(skeleton) == std::vector<std::string>{ "Hat" });
+        CHECK(applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(names(skeleton) == std::vector<std::string>{ "Hat", "Socket" });
+        CHECK(log.count("Fox.gltf") == 2);
     }
 
     TEST_CASE("leaves the sockets as they were when the loaded skeleton refuses them")

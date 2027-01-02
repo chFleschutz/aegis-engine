@@ -134,16 +134,15 @@ public:
     /// @note The types (setTypes) and the world (setWorld) must be set.
     [[nodiscard]] auto edits() -> EditWorld;
 
-    /// @brief Whether there are changes that are not saved: the edit world's (the edit history's saved marker, also while
-    ///        playing), a material file's (MaterialDocuments::dirty), a skeleton's sockets (SkeletonDocuments::dirty), a
-    ///        file's import settings (ImportSettingsDocuments::dirty) or a UI document's (uiDocumentsUnsaved), which Save
-    ///        writes too.
-    [[nodiscard]] auto unsaved() const -> bool { return historyUnsaved() || m_materials.dirty() || m_skeletons.dirty() || m_importSettings.dirty() || uiDocumentsUnsaved(); }
+    /// @brief Whether there are changes that are not saved: the edit world's (sceneUnsaved) or another file's
+    ///        (documentsUnsaved), which Save writes too.
+    [[nodiscard]] auto unsaved() const -> bool { return sceneUnsaved() || documentsUnsaved(); }
+    /// @brief Whether a file besides the scene has changes that are not saved: a material file's
+    ///        (MaterialDocuments::dirty), a skeleton's sockets (SkeletonDocuments::dirty), a file's import settings
+    ///        (ImportSettingsDocuments::dirty) or a UI document's (uiDocumentsUnsaved).
+    [[nodiscard]] auto documentsUnsaved() const -> bool { return m_materials.dirty() || m_skeletons.dirty() || m_importSettings.dirty() || uiDocumentsUnsaved(); }
     /// @brief Whether a UI document has unsaved changes (EditedUiDocuments::dirty); false before setTypes.
     [[nodiscard]] auto uiDocumentsUnsaved() const -> bool { return m_types && m_uiDocuments.dirty(*m_types); }
-    /// @brief Whether the edit history is away from its saved marker (also while playing): the world's edits, and the
-    ///        material edits recorded there.
-    [[nodiscard]] auto historyUnsaved() const -> bool { return playing() ? m_editUndo.dirty() : m_undo.dirty(); }
     /// @brief Whether the edit world itself differs from the saved scene (UndoStack::worldDirty, also while playing),
     ///        so Save has a scene to write: the edits of the other files are on the same history.
     [[nodiscard]] auto sceneUnsaved() const -> bool { return (playing() ? m_editUndo : m_undo).worldDirty(); }
