@@ -1401,6 +1401,7 @@ void EditorShell::drawPlayButtons(FrameContext& frame)
             colors = 1;
         }
         const bool clicked = barButton(icon);
+        theme::nameItem(id);
         ImGui::PopStyleColor(colors);
         ImGui::PopID();
         ImGui::SetItemTooltip("%s", m_actions.tooltip(action).c_str());

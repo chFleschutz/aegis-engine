@@ -347,6 +347,8 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
     // The drag ends when the gizmo is released, or no longer drawn (the selection changed under it)
     if (!gizmo || !ImGuizmo::IsUsing())
         endGizmoDrag(editor);
+    if (!gizmo)
+        ImGuizmo::Enable(false); // Ends its drag too, which only Manipulate does otherwise; drawGizmo enables it again
     ImGui::End();
 }
 
@@ -415,6 +417,8 @@ void Viewport::setGameView(bool gameView)
     m_hoveredId.reset();
     m_hoverCurrent = false;
     m_gizmoDrag.reset(); // A drag still going belongs to the world left behind: the shell records it first (endGizmoDrag)
+    // ImGuizmo's own drag would go on in the first frame after Stop; drawGizmo enables it again
+    ImGuizmo::Enable(false);
 }
 
 void Viewport::placeCamera(world::World& world)

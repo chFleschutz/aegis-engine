@@ -9,6 +9,7 @@ module aegis.test;
 import std;
 import aegis.editor;
 import aegis.engine;
+import aegis.math;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.world;
@@ -126,19 +127,12 @@ void addClick(std::vector<EditorScript::Input>& inputs, bool second)
     inputs.emplace_back(releaseMouse);
 }
 
-// The inputs that press the button on 'from' and move the mouse to 'to' over a few frames; the error is what they wait for.
-auto holdInputs(EditorDriver& editor, std::string_view from, std::string_view to) -> std::expected<std::vector<EditorScript::Input>, std::string>
+// The inputs that press the button where the mouse is and move it by 'way' over a few frames.
+auto holdInputs(const ImVec2& way) -> std::vector<EditorScript::Input>
 {
-    const auto target = editor.items().find(to);
-    if (!target)
-        return std::unexpected{ std::format("\"{}\": {}", to, target.error()) };
-    if (auto pointed = editor.pointAt(from); !pointed)
-        return std::unexpected{ pointed.error() };
-
     std::vector<EditorScript::Input> inputs;
     addPress(inputs, false);
     const ImVec2 start = ImGui::GetIO().MousePos;
-    const ImVec2 way{ (*target)->x - start.x, (*target)->y - start.y };
     for (int i = 1; i <= dragMoves; ++i)
     {
         const float part = static_cast<float>(i) / static_cast<float>(dragMoves);
@@ -147,6 +141,18 @@ auto holdInputs(EditorDriver& editor, std::string_view from, std::string_view to
         });
     }
     return inputs;
+}
+
+// The inputs that press the button on 'from' and move the mouse to 'to' over a few frames; the error is what they wait for.
+auto holdInputs(EditorDriver& editor, std::string_view from, std::string_view to) -> std::expected<std::vector<EditorScript::Input>, std::string>
+{
+    const auto target = editor.items().find(to);
+    if (!target)
+        return std::unexpected{ std::format("\"{}\": {}", to, target.error()) };
+    if (auto pointed = editor.pointAt(from); !pointed)
+        return std::unexpected{ pointed.error() };
+    const ImVec2 start = ImGui::GetIO().MousePos;
+    return holdInputs(ImVec2{ (*target)->x - start.x, (*target)->y - start.y });
 }
 }
 
@@ -197,6 +203,16 @@ auto EditorScript::drag(std::string from, std::string to) -> EditorScript&
 auto EditorScript::hold(std::string from, std::string to) -> EditorScript&
 {
     return add(std::format("hold \"{}\" and move to \"{}\"", from, to), from, [from, to](EditorDriver& editor) { return holdInputs(editor, from, to); });
+}
+
+auto EditorScript::holdAt(std::string what, Where where, math::Float2 by) -> EditorScript&
+{
+    return add(std::format("hold {} and move by {}, {}", what, by.x, by.y), {}, [where = std::move(where), by](EditorDriver& editor) -> std::expected<std::vector<Input>, std::string> {
+        const auto point = where(editor);
+        if (!point)
+            return std::unexpected{ std::string{ "it is nowhere in the window" } };
+        return editor.pointAt(*point, 0).transform([by] { return holdInputs(ImVec2{ by.x, by.y }); });
+    });
 }
 
 auto EditorScript::release() -> EditorScript&
@@ -404,11 +420,17 @@ auto EditorDriver::pointAt(std::string_view item) -> std::expected<void, std::st
     if ((*found)->disabled)
         return std::unexpected{ std::string{ "the item is disabled" } };
     // Where it is now: what the last step did may still move it
+    return pointAt(math::Float2{ (*found)->x, (*found)->y }, (*found)->id);
+}
+
+auto EditorDriver::pointAt(const math::Float2& point, std::uint32_t item) -> std::expected<void, std::string>
+{
+    const ImVec2 target{ std::floor(point.x), std::floor(point.y) }; // As ImGui keeps the mouse's position
     auto& io = ImGui::GetIO();
-    const bool there = io.MousePos.x == (*found)->x && io.MousePos.y == (*found)->y;
-    io.AddMousePosEvent((*found)->x, (*found)->y);
+    const bool there = io.MousePos.x == target.x && io.MousePos.y == target.y;
+    io.AddMousePosEvent(target.x, target.y);
     const auto hovered = ImGui::GetCurrentContext()->HoveredId;
-    if (!there || hovered != (*found)->id)
+    if (!there || hovered != item)
         return std::unexpected{ std::format("the mouse is over {} there", m_items.nameOf(hovered)) };
     return {};
 }

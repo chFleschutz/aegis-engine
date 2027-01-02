@@ -178,13 +178,16 @@ auto editInInspector() -> EditorScript
 }
 ```
 
-- **The steps** are `click`, `doubleClick`, `drag(from, to)`, `hold(from, to)`, `release()`, `press(chord)`, `type(text)`,
-  `act(what, action)` and `expect(what, predicate)` (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits for what
+- **The steps** are `click`, `doubleClick`, `drag(from, to)`, `hold(from, to)`, `holdAt(what, where, by)`, `release()`,
+  `press(chord)`, `type(text)`, `act(what, action)` and `expect(what, predicate)` (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits for what
   it needs: its item in view with the mouse over it, a text field with the keyboard, its predicate true. Once it has waited
   both 60 frames and five seconds, it fails the script with its number, what it waited for and, when it names an item, the
   items that window has. So a script never counts frames.
 - **`hold` is a drag that keeps the button down** until `release`, which lets it go where the mouse is: with `press`, `act`
   and `expect` between the two, something happens during the drag.
+- **`holdAt` holds what is no ImGui item**, the viewport's gizmo: it presses the mouse on the point `where` gives from the
+  `EditorDriver`, once no item has the mouse there, and moves it by `by` pixels; `what` names it for a failure. After F the
+  selected entity's gizmo is in the middle of the viewport's image (`viewportMiddle` in `scripts.cpp`).
 - **`act` does what no item does**, once: it changes, moves or breaks a file, or calls the editor's own requests,
   `EditorDriver::openAsset(id)` and `rescan()`. An error it returns fails the script at once. What it asked for is done in
   later frames, so an `expect` comes after it.
@@ -196,7 +199,7 @@ auto editInInspector() -> EditorScript
   - `models/skinned.gltf` with its sidecar: the model of `assets/skinned_gltf.h`, whose skeleton has the socket `Hat` on the
     joint `tip`;
   - `ui/hud.ui`: a root with the `Button` `Start`, placed by its offsets.
-- **An item is `<window>/<label>`**, never a position: the label as it shows, without the icon before it, in the window
+- **An item is `<window>/<label>`**, never a position (only `holdAt` takes one): the label as it shows, without the icon before it, in the window
   with that title. An open menu or popup is `Popup` (`Popup/Empty`). An asset editor's window is `Asset/<its ID in hex>`,
   which `editor::assetWindowTitle(id)` gives (`assetWindowTitle(fixture::material) + "/Roughness"`): the name stays while the
   title it shows, `EditorDriver::title(window)`, gains its `*`. An item that shows only an icon goes by its ID
