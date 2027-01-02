@@ -189,6 +189,16 @@ public:
         layOutPreview([&](float side) { drawPreview(frame, side); }, [&] { drawSettings(editor, frame, *document, readOnly); });
     }
 
+    // A drag or typing still going on is one undo entry
+    void commitEdits(EditorContext& editor) override
+    {
+        if (std::exchange(m_editing, false))
+            editor.undoStack().seal();
+    }
+
+    // A middle click on the tab closes the window, and Ctrl+Tab hides it, with a field active
+    void finishEdits(EditorContext& editor, FrameContext&) override { commitEdits(editor); }
+
     void close(FrameContext& frame) override { m_preview.close(frame); }
 
 private:
@@ -321,11 +331,12 @@ private:
                     log::warn("Cannot set {}: {}", parameter.name, describe(node.error()));
                 else
                     edit(editor, frame, document, parameter.name, std::move(*node), active);
+                m_editing = active;
             }
             if (reset)
                 edit(editor, frame, document, parameter.name, std::nullopt, false);
             if (deactivated)
-                editor.undoStack().seal();
+                commitEdits(editor);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -396,6 +407,7 @@ private:
     PreviewScene m_preview;
     world::Entity m_entity;   // In the preview's world, with the shape and the material
     std::size_t m_shape{ 0 }; // Of previewShapes
+    bool m_editing{ false };  // A parameter's drag or typing goes on, its undo entry open
 
     std::shared_ptr<const assets::MaterialTemplate> m_template; // The one the rows below are for
     std::vector<MaterialParameterInfo> m_parameters;

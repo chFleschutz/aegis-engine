@@ -144,16 +144,18 @@ public:
             drawJoints(*loaded);
     }
 
-    // The name still being typed renames its socket, and the offset's edit is one undo entry: a middle click on the tab
-    // closes the window, and Ctrl+Tab hides it, with the field active
-    void finishEdits(EditorContext& editor, FrameContext& frame) override
+    // The name still being typed renames its socket, and the offset's edit is one undo entry
+    void commitEdits(EditorContext& editor) override
     {
         if (std::exchange(m_editingOffset, false))
             editor.undoStack().seal();
         const auto* document = editor.skeletons().find(m_part.id);
         if (m_renaming && document && document->socket(*m_renaming))
-            rename(editor, frame, *document, std::string{ *m_renaming }, m_renameText);
+            rename(editor, *document, std::string{ *m_renaming }, m_renameText);
     }
+
+    // A middle click on the tab closes the window, and Ctrl+Tab hides it, with a field active
+    void finishEdits(EditorContext& editor, FrameContext&) override { commitEdits(editor); }
 
 private:
     // The model file's name without its folder ("Fox.gltf")
@@ -278,22 +280,28 @@ private:
 
         label("Name");
         // The text typed is kept while the field has the keyboard, and renames the socket once it is left: with Enter or a
-        // click elsewhere (Escape gives the field its old name back first, so nothing changes)
+        // click elsewhere. Escape drops it: the field gives back the name it had as it was entered, which a save meanwhile
+        // (commitEdits) may have replaced
         std::string name = m_renaming == socket.name ? m_renameText : socket.name;
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::InputText("##name", &name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
-            rename(editor, frame, document, socket.name, name);
+            rename(editor, document, socket.name, name);
         else if (ImGui::IsItemActive())
         {
             // Another socket's field had the keyboard (one drawn below this one sees it left only after this row): its
             // rename comes first
             if (m_renaming && *m_renaming != socket.name)
-                rename(editor, frame, document, std::string{ *m_renaming }, m_renameText);
+                rename(editor, document, std::string{ *m_renaming }, m_renameText);
             m_renaming = socket.name;
             m_renameText = std::move(name);
         }
         else if (m_renaming == socket.name)
-            rename(editor, frame, document, socket.name, name);
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+                m_renaming.reset();
+            else
+                rename(editor, document, socket.name, name);
+        }
 
         label("Joint");
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -371,7 +379,7 @@ private:
         ImGui::TableNextColumn();
     }
 
-    void rename(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const std::string& socket, const std::string& newName)
+    void rename(EditorContext& editor, const SkeletonDocument& document, const std::string& socket, const std::string& newName)
     {
         m_renaming.reset();
         if (newName == socket)

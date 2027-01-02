@@ -59,6 +59,9 @@ public:
     auto openAsset(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>;
     /// @brief The open asset editors, in the order they were opened.
     [[nodiscard]] auto assetEditors() const -> std::span<const std::unique_ptr<AssetEditor>> { return m_assetEditors; }
+    /// @brief Applies what is still being typed in the open asset editors and seals their edits still going on
+    ///        (AssetEditor::commitEdits), so a save writes them and the unsaved-changes prompt sees them.
+    void commitAssetEdits();
 
     /// @brief Keeps the pinned panels, the folded column and the viewport's render size in the layout file:
     ///        "[Aegis][Drawers]" with the line Drawers::settingsLine writes, "[Aegis][Rail]" with SideRail::settingsLine's,
