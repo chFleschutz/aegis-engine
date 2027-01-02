@@ -47,6 +47,14 @@ struct SkeletonPart
     std::string key;       // The part's sub-asset key ("Skeleton/#0")
 };
 
+// A skeleton of the model, as the combo lists it.
+struct ModelSkeleton
+{
+    std::uint64_t id{ 0 };
+    std::string key;
+    assets::AssetRef<assets::Skeleton> ref; // Requested, to learn whether the model still has it
+};
+
 // The editor of one skeleton (a Skeleton part of a model file): its sockets as rows (name, joint, translation, rotation,
 // scale), each with Remove, and Add; below them its joints as an indented tree with a filter, read-only (a click picks the
 // joint Add puts a new socket on). Edits change the loaded skeleton at once, so every attachment shows them on the next
@@ -81,7 +89,7 @@ public:
         const auto& database = projectDatabase(frame.assets);
         if (database.size() != m_listedSize || editor.assetsVersion() != m_listedVersion)
         {
-            listSkeletons(database);
+            listSkeletons(frame);
             m_listedVersion = editor.assetsVersion();
         }
         drawHeader(editor);
@@ -109,7 +117,12 @@ public:
             document->keepLoaded(m_ref);
         }
         if (loaded)
+        {
             markShown();
+            // A reimport may have renamed or removed the picked joint
+            if (!std::ranges::contains(loaded->joints, m_selectedJoint, &assets::Joint::name))
+                m_selectedJoint.clear();
+        }
 
         if (document->removed())
         {
@@ -145,9 +158,11 @@ private:
         return path.substr(path.rfind('/') + 1); // The whole path without a '/': npos + 1 is 0
     }
 
-    // Reads the model's skeletons, by key, and where the model file is now: it may have moved, which keeps the IDs.
-    void listSkeletons(const assets::AssetDatabase& database)
+    // Reads the model's skeletons, by key, and requests them, and reads where the model file is now: it may have moved,
+    // which keeps the IDs.
+    void listSkeletons(FrameContext& frame)
     {
+        const auto& database = projectDatabase(frame.assets);
         if (const auto* entry = database.find(AssetId{ m_part.id }))
         {
             m_part.root = entry->root;
@@ -158,10 +173,19 @@ private:
         for (const auto& part : database.entries())
         {
             if (part.root == m_part.root && part.path == m_part.path && part.type == assets::Skeleton::assetType && !part.key.empty())
-                m_skeletons.emplace_back(part.id.value, part.key);
+                m_skeletons.push_back({ .id = part.id.value, .key = part.key, .ref = {} });
         }
-        std::ranges::sort(m_skeletons, {}, &std::pair<std::uint64_t, std::string>::second);
+        std::ranges::sort(m_skeletons, {}, &ModelSkeleton::key);
+        // After the loop: a request may import the model, which moves the database's entries
+        for (auto& skeleton : m_skeletons)
+            skeleton.ref = frame.assets.request<assets::Skeleton>(AssetId{ skeleton.id });
         m_listedSize = database.size();
+    }
+
+    // Whether the combo lists 'skeleton': not one a reimport removed, whose ID the sidecar keeps, unless the window shows it.
+    [[nodiscard]] auto listed(const ModelSkeleton& skeleton) const -> bool
+    {
+        return skeleton.id == m_part.id || !skeleton.ref.slot() || !skeleton.ref.slot()->missing;
     }
 
     // The model file and the skeleton, with a combo that opens the model's other skeletons when it has several (one per
@@ -175,7 +199,8 @@ private:
         ImGui::Text("%.*s%s", static_cast<int>(file.size()), file.data(), unsaved ? "*" : "");
         ImGui::SetItemTooltip("%s%s", m_part.path.c_str(), unsaved ? "\nUnsaved changes: File > Save writes them to its sidecar" : "");
         ImGui::SameLine();
-        if (std::ranges::all_of(m_skeletons, [this](const auto& skeleton) { return skeleton.first == m_part.id; }))
+        const auto count = std::ranges::count_if(m_skeletons, [this](const ModelSkeleton& skeleton) { return listed(skeleton); });
+        if (std::ranges::none_of(m_skeletons, [this](const ModelSkeleton& skeleton) { return skeleton.id != m_part.id && listed(skeleton); }))
         {
             ImGui::TextDisabled("%s", m_part.key.c_str());
             return;
@@ -184,16 +209,17 @@ private:
         if (ImGui::BeginCombo("##skeleton", m_part.key.c_str()))
         {
             std::optional<std::uint64_t> picked;
-            for (const auto& [id, key] : m_skeletons)
+            for (const auto& skeleton : m_skeletons)
             {
-                if (ImGui::Selectable(key.c_str(), id == m_part.id) && id != m_part.id)
-                    picked = id;
+                if (listed(skeleton) && ImGui::Selectable(skeleton.key.c_str(), skeleton.id == m_part.id) && skeleton.id != m_part.id)
+                    picked = skeleton.id;
             }
             ImGui::EndCombo();
             if (picked)
                 editor.requestOpenAsset(*picked); // In a window of its own, or the one open for it
         }
-        ImGui::SetItemTooltip("This model has %zu skeletons, one per skin", m_skeletons.size());
+        theme::nameItem("Skeleton"); // ImGui reports a combo without its label
+        ImGui::SetItemTooltip("This model has %td skeletons, one per skin", count);
     }
 
     void drawSockets(EditorContext& editor, FrameContext& frame, SkeletonDocument& document, const assets::Skeleton& skeleton)
@@ -401,11 +427,11 @@ private:
     }
 
     SkeletonPart m_part;
-    std::vector<std::pair<std::uint64_t, std::string>> m_skeletons; // The model's by ID and key, this one too unless it is gone
-    std::size_t m_listedSize{ 0 };                                  // The database's size as they were read
-    std::uint64_t m_listedVersion{ 0 };                             // EditorContext::assetsVersion as they were read
-    assets::AssetRef<assets::Skeleton> m_ref;                       // Its document holds it too, also without the window
-    std::string m_selectedJoint;                                    // The joint picked in the tree, which Add puts a new socket on
+    std::vector<ModelSkeleton> m_skeletons;   // The model's by key, this one too unless it is gone, and the removed ones
+    std::size_t m_listedSize{ 0 };            // The database's size as they were read
+    std::uint64_t m_listedVersion{ 0 };       // EditorContext::assetsVersion as they were read
+    assets::AssetRef<assets::Skeleton> m_ref; // Its document holds it too, also without the window
+    std::string m_selectedJoint;              // The joint picked in the tree, which Add puts a new socket on
     std::string m_jointFilter;
     std::string m_jointPickFilter;         // The joint combo's
     std::optional<std::string> m_renaming; // The socket whose name field has the keyboard

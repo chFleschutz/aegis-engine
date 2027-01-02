@@ -408,7 +408,13 @@ void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const
         const auto skeleton = frame.assets.request<assets::Skeleton>(id); // Published: its slot is ready or failed
         if (skeleton.state() != assets::AssetState::Ready)
         {
-            if (document->markRemoved())
+            // A broken file (a half-written export) or one that is gone for now may come back with the skeleton
+            if (skeleton.slot() && !skeleton.slot()->missing)
+            {
+                if (document->dirty())
+                    log::warn("'{}' failed to load: the unsaved socket edits of {} stay in the editor", document->path(), document->key());
+            }
+            else if (document->markRemoved())
                 log::warn("'{}' no longer has the skeleton {}: its unsaved socket edits are dropped", document->path(), document->key());
             continue;
         }
@@ -479,6 +485,8 @@ void EditorSession::revertSkeletons(FrameContext& frame)
 {
     for (const auto skeleton : m_context.skeletons().revert())
     {
+        if (frame.assets.request<assets::Skeleton>(assets::AssetId{ skeleton }).state() == assets::AssetState::Failed)
+            continue; // Its model is broken or gone: once it loads, the skeleton has the sidecar's sockets
         const auto* document = m_context.skeletons().find(skeleton);
         if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ skeleton }, document->sockets()); !set)
             log::warn("Cannot revert the sockets of '{}' {}: {}", document->path(), document->key(), describe(set.error()));
@@ -494,11 +502,18 @@ void EditorSession::reloadImportSettings(FrameContext& frame, const assets::Sour
         const auto* entry = store.find(file);
         if (entry)
             document->setPath(entry->path); // It may have moved, which keeps the ID
-        const auto source = entry ? assets::SourceFile{ .root = entry->root, .path = entry->path } : assets::SourceFile{};
-        if (!entry || std::ranges::contains(changes.removed, source))
+        if (!entry)
         {
             if (document->markRemoved())
                 log::warn("'{}' is no longer in the project: its unsaved import settings are dropped", document->path());
+            continue;
+        }
+        const assets::SourceFile source{ .root = entry->root, .path = entry->path };
+        if (std::ranges::contains(changes.removed, source))
+        {
+            // Its sidecar, which has the settings, is still there
+            if (document->dirty())
+                log::warn("'{}' is gone: its unsaved import settings stay in the editor and cannot be saved until it is back", document->path());
             continue;
         }
         if (!std::ranges::contains(changes.changed, source) && !std::ranges::contains(changes.added, source) && !document->removed())

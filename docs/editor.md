@@ -581,15 +581,19 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   its model has. Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
   and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
-  filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
-  keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
-  document and the loaded skeleton in place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't
-  revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  filter, read-only. A reimport that removes the picked joint unpicks it, so Add uses the root again. The combo leaves out
+  a skeleton that a reimport removed, whose ID the sidecar keeps, unless the window shows it. A socket name is unique in
+  its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core) keeps every skeleton opened in the session with
+  its edits; a `SocketEdit` on the one undo history changes the document and the loaded skeleton in
+  place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
   of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
   new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
-  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning, and its window stays. Engine
+  warns; one whose skeleton is gone (`AssetSlot::missing`) turns read-only, its edits dropped with a warning, and its
+  window stays. While the model file is broken (a half-written export) or deleted with its sidecar still there ([#1254]),
+  the edits stay, with a warning, the window says why the skeleton didn't load, and the edits go back on it once the
+  model loads again. Save writes them for a broken file, as the sidecar is not part of the import. Engine
   content's skeletons, and those whose sidecar is not in the written form (comments, unknown keys, hand edits: the
   library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
   `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
@@ -619,8 +623,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   unsaved setting to save again. The `*`, the unsaved-changes prompt (which names a sidecar once, also when its
   sockets changed too) and Don't Save cover them; an embedded texture's window has the `*` for its own setting, its
   model's for any. A sidecar changed on disk is read again, whether or not anything of its file is loaded: a setting
-  with an unsaved edit keeps it, with a warning, and the others follow. A file that is gone, engine content and a
-  sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
+  with an unsaved edit keeps it, with a warning, and the others follow. While the file is deleted and its sidecar is
+  there, the edits stay, with a warning, and can't be saved ([#1254]). A file whose sidecar is gone too, engine content and
+  a sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
   with it (`AssetLibrary::checkStrictNames`: the names of its parts and of its nodes); otherwise the row shows the
   first name that is missing or repeated and nothing changes. Save checks it again, as an undo turns it on too.
 - **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
@@ -716,8 +721,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
   Cancel. Reload keeps the scene as it is when the file is no longer a scene file. Save writes the other edited files
   first, and one that fails (a full disk, a read-only file) stops the scene's save. One that is gone (not in the project,
-  or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its edits stay unsaved in the editor
-  (a sidecar's only until the next rescan, which drops them with a warning), and the scene and the other files are written.
+  or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its edits stay unsaved in the editor,
+  and the scene and the other files are written.
   The New, Open or Quit that waited for the save is dropped then, as it would lose those edits; asked again, the prompt
   names only that file, and Don't Save loses only its edits. A file that comes back keeps them too, and the next Save
   writes them over it. `SceneDocument` (editor core) is
@@ -1203,5 +1208,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
 [#1244]: https://github.com/chFleschutz/aegis-engine/issues/1244
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
+[#1254]: https://github.com/chFleschutz/aegis-engine/issues/1254
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

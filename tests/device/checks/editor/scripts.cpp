@@ -2,9 +2,12 @@ module;
 
 #include <imgui.h> // The keys
 
+#include "../../../assets/skinned_gltf.h"
+
 module aegis.test;
 
 import std;
+import aegis.assets.data;
 import aegis.core;
 import aegis.editor;
 import aegis.math;
@@ -82,6 +85,61 @@ auto openRoughness(EditorDriver& editor) -> std::optional<double>
 {
     const auto* material = openMaterial(editor);
     return material ? roughness(material->file()) : std::nullopt;
+}
+
+// For act: writes 'text' to 'file', or deletes the file, and has the editor look for changed files.
+auto changeFile(EditorDriver& editor, const std::filesystem::path& file, std::string_view text) -> std::expected<void, std::string>
+{
+    if (auto written = core::writeFileAtomically(file, text); !written)
+        return written;
+    editor.rescan();
+    return {};
+}
+
+auto deleteFile(EditorDriver& editor, const std::filesystem::path& file) -> std::expected<void, std::string>
+{
+    std::error_code error;
+    if (!std::filesystem::remove(file, error))
+        return std::unexpected{ std::format("cannot delete '{}': {}", file.string(), error.message()) };
+    editor.rescan();
+    return {};
+}
+
+// 'sockets' as "<name> on <joint>" each.
+auto socketTexts(std::span<const assets::Socket> sockets) -> std::vector<std::string>
+{
+    return sockets | std::views::transform([](const assets::Socket& socket) { return std::format("{} on {}", socket.name, socket.joint); }) | std::ranges::to<std::vector>();
+}
+
+// The sockets of the fixture's skeleton as its editor has them; none while it isn't open.
+auto openSockets(EditorDriver& editor) -> std::vector<std::string>
+{
+    const auto* skeleton = editor.context().skeletons().find(fixture::skeleton);
+    return skeleton ? socketTexts(skeleton->sockets()) : std::vector<std::string>{};
+}
+
+// The sidecar at 'path'; none for one that can't be read.
+auto readSidecar(const std::filesystem::path& path) -> std::optional<assets::Sidecar>
+{
+    const auto text = core::readText(path);
+    if (!text)
+        return std::nullopt;
+    auto sidecar = assets::parseSidecar(*text);
+    return sidecar ? std::optional{ std::move(*sidecar) } : std::nullopt;
+}
+
+// How many of the console's lines hold 'text'.
+auto logged(EditorDriver& editor, std::string_view text) -> std::size_t
+{
+    return editor.context().console().entries({ .search = std::string{ text } }).size();
+}
+
+// The fixture's model with its name 'from' changed to 'to'.
+auto renamedModel(std::string_view from, std::string_view to) -> std::string
+{
+    std::string text{ skinnedGltf };
+    const auto name = std::format("\"name\": \"{}\"", from);
+    return text.replace(text.find(name), name.size(), std::format("\"name\": \"{}\"", to));
 }
 
 // Creates an entity from the Hierarchy's Create menu, which opens its rename; then a rename with F2, and both undone and
@@ -281,13 +339,7 @@ auto deletedMaterial(const std::filesystem::path& materialFile, const std::files
         .type("5")
         .press(ImGuiKey_Enter)
         .expect("the cube is at the location typed", [](auto& editor) { return cubeLocation(editor) == moved; })
-        .act("delete the material file", [materialFile](auto& editor) -> std::expected<void, std::string> {
-            std::error_code error;
-            if (!std::filesystem::remove(materialFile, error))
-                return std::unexpected{ std::format("cannot delete '{}': {}", materialFile.string(), error.message()) };
-            editor.rescan();
-            return {};
-        })
+        .act("delete the material file", [materialFile](auto& editor) { return deleteFile(editor, materialFile); })
         .expect("the editor says so and keeps the edit", [window, isEdited](auto& editor) { return editor.count(window + "/Discard Edits") == 1 && isEdited(editor); })
         .press(ImGuiMod_Ctrl | ImGuiKey_S)
         .expect("the scene file has the cube where it is now", [sceneFile](auto& editor) {
@@ -308,11 +360,115 @@ auto deletedMaterial(const std::filesystem::path& materialFile, const std::files
         .expect("the material is as its file was, and the button is gone", [window, isAsBefore](auto& editor) { return isAsBefore(editor) && editor.count(window + "/Discard Edits") == 0; });
     return script;
 }
+
+// Breaks and deletes the model file while a socket and an import setting are unsaved, as an export does on its way: both
+// stay and are saved once the file is back. Then exports it with the picked joint renamed, and with the skin renamed.
+auto brokenExport(const std::filesystem::path& modelFile, const std::filesystem::path& sceneFile) -> EditorScript
+{
+    static constexpr math::Float3 moved{ 5.0f, 0.0f, 0.0f };
+    const auto sidecarFile = assets::sidecarPath(modelFile);
+    const auto window = editor::assetWindowTitle(fixture::skeleton);
+    const auto modelWindow = editor::assetWindowTitle(fixture::model);
+    const auto other = std::make_shared<std::string>(); // The window of the skeleton the last export adds
+    const std::vector<std::string> edited{ "Hat on tip", "Socket on upper" };
+    const std::vector<std::string> withRoot{ "Hat on tip", "Socket on upper", "Socket 1 on root" };
+    const auto openSkeleton = [](EditorDriver& editor) -> std::expected<void, std::string> {
+        editor.openAsset(fixture::skeleton);
+        return {};
+    };
+    // Both edits are there and unsaved
+    const auto isEdited = [window, edited](EditorDriver& editor) {
+        const auto* settings = editor.context().importSettings().find(fixture::model);
+        return openSockets(editor) == edited && editor.title(window) == "skinned.gltf · Skeleton/rig*" && settings && settings->dirty() &&
+               settings->value({}, editor::ImportSetting::StrictNames) == true;
+    };
+
+    EditorScript script{ "broken-export" };
+    script
+        .act("open skinned.gltf", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::model);
+            return {};
+        })
+        .click(modelWindow + "/strictNames")
+        .expect("its import settings are unsaved", [modelWindow](auto& editor) { return editor.title(modelWindow) == "skinned.gltf*"; })
+        .act("open its skeleton", openSkeleton)
+        .expect("the skeleton's editor is open, with its socket", [window](auto& editor) { return editor.title(window) == "skinned.gltf · Skeleton/rig" && openSockets(editor) == std::vector<std::string>{ "Hat on tip" }; })
+        .click(window + "/upper")
+        .click(window + "/Add Socket")
+        .expect("the new socket is on the joint picked", isEdited)
+        // A half-written file
+        .act("break the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, std::string_view{ skinnedGltf }.substr(0, 1000)); })
+        .expect("the editor no longer shows the skeleton, and one warning says that its edits stay", [window, isEdited](auto& editor) {
+            return editor.count(window + "/Add Socket") == 0 && isEdited(editor) && logged(editor, "the unsaved socket edits of Skeleton/rig stay in the editor") == 1;
+        })
+        .act("restore the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, skinnedGltf); })
+        .expect("the skeleton is back with its edits", [window, isEdited](auto& editor) { return editor.count(window + "/Add Socket") == 1 && isEdited(editor); })
+        // An export that deletes the file first
+        .act("delete the model file", [modelFile](auto& editor) { return deleteFile(editor, modelFile); })
+        .expect("the editor no longer shows the skeleton, and keeps both files' edits", [window, isEdited](auto& editor) {
+            return editor.count(window + "/Add Socket") == 0 && isEdited(editor) && logged(editor, "its unsaved import settings stay in the editor") == 1 &&
+                   logged(editor, "the unsaved socket edits of Skeleton/rig stay in the editor") == 2;
+        })
+        .click("Hierarchy/Cube")
+        .doubleClick("Inspector/Location/X")
+        .type("5")
+        .press(ImGuiKey_Enter)
+        .expect("the cube is at the location typed", [](auto& editor) { return cubeLocation(editor) == moved; })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the scene file has the cube where it is now", [sceneFile](auto& editor) {
+            const auto file = core::readText(sceneFile);
+            return file && *file == worldText(editor) && cubeLocation(editor) == moved && !editor.context().sceneUnsaved();
+        })
+        .expect("the model's edits are still unsaved, which one warning says", [isEdited](auto& editor) { return isEdited(editor) && logged(editor, "Cannot save the edits of 'models/skinned.gltf'") == 1; })
+        .act("restore the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, skinnedGltf); })
+        .expect("the skeleton is back with its edits", [window, isEdited](auto& editor) { return editor.count(window + "/Add Socket") == 1 && isEdited(editor); })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the sidecar has both edits, and nothing is unsaved", [sidecarFile, edited](auto& editor) {
+            const auto sidecar = readSidecar(sidecarFile);
+            return sidecar && sidecar->settings.strictNames && sidecar->partSockets.contains("Skeleton/rig") &&
+                   socketTexts(sidecar->partSockets.at("Skeleton/rig")) == edited && !editor.context().unsaved();
+        })
+        // The joint is still picked
+        .act("export the model with the joint upper renamed", [modelFile](auto& editor) { return changeFile(editor, modelFile, renamedModel("upper", "abdomen")); })
+        .expect("the editor shows the new joint", [window](auto& editor) { return editor.count(window + "/abdomen") == 1 && editor.count(window + "/upper") == 0; })
+        .click(window + "/Add Socket")
+        .expect("the new socket is on the root joint", [withRoot](auto& editor) { return openSockets(editor) == withRoot; })
+        // The sidecar can be written while the model is broken
+        .act("break the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, std::string_view{ skinnedGltf }.substr(0, 1000)); })
+        .expect("the editor no longer shows the skeleton", [window](auto& editor) { return editor.count(window + "/Add Socket") == 0; })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the sidecar has the new socket, and nothing is unsaved", [sidecarFile, withRoot](auto& editor) {
+            const auto sidecar = readSidecar(sidecarFile);
+            return sidecar && socketTexts(sidecar->partSockets.at("Skeleton/rig")) == withRoot && !editor.context().unsaved();
+        })
+        .act("restore the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, skinnedGltf); })
+        .expect("the skeleton is back with its sockets, as saved", [window, withRoot](auto& editor) {
+            return editor.count(window + "/Add Socket") == 1 && openSockets(editor) == withRoot && editor.title(window) == "skinned.gltf · Skeleton/rig";
+        })
+        .press(undo)
+        .expect("undo takes the last socket away, unsaved", [window, edited](auto& editor) { return openSockets(editor) == edited && editor.title(window) == "skinned.gltf · Skeleton/rig*"; })
+        .act("export the model with the skin renamed", [modelFile](auto& editor) { return changeFile(editor, modelFile, renamedModel("rig", "other")); })
+        .expect("the skeleton is gone with its unsaved edit, and its editor's combo has the new one", [window, withRoot](auto& editor) {
+            return openSockets(editor) == withRoot && editor.title(window) == "skinned.gltf · Skeleton/rig" && editor.count(window + "/Skeleton") == 1 &&
+                   logged(editor, "no longer has the skeleton Skeleton/rig: its unsaved socket edits are dropped") == 1;
+        })
+        .act("open the new skeleton", [sidecarFile, other](auto& editor) -> std::expected<void, std::string> {
+            const auto sidecar = readSidecar(sidecarFile);
+            if (!sidecar || !sidecar->subAssets.contains("Skeleton/other"))
+                return std::unexpected{ std::string{ "the sidecar has no Skeleton/other" } };
+            const auto id = sidecar->subAssets.at("Skeleton/other").value;
+            *other = editor::assetWindowTitle(id);
+            editor.openAsset(id);
+            return {};
+        })
+        .expect("its editor has no combo, as the model has no other skeleton", [other](auto& editor) { return editor.count(*other + "/Add Socket") == 1 && editor.count(*other + "/Skeleton") == 0; });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
     return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), inspectPass(), editMaterial(content / fixture::materialFile),
-        deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile) };
+        deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile) };
 }
 }
