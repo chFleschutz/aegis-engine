@@ -34,6 +34,17 @@ void startOnBegin(T& player)
         player.playing = false;
 }
 
+void startAnimatorOnBegin(Animator& animator)
+{
+    const bool restored = animator.stateSet;
+    startOnBegin(animator);
+    // A save game doesn't keep that a start still waits, but a backwards one-shot is at 0 and plays only while its start
+    // waits. Not every one that plays, as for a layer: while only the blendClip is loaded, the start would compare a time
+    // in seconds into the clip with the blendClip's length.
+    if (restored && animator.playing && !animator.loop && animator.speed < 0.0f && animator.time <= 0.0f)
+        animator.startPending = true;
+}
+
 void startLayerOnBegin(AnimationLayer& layer)
 {
     const bool restored = layer.stateSet;
@@ -506,7 +517,7 @@ void AnimationSystem::onPoseChanged(entt::registry&, entt::entity)
 void AnimationSystem::onAnimatorAdded(entt::registry& registry, entt::entity entity)
 {
     if (m_impl->begunInPlay)
-        startOnBegin(registry.get<Animator>(entity));
+        startAnimatorOnBegin(registry.get<Animator>(entity));
 }
 
 void AnimationSystem::onLayerAdded(entt::registry& registry, entt::entity entity)
@@ -521,7 +532,7 @@ void AnimationSystem::onBegin(world::Registry& registry)
     if (!m_impl->begunInPlay)
         return;
     for (auto&& [entity, animator] : registry.view<Animator>().each())
-        startOnBegin(animator);
+        startAnimatorOnBegin(animator);
     for (auto&& [entity, layer] : registry.view<AnimationLayer>().each())
         startLayerOnBegin(layer);
 }

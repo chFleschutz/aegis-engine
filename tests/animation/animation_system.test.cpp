@@ -1663,6 +1663,139 @@ TEST_SUITE("animation")
         }
     }
 
+    TEST_CASE("Animator played backwards and saved while its clip loads plays from the clip's end once it has loaded")
+    {
+        const std::vector<AnimationChannel> channels{ translation("hip", { 5.0f, 0.0f, 1.0f }, { 7.0f, 0.0f, 1.0f }) };
+        const std::array clips{ pendingClip(104) };
+        const std::array skeletons{ makeSkeleton() };
+        Fixture original;
+        const auto root = original.addCharacter(clips[0], false);
+        auto& saved = original.registry().get<Animator>(root);
+        original.registry().get<Pose>(root).skeleton = skeletons[0];
+        saved.speed = -1.0f;
+        original.world.begin();
+
+        Fixture restored;
+        const auto restore = [&]() -> Animator& {
+            saveAndRestore(original.world, restored.world, clips, skeletons);
+            restored.world.begin();
+            const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+            REQUIRE(copy);
+            return restored.registry().get<Animator>(copy);
+        };
+
+        SUBCASE("saved while the clip loads")
+        {
+            original.run(1, 0.25f);
+            REQUIRE(saved.startPending);
+            const auto& animator = restore();
+            restored.run(2, 0.25f);
+            CHECK(animator.playing);
+            load(clips[0], channels);
+            for (const float time : { 0.75f, 0.5f, 0.25f })
+            {
+                CAPTURE(time);
+                original.run(1, 0.25f);
+                restored.run(1, 0.25f);
+                CHECK(saved.time == doctest::Approx(time));
+                CHECK(animator.time == doctest::Approx(time));
+                CHECK(animator.playing);
+            }
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(0.0f));
+            CHECK_FALSE(animator.playing);
+        }
+        SUBCASE("saved half-way through the clip")
+        {
+            load(clips[0], channels);
+            original.run(2, 0.25f);
+            REQUIRE(saved.time == doctest::Approx(0.5f));
+            const auto& animator = restore();
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(0.25f));
+            CHECK(animator.playing);
+        }
+        SUBCASE("saved at the clip's start, where it has ended")
+        {
+            load(clips[0], channels);
+            original.run(4, 0.25f);
+            REQUIRE_FALSE(saved.playing);
+            const auto& animator = restore();
+            restored.run(2, 0.25f);
+            CHECK(animator.time == doctest::Approx(0.0f));
+            CHECK_FALSE(animator.playing);
+        }
+    }
+
+    TEST_CASE("Animator blend keeps the time a save game holds while its clip loads after the blendClip")
+    {
+        // A clip of 4 s, which still loads in the restored world, and a blendClip of 2 s
+        const std::vector<AnimationChannel> channels{ translation("hip", { 0.0f, 0.0f, 1.0f }, { 8.0f, 0.0f, 1.0f }, 4.0f) };
+        const auto run = longRun();
+        const auto pendingLong = pendingClip(112);
+        const auto skeleton = makeSkeleton();
+        Fixture original;
+        Fixture restored;
+        const auto add = [&](const assets::AssetRef<AnimationClip>& clip, float speed) {
+            const auto root = original.addBlend(clip, run, 0.0f, false);
+            original.registry().get<Pose>(root).skeleton = skeleton;
+            original.registry().get<Animator>(root).speed = speed;
+            original.world.begin();
+            return root;
+        };
+        const auto restore = [&](world::Entity root) -> Animator& {
+            saveAndRestore(original.world, restored.world, std::array{ pendingLong, run }, std::array{ skeleton });
+            restored.world.begin();
+            const auto copy = restored.registry().find(original.registry().get<StableId>(root));
+            REQUIRE(copy);
+            return restored.registry().get<Animator>(copy);
+        };
+
+        SUBCASE("forwards, past the length of the blendClip")
+        {
+            const auto root = add(makeClip(channels, 112), 1.0f);
+            original.run(1, 3.0f);
+            const auto& animator = restore(root);
+            // Paused, so that only a start would move it
+            restored.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK(animator.time == doctest::Approx(3.0f));
+            CHECK(animator.playing);
+            load(pendingLong, channels);
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(3.25f));
+            CHECK(animator.playing);
+        }
+        SUBCASE("forwards, in seconds into the blendClip and past the length of the clip")
+        {
+            const auto root = add(pendingLong, 1.0f);
+            original.run(1, 1.5f);
+            REQUIRE(original.registry().get<Animator>(root).time == doctest::Approx(1.5f));
+            // The clip, of 1 s here, is there as the restored world begins
+            load(pendingLong, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }) });
+            const auto& animator = restore(root);
+            restored.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK(animator.time == doctest::Approx(1.5f));
+            CHECK(animator.playing);
+        }
+        SUBCASE("backwards, in seconds into the blendClip")
+        {
+            const auto root = add(pendingLong, -1.0f);
+            original.run(2, 0.25f);
+            REQUIRE(original.registry().get<Animator>(root).time == doctest::Approx(1.5f));
+            const auto& animator = restore(root);
+            restored.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK(animator.time == doctest::Approx(1.5f));
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(1.25f));
+            CHECK(animator.playing);
+            // Goes on at the same share of the clip
+            load(pendingLong, channels);
+            restored.run(1, 0.25f);
+            CHECK(animator.time == doctest::Approx(2.25f));
+            CHECK(animator.playing);
+        }
+    }
+
     TEST_CASE("Animator added to a playing world starts by playOnBegin")
     {
         Fixture fixture;
