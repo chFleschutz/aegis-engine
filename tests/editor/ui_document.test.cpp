@@ -554,7 +554,7 @@ TEST_SUITE("editor::EditedUiDocument publishing")
         context.setTypes(types);
         CHECK(context.uiDocumentsUnsaved());
         CHECK(context.unsaved());
-        CHECK_FALSE(context.historyUnsaved());
+        CHECK_FALSE(context.sceneUnsaved());
     }
 }
 

@@ -44,6 +44,17 @@ auto findProjectScene(const assets::AssetDatabase& database, std::string_view pa
     }
     return std::nullopt;
 }
+
+// The entry of the asset 'asset', whose file or sidecar Save writes; null for a file that is gone: 'database' has no
+// entry of it, or the file (the model or texture of a sidecar) is not on disk.
+auto savableEntry(const assets::AssetDatabase& database, assets::AssetId asset) -> const assets::AssetEntry*
+{
+    const auto* entry = database.find(asset);
+    if (!entry)
+        return nullptr;
+    std::error_code error; // A file that can't be looked up may be there: its save says what is wrong
+    return std::filesystem::status(database.absolutePath(*entry), error).type() == std::filesystem::file_type::not_found ? nullptr : entry;
+}
 }
 
 auto saveAssetFile(AssetLibrary& library, const assets::AssetEntry& entry, std::string_view text) -> std::expected<void, Error>
@@ -285,17 +296,25 @@ void EditorSession::applyReloaded(FrameContext& frame, bool resync, std::span<co
 
 namespace
 {
-// The file of 'material' as it is on disk now, or why the editor cannot show it.
-auto readMaterialFile(const assets::AssetDatabase& database, assets::AssetId material) -> std::expected<serialize::MaterialFile, std::string>
+// The material file at 'path' as it is on disk now, or why the editor cannot show it.
+auto readMaterialFile(const std::filesystem::path& path) -> std::expected<serialize::MaterialFile, std::string>
 {
-    const auto* entry = database.find(material);
-    const auto text = entry ? core::readText(database.absolutePath(*entry)) : std::unexpected{ std::string{} };
+    const auto text = core::readText(path);
     if (!text)
         return std::unexpected{ std::string{ "cannot be read again" } };
     auto file = serialize::parseMaterial(*text);
     if (!file)
         return std::unexpected{ std::format("does not parse ({})", serialize::describe(file.error())) };
     return std::move(*file);
+}
+
+// Says that the file at 'path' of a document the editor 'editor' shows left the project, and what becomes of the document.
+void warnGone(std::string_view path, std::string_view editor, bool dirty)
+{
+    if (dirty)
+        log::warn("'{}' is no longer in the project: its unsaved edits stay in the editor and cannot be saved", path);
+    else
+        log::warn("'{}' is no longer in the project; the {} shows it as it was", path, editor);
 }
 }
 
@@ -307,7 +326,13 @@ void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const
         auto* document = m_context.materials().find(material.value);
         if (!document)
             continue;
-        auto file = readMaterialFile(database, material);
+        const auto* entry = database.find(material);
+        if (!entry)
+        {
+            warnGone(document->path(), "material editor", document->dirty());
+            continue;
+        }
+        auto file = readMaterialFile(database.absolutePath(*entry));
         if (!file && !document->dirty())
         {
             log::warn("'{}' changed on disk and {}; the material editor shows it as it was", document->path(), file.error());
@@ -331,42 +356,42 @@ void EditorSession::reloadMaterialDocuments(FrameContext& frame, std::span<const
     }
 }
 
-auto EditorSession::saveMaterials(FrameContext& frame) -> bool
+void EditorSession::saveMaterials(FrameContext& frame, SaveOutcome& outcome)
 {
     const auto& database = projectDatabase(frame.assets);
-    bool saved = true;
     for (auto* document : m_context.materials().unsaved())
     {
-        const auto* entry = database.find(assets::AssetId{ document->asset() });
+        const auto* entry = savableEntry(database, assets::AssetId{ document->asset() });
         if (!entry)
         {
-            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
-            saved = false;
+            outcome.gone.insert(document->path());
             continue;
         }
         const auto text = serialize::writeMaterial(document->file());
         if (!text)
         {
             log::warn("Cannot save '{}': {}", document->path(), serialize::describe(text.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         // The database records the file as written, so the next poll does not reload what the material already shows
         if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
         {
             log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         document->markSaved();
     }
-    return saved;
 }
 
 void EditorSession::revertMaterials(FrameContext& frame)
 {
+    const auto& database = projectDatabase(frame.assets);
     for (const auto material : m_context.materials().revert())
     {
+        if (!database.find(assets::AssetId{ material }))
+            continue; // The file is gone: its loaded material failed
         const auto* document = m_context.materials().find(material);
         if (auto applied = frame.assets.applyMaterialFile(assets::AssetId{ material }, document->file()); !applied)
             log::warn("Cannot revert '{}': {}", document->path(), describe(applied.error()));
@@ -405,30 +430,34 @@ void EditorSession::reloadSkeletonDocuments(FrameContext& frame, std::span<const
     }
 }
 
-auto EditorSession::saveSkeletons(FrameContext& frame) -> bool
+void EditorSession::saveSkeletons(FrameContext& frame, SaveOutcome& outcome)
 {
     // One write per sidecar, with the sockets of each of its model's skeletons
     std::map<std::uint64_t, std::vector<SkeletonDocument*>> byModel;
     for (auto* document : m_context.skeletons().unsaved())
         byModel[document->model()].push_back(document);
     auto* project = frame.assets.projectStore();
-    bool saved = true;
     for (const auto& [model, documents] : byModel)
     {
         const auto name = documents.front()->sidecarName();
+        const auto* entry = project ? savableEntry(project->database(), assets::AssetId{ model }) : nullptr;
+        if (!entry)
+        {
+            outcome.gone.insert(documents.front()->path());
+            continue;
+        }
         // Read again: the library may have recorded new parts in it since the skeleton was opened
         auto sidecar = frame.assets.fileSidecar(assets::AssetId{ model });
-        const auto* entry = project ? project->database().find(assets::AssetId{ model }) : nullptr;
-        if (!sidecar || !entry)
+        if (!sidecar)
         {
-            log::warn("Cannot save '{}': {}", name, sidecar ? std::string{ "the model is no longer in the project" } : describe(sidecar.error()));
-            saved = false;
+            log::warn("Cannot save '{}': {}", name, describe(sidecar.error()));
+            outcome.failed = true;
             continue;
         }
         if (!sidecar->keepReason.empty())
         {
             log::warn("Cannot save the sockets to '{}': {}", name, sidecar->keepReason);
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         for (const auto* document : documents)
@@ -438,13 +467,12 @@ auto EditorSession::saveSkeletons(FrameContext& frame) -> bool
         if (auto written = project->writeSidecar(file, sidecar->sidecar); !written)
         {
             log::warn("Cannot save '{}': {}", name, assets::describe(written.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         for (auto* document : documents)
             document->markSaved();
     }
-    return saved;
 }
 
 void EditorSession::revertSkeletons(FrameContext& frame)
@@ -489,18 +517,22 @@ void EditorSession::reloadImportSettings(FrameContext& frame, const assets::Sour
     }
 }
 
-auto EditorSession::saveImportSettings(FrameContext& frame) -> bool
+void EditorSession::saveImportSettings(FrameContext& frame, SaveOutcome& outcome)
 {
-    bool saved = true;
     for (auto* document : m_context.importSettings().unsaved())
     {
         const assets::AssetId file{ document->asset() };
+        if (!savableEntry(projectDatabase(frame.assets), file))
+        {
+            outcome.gone.insert(document->path());
+            continue;
+        }
         // Read again: it may hold sockets just saved, and the library may have recorded new parts in it
         auto sidecar = frame.assets.fileSidecar(file);
         if (!sidecar)
         {
             log::warn("Cannot save '{}': {}", document->sidecarName(), describe(sidecar.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         // Checked as the editor turned it on, but an undo turns it on too, and the file may have changed since
@@ -509,7 +541,7 @@ auto EditorSession::saveImportSettings(FrameContext& frame) -> bool
             if (const auto checked = frame.assets.checkStrictNames(file); !checked)
             {
                 log::warn("Cannot save the import settings to '{}' with Strict Names: {}", document->sidecarName(), describe(checked.error()));
-                saved = false;
+                outcome.failed = true;
                 continue;
             }
         }
@@ -518,13 +550,12 @@ auto EditorSession::saveImportSettings(FrameContext& frame) -> bool
         if (!reloaded)
         {
             log::warn("Cannot save the import settings to '{}': {}", document->sidecarName(), describe(reloaded.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         document->reload(sidecar->sidecar);
         applyReloaded(frame, reloaded->resync, reloaded->reloaded);
     }
-    return saved;
 }
 
 auto EditorSession::openUiDocument(std::uint64_t asset, FrameContext& frame) -> std::expected<void, Error>
@@ -572,11 +603,18 @@ void EditorSession::publishUiDocuments(FrameContext& frame)
 
 void EditorSession::reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents)
 {
+    const auto& database = projectDatabase(frame.assets);
     for (const auto asset : documents)
     {
         auto* document = m_context.uiDocuments().find(asset.value);
         if (!document)
             continue;
+        if (!database.find(asset))
+        {
+            document->markChanged(); // The slot failed: the document goes back in it, so the image shows what the rows do
+            warnGone(document->path(), "UI document editor", document->dirty(frame.types));
+            continue;
+        }
         if (document->dirty(frame.types))
         {
             // The slot holds the file's document now: the edits go back over it
@@ -587,45 +625,46 @@ void EditorSession::reloadUiDocuments(FrameContext& frame, std::span<const asset
         const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
         if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
         {
+            document->markChanged(); // As above
             log::warn("'{}' changed on disk and cannot be read again; the UI document editor shows it as it was", document->path());
             continue;
         }
         if (auto done = document->reload(*reloaded.get(), frame.types); !done)
+        {
+            document->markChanged(); // As above
             log::warn("'{}' changed on disk and cannot be shown ({}); the UI document editor shows it as it was", document->path(), describe(done.error()));
+        }
     }
     pruneControlSelection();
 }
 
-auto EditorSession::saveUiDocuments(FrameContext& frame) -> bool
+void EditorSession::saveUiDocuments(FrameContext& frame, SaveOutcome& outcome)
 {
     const auto& database = projectDatabase(frame.assets);
-    bool saved = true;
     for (auto* document : m_context.uiDocuments().unsaved(frame.types))
     {
-        const auto* entry = database.find(assets::AssetId{ document->asset() });
+        const auto* entry = savableEntry(database, assets::AssetId{ document->asset() });
         if (!entry)
         {
-            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
-            saved = false;
+            outcome.gone.insert(document->path());
             continue;
         }
         auto text = document->text(frame.types);
         if (!text)
         {
             log::warn("Cannot save '{}': {}", document->path(), describe(text.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         // The database records the file as written, so the next poll does not reload what the canvases already show
         if (auto written = saveAssetFile(frame.assets, *entry, *text); !written)
         {
             log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
-            saved = false;
+            outcome.failed = true;
             continue;
         }
         document->markSaved(std::move(*text));
     }
-    return saved;
 }
 
 void EditorSession::revertUiDocuments(FrameContext& frame)
@@ -645,15 +684,19 @@ void EditorSession::pruneControlSelection()
 void EditorSession::save(FrameContext& frame)
 {
     // Every file is tried, so one that fails doesn't keep the others unsaved
-    const bool materials = saveMaterials(frame);
-    const bool skeletons = saveSkeletons(frame);
-    const bool importSettings = saveImportSettings(frame);
-    const bool documents = saveUiDocuments(frame);
-    if (!materials || !skeletons || !importSettings || !documents)
+    SaveOutcome outcome;
+    saveMaterials(frame, outcome);
+    saveSkeletons(frame, outcome);
+    saveImportSettings(frame, outcome);
+    saveUiDocuments(frame, outcome);
+    for (const auto& path : outcome.gone)
+        log::warn("Cannot save the edits of '{}': the file is no longer in the project. They stay in the editor", path);
+    if (outcome.failed)
     {
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
     }
+    // With the edits of a gone file left, this drops the pending action
     if (m_document.save(currentSceneFile(projectDatabase(frame.assets))))
         writeScene(frame);
 }

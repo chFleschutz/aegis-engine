@@ -91,8 +91,10 @@ public:
     [[nodiscard]] auto recentScenes(const assets::AssetDatabase& database) -> std::vector<RecentScene>;
 
     /// @brief Writes the edited material files, sidecars (skeletons' sockets, import settings) and UI documents, then the
-    ///        edit world to the open scene file, or opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
-    ///        action.
+    ///        edit world to the open scene file, or opens Save As without one (SceneDocument::save). A file that fails to save
+    ///        stops it, dropping the pending action. One that is gone (not in the asset database, or a sidecar's model or
+    ///        texture not on disk) doesn't: a warning names it, its edits stay unsaved in the editor, and the scene is
+    ///        written, but the pending action is dropped all the same.
     void save(FrameContext& frame);
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
@@ -130,6 +132,13 @@ public:
     void savePreferencesIfChanged();
 
 private:
+    /// @brief What became of the files besides the scene that save() writes.
+    struct SaveOutcome
+    {
+        bool failed{ false };       // One could not be written (logged), so the scene isn't either
+        std::set<std::string> gone; // The paths of those that are gone, a sidecar's model or texture: their edits stay
+    };
+
     void run(const SceneAction& action, FrameContext& frame);
     /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
     ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
@@ -143,10 +152,11 @@ private:
     void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The material editor's documents of the reloaded 'materials': one without unsaved edits reads its file
     ///        again; one with them keeps them, puts them back on the reloaded material and warns, or drops them with a
-    ///        warning if the file names another template now (MaterialDocument::reload).
+    ///        warning if the file names another template now (MaterialDocument::reload). One whose file left the project
+    ///        stays as it is, with a warning.
     void reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials);
-    /// @brief Writes the material files with unsaved changes (MaterialDocuments::unsaved); false if one failed (logged).
-    [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;
+    /// @brief Writes the material files with unsaved changes (MaterialDocuments::unsaved).
+    void saveMaterials(FrameContext& frame, SaveOutcome& outcome);
     /// @brief Reverts the material files with unsaved changes and their loaded materials to the files as saved (Don't Save).
     void revertMaterials(FrameContext& frame);
     /// @brief The skeleton editor's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
@@ -156,9 +166,8 @@ private:
     void reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons);
     /// @brief Writes the sockets of the skeletons with unsaved changes (SkeletonDocuments::unsaved) to their models'
     ///        sidecars, each read again first and written once through assets::ProjectStore::writeSidecar, which records
-    ///        it in the database, so nothing reloads; false if one failed (logged), as for a sidecar not in the written
-    ///        form.
-    [[nodiscard]] auto saveSkeletons(FrameContext& frame) -> bool;
+    ///        it in the database, so nothing reloads. A sidecar not in the written form fails.
+    void saveSkeletons(FrameContext& frame, SaveOutcome& outcome);
     /// @brief Reverts the skeletons with unsaved changes and their loaded skeletons to the sockets as saved (Don't Save).
     void revertSkeletons(FrameContext& frame);
     /// @brief The import settings documents of the files a rescan found changed or added, whether anything of the file is
@@ -167,20 +176,20 @@ private:
     void reloadImportSettings(FrameContext& frame, const assets::SourceChanges& changes);
     /// @brief Writes the files with unsaved import settings (ImportSettingsDocuments::unsaved) to their sidecars, each read
     ///        again first, and reimports them (AssetLibrary::saveSidecar): what is loaded of a file shows its settings once
-    ///        the reload has published. False if one failed (logged), as for a sidecar not in the written form, or
-    ///        Strict Names turned on for a model that would not load with it (AssetLibrary::checkStrictNames).
-    [[nodiscard]] auto saveImportSettings(FrameContext& frame) -> bool;
+    ///        the reload has published. A sidecar not in the written form fails, and Strict Names turned on for a model that
+    ///        would not load with it (AssetLibrary::checkStrictNames).
+    void saveImportSettings(FrameContext& frame, SaveOutcome& outcome);
     /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
     ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document
     ///        rebuilds its tree, in the edit and the play world (UiCanvasSystem).
     void publishUiDocuments(FrameContext& frame);
     /// @brief The open UI documents among the reloaded 'documents': one without unsaved edits takes the reloaded document
-    ///        from its slot; one with them keeps them, is published over the reloaded file and warns. Prunes the control
-    ///        selection.
+    ///        from its slot; one with them keeps them, is published over the reloaded file and warns. One whose file left
+    ///        the project or can't be read again is published as it was last, with a warning. Prunes the control selection.
     void reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents);
     /// @brief Writes the UI documents with unsaved changes (EditedUiDocuments::unsaved), atomically, in their canonical
-    ///        layout; false if one failed (logged; it stays dirty).
-    [[nodiscard]] auto saveUiDocuments(FrameContext& frame) -> bool;
+    ///        layout.
+    void saveUiDocuments(FrameContext& frame, SaveOutcome& outcome);
     /// @brief Reverts the UI documents with unsaved changes to their files as saved (Don't Save); publishUiDocuments
     ///        shows the reverted trees.
     void revertUiDocuments(FrameContext& frame);

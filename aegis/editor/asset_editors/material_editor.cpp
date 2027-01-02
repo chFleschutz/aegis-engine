@@ -177,8 +177,8 @@ public:
         ImGui::SameLine();
         ImGui::Text("%.*s%s", static_cast<int>(document->fileName().size()), document->fileName().data(), document->dirty() ? "*" : "");
         ImGui::SetItemTooltip("%s%s", document->path().c_str(), document->dirty() ? "\nUnsaved changes: File > Save writes them" : "");
-        if (!entry)
-            ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
+        if (!entry && drawGoneFileNote(document->dirty()))
+            document->revert(); // The document alone: the loaded material failed with its file
         ImGui::Separator();
 
         const bool readOnly = !entry || entry->root >= database.roots().size() || database.roots()[entry->root].readOnly;

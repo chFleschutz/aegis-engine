@@ -19,6 +19,11 @@ void drawCenteredHint(std::string_view text);
 /// @brief The lock icon and 'reason', dimmed and wrapped: why an asset editor's contents can't be edited.
 void drawReadOnlyNote(const std::string& reason);
 
+/// @brief The note, dimmed and wrapped, of an asset editor whose file is no longer in the project, and while it has
+///        'unsaved' edits a button that discards them.
+/// @return Whether the button was clicked.
+[[nodiscard]] auto drawGoneFileNote(bool unsaved) -> bool;
+
 /// @brief Draws 'first' and 'second' into the window's free space, each in a child window, side by side or, unless
 ///        'beside', one above the other, with a line between them that a drag moves. 'share' is the first one's share of
 ///        the space, which the drag changes; 'secondFlags' are the second child's ImGuiWindowFlags.

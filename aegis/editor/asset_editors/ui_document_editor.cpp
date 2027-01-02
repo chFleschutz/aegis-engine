@@ -153,9 +153,8 @@ public:
 
         if (!projectDatabase(frame.assets).find(assets::AssetId{ asset() }))
         {
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("The file is no longer in the project: its edits cannot be saved");
-            ImGui::PopTextWrapPos();
+            if (drawGoneFileNote(document->dirty(frame.types)))
+                discardEdits(*document, editor, frame);
         }
         const ImVec2 window = ImGui::GetWindowSize();
         // Side by side in a wide window, else one above the other; each orientation keeps its own share
@@ -196,6 +195,16 @@ public:
     }
 
 private:
+    // The document alone back to its file as last read or saved; the frame's end publishes it.
+    static void discardEdits(EditedUiDocument& document, EditorContext& editor, FrameContext& frame)
+    {
+        if (auto reverted = document.revert(frame.types); !reverted)
+            log::warn("Cannot discard the edits of '{}': {}", document.path(), describe(reverted.error()));
+        auto& selection = editor.controlSelection();
+        if (selection.document() == document.asset())
+            selection.prune(document.tree());
+    }
+
     // The size the document is drawn at: one of canvasSizes, or a free one with a field per side, applied once a field is
     // left.
     void drawSizePicker()

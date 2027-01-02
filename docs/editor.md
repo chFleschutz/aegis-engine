@@ -558,7 +558,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   material and warns. If the file names another template now, the version on disk wins: the document reads it again and
   its unsaved edits are dropped with a warning ([#1246]). A document holds its loaded material, so the reload reaches one
   that no open scene uses. While the file names another template than an edit's, undo and redo step over the edit with a
-  warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
+  warning. A material file removed from the project keeps its window and its unsaved edits, with a note that they can't be
+  saved and, while there are any, a Discard Edits button, which reverts that document alone and is no undo entry. A
   model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
 - **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
   The mesh's edits nothing, the model's only its import settings (below). Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
@@ -636,8 +637,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Edits show in it in the same frame. A click on it picks as in UI mode (`pickControl`, `clickControl`) and the hovered
   and the selected controls have UI mode's outlines (`:control_image`); there are no handles, and the document gets no
   input. The size and the line's place belong to the open window and are not saved. When the file is deleted the rows and
-  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn until
-  the next edit, which publishes the tree and draws it again.
+  their edits stay, with the material editor's note and Discard Edits button, and the tree is published as it was last, so
+  the image and the scenes' canvases go on showing what the rows do; likewise when the file can't be read again.
   `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
@@ -713,7 +714,12 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
-  Cancel. Reload keeps the scene as it is when the file is no longer a scene file. `SceneDocument` (editor core) is
+  Cancel. Reload keeps the scene as it is when the file is no longer a scene file.
+  Save writes the other edited files first, and one that fails (a full disk, a read-only file) stops the scene's save. One
+  that is gone (not in the project, or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its
+  edits stay unsaved in the editor, and the scene and the other files are written. The New, Open or Quit that waited for
+  the save is dropped then, as it would lose those edits; asked again, the prompt names only that file, and Don't Save
+  loses only its edits. A file that comes back keeps them too, and the next Save writes them over it. `SceneDocument` (editor core) is
   the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, and its
   editor session (`EditorSession`) performs the engine calls the document asks for once the panels are drawn, and opens
   the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to

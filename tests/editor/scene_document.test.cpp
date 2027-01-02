@@ -262,9 +262,71 @@ TEST_SUITE("editor::SceneDocument")
         {
             editor.editMaterial();
             editor.document.request(open7);
+            editor.context.materials().find(1)->markSaved(); // The shell wrote it
             CHECK_FALSE(editor.document.save(editor.file));
             CHECK(editor.document.takeAction() == open7);
         }
+    }
+
+    TEST_CASE("Save drops the action that waited while another file's edits could not be written")
+    {
+        Editor editor;
+        editor.editMaterial(); // Its file is gone: no save writes it
+        const auto& material = *editor.context.materials().find(1);
+
+        SUBCASE("and writes the scene")
+        {
+            editor.edit();
+            editor.document.request(open7);
+            CHECK(editor.document.save(editor.file));
+            editor.document.saved(written);
+            CHECK_FALSE(editor.context.sceneUnsaved());
+        }
+        SUBCASE("of a scene without changes")
+        {
+            editor.document.request(open7);
+            CHECK_FALSE(editor.document.save(editor.file));
+        }
+        SUBCASE("before Save As asks for a name")
+        {
+            editor.document.opened(std::nullopt, std::nullopt);
+            editor.edit();
+            editor.document.request(open7);
+            CHECK_FALSE(editor.document.save({}));
+            CHECK(editor.document.waiting() == Wait::SaveAs);
+            editor.document.savedAs(9, written);
+        }
+        SUBCASE("before the changed-file prompt")
+        {
+            editor.edit();
+            editor.document.request(open7);
+            write(editor.file, "another version");
+            CHECK_FALSE(editor.document.save(editor.file));
+            CHECK(editor.document.waiting() == Wait::FileChanged);
+            CHECK(editor.document.overwrite(editor.file));
+            editor.document.saved(written);
+        }
+        CHECK(editor.document.waiting() == Wait::None);
+        CHECK_FALSE(editor.document.pending());
+        CHECK_FALSE(editor.document.takeAction());
+        CHECK(material.dirty());
+
+        // Asked again, it waits for that file alone, whose edits Don't Save then loses
+        editor.document.request(quit);
+        CHECK(editor.document.waiting() == Wait::Prompt);
+        CHECK_FALSE(editor.context.sceneUnsaved());
+        editor.document.discard();
+        CHECK(editor.document.takeAction() == quit);
+    }
+
+    TEST_CASE("nothing is unsaved once the only edit, of another file, is discarded")
+    {
+        Editor editor;
+        editor.editMaterial();
+        CHECK(editor.document.unsaved());
+        editor.context.materials().find(1)->revert(); // The entry stays in the history
+        CHECK_FALSE(editor.document.unsaved());
+        CHECK(editor.document.canClose());
     }
 
     TEST_CASE("only other contents count as a changed file")
