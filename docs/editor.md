@@ -582,10 +582,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
   filter, read-only. A reimport that removes the picked joint unpicks it, so Add uses the root again. The combo leaves out
-  a skeleton that a reimport removed, whose ID the sidecar keeps, unless the window shows it. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
-  keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
-  document and the loaded skeleton in place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't
-  revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  a skeleton that a reimport removed, whose ID the sidecar keeps, unless the window shows it. A socket name is unique in
+  its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core) keeps every skeleton opened in the session with
+  its edits; a `SocketEdit` on the one undo history changes the document and the loaded skeleton in
+  place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
   of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a

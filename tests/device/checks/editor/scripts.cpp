@@ -371,6 +371,7 @@ auto brokenExport(const std::filesystem::path& modelFile, const std::filesystem:
     const auto modelWindow = editor::assetWindowTitle(fixture::model);
     const auto other = std::make_shared<std::string>(); // The window of the skeleton the last export adds
     const std::vector<std::string> edited{ "Hat on tip", "Socket on upper" };
+    const std::vector<std::string> withRoot{ "Hat on tip", "Socket on upper", "Socket 1 on root" };
     const auto openSkeleton = [](EditorDriver& editor) -> std::expected<void, std::string> {
         editor.openAsset(fixture::skeleton);
         return {};
@@ -431,10 +432,24 @@ auto brokenExport(const std::filesystem::path& modelFile, const std::filesystem:
         .act("export the model with the joint upper renamed", [modelFile](auto& editor) { return changeFile(editor, modelFile, renamedModel("upper", "abdomen")); })
         .expect("the editor shows the new joint", [window](auto& editor) { return editor.count(window + "/abdomen") == 1 && editor.count(window + "/upper") == 0; })
         .click(window + "/Add Socket")
-        .expect("the new socket is on the root joint", [](auto& editor) { return openSockets(editor) == std::vector<std::string>{ "Hat on tip", "Socket on upper", "Socket 1 on root" }; })
+        .expect("the new socket is on the root joint", [withRoot](auto& editor) { return openSockets(editor) == withRoot; })
+        // The sidecar can be written while the model is broken
+        .act("break the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, std::string_view{ skinnedGltf }.substr(0, 1000)); })
+        .expect("the editor no longer shows the skeleton", [window](auto& editor) { return editor.count(window + "/Add Socket") == 0; })
+        .press(ImGuiMod_Ctrl | ImGuiKey_S)
+        .expect("the sidecar has the new socket, and nothing is unsaved", [sidecarFile, withRoot](auto& editor) {
+            const auto sidecar = readSidecar(sidecarFile);
+            return sidecar && socketTexts(sidecar->partSockets.at("Skeleton/rig")) == withRoot && !editor.context().unsaved();
+        })
+        .act("restore the model file", [modelFile](auto& editor) { return changeFile(editor, modelFile, skinnedGltf); })
+        .expect("the skeleton is back with its sockets, as saved", [window, withRoot](auto& editor) {
+            return editor.count(window + "/Add Socket") == 1 && openSockets(editor) == withRoot && editor.title(window) == "skinned.gltf · Skeleton/rig";
+        })
+        .press(undo)
+        .expect("undo takes the last socket away, unsaved", [window, edited](auto& editor) { return openSockets(editor) == edited && editor.title(window) == "skinned.gltf · Skeleton/rig*"; })
         .act("export the model with the skin renamed", [modelFile](auto& editor) { return changeFile(editor, modelFile, renamedModel("rig", "other")); })
-        .expect("the skeleton is gone with its unsaved edit, and its editor's combo has the new one", [window, edited](auto& editor) {
-            return openSockets(editor) == edited && editor.title(window) == "skinned.gltf · Skeleton/rig" && editor.count(window + "/Skeleton") == 1 &&
+        .expect("the skeleton is gone with its unsaved edit, and its editor's combo has the new one", [window, withRoot](auto& editor) {
+            return openSockets(editor) == withRoot && editor.title(window) == "skinned.gltf · Skeleton/rig" && editor.count(window + "/Skeleton") == 1 &&
                    logged(editor, "no longer has the skeleton Skeleton/rig: its unsaved socket edits are dropped") == 1;
         })
         .act("open the new skeleton", [sidecarFile, other](auto& editor) -> std::expected<void, std::string> {
