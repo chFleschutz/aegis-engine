@@ -978,6 +978,208 @@ TEST_SUITE("assets::importModel")
         REQUIRE(model.has_value());
         CHECK(model->name == "triangle");
     }
+
+    // Imports a file 'name' with the content 'text'.
+    auto importText(std::string_view name, std::string_view text) -> std::expected<assets::ModelData, assets::Error>
+    {
+        const test_support::TempFolder folder{ "aegis-model-import" };
+        const auto path = folder.path() / name;
+        std::ofstream{ path, std::ios::binary } << text;
+        return assets::importModel(path);
+    }
+
+    TEST_CASE("an OBJ face index past its array is InvalidData naming the file")
+    {
+        constexpr std::string_view data{ "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\n" };
+        std::string text;
+        SUBCASE("no data at all")
+        {
+            text = "f 1 2 99999\n";
+        }
+        SUBCASE("a position")
+        {
+            text = std::format("{}f 1/1/1 2/1/1 5/1/1\n", data);
+        }
+        SUBCASE("a texture coordinate")
+        {
+            text = std::format("{}f 1/1/1 2/2/1 3/1/1\n", data);
+        }
+        SUBCASE("a normal")
+        {
+            text = std::format("{}f 1/1/1 2/1/1 3/1/2\n", data);
+        }
+        // tinyobjloader drops this face: the one before it would import alone
+        SUBCASE("a quad with one bad corner")
+        {
+            text = std::format("{}f 1/1/1 2/1/1 3/1/1\nf 1/1/1 2/1/1 3/1/1 5/1/1\n", data);
+        }
+        // Dropped too, as the position is not read yet when the face's group ends
+        SUBCASE("a quad of an earlier group than its position")
+        {
+            text = std::format("{}f 1/1/1 2/1/1 3/1/1\nf 1/1/1 2/1/1 3/1/1 5/1/1\ng next\nv 2 2 0\n", data);
+        }
+
+        const auto model = importText("broken.obj", text);
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::InvalidData);
+        CHECK(model.error().message.contains("broken.obj"));
+    }
+
+    // A glTF whose mesh "tri" draws three positions, without indices, from a buffer that holds 64 bytes:
+    //   0: three positions    36: the sparse indices 1 and 2 (unsigned short)    40: their two positions
+    auto triangleGltf(std::string_view bufferViews, std::string_view accessors, std::string_view attributes = R"json("POSITION": 0)json",
+        std::size_t byteLength = 64) -> std::string
+    {
+        std::vector<std::uint8_t> bytes;
+        const auto put = [&bytes](auto value) {
+            const auto raw = std::bit_cast<std::array<std::uint8_t, sizeof(value)>>(value);
+            bytes.insert(bytes.end(), raw.begin(), raw.end());
+        };
+        for (const auto value : { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f })
+            put(value);
+        put(std::uint16_t{ 1 });
+        put(std::uint16_t{ 2 });
+        for (const auto value : { 3.0f, 0.0f, 0.0f, 0.0f, 3.0f, 0.0f })
+            put(value);
+        return std::format(R"json({{ "asset": {{ "version": "2.0" }},
+  "buffers": [ {{ "byteLength": {}, "uri": "data:application/octet-stream;base64,{}" }} ],
+  "bufferViews": [ {} ],
+  "accessors": [ {} ],
+  "meshes": [ {{ "name": "tri", "primitives": [ {{ "attributes": {{ {} }} }} ] }} ],
+  "nodes": [ {{ "mesh": 0 }} ],
+  "scenes": [ {{ "nodes": [0] }} ] }})json",
+            byteLength, base64(bytes), bufferViews, accessors, attributes);
+    }
+
+    TEST_CASE("a glTF accessor past its data is InvalidData naming the file and the primitive")
+    {
+        constexpr std::string_view positions{ R"json({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" })json" };
+        // The views of the sparse accessors below: the base positions, the indices and the values
+        constexpr std::string_view sparseViews{ R"json({ "buffer": 0, "byteLength": 36 }, { "buffer": 0, "byteOffset": 36, "byteLength": 4 },
+    { "buffer": 0, "byteOffset": 40, "byteLength": 24 })json" };
+        std::string text;
+        SUBCASE("a view past its buffer")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteOffset": 32, "byteLength": 36 })json", positions);
+        }
+        SUBCASE("a view past the bytes its buffer holds, within its byteLength")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteOffset": 32, "byteLength": 36 })json", positions, R"json("POSITION": 0)json", 68);
+        }
+        SUBCASE("a view whose offset and length overflow")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteOffset": 18446744073709551612, "byteLength": 36 })json", positions);
+        }
+        SUBCASE("a missing view")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json", R"json({ "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" })json");
+        }
+        SUBCASE("a view of a missing buffer")
+        {
+            text = triangleGltf(R"json({ "buffer": 1, "byteLength": 36 })json", positions);
+        }
+        SUBCASE("an accessor past its view")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 35 })json", positions);
+        }
+        SUBCASE("an accessor whose stride takes it past its view")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 43, "byteStride": 16 })json", positions);
+        }
+        SUBCASE("an accessor whose offset is past its view")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json",
+                R"json({ "bufferView": 0, "byteOffset": 40, "componentType": 5126, "count": 3, "type": "VEC3" })json");
+        }
+        SUBCASE("an accessor whose offset and size overflow")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json",
+                R"json({ "bufferView": 0, "byteOffset": 18446744073709551580, "componentType": 5126, "count": 3, "type": "VEC3" })json");
+        }
+        SUBCASE("a huge count")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json",
+                R"json({ "bufferView": 0, "componentType": 5126, "count": 4611686018427387904, "type": "VEC3" })json");
+        }
+        SUBCASE("a huge count of elements without a stride")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36, "byteStride": 0 })json",
+                R"json({ "bufferView": 0, "componentType": 5126, "count": 4611686018427387904, "type": "VEC3" })json");
+        }
+        SUBCASE("sparse indices past their view")
+        {
+            text = triangleGltf(sparseViews, R"json({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "sparse": { "count": 2,
+    "indices": { "bufferView": 1, "byteOffset": 2, "componentType": 5123 }, "values": { "bufferView": 2 } } })json");
+        }
+        SUBCASE("sparse values past their view")
+        {
+            text = triangleGltf(sparseViews, R"json({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "sparse": { "count": 2,
+    "indices": { "bufferView": 1, "componentType": 5123 }, "values": { "bufferView": 2, "byteOffset": 4 } } })json");
+        }
+        SUBCASE("sparse values past their view, without a base view")
+        {
+            text = triangleGltf(sparseViews, R"json({ "componentType": 5126, "count": 3, "type": "VEC3", "sparse": { "count": 2,
+    "indices": { "bufferView": 1, "componentType": 5123 }, "values": { "bufferView": 2, "byteOffset": 4 } } })json");
+        }
+
+        const auto model = importText("broken.gltf", text);
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::InvalidData);
+        CHECK(model.error().message.contains("broken.gltf"));
+        CHECK(model.error().message.contains("'tri_0': POSITION"));
+    }
+
+    TEST_CASE("a glTF accessor that ends with its data imports")
+    {
+        constexpr std::string_view positions{ R"json({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" })json" };
+        std::string text;
+        SUBCASE("packed")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json", positions);
+        }
+        // The last element needs its 12 bytes, not the stride's 16
+        SUBCASE("with a stride")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteOffset": 20, "byteLength": 44, "byteStride": 16 })json", positions);
+        }
+        SUBCASE("with a second accessor of no elements")
+        {
+            text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 })json",
+                std::format(R"json({}, {{ "bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 0, "type": "VEC2" }})json", positions),
+                R"json("POSITION": 0, "TEXCOORD_0": 1)json");
+        }
+        const auto model = importText("whole.gltf", text);
+        REQUIRE(model);
+        CHECK(model->meshes.at(0).primitives.at(0).mesh.vertices.size() == 3);
+    }
+
+    TEST_CASE("a sparse glTF accessor without a base view reads zeros and its sparse values")
+    {
+        const auto model = importText("sparse.gltf", triangleGltf(R"json({ "buffer": 0, "byteOffset": 36, "byteLength": 4 }, { "buffer": 0, "byteOffset": 40, "byteLength": 24 })json",
+                                                         R"json({ "componentType": 5126, "count": 3, "type": "VEC3", "sparse": { "count": 2,
+    "indices": { "bufferView": 0, "componentType": 5123 }, "values": { "bufferView": 1 } } })json"));
+        REQUIRE(model);
+        const auto& vertices = model->meshes.at(0).primitives.at(0).mesh.vertices;
+        REQUIRE(vertices.size() == 3);
+        for (const auto& position : { math::Float3{ 0, 0, 0 }, math::Float3{ 3, 0, 0 }, math::Float3{ 0, 3, 0 } })
+            CHECK(std::ranges::any_of(vertices, [&](const assets::Vertex& v) { return same(v.position, position); }));
+    }
+
+    TEST_CASE("a glTF image whose view's offset and length overflow is left out with a warning")
+    {
+        const LogCapture log;
+        auto text = triangleGltf(R"json({ "buffer": 0, "byteLength": 36 }, { "buffer": 0, "byteOffset": 18446744073709551612, "byteLength": 36 })json",
+            R"json({ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" })json");
+        text.replace(text.find(R"json("POSITION": 0 })json"), std::string_view{ R"json("POSITION": 0 })json" }.size(), R"json("POSITION": 0 }, "material": 0)json");
+        text.insert(text.find(R"json("nodes")json"), R"json("images": [ { "name": "broken", "bufferView": 1, "mimeType": "image/png" } ], "textures": [ { "source": 0 } ],
+  "materials": [ { "normalTexture": { "index": 0 } } ],
+  )json");
+        const auto model = importText("image.gltf", text);
+        REQUIRE(model);
+        CHECK(model->images.empty());
+        CHECK_FALSE(model->materials.at(0).normalImage.has_value());
+        CHECK(log.mentions("glTF image 'broken': buffer view 1 runs past its buffer"));
+    }
 }
 
 namespace

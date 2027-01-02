@@ -9,6 +9,15 @@ import aegis.math;
 
 namespace aegis::assets
 {
+namespace
+{
+/// @brief Whether an array of 'size' numbers holds the 'components' ones of the element a face names by 'index'.
+auto holds(std::size_t size, int index, std::size_t components) -> bool
+{
+    return index >= 0 && static_cast<std::size_t>(index) < size / components;
+}
+}
+
 auto importObj(std::istream& stream, std::string_view name) -> std::expected<ModelData, Error>
 {
     tinyobj::attrib_t attrib;
@@ -20,6 +29,11 @@ auto importObj(std::istream& stream, std::string_view name) -> std::expected<Mod
     if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warning, &error, &stream))
         return makeError(ErrorCode::DecodeFailed, std::format("Failed to load OBJ '{}': {}", name, error));
 
+    // tinyobjloader only warns about an index past its array.
+    const auto pastArray = [name](std::string_view what, int index, std::size_t count) {
+        return makeError(ErrorCode::InvalidData, std::format("OBJ '{}': a face names {} {} of {}", name, what, std::int64_t{ index } + 1, count));
+    };
+
     // Unindexed: one vertex per face corner. MeshPreprocessor deduplicates them.
     MeshPreprocessor::Input input;
     bool missingNormals{ false };
@@ -27,6 +41,8 @@ auto importObj(std::istream& stream, std::string_view name) -> std::expected<Mod
     {
         for (const auto& index : shape.mesh.indices)
         {
+            if (!holds(attrib.vertices.size(), index.vertex_index, 3))
+                return pastArray("position", index.vertex_index, attrib.vertices.size() / 3);
             const auto vertex = static_cast<std::size_t>(index.vertex_index);
             input.positions.emplace_back(attrib.vertices[3 * vertex + 0], attrib.vertices[3 * vertex + 1],
                 attrib.vertices[3 * vertex + 2]);
@@ -40,6 +56,10 @@ auto importObj(std::istream& stream, std::string_view name) -> std::expected<Mod
                 missingNormals = true;
                 input.normals.emplace_back(0.0f);
             }
+            else if (!holds(attrib.normals.size(), index.normal_index, 3))
+            {
+                return pastArray("normal", index.normal_index, attrib.normals.size() / 3);
+            }
             else
             {
                 const auto normal = static_cast<std::size_t>(index.normal_index);
@@ -49,11 +69,18 @@ auto importObj(std::istream& stream, std::string_view name) -> std::expected<Mod
 
             // OBJ's v runs up from the image's bottom row; the engine's (like glTF's) runs down from the top.
             const auto uv = index.texcoord_index;
+            if (uv >= 0 && !holds(attrib.texcoords.size(), uv, 2))
+                return pastArray("texture coordinate", uv, attrib.texcoords.size() / 2);
             input.uvs.emplace_back(uv < 0 ? math::Float2{ 0.0f }
                                           : math::Float2{ attrib.texcoords[2 * static_cast<std::size_t>(uv) + 0],
                                                 1.0f - attrib.texcoords[2 * static_cast<std::size_t>(uv) + 1] });
         }
     }
+
+    // tinyobjloader can drop a face of four or more corners that names such a position, and it drops a quad whose
+    // position is read after the face's group
+    if (warning.contains("indices out of bounds (line") || warning.contains("Face with invalid vertex index found"))
+        return makeError(ErrorCode::InvalidData, std::format("OBJ '{}': a face is left out, as it names an index out of bounds", name));
 
     // A face corner without a normal: the whole mesh gets flat normals, as mixing would shade seams.
     if (missingNormals)
