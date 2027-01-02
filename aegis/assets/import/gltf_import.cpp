@@ -316,6 +316,80 @@ private:
         return name.empty() ? std::format("Node_{}", node) : std::string{ name };
     }
 
+    /// @brief The bytes of buffer view 'viewIndex', checked against the bytes its buffer holds, which may be fewer than
+    ///        its byteLength. 'what' names the reader in errors.
+    /// @return ErrorCode::InvalidData if the view or its buffer does not exist or the view runs past the buffer,
+    ///         ErrorCode::UnsupportedFormat if the buffer's bytes are not in memory.
+    auto viewBytes(std::size_t viewIndex, std::string_view what) const -> std::expected<std::span<const std::byte>, Error>
+    {
+        if (viewIndex >= m_gltf.bufferViews.size())
+            return makeError(ErrorCode::InvalidData, std::format("{} refers to missing buffer view {}", what, viewIndex));
+        const auto& view = m_gltf.bufferViews[viewIndex];
+        if (view.bufferIndex >= m_gltf.buffers.size())
+            return makeError(ErrorCode::InvalidData, std::format("{}: buffer view {} refers to missing buffer {}", what, viewIndex, view.bufferIndex));
+        const auto* buffer = std::get_if<fastgltf::sources::Array>(&m_gltf.buffers[view.bufferIndex].data);
+        if (!buffer)
+            return makeError(ErrorCode::UnsupportedFormat, std::format("{}: buffer {} is not loaded into memory", what, view.bufferIndex));
+        const std::span<const std::byte> bytes{ buffer->bytes.data(), buffer->bytes.size() };
+        if (view.byteOffset > bytes.size() || view.byteLength > bytes.size() - view.byteOffset)
+        {
+            return makeError(ErrorCode::InvalidData, std::format("{}: buffer view {} runs past its buffer ({} bytes from byte {} on, of {})", what,
+                                                         viewIndex, view.byteLength, view.byteOffset, bytes.size()));
+        }
+        return bytes.subspan(view.byteOffset, view.byteLength);
+    }
+
+    /// @brief Whether 'count' elements of 'size' bytes, 'stride' apart from 'offset' on, lie within 'available' bytes.
+    ///        Several elements with a stride of 0 don't: the bytes would not limit their count.
+    static auto fits(std::size_t available, std::size_t offset, std::size_t stride, std::size_t size, std::size_t count) -> bool
+    {
+        if (offset > available)
+            return false;
+        if (count == 0)
+            return true;
+        const auto rest = available - offset;
+        return size <= rest && (count == 1 || (stride > 0 && count - 1 <= (rest - size) / stride));
+    }
+
+    /// @brief Checks that the elements of 'accessor', its sparse ones included, lie within their buffer views and the
+    ///        bytes held. fastgltf checks none of it, so this comes before every iterateAccessor and before reserving
+    ///        memory for the accessor's count. 'what' names the reader in errors.
+    /// @return The errors of viewBytes, and ErrorCode::InvalidData for elements past their view.
+    auto checkAccessor(const fastgltf::Accessor& accessor, std::string_view what) const -> std::expected<void, Error>
+    {
+        const auto check = [&](std::size_t viewIndex, std::size_t offset, std::size_t stride, std::size_t size, std::size_t count,
+                               std::string_view elements) -> std::expected<void, Error> {
+            const auto bytes = viewBytes(viewIndex, what);
+            if (!bytes)
+                return std::unexpected{ bytes.error() };
+            if (!fits(bytes->size(), offset, stride, size, count))
+            {
+                return makeError(ErrorCode::InvalidData, std::format("{}: its {} {} of {} bytes, {} apart from byte {} on, run past the {} bytes of buffer view {}",
+                                                             what, count, elements, size, stride, offset, bytes->size(), viewIndex));
+            }
+            return {};
+        };
+
+        const auto elementSize = fastgltf::getElementByteSize(accessor.type, accessor.componentType);
+        if (accessor.bufferViewIndex) // Without one the elements are zeros
+        {
+            const auto view = *accessor.bufferViewIndex;
+            const auto stride = view < m_gltf.bufferViews.size() ? m_gltf.bufferViews[view].byteStride.value_or(elementSize) : elementSize;
+            if (auto checked = check(view, accessor.byteOffset, stride, elementSize, accessor.count, "elements"); !checked)
+                return checked;
+        }
+        if (accessor.sparse && accessor.sparse->count > 0) // Its views have no stride
+        {
+            const auto& sparse = *accessor.sparse;
+            const auto indexSize = fastgltf::getElementByteSize(fastgltf::AccessorType::Scalar, sparse.indexComponentType);
+            if (auto checked = check(sparse.indicesBufferView, sparse.indicesByteOffset, indexSize, indexSize, sparse.count, "sparse indices"); !checked)
+                return checked;
+            if (auto checked = check(sparse.valuesBufferView, sparse.valuesByteOffset, elementSize, elementSize, sparse.count, "sparse values"); !checked)
+                return checked;
+        }
+        return {};
+    }
+
     /// @brief Appends every element of an accessor to 'out', converted by 'convert'. fastgltf asserts that
     ///        the accessor type matches T (and misreads in release), so a mismatch is checked here and
     ///        returned as InvalidData.
@@ -337,6 +411,8 @@ private:
                                                          fastgltf::getAccessorTypeName(wanted)));
         }
 
+        if (auto checked = checkAccessor(accessor, std::format("glTF primitive '{}': {}", primitiveName, semantic)); !checked)
+            return checked;
         out.reserve(out.size() + accessor.count);
         fastgltf::iterateAccessor<T>(m_gltf, accessor, [&](T value) { out.emplace_back(convert(value)); });
         return {};
@@ -635,6 +711,8 @@ private:
                 return makeError(ErrorCode::InvalidData, std::format("glTF skin {}: its inverse bind matrices are {} {}, expected {} MAT4", skinIndex,
                                                              accessor.count, fastgltf::getAccessorTypeName(accessor.type), count));
             }
+            if (auto checked = checkAccessor(accessor, std::format("glTF skin {}: inverse bind matrices", skinIndex)); !checked)
+                return checked;
             std::size_t joint{ 0 };
             fastgltf::iterateAccessor<fastgltf::math::fmat4x4>(m_gltf, accessor, [&](const fastgltf::math::fmat4x4& m) {
                 if (joint < count) // glTF column-major, as fromColumns takes it
@@ -797,6 +875,8 @@ private:
             return makeError(ErrorCode::InvalidData, std::format("{}: its key times are not float scalars", what));
         if (input.count == 0)
             return makeError(ErrorCode::InvalidData, std::format("{} has no keys", what));
+        if (auto checked = checkAccessor(input, std::format("{}: key times", what)); !checked)
+            return std::unexpected{ std::move(checked.error()) };
         channel.times.reserve(input.count);
         fastgltf::iterateAccessor<float>(m_gltf, input, [&](float time) { channel.times.push_back(time); });
         for (std::size_t i = 0; i < channel.times.size(); ++i)
@@ -815,6 +895,8 @@ private:
             return makeError(ErrorCode::InvalidData, std::format("{}: its values are {} {}, expected {} {}", what, output.count,
                                                          fastgltf::getAccessorTypeName(output.type), expected, fastgltf::getAccessorTypeName(wanted)));
         }
+        if (auto checked = checkAccessor(output, std::format("{}: values", what)); !checked)
+            return std::unexpected{ std::move(checked.error()) };
         if (rotation)
         {
             channel.property = AnimationProperty::Rotation;
@@ -942,18 +1024,7 @@ private:
         const auto* view = std::get_if<fastgltf::sources::BufferView>(&image.data);
         if (!view)
             return makeError(ErrorCode::UnsupportedFormat, std::format("Unsupported glTF image source for image '{}'", image.name));
-        if (view->bufferViewIndex >= m_gltf.bufferViews.size())
-            return makeError(ErrorCode::InvalidData, std::format("glTF image '{}' refers to a missing buffer view", image.name));
-
-        const auto& bufferView = m_gltf.bufferViews[view->bufferViewIndex];
-        if (bufferView.bufferIndex >= m_gltf.buffers.size())
-            return makeError(ErrorCode::InvalidData, std::format("glTF buffer view for image '{}' refers to a missing buffer", image.name));
-        const auto* buffer = std::get_if<fastgltf::sources::Array>(&m_gltf.buffers[bufferView.bufferIndex].data);
-        if (!buffer)
-            return makeError(ErrorCode::UnsupportedFormat, std::format("glTF buffer for image '{}' is not loaded into memory", image.name));
-        if (bufferView.byteOffset + bufferView.byteLength > buffer->bytes.size())
-            return makeError(ErrorCode::InvalidData, std::format("glTF buffer view for image '{}' runs past its buffer", image.name));
-        return std::span{ buffer->bytes.data() + bufferView.byteOffset, bufferView.byteLength };
+        return viewBytes(view->bufferViewIndex, std::format("glTF image '{}'", image.name));
     }
 
     /// @brief The image 'imageIndex': an external one by its URI (its file is an asset of its own), an embedded one
