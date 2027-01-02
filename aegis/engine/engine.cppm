@@ -15,6 +15,7 @@ import aegis.renderer;
 import aegis.rhi;
 import aegis.ui.render;
 
+export import :camera_cuts;
 export import :input_capture;
 
 namespace aegis
@@ -936,16 +937,6 @@ public:
 private:
     friend struct FrameContext; // Its asserts and instances read the worlds
 
-    /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
-    struct CameraSource
-    {
-        const world::World* world{ nullptr }; // None: the shell's, of the shown world
-        world::Entity mainCamera;             // None: the shell's
-        bool ownWorld{ false };               // Of a view with a world of its own, which 'world' names for the shell's camera too
-
-        auto operator==(const CameraSource&) const -> bool = default;
-    };
-    using CameraSources = std::unordered_map<std::string, CameraSource>; // By view name; a view without a camera has none
     /// @brief The world each frame scene source drew, by the name of its view with a world of its own; empty: the shared
     ///        source's. A source that drew none has no entry.
     using RenderedWorlds = std::unordered_map<std::string, const world::World*>;
@@ -1022,17 +1013,15 @@ private:
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
     ///        through 'views' camera of the same name if it has one. A main view whose camera comes from elsewhere
-    ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut). A
-    ///        view that draws another world (drawsShownWorld) has no camera here. Adds the cameras' sources to 'sources'.
-    auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views, CameraSources& sources)
+    ///        than in the last drawn frame (another world, main camera or shell camera) is a camera cut (followCamera). A
+    ///        view that draws another world (drawsShownWorld) has no camera here.
+    auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief This frame's scene of the world of 'view', the view at 'index' of the plan, which has one of its own: every
     ///        view of the plan, that one alone with a camera, 'view''s or the world's main one. Unshadowed.
-    auto ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances, CameraSources& sources)
-        -> render_passes::FrameScene;
-    /// @brief Makes the camera of 'view' a cut if it doesn't come from where last frame's did, and adds 'source' to
-    ///        'sources'.
-    void followCamera(render_passes::FrameScene::View& view, const CameraSource& source, CameraSources& sources) const;
+    auto ownWorldScene(std::uint32_t index, const RenderView& view, const render_passes::InstanceStore& instances) -> render_passes::FrameScene;
+    /// @brief Sets FrameScene::Camera::cut of the camera of 'view', which comes from 'source' (detail::CameraCuts::follow).
+    void followCamera(render_passes::FrameScene::View& view, const detail::CameraSource& source);
     /// @brief Brings the instances of 'world' up to date for the passes that read the frame scene source of the view
     ///        'view' (empty: the shared one), all of them written if that source drew another world last frame, and adds
     ///        the world to 'rendered'.
@@ -1108,7 +1097,7 @@ private:
     RenderedWorlds m_lastRendered;                 // Last frame's: the worlds whose instances the passes' buffers hold
     render_passes::InstanceStore m_noInstances;    // What a view with a world of its own draws while the reply names none
     bool m_waitForPipelines{ false };              // A wait for assets ran: the next prepare waits for its pipelines
-    CameraSources m_cameraSources;                 // Last frame's
+    detail::CameraCuts m_cameraCuts;               // Told of each frame's cameras, and of a frame that was drawn
     bool m_quit{ false };                          // quit(): run() ends after this frame
     bool m_started{ false };                       // start() ran
     bool m_shellStarted{ false };                  // The shell's onStartup succeeded, so it gets onShutdown
