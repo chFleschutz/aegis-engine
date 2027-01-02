@@ -110,7 +110,7 @@ public:
             m_windowCanvases.erase(document);
     }
     /// @brief The control tree the window of the UI document 'document' draws: where the controls are when no canvas of
-    ///        the edit world shows them. Null while the window is closed or draws none.
+    ///        the edit world shows them, and while playing. Null while the window is closed or draws none.
     [[nodiscard]] auto windowCanvas(std::uint64_t document) const -> const ui::ControlTree*
     {
         const auto found = m_windowCanvases.find(document);

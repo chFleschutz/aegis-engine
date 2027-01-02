@@ -102,8 +102,10 @@ auto drawAnchorPresets(const std::optional<ui::Sides>& current) -> std::optional
         const ImVec2 min = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##preset", ImVec2{ side, side }))
             picked = preset;
+        const std::string name{ anchorPresetName(preset) };
+        theme::nameItem(name.c_str());
         const bool hovered = ImGui::IsItemHovered();
-        ImGui::SetItemTooltip("%s", std::string{ anchorPresetName(preset) }.c_str());
+        ImGui::SetItemTooltip("%s", name.c_str());
         ImGui::PopID();
 
         // The button, the parent's rectangle in it, and the anchored part: a point, an edge or all of it

@@ -679,6 +679,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
   the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
   draw), else of the canvas its window draws (`EditorContext::windowCanvas`); without one laid out it keeps its offsets.
+  While playing only the window's canvas counts: the edit world doesn't update, so its canvas keeps the layout from
+  before Play.
 - **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
   where the game draws them (`Viewport::enterUiMode`). A canvas's Edit button enters it on that canvas
   (`uiCanvasShowing`, preferring the selected entity), and so does the UI tool button, first in the toolbar, for the
@@ -710,8 +712,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
   canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
   Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
-  fields; for a document that neither a laid-out canvas nor its window shows it keeps the offsets. The active control's four anchors show as
-  small triangles on its parent's rectangle.
+  fields; for a document that neither a laid-out canvas nor its window shows (while playing, its window
+  alone counts) it keeps the offsets. The active control's four anchors show as small triangles on its parent's rectangle.
 - **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
   grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
   `ui::ControlState` at a time (a picker, each state with its count). A row per set property, with a ⋮ menu whose Remove

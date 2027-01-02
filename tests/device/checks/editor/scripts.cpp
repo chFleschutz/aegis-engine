@@ -13,6 +13,7 @@ import aegis.editor;
 import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 import :editor_driver;
 
@@ -140,6 +141,19 @@ auto readSidecar(const std::filesystem::path& path) -> std::optional<assets::Sid
         return std::nullopt;
     auto sidecar = assets::parseSidecar(*text);
     return sidecar ? std::optional{ std::move(*sidecar) } : std::nullopt;
+}
+
+// Whether 'tree', of a canvas that shows the fixture's UI document, has laid out its control Start at 'rect', in UI units;
+// false for a null one.
+auto showsStartAt(const ui::ControlTree* tree, const ui::Rect& rect) -> bool
+{
+    constexpr float tolerance{ 0.01f };
+    const auto* start = tree ? tree->find("Start") : nullptr;
+    if (!start)
+        return false;
+    const auto& shown = start->rect();
+    const auto near = [scale = tree->scale()](float pixels, float units) { return std::abs(pixels / scale - units) < tolerance; };
+    return near(shown.left(), rect.left()) && near(shown.top(), rect.top()) && near(shown.right(), rect.right()) && near(shown.bottom(), rect.bottom());
 }
 
 // How many of the console's lines hold 'text'.
@@ -783,12 +797,58 @@ auto hideWhileDragging() -> EditorScript
         .expect("undo takes back the first drag", [before](auto& editor) { return openRoughness(editor) == *before; });
     return script;
 }
+
+// Moves a control by its offsets while playing and gives it an anchor preset: it stays where it was moved to, not where
+// the edit world's canvas showed it before Play.
+auto anchorInPlay() -> EditorScript
+{
+    static constexpr ui::Rect before{ .position = { 80.0f, 80.0f }, .size = { 160.0f, 60.0f } }; // As the file has it
+    static constexpr ui::Rect moved{ .position = { 120.0f, 80.0f }, .size = { 180.0f, 60.0f } };
+
+    EditorScript script{ "anchor-in-play" };
+    script
+        .act("open hud.ui", [](auto& editor) -> std::expected<void, std::string> {
+            editor.openAsset(fixture::uiDocument);
+            return {};
+        })
+        .expect("its window and the scene's canvas show the control Start", [](EditorDriver& editor) {
+            auto& registry = editor.context().editWorld()->registry();
+            const auto hud = findByName(registry, "Hud");
+            return hud && showsStartAt(registry.get<UiCanvas>(hud).tree(), before) && showsStartAt(editor.context().windowCanvas(fixture::uiDocument), before);
+        })
+        .press(play)
+        .expect("the scene plays", [](auto& editor) { return editor.context().playing(); })
+        .act("select Start", [](auto& editor) -> std::expected<void, std::string> {
+            const auto* document = editor.context().uiDocuments().find(fixture::uiDocument);
+            const auto* start = document ? document->tree().find("Start") : nullptr;
+            if (!start)
+                return std::unexpected{ std::string{ "the document has no control Start" } };
+            editor.context().controlSelection().select(fixture::uiDocument, start->id());
+            return {};
+        })
+        .doubleClick("Inspector/Anchor Bottom") // The offsets are below it, out of view: Tab goes on to them
+        .press(ImGuiKey_Tab)
+        .type("120") // Offset Left
+        .press(ImGuiKey_Tab)
+        .press(ImGuiKey_Tab)
+        .type("300") // Offset Right
+        .press(ImGuiKey_Enter)
+        .expect("the window shows Start at the offsets typed", [](auto& editor) { return showsStartAt(editor.context().windowCanvas(fixture::uiDocument), moved); })
+        .click("Inspector/Anchors")
+        .click("Popup/Bottom Right")
+        .expect("the window shows Start with the preset's anchors, where it was moved to", [](auto& editor) {
+            const auto* tree = editor.context().windowCanvas(fixture::uiDocument);
+            const auto* start = tree ? tree->find("Start") : nullptr;
+            return start && start->anchors() == ui::presetAnchors(ui::AnchorPreset::BottomRight) && showsStartAt(tree, moved);
+        });
+    return script;
+}
 }
 
 auto editorScripts(const std::filesystem::path& content) -> std::vector<EditorScript>
 {
     return { createAndRename(), editInInspector(), duplicateAndDelete(), moveAndSave(content / fixture::sceneFile), playAndStop(), undoAfterPlay(), gizmoDragIntoPlay(), inspectPass(), editMaterial(content / fixture::materialFile),
         deletedMaterial(content / fixture::materialFile, content / fixture::sceneFile), brokenExport(content / fixture::modelFile, content / fixture::sceneFile),
-        movedFiles(content), saveWhileTyping(content), hideWhileDragging() };
+        movedFiles(content), saveWhileTyping(content), hideWhileDragging(), anchorInPlay() };
 }
 }
