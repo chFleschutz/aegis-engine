@@ -220,4 +220,40 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
     registry.getOrAdd<Scripts>(entity).entries.push_back(std::move(entry));
     return result;
 }
+
+auto attachScriptOfType(const Entity& entity, std::type_index type) -> Script*
+{
+    if (!entity)
+    {
+        entity.warnOnce("Cannot add a script: the entity is null or gone");
+        return nullptr;
+    }
+    // The ScriptSystem ends all scripts of an entity in one go, so one that has ended means that the entity goes
+    const auto* scripts = entity.tryGet<Scripts>();
+    if (scripts && std::ranges::contains(scripts->entries, ScriptEntry::State::Destroyed, &ScriptEntry::state))
+    {
+        entity.warnOnce("Cannot add a script: the entity is being destroyed");
+        return nullptr;
+    }
+    auto& registry = entity.registry();
+    const auto* types = registry.context<const reflect::TypeRegistry>();
+    if (!types)
+    {
+        world::warnOnce(registry, {}, "Cannot add a script: the world has no type registry");
+        return nullptr;
+    }
+    const auto* info = types->find(type);
+    if (!info)
+    {
+        entity.warnOnce(std::format("Cannot add the script {}: its type is not registered", type.name()));
+        return nullptr;
+    }
+    const auto attached = attachScript(registry, *types, entity, info->name);
+    if (!attached)
+    {
+        entity.warnOnce(std::format("Cannot add the script {}: {}", info->name, reflect::describe(attached.error())));
+        return nullptr;
+    }
+    return *attached;
+}
 }

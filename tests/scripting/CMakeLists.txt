@@ -1,6 +1,7 @@
 aegis_add_test(
     scripting
     SOURCES
+        add_script.test.cpp
         fly_camera.test.cpp
         game_state.test.cpp
         input_bindings.test.cpp

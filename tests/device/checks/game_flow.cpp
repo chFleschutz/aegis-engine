@@ -334,13 +334,13 @@ private:
     }
 
     // An entity whose script asks for the first scene and a quit once its world is emptied
-    void addChain(world::World& world, const reflect::TypeRegistry& types)
+    void addChain(world::World& world)
     {
         g_chainScene = m_first;
         ChainScript::destroyed = 0;
         auto& registry = world.registry();
-        const auto attached = scripting::attachScript(registry, types, registry.create("Chain"), chainScriptName);
-        check(attached.has_value(), std::format("attaching the script '{}' failed", chainScriptName));
+        const Entity chain{ registry, registry.create("Chain") };
+        check(chain.addScript<ChainScript>(), std::format("adding the script '{}' failed: the log says why", chainScriptName));
     }
 
     // A scene change to a second scene, which forgets the save game load asked for in the same frame
@@ -366,7 +366,7 @@ private:
     // A restart: the scene again from its file, dropping what a script asks for while the old one is emptied
     void restartScene()
     {
-        step([this](FrameContext& frame) { addChain(frame.world, frame.types); }); // Its onCreate runs in this frame's update
+        step([this](FrameContext& frame) { addChain(frame.world); }); // Its onCreate runs in this frame's update
         step([this](FrameContext& frame) {
             auto& registry = frame.world.registry();
             const auto moved = findByName(registry, secondEntityName);
@@ -435,7 +435,7 @@ private:
             check(frame.world.registry().entityCount() == m_entities, "The main world changed with the created one");
             checkEntities(frame.world, true, "The main world, beside the created one");
             checkScene(frame.world, m_second, "The main world, beside the created one");
-            addChain(*m_created, frame.types);
+            addChain(*m_created);
         });
         step([this](FrameContext& frame) {
             checkAnswer(*m_created, m_first, true, "The created world");
