@@ -546,8 +546,31 @@ auto stepsOver(const MaterialDocument& document, const auto& edit, std::string_v
     return true;
 }
 
-// Writes one side of a material edit to its file, then to its loaded material; a failure leaves the file as it was.
-auto applyMaterialEdit(const EditWorld& world, const MaterialEdit& edit, EditSide side) -> std::expected<void, Error>
+// What becomes of a document's edit that its loaded asset refuses (EditWorld::applyMaterial, applySockets).
+enum class Refusal
+{
+    Fail, // The document is as it was, and the edit fails: a direct edit, which the loaded asset couldn't show
+    Warn, // The document keeps its value, and the loaded asset takes it when it loads again: an undo or redo, whose
+          // failure would drop the history before it, unrelated edits included
+};
+
+// The result of an edit of 'file' that the document has and the loaded asset was given ('shown'); 'takeBack' gives the
+// document its value from before.
+auto afterShowing(Result shown, Refusal refusal, std::string_view file, const auto& takeBack) -> Result
+{
+    if (shown)
+        return {};
+    if (refusal == Refusal::Fail)
+    {
+        takeBack();
+        return shown;
+    }
+    log::warn("The undo or redo of the edit of '{}' shows once it loads again: {}", file, describe(shown.error()));
+    return {};
+}
+
+// Writes one side of a material edit to its file, then to its loaded material.
+auto applyMaterialEdit(const EditWorld& world, const MaterialEdit& edit, EditSide side, Refusal refusal) -> Result
 {
     auto* document = world.materials ? world.materials->find(edit.material) : nullptr;
     if (!document)
@@ -558,16 +581,11 @@ auto applyMaterialEdit(const EditWorld& world, const MaterialEdit& edit, EditSid
     const std::optional<reflect::Node> before = current ? std::optional{ *current } : std::nullopt;
     if (!document->setParameter(edit.parameter, side == EditSide::Old ? edit.oldValue : edit.newValue) || !world.applyMaterial)
         return {};
-    if (auto applied = world.applyMaterial(*document); !applied)
-    {
-        document->setParameter(edit.parameter, before);
-        return applied;
-    }
-    return {};
+    return afterShowing(world.applyMaterial(*document), refusal, edit.file, [&] { document->setParameter(edit.parameter, before); });
 }
 
-// Writes one side of a material mode edit to its file, then to its loaded material; a failure leaves the file as it was.
-auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit, EditSide side) -> std::expected<void, Error>
+// Writes one side of a material mode edit to its file, then to its loaded material.
+auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit, EditSide side, Refusal refusal) -> Result
 {
     auto* document = world.materials ? world.materials->find(edit.material) : nullptr;
     if (!document)
@@ -579,45 +597,42 @@ auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit,
     const bool old = side == EditSide::Old;
     if (!document->setModes(old ? edit.oldAlphaMode : edit.newAlphaMode, old ? edit.oldCullMode : edit.newCullMode) || !world.applyMaterial)
         return {};
-    if (auto applied = world.applyMaterial(*document); !applied)
-    {
-        document->setModes(beforeAlpha, beforeCull);
-        return applied;
-    }
-    return {};
+    return afterShowing(world.applyMaterial(*document), refusal, edit.file, [&] { document->setModes(beforeAlpha, beforeCull); });
 }
 }
 
 namespace
 {
-// Writes one side of a socket edit to its skeleton's document, then to the loaded skeleton; a failure leaves the
-// document as it was. A skeleton a reimport removed takes no edit.
-auto applySocketEdit(const EditWorld& world, const SocketEdit& edit, EditSide side) -> std::expected<void, Error>
+// Writes one side of a socket edit to its skeleton's document, then to the loaded skeleton. The edit of a skeleton that a
+// reimport removed is stepped over, as stepsOver does.
+auto applySocketEdit(const EditWorld& world, const SocketEdit& edit, EditSide side, Refusal refusal) -> Result
 {
     auto* document = world.skeletons ? world.skeletons->find(edit.skeleton) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingSkeleton, std::format("the skeleton of '{}' is not open in the editor", edit.file));
     if (document->removed())
-        return makeError(ErrorCode::MissingSkeleton, std::format("'{}' no longer has the skeleton {}", edit.file, document->key()));
+    {
+        log::warn("Skipped {} the socket '{}' of '{}': it no longer has the skeleton {}", socketVerb(edit.change), edit.socket, edit.file, document->key());
+        return {};
+    }
     auto before = document->sockets();
     if (!document->setSockets(side == EditSide::Old ? edit.oldSockets : edit.newSockets) || !world.applySockets)
         return {};
-    if (auto applied = world.applySockets(*document); !applied)
-    {
-        document->setSockets(std::move(before));
-        return applied;
-    }
-    return {};
+    return afterShowing(world.applySockets(*document), refusal, edit.file, [&] { document->setSockets(std::move(before)); });
 }
 
-// Writes one side of an import settings edit to its file's document. A file that is gone takes no edit.
-auto applyImportSettingsEdit(const EditWorld& world, const ImportSettingsEdit& edit, EditSide side) -> std::expected<void, Error>
+// Writes one side of an import settings edit to its file's document. The edit of a file that is gone is stepped over, as
+// stepsOver does.
+auto applyImportSettingsEdit(const EditWorld& world, const ImportSettingsEdit& edit, EditSide side) -> Result
 {
     auto* document = world.importSettings ? world.importSettings->find(edit.asset) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingSettings, std::format("the import settings of '{}' are not open in the editor", edit.file));
     if (document->removed())
-        return makeError(ErrorCode::MissingSettings, std::format("'{}' is gone", edit.file));
+    {
+        log::warn("Skipped the edit of the import setting {} of '{}': the file is gone", importSettingName(edit), edit.file);
+        return {};
+    }
     document->set(edit.part, edit.setting, side == EditSide::Old ? edit.oldValue : edit.newValue);
     return {};
 }
@@ -760,9 +775,8 @@ auto applyControlMove(const EditWorld& world, const ControlMoveEdit& edit, EditS
     document->markChanged();
     return {};
 }
-}
 
-auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::expected<void, Error>
+auto applySide(const EditWorld& world, const Edit& edit, EditSide side, Refusal refusal) -> Result
 {
     return std::visit(
         [&](const auto& entry) -> Result {
@@ -780,9 +794,9 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
             else if constexpr (std::same_as<T, MoveEdit>)
                 return applyMove(world, entry, side);
             else if constexpr (std::same_as<T, MaterialEdit>)
-                return applyMaterialEdit(world, entry, side);
+                return applyMaterialEdit(world, entry, side, refusal);
             else if constexpr (std::same_as<T, MaterialModeEdit>)
-                return applyMaterialModeEdit(world, entry, side);
+                return applyMaterialModeEdit(world, entry, side, refusal);
             else if constexpr (std::same_as<T, SubtreeEdit>)
                 return applySubtree(world, entry, side);
             else if constexpr (std::same_as<T, OverrideEdit>)
@@ -798,13 +812,19 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
             else if constexpr (std::same_as<T, ControlThemeEdit>)
                 return applyControlTheme(world, entry, side);
             else if constexpr (std::same_as<T, SocketEdit>)
-                return applySocketEdit(world, entry, side);
+                return applySocketEdit(world, entry, side, refusal);
             else if constexpr (std::same_as<T, ImportSettingsEdit>)
                 return applyImportSettingsEdit(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },
         edit);
+}
+}
+
+auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::expected<void, Error>
+{
+    return applySide(world, edit, side, Refusal::Fail);
 }
 
 auto entryTitle(std::span<const Edit> edits, std::string_view groupTitle, const world::Registry& registry) -> std::string
@@ -821,7 +841,7 @@ auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide si
     const auto otherSide = side == EditSide::Old ? EditSide::New : EditSide::Old;
     for (std::size_t step = 0; step < edits.size(); ++step)
     {
-        auto applied = applyEdit(world, at(step), side);
+        auto applied = applySide(world, at(step), side, Refusal::Warn);
         if (applied)
             continue;
         std::vector<EditFailure> failures;
@@ -830,10 +850,10 @@ auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide si
         // gone, so its own failure here says nothing new. Every other kind checks before it changes anything, and its
         // other side would create or destroy what the failed step never touched (a restore whose ID is taken).
         if (std::holds_alternative<ComponentEdit>(at(step)) || std::holds_alternative<OverrideEdit>(at(step)))
-            (void)applyEdit(world, at(step), otherSide);
+            (void)applySide(world, at(step), otherSide, Refusal::Warn);
         for (std::size_t undone = step; undone-- > 0;)
         {
-            if (auto reverted = applyEdit(world, at(undone), otherSide); !reverted)
+            if (auto reverted = applySide(world, at(undone), otherSide, Refusal::Warn); !reverted)
                 failures.push_back({ .edit = describe(at(undone)), .error = std::move(reverted.error()) });
         }
         return failures;

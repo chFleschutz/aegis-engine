@@ -3,6 +3,7 @@
 import std;
 import aegis.editor.core;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.ui;
 import aegis.world;
 
@@ -199,6 +200,56 @@ TEST_SUITE("editor::EditorContext play")
         CHECK(context.undoStack().canUndo());
         CHECK_FALSE(context.undoStack().canRedo());
         CHECK_FALSE(context.unsaved());
+    }
+
+    TEST_CASE("an edit of a document made while playing is undone after Stop, before the edit world's own")
+    {
+        constexpr std::uint64_t saved{ 1 };
+        constexpr std::uint64_t unsaved{ 2 };
+        World edit;
+        World play;
+        aegis::reflect::TypeRegistry types;
+        EditorContext context;
+        context.setTypes(types);
+        context.setWorld(edit);
+        auto& materials = context.materials();
+        for (const auto material : { saved, unsaved })
+            (void)materials.open(material, std::format("materials/{}.material", material), aegis::serialize::MaterialFile{});
+        const auto entity = edit.registry().create("Renamed");
+        context.undoStack().record(aegis::editor::RenameEdit{ .entity = edit.registry().get<StableId>(entity), .oldName = "Renamed", .newName = "Lamp" });
+        context.markSaved();
+
+        context.enterPlay(play);
+        const auto setRoughness = [&context](std::uint64_t material) {
+            const aegis::editor::MaterialEdit change{ .material = material, .parameter = "roughness", .newValue = aegis::reflect::Node::makeNumber(0.5) };
+            REQUIRE(applyEdit(context.edits(), change, aegis::editor::EditSide::New).has_value());
+            context.undoStack().record(change);
+        };
+        setRoughness(saved);
+        materials.find(saved)->markSaved();
+
+        SUBCASE("saved while playing, it leaves nothing unsaved until it is undone")
+        {
+            context.exitPlay();
+            CHECK_FALSE(context.unsaved());
+            REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), aegis::editor::EditSide::Old).empty());
+            CHECK_FALSE(materials.find(saved)->parameter("roughness"));
+            CHECK(context.unsaved());
+            CHECK_FALSE(context.sceneUnsaved());
+        }
+        SUBCASE("not saved, it is unsaved until it is undone")
+        {
+            setRoughness(unsaved);
+            context.exitPlay();
+            CHECK(context.unsaved());
+            CHECK_FALSE(context.sceneUnsaved());
+            REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), aegis::editor::EditSide::Old).empty());
+            CHECK_FALSE(materials.find(unsaved)->parameter("roughness"));
+            CHECK_FALSE(context.unsaved());
+            (void)context.undoStack().undo();
+        }
+        REQUIRE(context.undoStack().canUndo());
+        CHECK(std::holds_alternative<aegis::editor::RenameEdit>(context.undoStack().nextUndo().front()));
     }
 }
 

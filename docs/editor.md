@@ -270,8 +270,13 @@ unless the shell renders another.
 - **Identity across play:** a world's root scene keeps its local IDs ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), so the play world's
   entities have the edit world's `StableId`s. Selection survives Play and Stop unchanged.
 - **Edits during play** go to the play world and are lost on Stop, as in Unity. They don't enter the
-  edit world's undo stack (the play session keeps its own and drops it). The UI is tinted while
+  edit world's undo stack: play has a history of its own. The UI is tinted while
   playing, so nobody mistakes the play world for the edit world.
+- **Document edits during play** (materials, sockets, import settings, UI documents) stay after Stop, since both worlds
+  share the documents. Stop adds their undo entries to the edit world's history, in order
+  (`UndoStack::appendDocumentEdits`, [#1109]), so Ctrl+Z takes them back and then goes on with what came before Play. An
+  entry that also edits the play world keeps its document edits alone. What was undone during play is not added, and the
+  edit world's redo side is dropped if anything is.
 - **Instances per world:** each world gets its own `InstanceStore` and `InstanceBridge` ([#194]).
   Play and Stop switch which world's `FrameScene` the shared views of the frame graph render. A view that
   names a world of its own (`RenderView::world`, [#1178]) draws that one beside it in the same frame, unshadowed, with
@@ -475,6 +480,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
   is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
   console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
+  An edit of a file that is gone doesn't stop undo and redo ([#1244]): they step over one of a removed skeleton's sockets
+  or of a removed file's import settings with a warning, and one whose loaded material or skeleton refuses the value
+  changes the document alone, with a warning, so the asset shows it once it loads again. A new edit that the loaded asset
+  refuses changes nothing.
 - **Hierarchy:** rows come from the entity hierarchy, read through `Registry::parent` / `Registry::children` and
   walked iteratively, with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
   rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
@@ -513,7 +522,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   makes it with the factory added for the kind (`addAssetEditor`); a panel asks for one with
   `EditorContext::requestOpenAsset`. An asset that fails to open gets no window but a console warning with the reason.
   Closing a window asks nothing and discards nothing: the edits stay in the session's document, which Save writes and the
-  unsaved-changes prompt covers, and opening the asset again shows them. The windows stay open through Play, Stop and
+  unsaved-changes prompt covers, and opening the asset again shows them. An edit still going on counts ([#1255]): Save, Save
+  As, New, Open and the editor's close request first apply a name still being typed and end the undo entry of a drag
+  (`AssetEditor::commitEdits`), as closing or hiding the window does. A socket's name field keeps the keyboard, and what is
+  typed or dragged after it is a new edit. The windows stay open through Play, Stop and
   another scene, since the assets belong to the project; the editor starts with none open. Where they sit is under
   "Layout". `--editor-edit-asset <path or asset ID>` opens one on the first frame, a headless check that its editor showed
   the asset (one with a preview: that it drew something; a UI document's: that its image showed the laid-out controls); that
@@ -548,14 +560,18 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Mask is offered only by a template with an alpha cutoff (PBR).
   `MaterialDocuments` (editor core) keeps every material file opened in the session with its edits; a `MaterialEdit`
   on the one undo history changes the document and the loaded material (`AssetLibrary::applyMaterialFile`), also while
-  playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
+  playing (Stop keeps the edit and its undo entry), so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. If the file names another template now, the version on disk wins: the document reads it again and
   its unsaved edits are dropped with a warning ([#1246]). A document holds its loaded material, so the reload reaches one
-  that no open scene uses. While the file names another template than an edit's, undo and redo step over the edit with a
-  warning. A material file removed from the project keeps its window, with a note that its edits can't be saved. A
-  model's materials don't open, and engine content opens read-only: "Extract material" is [#245].
+  that no open scene uses. A file renamed or moved with its ID keeps its document, which takes the new path for its window,
+  the prompts and the warnings (`EditorSession::followMovedFiles`, the skeletons' and UI documents' too; [#1245]); only the
+  undo entries made before keep the old name in their titles. While the file names another template than an edit's, undo
+  and redo step over the edit with a warning. A material file removed from the project keeps its window and its unsaved
+  edits, with a note that they can't be saved and, while there are any, a Discard Edits button, which reverts that document
+  alone and is no undo entry. A model's materials don't open, and engine content opens read-only: "Extract material" is
+  [#245].
 - **Model and mesh editors** ([#1181]): the asset editors of a model file and of one of its meshes (a `StaticMesh` part).
   The mesh's edits nothing, the model's only its import settings (below). Each has a preview ([#1180]), laid out as the material editor's (`layOutPreview`), whose camera frames
   the bounds of what it shows once those are known.
@@ -576,15 +592,19 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   its model has. Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
   and translation, rotation and scale (the property grid's widgets), each with Remove, then Add, which names a new socket
   `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
-  filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
-  keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
-  document and the loaded skeleton in place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't
-  revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  filter, read-only. A reimport that removes the picked joint unpicks it, so Add uses the root again. The combo leaves out
+  a skeleton that a reimport removed, whose ID the sidecar keeps, unless the window shows it. A socket name is unique in
+  its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core) keeps every skeleton opened in the session with
+  its edits; a `SocketEdit` on the one undo history changes the document and the loaded skeleton in
+  place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop keeps the edit and its undo entry): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
   of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
   new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
-  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning, and its window stays. Engine
+  warns; one whose skeleton is gone (`AssetSlot::missing`) turns read-only, its edits dropped with a warning, and its
+  window stays. While the model file is broken (a half-written export) or deleted with its sidecar still there ([#1254]),
+  the edits stay, with a warning, the window says why the skeleton didn't load, and the edits go back on it once the
+  model loads again. Save writes them for a broken file, as the sidecar is not part of the import. Engine
   content's skeletons, and those whose sidecar is not in the written form (comments, unknown keys, hand edits: the
   library keeps such a sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset.
   `--editor-edit-skeleton <id>` opens a skeleton on the first frame, a headless check that its editor shows it with its
@@ -607,15 +627,17 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   sRGB or Linear: `srgb` left out, true or false), a model Strict Names and the Color Space of each texture embedded
   in it, the same setting that the embedded texture's own window shows. A label is in the accent color while its
   setting is not the default. `ImportSettingsDocuments` (editor core) keeps one document per opened foreign file; an
-  `ImportSettingsEdit` on the one undo history changes a setting of the document alone, and a line says that Save
+  `ImportSettingsEdit` on the one undo history, also while playing (Stop keeps the edit and its undo entry), changes a
+  setting of the document alone, and a line says that Save
   reimports the file. So the loaded asset changes only with Save, which writes these sidecars after the sockets', each
   read again first (`AssetLibrary::saveSidecar`), changes only the edited settings in them, and reloads each file as a
   changed source: the scene and the windows show it once the reload has published, and an undo after that leaves an
   unsaved setting to save again. The `*`, the unsaved-changes prompt (which names a sidecar once, also when its
   sockets changed too) and Don't Save cover them; an embedded texture's window has the `*` for its own setting, its
   model's for any. A sidecar changed on disk is read again, whether or not anything of its file is loaded: a setting
-  with an unsaved edit keeps it, with a warning, and the others follow. A file that is gone, engine content and a
-  sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
+  with an unsaved edit keeps it, with a warning, and the others follow. While the file is deleted and its sidecar is
+  there, the edits stay, with a warning, and can't be saved ([#1254]). A file whose sidecar is gone too, engine content and
+  a sidecar not in the written form are read-only, as for a skeleton. Strict Names turns on only if the model would load
   with it (`AssetLibrary::checkStrictNames`: the names of its parts and of its nodes); otherwise the row shows the
   first name that is missing or repeated and nothing changes. Save checks it again, as an undo turns it on too.
 - **UI document editor** ([#792], [#1184]): the asset editor of a UI document (`.ui`), so documents open side by side.
@@ -632,19 +654,20 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Edits show in it in the same frame. A click on it picks as in UI mode (`pickControl`, `clickControl`) and the hovered
   and the selected controls have UI mode's outlines (`:control_image`); there are no handles, and the document gets no
   input. The size and the line's place belong to the open window and are not saved. When the file is deleted the rows and
-  their edits stay, with a note that Save can't write them, and the image's place says why nothing is drawn until
-  the next edit, which publishes the tree and draws it again.
+  their edits stay, with the material editor's note and Discard Edits button, and the tree is published as it was last, so
+  the image and the scenes' canvases go on showing what the rows do; likewise when the file can't be read again.
   `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
-  mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (into the play
-  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the editor session puts it in
+  mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (Stop
+  keeps the edits and their undo entries). Once a frame in which a tree changed, the editor session puts it in
   the document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. The rows change the tree ([#793]), each change one undo entry, through editor core's
+  published over it and warns. A document holds its asset slot, so this reaches one whose window is closed and that no
+  open scene shows ([#1245]). The rows change the tree ([#793]), each change one undo entry, through editor core's
   `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
   row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
   double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
@@ -656,6 +679,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
   the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
   draw), else of the canvas its window draws (`EditorContext::windowCanvas`); without one laid out it keeps its offsets.
+  While playing only the window's canvas counts: the edit world doesn't update, so its canvas keeps the layout from
+  before Play.
 - **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
   where the game draws them (`Viewport::enterUiMode`). A canvas's Edit button enters it on that canvas
   (`uiCanvasShowing`, preferring the selected entity), and so does the UI tool button, first in the toolbar, for the
@@ -687,8 +712,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
   canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
   Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
-  fields; for a document that neither a laid-out canvas nor its window shows it keeps the offsets. The active control's four anchors show as
-  small triangles on its parent's rectangle.
+  fields; for a document that neither a laid-out canvas nor its window shows (while playing, its window
+  alone counts) it keeps the offsets. The active control's four anchors show as small triangles on its parent's rectangle.
 - **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
   grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
   `ui::ControlState` at a time (a picker, each state with its count). A row per set property, with a ⋮ menu whose Remove
@@ -709,7 +734,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
   and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
   nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
-  Cancel. Reload keeps the scene as it is when the file is no longer a scene file. `SceneDocument` (editor core) is
+  Cancel. Reload keeps the scene as it is when the file is no longer a scene file. Save writes the other edited files
+  first, and one that fails (a full disk, a read-only file) stops the scene's save. One that is gone (not in the project,
+  or a sidecar's model or texture not on disk) doesn't ([#1244]): a warning names it, its edits stay unsaved in the editor,
+  and the scene and the other files are written.
+  The New, Open or Quit that waited for the save is dropped then, as it would lose those edits; asked again, the prompt
+  names only that file, and Don't Save loses only its edits. A file that comes back keeps them too, and the next Save
+  writes them over it. `SceneDocument` (editor core) is
   the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, and its
   editor session (`EditorSession`) performs the engine calls the document asks for once the panels are drawn, and opens
   the scene `Engine::start` loaded (`Engine::startupScene`, which `EditorShell::onStartup` hands to
@@ -742,7 +773,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   run in which an asset editor's preview got a view). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
-  `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
+  `.cpp`. A file the editor can't read or parse is renamed to `editor.json.bad` at the start, replacing the last one,
+  and the defaults are used; if it can't be renamed, that session saves no preferences ([#1110]). The Preferences window doesn't list the recent projects until something opens them (a welcome
   screen or a project switcher).
 - **Recent scenes** (File → Open Recent: the last 10 opened or saved, most recent first, missing ones
   dropped) are per project, in `<project>/.aegis/editor/recent_scenes.json` ([#281]).
@@ -1182,6 +1214,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
 [#1098]: https://github.com/chFleschutz/aegis-engine/issues/1098
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
+[#1109]: https://github.com/chFleschutz/aegis-engine/issues/1109
+[#1110]: https://github.com/chFleschutz/aegis-engine/issues/1110
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
@@ -1190,6 +1224,10 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#1182]: https://github.com/chFleschutz/aegis-engine/issues/1182
 [#1183]: https://github.com/chFleschutz/aegis-engine/issues/1183
 [#1184]: https://github.com/chFleschutz/aegis-engine/issues/1184
+[#1244]: https://github.com/chFleschutz/aegis-engine/issues/1244
+[#1245]: https://github.com/chFleschutz/aegis-engine/issues/1245
 [#1246]: https://github.com/chFleschutz/aegis-engine/issues/1246
+[#1254]: https://github.com/chFleschutz/aegis-engine/issues/1254
+[#1255]: https://github.com/chFleschutz/aegis-engine/issues/1255
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

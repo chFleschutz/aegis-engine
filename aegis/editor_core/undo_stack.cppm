@@ -60,6 +60,13 @@ public:
     ///        saved marker. Ends every continuous edit.
     void dropRedoSide();
 
+    /// @brief Appends the document edits of 'other' that are in effect: each of its entries that can be undone, in
+    ///        order, without its edits of the world, under its title; one that edits only the world is left out. What
+    ///        'other' could redo is left out too. Nothing extends an appended entry. As with record(), what can be
+    ///        redone here is dropped (only if something is appended), at most maxDepth entries stay, and worldDirty()
+    ///        answers as before.
+    void appendDocumentEdits(UndoStack&& other);
+
     /// @brief Marks the current state as the saved one (the scene was written).
     void markSaved();
     /// @brief Marks the current state as unsaved, with the saved state outside the history (a scene restored from

@@ -25,6 +25,18 @@ void drawReadOnlyNote(const std::string& reason)
     ImGui::PopStyleColor();
 }
 
+auto drawGoneFileNote(bool unsaved) -> bool
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("The file is no longer in the project: its edits cannot be saved");
+    ImGui::PopStyleColor();
+    if (!unsaved)
+        return false;
+    const bool discard = ImGui::Button("Discard Edits");
+    ImGui::SetItemTooltip("Back to the file as it was last read or saved. Other files keep their edits; undo does not bring these back");
+    return discard;
+}
+
 void drawSplit(bool beside, float& share, const std::function<void()>& first, const std::function<void()>& second, int secondFlags)
 {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -90,8 +102,10 @@ auto drawAnchorPresets(const std::optional<ui::Sides>& current) -> std::optional
         const ImVec2 min = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##preset", ImVec2{ side, side }))
             picked = preset;
+        const std::string name{ anchorPresetName(preset) };
+        theme::nameItem(name.c_str());
         const bool hovered = ImGui::IsItemHovered();
-        ImGui::SetItemTooltip("%s", std::string{ anchorPresetName(preset) }.c_str());
+        ImGui::SetItemTooltip("%s", name.c_str());
         ImGui::PopID();
 
         // The button, the parent's rectangle in it, and the anchored part: a point, an edge or all of it

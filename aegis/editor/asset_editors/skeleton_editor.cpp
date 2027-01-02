@@ -47,6 +47,14 @@ struct SkeletonPart
     std::string key;       // The part's sub-asset key ("Skeleton/#0")
 };
 
+// A skeleton of the model, as the combo lists it.
+struct ModelSkeleton
+{
+    std::uint64_t id{ 0 };
+    std::string key;
+    assets::AssetRef<assets::Skeleton> ref; // Requested, to learn whether the model still has it
+};
+
 // The editor of one skeleton (a Skeleton part of a model file): its sockets as rows (name, joint, translation, rotation,
 // scale), each with Remove, and Add; below them its joints as an indented tree with a filter, read-only (a click picks the
 // joint Add puts a new socket on). Edits change the loaded skeleton at once, so every attachment shows them on the next
@@ -66,8 +74,13 @@ public:
 
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::skeleton; }
 
-    // The model file's name and the part's key: a model's skeletons have a window each
-    [[nodiscard]] auto title(const EditorContext&) const -> std::string override { return std::format("{} · {}", fileName(), m_part.key); }
+    // The model file's name and the part's key: a model's skeletons have a window each. From the document once it is open,
+    // which follows a moved file also while the window's tab is hidden and nothing here is drawn.
+    [[nodiscard]] auto title(const EditorContext& editor) const -> std::string override
+    {
+        const auto* document = editor.skeletons().find(asset());
+        return std::format("{} · {}", document ? document->fileName() : fileName(), m_part.key);
+    }
 
     [[nodiscard]] auto dirty(const EditorContext& editor) const -> bool override
     {
@@ -81,7 +94,7 @@ public:
         const auto& database = projectDatabase(frame.assets);
         if (database.size() != m_listedSize || editor.assetsVersion() != m_listedVersion)
         {
-            listSkeletons(database);
+            listSkeletons(frame);
             m_listedVersion = editor.assetsVersion();
         }
         drawHeader(editor);
@@ -109,7 +122,12 @@ public:
             document->keepLoaded(m_ref);
         }
         if (loaded)
+        {
             markShown();
+            // A reimport may have renamed or removed the picked joint
+            if (!std::ranges::contains(loaded->joints, m_selectedJoint, &assets::Joint::name))
+                m_selectedJoint.clear();
+        }
 
         if (document->removed())
         {
@@ -126,16 +144,18 @@ public:
             drawJoints(*loaded);
     }
 
-    // The name still being typed renames its socket, and the offset's edit is one undo entry: a middle click on the tab
-    // closes the window, and Ctrl+Tab hides it, with the field active
-    void finishEdits(EditorContext& editor, FrameContext& frame) override
+    // The name still being typed renames its socket, and the offset's edit is one undo entry
+    void commitEdits(EditorContext& editor) override
     {
         if (std::exchange(m_editingOffset, false))
             editor.undoStack().seal();
         const auto* document = editor.skeletons().find(m_part.id);
         if (m_renaming && document && document->socket(*m_renaming))
-            rename(editor, frame, *document, std::string{ *m_renaming }, m_renameText);
+            rename(editor, *document, std::string{ *m_renaming }, m_renameText);
     }
+
+    // A middle click on the tab closes the window, and Ctrl+Tab hides it, with a field active
+    void finishEdits(EditorContext& editor, FrameContext&) override { commitEdits(editor); }
 
 private:
     // The model file's name without its folder ("Fox.gltf")
@@ -145,9 +165,11 @@ private:
         return path.substr(path.rfind('/') + 1); // The whole path without a '/': npos + 1 is 0
     }
 
-    // Reads the model's skeletons, by key, and where the model file is now: it may have moved, which keeps the IDs.
-    void listSkeletons(const assets::AssetDatabase& database)
+    // Reads the model's skeletons, by key, and requests them, and reads where the model file is now: it may have moved,
+    // which keeps the IDs.
+    void listSkeletons(FrameContext& frame)
     {
+        const auto& database = projectDatabase(frame.assets);
         if (const auto* entry = database.find(AssetId{ m_part.id }))
         {
             m_part.root = entry->root;
@@ -158,10 +180,19 @@ private:
         for (const auto& part : database.entries())
         {
             if (part.root == m_part.root && part.path == m_part.path && part.type == assets::Skeleton::assetType && !part.key.empty())
-                m_skeletons.emplace_back(part.id.value, part.key);
+                m_skeletons.push_back({ .id = part.id.value, .key = part.key, .ref = {} });
         }
-        std::ranges::sort(m_skeletons, {}, &std::pair<std::uint64_t, std::string>::second);
+        std::ranges::sort(m_skeletons, {}, &ModelSkeleton::key);
+        // After the loop: a request may import the model, which moves the database's entries
+        for (auto& skeleton : m_skeletons)
+            skeleton.ref = frame.assets.request<assets::Skeleton>(AssetId{ skeleton.id });
         m_listedSize = database.size();
+    }
+
+    // Whether the combo lists 'skeleton': not one a reimport removed, whose ID the sidecar keeps, unless the window shows it.
+    [[nodiscard]] auto listed(const ModelSkeleton& skeleton) const -> bool
+    {
+        return skeleton.id == m_part.id || !skeleton.ref.slot() || !skeleton.ref.slot()->missing;
     }
 
     // The model file and the skeleton, with a combo that opens the model's other skeletons when it has several (one per
@@ -175,7 +206,8 @@ private:
         ImGui::Text("%.*s%s", static_cast<int>(file.size()), file.data(), unsaved ? "*" : "");
         ImGui::SetItemTooltip("%s%s", m_part.path.c_str(), unsaved ? "\nUnsaved changes: File > Save writes them to its sidecar" : "");
         ImGui::SameLine();
-        if (std::ranges::all_of(m_skeletons, [this](const auto& skeleton) { return skeleton.first == m_part.id; }))
+        const auto count = std::ranges::count_if(m_skeletons, [this](const ModelSkeleton& skeleton) { return listed(skeleton); });
+        if (std::ranges::none_of(m_skeletons, [this](const ModelSkeleton& skeleton) { return skeleton.id != m_part.id && listed(skeleton); }))
         {
             ImGui::TextDisabled("%s", m_part.key.c_str());
             return;
@@ -184,16 +216,17 @@ private:
         if (ImGui::BeginCombo("##skeleton", m_part.key.c_str()))
         {
             std::optional<std::uint64_t> picked;
-            for (const auto& [id, key] : m_skeletons)
+            for (const auto& skeleton : m_skeletons)
             {
-                if (ImGui::Selectable(key.c_str(), id == m_part.id) && id != m_part.id)
-                    picked = id;
+                if (listed(skeleton) && ImGui::Selectable(skeleton.key.c_str(), skeleton.id == m_part.id) && skeleton.id != m_part.id)
+                    picked = skeleton.id;
             }
             ImGui::EndCombo();
             if (picked)
                 editor.requestOpenAsset(*picked); // In a window of its own, or the one open for it
         }
-        ImGui::SetItemTooltip("This model has %zu skeletons, one per skin", m_skeletons.size());
+        theme::nameItem("Skeleton"); // ImGui reports a combo without its label
+        ImGui::SetItemTooltip("This model has %td skeletons, one per skin", count);
     }
 
     void drawSockets(EditorContext& editor, FrameContext& frame, SkeletonDocument& document, const assets::Skeleton& skeleton)
@@ -247,22 +280,28 @@ private:
 
         label("Name");
         // The text typed is kept while the field has the keyboard, and renames the socket once it is left: with Enter or a
-        // click elsewhere (Escape gives the field its old name back first, so nothing changes)
+        // click elsewhere. Escape drops it: the field gives back the name it had as it was entered, which a save meanwhile
+        // (commitEdits) may have replaced
         std::string name = m_renaming == socket.name ? m_renameText : socket.name;
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::InputText("##name", &name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
-            rename(editor, frame, document, socket.name, name);
+            rename(editor, document, socket.name, name);
         else if (ImGui::IsItemActive())
         {
             // Another socket's field had the keyboard (one drawn below this one sees it left only after this row): its
             // rename comes first
             if (m_renaming && *m_renaming != socket.name)
-                rename(editor, frame, document, std::string{ *m_renaming }, m_renameText);
+                rename(editor, document, std::string{ *m_renaming }, m_renameText);
             m_renaming = socket.name;
             m_renameText = std::move(name);
         }
         else if (m_renaming == socket.name)
-            rename(editor, frame, document, socket.name, name);
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+                m_renaming.reset();
+            else
+                rename(editor, document, socket.name, name);
+        }
 
         label("Joint");
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -340,7 +379,7 @@ private:
         ImGui::TableNextColumn();
     }
 
-    void rename(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const std::string& socket, const std::string& newName)
+    void rename(EditorContext& editor, const SkeletonDocument& document, const std::string& socket, const std::string& newName)
     {
         m_renaming.reset();
         if (newName == socket)
@@ -401,11 +440,11 @@ private:
     }
 
     SkeletonPart m_part;
-    std::vector<std::pair<std::uint64_t, std::string>> m_skeletons; // The model's by ID and key, this one too unless it is gone
-    std::size_t m_listedSize{ 0 };                                  // The database's size as they were read
-    std::uint64_t m_listedVersion{ 0 };                             // EditorContext::assetsVersion as they were read
-    assets::AssetRef<assets::Skeleton> m_ref;                       // Its document holds it too, also without the window
-    std::string m_selectedJoint;                                    // The joint picked in the tree, which Add puts a new socket on
+    std::vector<ModelSkeleton> m_skeletons;   // The model's by key, this one too unless it is gone, and the removed ones
+    std::size_t m_listedSize{ 0 };            // The database's size as they were read
+    std::uint64_t m_listedVersion{ 0 };       // EditorContext::assetsVersion as they were read
+    assets::AssetRef<assets::Skeleton> m_ref; // Its document holds it too, also without the window
+    std::string m_selectedJoint;              // The joint picked in the tree, which Add puts a new socket on
     std::string m_jointFilter;
     std::string m_jointPickFilter;         // The joint combo's
     std::optional<std::string> m_renaming; // The socket whose name field has the keyboard

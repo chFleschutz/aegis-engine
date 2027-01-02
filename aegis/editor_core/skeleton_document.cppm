@@ -21,6 +21,8 @@ public:
     /// @brief The model file's asset ID.
     [[nodiscard]] auto model() const -> std::uint64_t { return m_model; }
     [[nodiscard]] auto path() const -> const std::string& { return m_path; }
+    /// @brief The model file moved with its sidecar.
+    void setPath(std::string path) { m_path = std::move(path); }
     [[nodiscard]] auto key() const -> const std::string& { return m_key; }
     /// @brief The model file's name without its folder ("Fox.gltf").
     [[nodiscard]] auto fileName() const -> std::string_view;
@@ -94,6 +96,8 @@ public:
     /// @return Null if 'skeleton' was not opened.
     [[nodiscard]] auto find(std::uint64_t skeleton) -> SkeletonDocument*;
     [[nodiscard]] auto find(std::uint64_t skeleton) const -> const SkeletonDocument*;
+    /// @brief Every opened skeleton, by asset ID.
+    [[nodiscard]] auto all() -> std::vector<SkeletonDocument*>;
 
     /// @brief Whether any skeleton has unsaved changes (SkeletonDocument::dirty).
     [[nodiscard]] auto dirty() const -> bool;

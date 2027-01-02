@@ -81,11 +81,14 @@ public:
     ///        (Viewport::drawShapes) in a DebugLinePass over it, then the Renderer panel's texture preview
     ///        (TexturePreview::declare), so it shows the texture as the view's passes leave it.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
-    /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
+    /// @brief With unsaved changes, one still being typed in an asset editor too, asks whether to save them first and keeps
+    ///        the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
     void onShutdown() override;
 
     [[nodiscard]] auto context() -> EditorContext& { return m_session.context(); }
+    /// @brief Where the viewport's image is on screen (Viewport::imageRect); none while the panel is hidden.
+    [[nodiscard]] auto viewportImage() const -> std::optional<Viewport::Rect> { return m_viewport.imageRect(); }
 
 private:
     /// @brief Fills the frame's reply, at the end of onFrame, once the UI is built:
@@ -105,6 +108,9 @@ private:
     void drawUi(FrameContext& frame);
     void drawFileMenu(FrameContext& frame);
     void drawOpenRecentMenu(FrameContext& frame);
+    /// @brief Asks for a New or an Open (SceneDocument::request), which takes an edit still being typed in an asset editor
+    ///        for unsaved too (Workspace::commitAssetEdits).
+    void requestScene(SceneAction action);
     /// @brief Opens the command palette with 'query' typed; while the game has the input, it releases it first.
     void openPalette(FrameContext& frame, std::string_view query = {});
     void drawSaveAsPopup(FrameContext& frame);
@@ -195,7 +201,7 @@ private:
     Workspace m_workspace{ m_session.context(), m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     CommandPalette m_palette{ m_session.context(), m_actions, m_workspace, [this](std::uint64_t scene) {
-                                 m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = scene });
+                                 requestScene({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };
     std::string m_saveAsPath;                           // What Save As shows
     std::string m_fileError;                            // Why the last Save As or Reload failed, in its popup

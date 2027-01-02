@@ -39,6 +39,8 @@ public:
     /// @brief The material's asset ID.
     [[nodiscard]] auto asset() const -> std::uint64_t { return m_asset; }
     [[nodiscard]] auto path() const -> const std::string& { return m_path; }
+    /// @brief The file moved.
+    void setPath(std::string path) { m_path = std::move(path); }
     /// @brief The file's name without its folder ("brick.material").
     [[nodiscard]] auto fileName() const -> std::string_view;
     [[nodiscard]] auto file() const -> const serialize::MaterialFile& { return m_file; }
@@ -87,6 +89,8 @@ public:
     /// @return Null if 'asset' was not opened.
     [[nodiscard]] auto find(std::uint64_t asset) -> MaterialDocument*;
     [[nodiscard]] auto find(std::uint64_t asset) const -> const MaterialDocument*;
+    /// @brief Every open file, by asset ID.
+    [[nodiscard]] auto all() -> std::vector<MaterialDocument*>;
 
     /// @brief Whether any file has unsaved changes (MaterialDocument::dirty).
     [[nodiscard]] auto dirty() const -> bool;

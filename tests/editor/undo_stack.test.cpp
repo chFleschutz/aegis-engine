@@ -798,6 +798,213 @@ TEST_SUITE("editor::UndoStack drop")
     }
 }
 
+namespace
+{
+auto roughnessEdit(double from, double to) -> Edit
+{
+    return aegis::editor::MaterialEdit{ .material = 1, .parameter = "roughness", .oldValue = aegis::reflect::Node::makeNumber(from), .newValue = aegis::reflect::Node::makeNumber(to) };
+}
+
+// The roughness a material edit alone in its entry writes as it is undone; none for any other entry.
+auto oldRoughness(std::span<const Edit> entry) -> std::optional<double>
+{
+    const auto* material = entry.size() == 1 ? std::get_if<aegis::editor::MaterialEdit>(&entry.front()) : nullptr;
+    return material && material->oldValue ? material->oldValue->number() : std::nullopt;
+}
+}
+
+TEST_SUITE("editor::UndoStack appendDocumentEdits")
+{
+    TEST_CASE("appends the entries that edit documents, in order, and leaves the world's out")
+    {
+        UndoStack stack;
+        stack.record(edit(entityA, "value", 1.0f, 2.0f));
+        UndoStack other;
+        other.record(roughnessEdit(0.1, 0.2));
+        other.record(edit(entityB, "value", 1.0f, 2.0f));
+        other.record(aegis::editor::ImportSettingsEdit{ .asset = 1, .newValue = false });
+        other.record(roughnessEdit(0.2, 0.3));
+
+        stack.appendDocumentEdits(std::move(other));
+        CHECK_FALSE(stack.canRedo());
+        CHECK(oldRoughness(stack.undo()) == 0.2);
+        const auto settings = stack.undo();
+        REQUIRE(settings.size() == 1);
+        CHECK(std::holds_alternative<aegis::editor::ImportSettingsEdit>(settings.front()));
+        CHECK(oldRoughness(stack.undo()) == 0.1);
+        CHECK(field(stack.undo()).entity == entityA);
+        CHECK_FALSE(stack.canUndo());
+    }
+
+    TEST_CASE("an entry that edits both keeps its title and its document edits")
+    {
+        UndoStack other;
+        {
+            const UndoGroup group{ other, "Both" };
+            other.record(roughnessEdit(0.1, 0.2));
+            other.record(edit(entityA, "value", 1.0f, 2.0f));
+            other.record(aegis::editor::MaterialModeEdit{ .material = 1, .newCullMode = aegis::rhi::CullMode::None });
+        }
+        UndoStack stack;
+        stack.appendDocumentEdits(std::move(other));
+
+        CHECK(stack.nextUndoTitle() == "Both");
+        const auto entry = stack.undo();
+        REQUIRE(entry.size() == 2);
+        CHECK(std::holds_alternative<aegis::editor::MaterialEdit>(entry[0]));
+        CHECK(std::holds_alternative<aegis::editor::MaterialModeEdit>(entry[1]));
+        CHECK_FALSE(stack.canUndo());
+    }
+
+    TEST_CASE("leaves out what the other history could redo")
+    {
+        UndoStack other;
+        other.record(roughnessEdit(0.1, 0.2));
+        other.record(roughnessEdit(0.2, 0.3));
+        (void)other.undo();
+        UndoStack stack;
+        stack.appendDocumentEdits(std::move(other));
+
+        CHECK_FALSE(stack.canRedo());
+        CHECK(oldRoughness(stack.undo()) == 0.1);
+        CHECK_FALSE(stack.canUndo());
+    }
+
+    TEST_CASE("drops its redo side only if something is appended")
+    {
+        UndoStack stack;
+        stack.record(edit(entityA, "value", 1.0f, 2.0f));
+        stack.record(edit(entityA, "value", 2.0f, 3.0f));
+        (void)stack.undo();
+        UndoStack other;
+        other.record(edit(entityB, "value", 1.0f, 2.0f));
+        SUBCASE("nothing")
+        {
+            stack.appendDocumentEdits(std::move(other));
+            CHECK(std::get<float>(field(stack.nextRedo()).newValue) == 3.0f);
+            CHECK(std::get<float>(field(stack.nextUndo()).newValue) == 2.0f);
+        }
+        SUBCASE("an entry")
+        {
+            other.record(roughnessEdit(0.1, 0.2));
+            stack.appendDocumentEdits(std::move(other));
+            CHECK_FALSE(stack.canRedo());
+            CHECK(oldRoughness(stack.undo()) == 0.1);
+            CHECK(std::get<float>(field(stack.nextUndo()).newValue) == 2.0f);
+        }
+    }
+
+    TEST_CASE("the next edit extends no appended entry")
+    {
+        UndoStack other;
+        UndoStack stack;
+        SUBCASE("of a drag still going")
+        {
+            other.record(roughnessEdit(0.1, 0.2), true);
+        }
+        SUBCASE("of a drag below an undone entry")
+        {
+            other.record(roughnessEdit(0.1, 0.2), true);
+            other.record(edit(entityA, "value", 1.0f, 2.0f));
+            (void)other.undo();
+        }
+        stack.appendDocumentEdits(std::move(other));
+        stack.record(roughnessEdit(0.2, 0.3), true);
+
+        CHECK(oldRoughness(stack.undo()) == 0.2);
+        CHECK(oldRoughness(stack.undo()) == 0.1);
+    }
+
+    TEST_CASE("a continuous group does not extend an appended entry of its title")
+    {
+        UndoStack stack;
+        {
+            const UndoGroup group{ stack, "Drag", true };
+            stack.record(edit(entityA, "value", 1.0f, 2.0f), true);
+        }
+        UndoStack other;
+        {
+            const UndoGroup group{ other, "Drag", true };
+            other.record(roughnessEdit(0.1, 0.2), true);
+        }
+        stack.appendDocumentEdits(std::move(other));
+        {
+            const UndoGroup group{ stack, "Drag", true };
+            stack.record(edit(entityA, "value", 2.0f, 3.0f), true);
+        }
+
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 2.0f);
+        CHECK(oldRoughness(stack.undo()) == 0.1);
+    }
+
+    TEST_CASE("keeps the newest maxDepth entries")
+    {
+        UndoStack stack;
+        stack.record(edit(entityA, "value", 1.0f, 2.0f));
+        stack.record(edit(entityB, "value", 1.0f, 2.0f));
+        UndoStack other;
+        for (std::size_t i = 0; i < UndoStack::maxDepth - 1; ++i)
+            other.record(roughnessEdit(static_cast<double>(i), static_cast<double>(i + 1)));
+        stack.appendDocumentEdits(std::move(other));
+
+        std::size_t entries = 0;
+        StableId oldest;
+        for (auto entry = stack.undo(); !entry.empty(); entry = stack.undo())
+        {
+            ++entries;
+            if (const auto* first = std::get_if<FieldEdit>(&entry.front()))
+                oldest = first->entity;
+        }
+        CHECK(entries == UndoStack::maxDepth);
+        CHECK(oldest == entityB);
+    }
+
+    TEST_CASE("leaves the world as saved or unsaved as it was")
+    {
+        UndoStack stack;
+        stack.record(edit(entityA, "value", 1.0f, 2.0f));
+        UndoStack other;
+        other.record(edit(entityB, "value", 1.0f, 2.0f));
+        other.record(roughnessEdit(0.1, 0.2));
+        SUBCASE("saved")
+        {
+            stack.markSaved();
+            stack.appendDocumentEdits(std::move(other));
+            CHECK_FALSE(stack.worldDirty());
+            (void)stack.undo();
+            CHECK_FALSE(stack.worldDirty());
+            (void)stack.undo();
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("unsaved")
+        {
+            stack.appendDocumentEdits(std::move(other));
+            CHECK(stack.worldDirty());
+            (void)stack.undo();
+            (void)stack.undo();
+            CHECK_FALSE(stack.worldDirty());
+        }
+        SUBCASE("saved on the redo side, which is dropped")
+        {
+            stack.markSaved();
+            (void)stack.undo();
+            CHECK(stack.worldDirty());
+            stack.appendDocumentEdits(std::move(other));
+            CHECK(stack.worldDirty());
+            (void)stack.undo();
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("saved on the redo side, with only document edits between")
+        {
+            stack.record(roughnessEdit(0.0, 0.1));
+            stack.markSaved();
+            (void)stack.undo();
+            stack.appendDocumentEdits(std::move(other));
+            CHECK_FALSE(stack.worldDirty());
+        }
+    }
+}
+
 TEST_SUITE("editor::applyEdit")
 {
     TEST_CASE("undoing a field edit of a registered type restores the old value and redo reapplies it")

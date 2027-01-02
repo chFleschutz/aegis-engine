@@ -1792,6 +1792,76 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(skeleton->sockets == sockets);
     }
 
+    TEST_CASE("a skeleton that fails is missing once a reimport removed it, not while its model file is broken or deleted")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK_FALSE(skeleton.slot()->missing);
+        const auto reload = [&] {
+            const auto changes = library.rescan();
+            REQUIRE(changes);
+            CHECK(std::ranges::contains(library.reload(*changes).reloaded, rigId));
+        };
+        const auto restore = [&] {
+            project.write("models/skinned.gltf", skinnedGltf);
+            reload();
+            CHECK(skeleton.state() == AssetState::Ready);
+            CHECK_FALSE(skeleton.slot()->missing);
+        };
+
+        // A half-written export
+        project.write("models/skinned.gltf", std::string_view{ skinnedGltf }.substr(0, 1000));
+        reload();
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK_FALSE(skeleton.slot()->missing);
+        restore();
+
+        // The skin has another name, so the sidecar's Skeleton/rig names no part
+        project.write("models/skinned.gltf", replaced(skinnedGltf, R"("name": "rig")", R"("name": "other")"));
+        reload();
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK(skeleton.slot()->missing);
+        // Broken now: whether it has the skeleton is not known
+        project.write("models/skinned.gltf", "{");
+        reload();
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK_FALSE(skeleton.slot()->missing);
+        restore();
+
+        // The sidecar stays, and with it the IDs
+        std::filesystem::remove(project.content() / "models/skinned.gltf");
+        reload();
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK_FALSE(skeleton.slot()->missing);
+        restore();
+
+        std::filesystem::remove(project.content() / "models/skinned.gltf");
+        std::filesystem::remove(project.content() / "models/skinned.gltf.meta");
+        reload();
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK(skeleton.slot()->missing);
+    }
+
+    TEST_CASE("a load that fails at once is missing for an unknown ID and a removed part, not for a broken file")
+    {
+        TempProject project;
+        project.writeSkinned(replaced(skinnedGltf, R"("name": "rig")", R"("name": "other")"));
+        project.write("sounds/broken.wav", "no audio");
+        auto library = project.library();
+        CHECK(library.load<assets::Skeleton>(rigId).slot()->missing);
+        CHECK(library.load<assets::Skeleton>(AssetId{ 0x0123456789abcdefULL }).slot()->missing);
+        CHECK_FALSE(library.load<assets::Skeleton>(bodyMeshId).slot()->missing); // Another kind of part
+
+        const auto broken = library.find("sounds/broken.wav");
+        REQUIRE(broken);
+        const auto clip = library.load<assets::AudioClip>(*broken);
+        REQUIRE(clip.state() == AssetState::Failed);
+        CHECK_FALSE(clip.slot()->missing);
+    }
+
     TEST_CASE("a loaded skeleton gets the sockets of its changed sidecar")
     {
         TempProject project;
@@ -2498,6 +2568,31 @@ auto hasEntity(const serialize::Scene& scene, std::string_view name) -> bool
 {
     return std::ranges::contains(scene.entities, name, &serialize::SceneEntity::name);
 }
+}
+
+TEST_SUITE("AssetLoaderContext::requestPart")
+{
+    TEST_CASE("a part is missing from a model that lacks it, not from one that failed to load")
+    {
+        TempProject project;
+        project.writeBox("models/box.obj");
+        project.write("models/box.obj", "broken\n");
+        auto library = project.library();
+        registerNodeModels(library);
+
+        const auto material = library.load<assets::Material>(boxMaterialId);
+        REQUIRE(material.state() == AssetState::Failed);
+        CHECK(material.slot()->message.contains("its model failed to load: ReadFailed: the model is broken"));
+        CHECK_FALSE(material.slot()->missing);
+
+        project.write("models/box.obj", "Lid\n"); // Its model has a node and no material
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        (void)library.reload(*changes);
+        REQUIRE(material.state() == AssetState::Failed);
+        CHECK(material.slot()->message.contains("'models/box.obj' has no material 'Material/box'"));
+        CHECK(material.slot()->missing);
+    }
 }
 
 TEST_SUITE("AssetLibrary::reload of a model file's scene")

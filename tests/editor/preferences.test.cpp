@@ -28,6 +28,16 @@ auto read(const std::filesystem::path& file) -> std::string
     std::ifstream stream{ file, std::ios::binary };
     return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
+
+// The names in 'folder', sorted: what a save left there.
+auto entries(const std::filesystem::path& folder) -> std::vector<std::string>
+{
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator{ folder })
+        names.push_back(entry.path().filename().string());
+    std::ranges::sort(names);
+    return names;
+}
 }
 
 TEST_SUITE("editor::EditorPreferences")
@@ -173,6 +183,71 @@ TEST_SUITE("editor::EditorPreferences")
         REQUIRE_FALSE(loaded);
         CHECK(loaded.error().code == aegis::editor::ErrorCode::FileFailed);
         CHECK(loaded.error().message == std::format("cannot open '{}'", folder.path().string()));
+    }
+
+    TEST_CASE("keeps a file that is not valid beside the saved one")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        const std::string broken = R"({ "uiScale": 1.5, "recentProjects": ["C:/games/one" })";
+        write(file, broken);
+        REQUIRE_FALSE(aegis::editor::loadPreferences(file));
+
+        const auto kept = aegis::editor::keepBrokenPreferences(file);
+        REQUIRE(kept);
+        CHECK(*kept == folder.path() / "editor.json.bad");
+        CHECK_FALSE(std::filesystem::exists(file));
+
+        EditorPreferences saved;
+        saved.cameraSpeed = 12.5f;
+        REQUIRE(aegis::editor::savePreferences(saved, file));
+        CHECK(read(*kept) == broken);
+        CHECK(aegis::editor::loadPreferences(file) == saved);
+        CHECK(entries(folder.path()) == std::vector<std::string>{ "editor.json", "editor.json.bad" });
+    }
+
+    TEST_CASE("keeps only the last file that is not valid")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        write(file, "{ first");
+        REQUIRE(aegis::editor::keepBrokenPreferences(file));
+        write(file, "{ second");
+
+        const auto kept = aegis::editor::keepBrokenPreferences(file);
+        REQUIRE(kept);
+        CHECK(read(*kept) == "{ second");
+        CHECK(entries(folder.path()) == std::vector<std::string>{ "editor.json.bad" });
+    }
+
+    TEST_CASE("leaves a file that is not valid as it is when it cannot be kept")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "editor.json";
+        write(file, "{ not json");
+        std::filesystem::create_directories(folder.path() / "editor.json.bad"); // No file can replace a folder
+
+        const auto kept = aegis::editor::keepBrokenPreferences(file);
+        REQUIRE_FALSE(kept);
+        CHECK(kept.error().code == aegis::editor::ErrorCode::FileFailed);
+        CHECK(kept.error().message.starts_with(std::format("cannot rename '{}' to '{}.bad': ", file.string(), file.string())));
+        CHECK(read(file) == "{ not json");
+    }
+
+    TEST_CASE("a save that cannot replace its target leaves it unchanged and no temporary file")
+    {
+        // The target is a folder: the temporary file is written, but it can't replace the target
+        TempFolder folder;
+        const auto target = folder.path() / "editor.json";
+        std::filesystem::create_directories(target);
+        write(target / "kept.txt", "old");
+
+        const auto saved = aegis::editor::savePreferences({}, target);
+        REQUIRE_FALSE(saved);
+        CHECK(saved.error().code == aegis::editor::ErrorCode::FileFailed);
+        CHECK(saved.error().message.starts_with(std::format("cannot replace '{}': ", target.generic_string())));
+        CHECK(read(target / "kept.txt") == "old");
+        CHECK(entries(folder.path()) == std::vector<std::string>{ "editor.json" });
     }
 
     TEST_CASE("puts out-of-range values back into range when loading")

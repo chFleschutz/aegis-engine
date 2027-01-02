@@ -602,8 +602,8 @@ private:
     std::vector<assets::AssetRef<ui::Theme>> m_heldThemes;     // The themes the Add Override menu last looked up
 
     // The Anchors button and its popup: an anchor preset for the selected roots that no container places
-    // (draggedControls). Each keeps the rectangle a canvas of the edit world, else the document's window, shows it at
-    // (shownRectsOnCanvas); where neither does, the offsets stay.
+    // (draggedControls). Each keeps the rectangle a canvas of the edit world, else the document's window, shows it at,
+    // while playing only the window (shownRectsOnCanvas); where none does, the offsets stay.
     static void drawAnchorsButton(const EditedUiDocument& document, const ui::Control& active, EditorContext& editor, FrameContext& frame)
     {
         const auto controls = draggedControls(document.tree(), editor.controlSelection());

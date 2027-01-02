@@ -147,7 +147,8 @@ enum class SocketChange
 
 /// @brief A socket of a skeleton added, removed, renamed, moved to another joint or given another offset (the skeleton
 ///        editor), each side all of the skeleton's sockets. It changes the editor's copy of them (SkeletonDocuments) and
-///        the loaded skeleton, not the world; Save writes them to the model's sidecar.
+///        the loaded skeleton, not the world; Save writes them to the model's sidecar. While the skeleton is removed
+///        (SkeletonDocument::removed), undo and redo step over the edit with a warning.
 struct SocketEdit
 {
     std::uint64_t skeleton{ 0 }; ///< The skeleton's asset ID
@@ -166,7 +167,8 @@ struct SocketEdit
 
 /// @brief An import setting of a foreign file, or of a texture embedded in it, changed (the texture and the model editor).
 ///        It changes the editor's copy (ImportSettingsDocuments), not the world or the loaded asset; Save writes it to the
-///        file's sidecar and reimports the file.
+///        file's sidecar and reimports the file. While the file is gone (ImportSettingsDocument::removed), undo and redo step
+///        over the edit with a warning.
 struct ImportSettingsEdit
 {
     std::uint64_t asset{ 0 }; ///< The file's main asset ID
@@ -350,7 +352,9 @@ struct EditWorld
 [[nodiscard]] auto sameValues(const FieldValues& a, const FieldValues& b) -> bool;
 
 /// @brief Writes one side of 'edit' to the world through the type registry, with the component's change hook, as
-///        the editor's own edits do.
+///        the editor's own edits do. An edit of a document that its loaded asset refuses (EditWorld::applyMaterial,
+///        applySockets) fails; one that no longer fits its document (a material of another template now, a skeleton or
+///        file marked removed) is stepped over with a warning.
 /// @return Why it no longer applies (the entity, component or script is gone, a type or field is not registered,
 ///         a restored ID is taken); nothing is changed then, except the fields a component edit wrote before the
 ///         one that failed
@@ -367,7 +371,8 @@ struct EditFailure
 ///        the new sides first to last. At the first edit that no longer applies it rolls back, best effort: it writes
 ///        the other side of that edit if it is a component or override edit (which may have written some of its
 ///        fields; every other kind changes nothing when it fails), then of each edit written before it, in the
-///        opposite order, so the world is as before the call.
+///        opposite order, so the world is as before the call. An edit that its loaded asset refuses (its file is gone or
+///        broken on disk) applies with a warning: the document has the value, and the asset takes it when it loads again.
 /// @return Empty when every edit applied; else why the failing edit no longer applies, followed by any edit whose
 ///         rollback failed too
 [[nodiscard]] auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>;

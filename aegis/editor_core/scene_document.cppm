@@ -100,7 +100,9 @@ public:
     ///        database) waits for Save As instead, keeping the pending action. A file changed on disk (fileChanged) waits
     ///        for the user to choose, keeping the pending action too. A scene without changes of its own
     ///        (EditorContext::sceneUnsaved) is not written, which would make its file newer than an autosave not
-    ///        restored yet, and keeps its autosave; the pending action runs, whether the file changed or not.
+    ///        restored yet, and keeps its autosave; the pending action runs, whether the file changed or not. While another
+    ///        file still has unsaved changes (EditorContext::documentsUnsaved: it is gone, so the save could not write
+    ///        them), the pending action, which would lose them, is dropped first.
     [[nodiscard]] auto save(const std::filesystem::path& file) -> bool;
     /// @brief Whether the scene's file 'file' holds something else than the editor last read from it or wrote to it: a
     ///        git pull, another program. A file that is there but can't be read counts, one that is gone doesn't (a save

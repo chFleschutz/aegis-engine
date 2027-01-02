@@ -8,6 +8,7 @@ import aegis.reflect;
 import aegis.rhi.types;
 import aegis.serialize;
 import aegis.world;
+import test_support;
 
 namespace
 {
@@ -188,6 +189,24 @@ TEST_SUITE("editor::MaterialDocument modes")
 
 TEST_SUITE("editor::MaterialDocuments")
 {
+    TEST_CASE("a moved file's document has the new name and keeps its edits")
+    {
+        MaterialDocuments documents;
+        documents.open(brick, "materials/brick.material", brickFile()).setParameter("roughness", number(0.1));
+        documents.open(checker, "other.material", brickFile());
+        const auto all = documents.all();
+        REQUIRE(all.size() == 2);
+        auto& moved = *documents.find(brick);
+        CHECK(std::ranges::contains(all, &moved));
+
+        moved.setPath("walls/clinker.material");
+        CHECK(moved.path() == "walls/clinker.material");
+        CHECK(moved.fileName() == "clinker.material");
+        CHECK(documents.unsaved() == std::vector{ &moved });
+        CHECK(floatOf(moved, "roughness") == 0.1);
+        CHECK(documents.find(checker)->path() == "other.material");
+    }
+
     TEST_CASE("a material document holds its loaded material while no scene does")
     {
         using aegis::assets::Material;
@@ -342,6 +361,47 @@ TEST_SUITE("editor::editMaterial")
         CHECK_FALSE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
         CHECK(floatOf(*documents.find(brick), "roughness") == 0.5);
         CHECK_FALSE(history.canUndo());
+    }
+
+    TEST_CASE("undo and redo keep their value and the entries before it while the loaded material refuses it")
+    {
+        // As the asset library, once the material's file is gone
+        World world;
+        aegis::reflect::TypeRegistry types;
+        MaterialDocuments documents;
+        auto& document = documents.open(brick, "brick.material", brickFile());
+        bool gone = false;
+        const EditWorld edits{
+            .types = types,
+            .registry = world.registry(),
+            .materials = &documents,
+            .applyMaterial = [&gone](const MaterialDocument&) -> std::expected<void, aegis::editor::Error> {
+                if (gone)
+                    return aegis::editor::makeAssetError("no asset has the ID", "cannot show the edit");
+                return {};
+            },
+        };
+        UndoStack history;
+        REQUIRE(editMaterial(edits, history, brick, "roughness", number(0.3)).has_value());
+        REQUIRE(editMaterialModes(edits, history, brick, AlphaMode::Mask, CullMode::None).has_value());
+        gone = true;
+
+        const test_support::LogCapture log;
+        CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(document.file().alphaMode == AlphaMode::Opaque);
+        CHECK(document.file().cullMode == CullMode::Back);
+        CHECK(floatOf(document, "roughness") == 0.3);
+        CHECK(log.count("no asset has the ID") == 1);
+        CHECK(aegis::editor::applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(floatOf(document, "roughness") == 0.5);
+        CHECK_FALSE(document.dirty());
+        CHECK(aegis::editor::applyEdits(edits, history.redo(), EditSide::New).empty());
+        CHECK(floatOf(document, "roughness") == 0.3);
+        CHECK(log.count("no asset has the ID") == 3);
+
+        // An edit made now is refused
+        CHECK_FALSE(editMaterial(edits, history, brick, "roughness", number(0.1)).has_value());
+        CHECK(floatOf(document, "roughness") == 0.3);
     }
 
     TEST_CASE("undo and redo step over an edit while the file names another template")

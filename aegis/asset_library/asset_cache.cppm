@@ -447,6 +447,7 @@ public:
         slot->state = assets::AssetState::Ready;
         slot->value = std::move(value);
         slot->message.clear();
+        slot->missing = false;
         return assets::AssetRef<T>{ id, slot };
     }
 
@@ -773,6 +774,7 @@ private:
                 {
                     slot->state = assets::AssetState::Ready;
                     slot->message.clear();
+                    slot->missing = false;
                     return;
                 }
                 else
@@ -783,6 +785,7 @@ private:
             slot->state = assets::AssetState::Ready;
             slot->value = std::move(*loaded);
             slot->message.clear();
+            slot->missing = false;
             return;
         }
 
@@ -800,6 +803,7 @@ private:
         }
         slot->state = assets::AssetState::Failed;
         slot->message = std::move(message);
+        slot->missing = isMissing(loaded.error());
     }
 
     // Runs the hook of setBeforeReload, once until the end of the next update. Not for a type that does not reload
@@ -853,6 +857,7 @@ private:
         slot->state = assets::AssetState::Failed;
         slot->value = std::move(fallback);
         slot->message = std::move(message);
+        slot->missing = isMissing(error);
         return assets::AssetRef<T>{ id, slot };
     }
 
@@ -863,8 +868,11 @@ private:
         auto message = describe(error);
         if (log)
             logFailure(assets::AssetTypeName<T>::value, id, message, false);
-        return assets::AssetRef<T>{ id, std::make_shared<assets::AssetSlot<T>>(assets::AssetSlot<T>{ assets::AssetState::Failed, nullptr, std::move(message) }) };
+        return assets::AssetRef<T>{ id, std::make_shared<assets::AssetSlot<T>>(assets::AssetSlot<T>{ assets::AssetState::Failed, nullptr, std::move(message), isMissing(error) }) };
     }
+
+    // AssetSlot::missing of a load that failed with 'error'.
+    [[nodiscard]] static auto isMissing(const AssetLibraryError& error) -> bool { return error.code == AssetLibraryErrorCode::NotFound; }
 
     // Requests the assets of AssetJob::early, as their types' requests; their slots, which the load holds. A type the
     // cache never saw is left out.

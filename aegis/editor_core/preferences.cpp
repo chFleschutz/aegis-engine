@@ -116,6 +116,18 @@ auto loadPreferences(const std::filesystem::path& file) -> std::expected<EditorP
     return preferences;
 }
 
+auto keepBrokenPreferences(const std::filesystem::path& file) -> std::expected<std::filesystem::path, Error>
+{
+    auto kept = file;
+    kept += ".bad";
+    // Replaces an older one on both platforms, as core::writeFileAtomically's rename does
+    std::error_code error;
+    std::filesystem::rename(file, kept, error);
+    if (error)
+        return makeError(ErrorCode::FileFailed, std::format("cannot rename '{}' to '{}': {}", file.string(), kept.string(), error.message()));
+    return kept;
+}
+
 auto savePreferences(const EditorPreferences& preferences, const std::filesystem::path& file) -> std::expected<void, Error>
 {
     std::string text;

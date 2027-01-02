@@ -35,8 +35,13 @@ public:
     /// @brief Draws the window's contents at the frame's safe point, inside the window the workspace began for it.
     virtual void draw(EditorContext& editor, FrameContext& frame) = 0;
 
-    /// @brief Finishes an edit still going on (a name being typed, say): the window closes, or is hidden this frame, so no
-    ///        draw sees its widget left. Called every frame while hidden.
+    /// @brief Applies what is still being typed (a name, say) and seals the undo entry of an edit still going on, its own
+    ///        alone: another window's drag stays one entry. Before a save or what loses unsaved edits, also outside a frame
+    ///        (the window's close request). The widget may keep the keyboard or the mouse: what follows is a new edit.
+    virtual void commitEdits(EditorContext&) {}
+
+    /// @brief Finishes the edits still going on (commitEdits), and what else needs the frame: the window closes, or is
+    ///        hidden this frame, so no draw sees its widget left. Called every frame while hidden.
     virtual void finishEdits(EditorContext&, FrameContext&) {}
 
     /// @brief The window was closed: gives back what the editor holds of the engine (its preview's world), at the safe

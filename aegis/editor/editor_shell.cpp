@@ -355,6 +355,7 @@ void EditorShell::onShutdown()
 
 auto EditorShell::canClose() -> bool
 {
+    m_workspace.commitAssetEdits();
     return m_session.document().canClose();
 }
 
@@ -505,7 +506,7 @@ void EditorShell::drawUi(FrameContext& frame)
     m_viewport.draw(m_actions, m_session.context(), frame, bar, topBar);
     m_workspace.drawOverlays(frame);
     if (const auto scene = m_session.context().takeSceneRequest())
-        m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = *scene });
+        requestScene({ .kind = SceneAction::Kind::Open, .scene = *scene });
     if (!m_workspace.fullViewport())
     {
         m_workspace.drawRail();
@@ -572,7 +573,13 @@ void EditorShell::drawOpenRecentMenu(FrameContext& frame)
     }
     ImGui::EndMenu();
     if (chosen)
-        m_session.document().request({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
+        requestScene({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
+}
+
+void EditorShell::requestScene(SceneAction action)
+{
+    m_workspace.commitAssetEdits();
+    m_session.document().request(std::move(action));
 }
 
 void EditorShell::openPalette(FrameContext& frame, std::string_view query)
@@ -1002,11 +1009,17 @@ void EditorShell::buildActions()
         .chord = chord(Key::N),
         .deferred = true,
         .whileTyping = true,
-        .run = [this](FrameContext&) { m_session.document().request({ .kind = SceneAction::Kind::New }); } });
+        .run = [this](FrameContext&) { requestScene({ .kind = SceneAction::Kind::New }); } });
     // The command palette's scenes
     m_actions.add({ .id = "file.open", .label = "Open...", .icon = theme::icons::openScene, .chord = chord(Key::O), .whileTyping = true, .run = [this](FrameContext& frame) { openPalette(frame, ":"); } });
-    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .whileTyping = true, .run = [this](FrameContext& frame) { m_session.save(frame); } });
-    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .whileTyping = true, .run = [this](FrameContext&) { m_session.document().requestSaveAs(); } });
+    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .whileTyping = true, .run = [this](FrameContext& frame) {
+                       m_workspace.commitAssetEdits();
+                       m_session.save(frame);
+                   } });
+    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .whileTyping = true, .run = [this](FrameContext&) {
+                       m_workspace.commitAssetEdits();
+                       m_session.document().requestSaveAs();
+                   } });
 
     m_actions.add({ .id = "edit.undo",
         .label = "Undo",
@@ -1388,6 +1401,7 @@ void EditorShell::drawPlayButtons(FrameContext& frame)
             colors = 1;
         }
         const bool clicked = barButton(icon);
+        theme::nameItem(id);
         ImGui::PopStyleColor(colors);
         ImGui::PopID();
         ImGui::SetItemTooltip("%s", m_actions.tooltip(action).c_str());

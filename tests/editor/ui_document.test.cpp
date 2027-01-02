@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.assets.data;
 import aegis.editor.core;
 import aegis.reflect;
 import aegis.serialize;
@@ -243,6 +244,38 @@ TEST_SUITE("editor::EditedUiDocument")
 
 TEST_SUITE("editor::EditedUiDocuments")
 {
+    TEST_CASE("a moved file's document has the new name and keeps its edits")
+    {
+        const auto types = controlTypes();
+        EditedUiDocuments documents;
+        auto opened = documents.open(hud, "ui/hud.ui", parse(hudText, types), types);
+        REQUIRE(opened.has_value());
+        dynamic_cast<Label*>((*opened)->tree().find(score))->setText("10");
+        (*opened)->markChanged();
+
+        (*opened)->setPath("menus/main.ui");
+        CHECK((*opened)->path() == "menus/main.ui");
+        CHECK((*opened)->fileName() == "main.ui");
+        CHECK(labelText(**opened, score) == "10");
+        CHECK((*opened)->dirty(types));
+    }
+
+    TEST_CASE("a UI document holds its loaded asset while no window or scene does")
+    {
+        using aegis::serialize::UiDocument;
+        const auto types = controlTypes();
+        EditedUiDocuments documents;
+        std::weak_ptr<UiDocument> loaded;
+        {
+            const auto window = aegis::assets::AssetRef<UiDocument>::ready(aegis::assets::AssetId{ hud }, std::make_shared<UiDocument>(parse(hudText, types)));
+            loaded = window.shared();
+            auto opened = documents.open(hud, "ui/hud.ui", parse(hudText, types), types);
+            REQUIRE(opened.has_value());
+            (*opened)->keepLoaded(window);
+        }
+        CHECK_FALSE(loaded.expired());
+    }
+
     TEST_CASE("keeps a document's edits when it is opened again")
     {
         const auto types = controlTypes();
@@ -554,7 +587,31 @@ TEST_SUITE("editor::EditedUiDocument publishing")
         context.setTypes(types);
         CHECK(context.uiDocumentsUnsaved());
         CHECK(context.unsaved());
-        CHECK_FALSE(context.historyUnsaved());
+        CHECK_FALSE(context.sceneUnsaved());
+    }
+
+    TEST_CASE("a control edited before play and deleted during it is brought back after Stop, and then its edit undone")
+    {
+        const auto types = controlTypes();
+        World world;
+        World play;
+        aegis::editor::EditorContext context;
+        context.setTypes(types);
+        context.setWorld(world);
+        REQUIRE(context.uiDocuments().open(hud, "ui/hud.ui", parse(hudText, types), types).has_value());
+        const auto& document = *context.uiDocuments().find(hud);
+        REQUIRE(editControlFields(context.edits(), context.undoStack(), hud, std::array{ score }, "text", Value{ std::string{ "10" } }, VectorElements::All).has_value());
+
+        context.enterPlay(play);
+        REQUIRE(deleteControls(context.edits(), context.undoStack(), hud, std::array{ score }).has_value());
+        context.exitPlay();
+        CHECK_FALSE(document.tree().find(score));
+
+        REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), EditSide::Old).empty());
+        CHECK(labelText(document, score) == "10");
+        REQUIRE(applyEdits(context.edits(), context.undoStack().undo(), EditSide::Old).empty());
+        CHECK(labelText(document, score) == "0");
+        CHECK_FALSE(context.undoStack().canUndo());
     }
 }
 

@@ -532,7 +532,7 @@ public:
     ///        published already, or the part is of another type) gets an upload with no job that waits for the model and
     ///        takes the part it filled: while a reload runs, only a part its model's new load filled.
     /// @return NotFound for an unknown ID, WrongType for a file; the upload fails with NotFound for a part its model
-    ///         did not fill.
+    ///         did not fill, and with ReadFailed if the model failed.
     template<Asset T>
     auto requestPart(assets::AssetId id, std::string_view what) -> std::expected<AssetJob<T>, AssetLibraryError>
     {
@@ -542,9 +542,11 @@ public:
         return AssetJob<T>{
             .upload = AssetUpload<T>{
                 .request = [context = *this, owner = part->owner] { return context.requestModel(owner); },
-                .upload = [context = *this, id, what = std::format("'{}' has no {} '{}'", part->path, what, part->key)]() -> Loaded<T> {
+                .upload = [context = *this, id, owner = part->owner, what = std::format("'{}' has no {} '{}'", part->path, what, part->key)]() -> Loaded<T> {
                     if (auto ref = context.m_cache->find<T>(id); ref && ref->state() == assets::AssetState::Ready && context.partFilled(id))
                         return ref->shared();
+                    if (const auto model = context.m_cache->find<assets::Model>(owner); model && model->state() == assets::AssetState::Failed)
+                        return makeError(AssetLibraryErrorCode::ReadFailed, std::format("its model failed to load: {}", model->slot()->message));
                     return makeError(AssetLibraryErrorCode::NotFound, what);
                 },
             },

@@ -905,7 +905,9 @@ auto changeImportSetting(const EditWorld& world, UndoStack& history, std::uint64
     const auto* document = world.importSettings ? world.importSettings->find(file) : nullptr;
     if (!document)
         return makeError(ErrorCode::MissingSettings, std::format("the import settings of {:016x} are not open in the editor", file));
-    if (!document->removed() && !document->editable())
+    if (document->removed())
+        return makeError(ErrorCode::MissingSettings, std::format("'{}' is gone", document->fileName()));
+    if (!document->editable())
         return makeError(ErrorCode::NotEditable, std::format("the import settings of '{}' are read-only: {}", document->fileName(), document->readOnlyReason()));
     return perform(world, history,
         ImportSettingsEdit{
@@ -1281,17 +1283,34 @@ auto unpackInstances(const EditWorld& world, UndoStack& history, std::span<const
         [&](world::Entity holder) { return unpackInstance(world, history, holder); });
 }
 
+auto draggedTransform(DragKind kind, const Transform& start, const GlobalTransform& parentGlobal, const math::Float4x4& world) -> Transform
+{
+    // The decomposition gives a mirrored axis back as a negative x scale and another rotation, which would not go with the
+    // part kept from the start: it gets the matrix without the start's mirrors, which the gizmo never changes
+    const math::Float3 mirror{ std::copysign(1.0f, start.scale.x), std::copysign(1.0f, start.scale.y), std::copysign(1.0f, start.scale.z) };
+    Transform dragged = world::toLocal(parentGlobal, world * Transform{ .scale = mirror }.matrix());
+    dragged.scale *= mirror;
+    if (kind != DragKind::Rotate)
+        dragged.rotation = start.rotation;
+    if (kind != DragKind::Scale)
+        dragged.scale = start.scale;
+    return dragged;
+}
+
 TransformDrag::TransformDrag(const EditWorld& world, std::span<const world::Entity> entities, std::string verb) :
     m_verb{ std::move(verb) }
 {
-    const auto* type = world.types.find<Transform>();
-    if (!type)
-        return;
     for (const auto entity : entities)
     {
         if (world.registry.valid(entity) && world.registry.has<Transform>(entity) && entityAccess(world.registry, entity) != EntityAccess::Locked)
-            m_starts.push_back({ .entity = world.registry.get<StableId>(entity), .values = fieldValues(*type, &world.registry.get<Transform>(entity)) });
+            m_starts.push_back({ .entity = world.registry.get<StableId>(entity), .transform = world.registry.get<Transform>(entity) });
     }
+}
+
+auto TransformDrag::start(StableId entity) const -> std::optional<Transform>
+{
+    const auto found = std::ranges::find(m_starts, entity, &Start::entity);
+    return found != m_starts.end() ? std::optional{ found->transform } : std::nullopt;
 }
 
 auto TransformDrag::update(const EditWorld& world, world::Entity entity, const Transform& transform) -> std::expected<void, Error>
@@ -1325,6 +1344,7 @@ void TransformDrag::end(const EditWorld& world, UndoStack& history) const
         const auto target = overrideTarget(world.registry, entity);
         if (!target)
             continue;
+        const auto oldValues = fieldValues(*type, &start.transform);
         if (*target)
         {
             // Written by the drag already: applying it records the overrides
@@ -1332,19 +1352,19 @@ void TransformDrag::end(const EditWorld& world, UndoStack& history) const
             FieldValues changed;
             for (const auto& value : newValues)
             {
-                const auto old = std::ranges::find(start.values, value.field, &FieldValue::field);
-                if (old != start.values.end() && !sameValue(old->value, value.value))
+                const auto old = std::ranges::find(oldValues, value.field, &FieldValue::field);
+                if (old != oldValues.end() && !sameValue(old->value, value.value))
                     changed.push_back(value);
             }
             if (changed.empty())
                 continue;
-            auto edit = overrideEdit(world.registry, entity, **target, *type, start.values, changed);
+            auto edit = overrideEdit(world.registry, entity, **target, *type, oldValues, changed);
             if (auto applied = applyEdit(world, edit, EditSide::New); !applied)
                 continue;
             history.record(std::move(edit));
             continue;
         }
-        history.record(ComponentEdit{ .entity = start.entity, .type = type->name, .oldValues = start.values, .newValues = fieldValues(*type, &world.registry.get<Transform>(entity)) });
+        history.record(ComponentEdit{ .entity = start.entity, .type = type->name, .oldValues = oldValues, .newValues = fieldValues(*type, &world.registry.get<Transform>(entity)) });
     }
 }
 }
