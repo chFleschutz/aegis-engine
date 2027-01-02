@@ -270,8 +270,13 @@ unless the shell renders another.
 - **Identity across play:** a world's root scene keeps its local IDs ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), so the play world's
   entities have the edit world's `StableId`s. Selection survives Play and Stop unchanged.
 - **Edits during play** go to the play world and are lost on Stop, as in Unity. They don't enter the
-  edit world's undo stack (the play session keeps its own and drops it). The UI is tinted while
+  edit world's undo stack: play has a history of its own. The UI is tinted while
   playing, so nobody mistakes the play world for the edit world.
+- **Document edits during play** (materials, sockets, import settings, UI documents) stay after Stop, since both worlds
+  share the documents. Stop adds their undo entries to the edit world's history, in order
+  (`UndoStack::appendDocumentEdits`, [#1109]), so Ctrl+Z takes them back and then goes on with what came before Play. An
+  entry that also edits the play world keeps its document edits alone. What was undone during play is not added, and the
+  edit world's redo side is dropped if anything is.
 - **Instances per world:** each world gets its own `InstanceStore` and `InstanceBridge` ([#194]).
   Play and Stop switch which world's `FrameScene` the shared views of the frame graph render. A view that
   names a world of its own (`RenderView::world`, [#1178]) draws that one beside it in the same frame, unshadowed, with
@@ -555,7 +560,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Mask is offered only by a template with an alpha cutoff (PBR).
   `MaterialDocuments` (editor core) keeps every material file opened in the session with its edits; a `MaterialEdit`
   on the one undo history changes the document and the loaded material (`AssetLibrary::applyMaterialFile`), also while
-  playing, so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
+  playing (Stop keeps the edit and its undo entry), so every scene using it shows the edit at once. Save writes the edited material files before the scene, the
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. If the file names another template now, the version on disk wins: the document reads it again and
@@ -591,7 +596,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   a skeleton that a reimport removed, whose ID the sidecar keeps, unless the window shows it. A socket name is unique in
   its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core) keeps every skeleton opened in the session with
   its edits; a `SocketEdit` on the one undo history changes the document and the loaded skeleton in
-  place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop keeps the edit and its undo entry): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
   of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
   through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
   unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
@@ -622,7 +627,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   sRGB or Linear: `srgb` left out, true or false), a model Strict Names and the Color Space of each texture embedded
   in it, the same setting that the embedded texture's own window shows. A label is in the accent color while its
   setting is not the default. `ImportSettingsDocuments` (editor core) keeps one document per opened foreign file; an
-  `ImportSettingsEdit` on the one undo history changes a setting of the document alone, and a line says that Save
+  `ImportSettingsEdit` on the one undo history, also while playing (Stop keeps the edit and its undo entry), changes a
+  setting of the document alone, and a line says that Save
   reimports the file. So the loaded asset changes only with Save, which writes these sidecars after the sockets', each
   read again first (`AssetLibrary::saveSidecar`), changes only the edited settings in them, and reloads each file as a
   changed source: the scene and the windows show it once the reload has published, and an undo after that leaves an
@@ -654,8 +660,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
   for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
   type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
-  mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (into the play
-  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the editor session puts it in
+  mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (Stop
+  keeps the edits and their undo entries). Once a frame in which a tree changed, the editor session puts it in
   the document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
@@ -1205,6 +1211,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
 [#1098]: https://github.com/chFleschutz/aegis-engine/issues/1098
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
+[#1109]: https://github.com/chFleschutz/aegis-engine/issues/1109
 [#1176]: https://github.com/chFleschutz/aegis-engine/issues/1176
 [#1177]: https://github.com/chFleschutz/aegis-engine/issues/1177
 [#1178]: https://github.com/chFleschutz/aegis-engine/issues/1178
