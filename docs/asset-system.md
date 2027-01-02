@@ -261,11 +261,11 @@ rejects a file; it warns.
   primitive: `StaticMesh/<mesh name>/<primitive index>`).
 - Embedded images use their glTF image name; a glTF skin is `Skeleton/<skin name>`, a glTF animation
   `AnimationClip/<animation name>`.
-- A duplicate name gets `#<n>` by order of appearance (`Cube`, `Cube#1`), with a warning that
-  references follow file order until the parts are renamed. An unnamed part is `#<index>` among its
-  type (`Texture/#3`), with the same warning.
+- A duplicate name gets `#<n>` by order of appearance (`Cube`, `Cube#1`), and an unnamed part is
+  `#<index>` among its type (`Texture/#3`). References to both follow file order until the parts are
+  renamed, which one warning per file says, with how many parts of each type it is about.
 - `\`, `/` and `#` inside a name are escaped with `\`.
-- The import setting `strictNames` turns the warnings into errors.
+- The import setting `strictNames` turns the warning into an error.
 - Entries for removed parts stay in the table, so a part that comes back keeps its ID.
 - A part renamed in the source gets a new key and a new ID, and references to the old one fall
   back. Editing the old entry's key to the new name by hand keeps its ID. Nothing matches renames

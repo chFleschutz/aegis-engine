@@ -11,8 +11,8 @@ export namespace aegis::assets
 ///        positions inside another part (a glTF primitive: `StaticMesh/<mesh name>/<primitive index>`).
 ///        Keys match parts across reimports, so they come from the file's names, never bad enough to
 ///        reject the file: a duplicate name gets `#<n>` by order of appearance (`Cube`, `Cube#1`), an unnamed
-///        part is `#<position>` among its type (`Texture/#3`), and both warn that references follow file
-///        order until the parts are renamed. With 'strictNames' they are errors instead.
+///        part is `#<position>` among its type (`Texture/#3`), and references to both follow file order
+///        until the parts are renamed (warning()). With 'strictNames' they are errors instead.
 class SubAssetKeys
 {
 public:
@@ -23,7 +23,7 @@ public:
 
     /// @brief The key for the part 'position' (its order among the file's parts of 'type') called 'name'
     ///        (empty if unnamed). Call once per part; a part with several sub-parts adds them through
-    ///        withIndex. Warnings go to aegis::log::warn and warnings().
+    ///        withIndex.
     [[nodiscard]] auto name(std::string_view type, std::string_view name, std::size_t position)
         -> std::expected<std::string, Error>;
 
@@ -52,12 +52,25 @@ public:
     /// @brief The asset type a key names, its `<Type>` prefix (`StaticMesh` for `StaticMesh/Cube/0`).
     [[nodiscard]] static auto typeOf(std::string_view key) -> std::string_view;
 
-    /// @brief The messages of the warnings so far.
-    [[nodiscard]] auto warnings() const noexcept -> const std::vector<std::string>& { return m_warnings; }
+    /// @brief What is wrong with the names so far, in one text however many parts it is about: how many parts of each
+    ///        type have no name or a repeated one; empty if none. Follows the file's name ("'x.gltf' has ...").
+    ///        Nothing here logs it, since only the caller knows the file.
+    [[nodiscard]] auto warning() const -> std::string;
 
 private:
+    // The parts of one type with a bad name.
+    struct BadNames
+    {
+        std::string type;
+        std::size_t unnamed{ 0 };
+        std::size_t repeated{ 0 };
+        std::string example; // The first repeated name
+    };
+
+    auto badNames(std::string_view type) -> BadNames&;
+
     bool m_strictNames;
     std::unordered_map<std::string, std::size_t> m_seen; // Escaped "<Type>/<name>" -> times used
-    std::vector<std::string> m_warnings;
+    std::vector<BadNames> m_badNames;                    // By type, in the order they came up
 };
 }

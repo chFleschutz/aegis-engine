@@ -354,6 +354,8 @@ private:
             m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} has parts without keys: {}", nameOf(entry), assets::describe(partKeys.error())));
             return;
         }
+        if (const auto warning = keys.warning(); !warning.empty())
+            log::warn("{} has {}", nameOf(entry), warning);
         recordParts(entry, *partKeys);
         // Those of the sidecar that the import no longer gives too
         for (const auto id : m_files.at({ entry.root, entry.path }))

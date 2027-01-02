@@ -127,4 +127,4 @@ void registerTypes(aegis::GameTypes& types)
 }
 }
 
-AEGIS_GAME_MODULE({ .name = "Examples", .startupScene = "scenes/simple.scene", .registerTypes = examples::registerTypes })
+AEGIS_GAME_MODULE({ .name = "Examples", .startupScene = "scenes/look.scene", .registerTypes = examples::registerTypes })

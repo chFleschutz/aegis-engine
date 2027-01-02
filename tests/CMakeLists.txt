@@ -386,9 +386,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         REFERENCE sponza.png
         PATHS both
     )
-    # A scene that sets its look by area (#991): Sponza seen from its courtyard through a warm scene-wide volume (white
+    # A scene that sets its look by area (#991): Sponza seen down its courtyard through a warm scene-wide volume (white
     # balance, the warm lookup table, a vignette, auto exposure), with the cool arcade volume beside the camera but out
-    # of its reach, and height fog that thins with height and glows towards the low sun down the courtyard.
+    # of its reach, and height fog that thins with height and glows towards the low sun down the courtyard. It is also
+    # the Examples' startup scene, so it is decorated: a carpet, exhibits, the animated Fox and fires (point lights and
+    # particles with fixed seeds).
     aegis_add_device_test(
         aegis-test-scene-look
         ARGS --headless --scene-file scenes/look.scene --frames 30
