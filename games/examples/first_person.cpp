@@ -113,9 +113,8 @@ public:
         }
 
         const auto& transform = entity().get<aegis::Transform>();
-        auto wish = horizontal(transform.right() * input().axis("MoveX") + transform.forward() * input().axis("MoveY"));
-        if (math::length(wish) > 1.0f)
-            wish = math::normalize(wish); // A diagonal is no faster
+        const auto move = input().axis2("MoveX", "MoveY");
+        const auto wish = horizontal(transform.right() * move.x + transform.forward() * move.y);
         const bool sprinting = input().action("Sprint").down();
 
         updateSlide(controller, sprinting && math::length(walk) > walkSpeed);

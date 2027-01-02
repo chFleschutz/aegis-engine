@@ -6,5 +6,5 @@ aegis_add_test(
         input_map.test.cpp
         input_state.test.cpp
         key_bindings.test.cpp
-    LIBS aegis-platform aegis-core
+    LIBS aegis-platform aegis-core aegis-math
 )
