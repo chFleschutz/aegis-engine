@@ -301,6 +301,9 @@ public:
   `right()` and `up()` in world space and is right at once. The component `GlobalTransform` has the same, but
   as of the end of the last frame.
 - **Writing the `Transform` moves the entity** and what is below it, unless physics moves it (part 6).
+- **Writing the `MeshRenderer` changes what is drawn:** set its `mesh` or `material` and the entity shows it from the
+  next frame on. While the new one is still loading, or with none set, the entity is not drawn. Changing a parameter
+  of the material changes every entity that uses it.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.

@@ -278,6 +278,11 @@ auto InstanceBridge::sync() -> void
             ++m_staticReads;
         }
     }
+    else
+    {
+        // After the tagged ones, which are up to date by now and so are not read twice
+        refreshWrittenStatics();
+    }
     // DynamicTag is empty, so the view's each() does not yield it.
     auto dynamics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform, DynamicTag>();
     for (auto&& [entity, instance, renderer, transform] : dynamics.each())
@@ -300,6 +305,30 @@ auto InstanceBridge::sync() -> void
             decalMaterials.push_back(decal.material.shared());
     }
     m_store.holdMaterials(std::move(decalMaterials));
+}
+
+auto InstanceBridge::refreshWrittenStatics() -> void
+{
+    // Over every renderer in every frame: what only a written one needs is looked up once it differs
+    for (auto&& [id, instance, renderer] : m_registry->view<RenderInstance, MeshRenderer>().each())
+    {
+        if (isUpToDate(instance, renderer))
+            continue;
+        const world::Entity entity{ id };
+        if (m_registry->has<DynamicTag>(entity) || std::ranges::binary_search(m_viewModelStatics, id) || !m_registry->has<GlobalTransform>(entity))
+            continue;
+        refresh(instance, renderer, m_registry->get<GlobalTransform>(entity), false);
+        ++m_staticReads;
+    }
+}
+
+auto InstanceBridge::isUpToDate(const RenderInstance& instance, const MeshRenderer& renderer) -> bool
+{
+    const auto* mesh = renderer.mesh.get();
+    const auto* material = renderer.material.get();
+    if (!mesh || !material)
+        return !instance.id;
+    return instance.mesh == mesh && instance.material == material;
 }
 
 auto InstanceBridge::updateViewModelStatics() -> void
@@ -347,28 +376,28 @@ auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& rende
     {
         if (instance.id)
             m_store.remove(*instance.id);
-        instance.id.reset();
+        instance = {};
         return;
     }
 
     const auto model = render_passes::detail::toModelRows(transform.matrix);
-    if (instance.id)
-    {
-        // Most instances are the same as at the last sync: compare before copying the shared pointers. A material
-        // whose variant changed has had its instances moved already (InstanceStore::syncVariants).
-        const auto& current = m_store.get(*instance.id);
-        if (current.mesh.get() == renderer.mesh.get() && current.material.get() == renderer.material.get() &&
-            render_passes::detail::sameModel(current.model, model))
-            return;
-    }
+    // Most instances are the same as at the last sync: compare before copying the shared pointers. A material whose
+    // variant changed has had its instances moved already (InstanceStore::syncVariants).
+    if (instance.id && isUpToDate(instance, renderer) && render_passes::detail::sameModel(m_store.get(*instance.id).model, model))
+        return;
 
-    store(instance.id,
+    const bool stored = store(instance.id,
         render_passes::Instance{
             .model = model,
             .mesh = renderer.mesh.shared(),
             .material = renderer.material.shared(),
         },
         renderer.material->variant(), dynamic);
+    if (stored)
+    {
+        instance.mesh = renderer.mesh.get();
+        instance.material = renderer.material.get();
+    }
 }
 
 auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entity entity) -> void
@@ -412,7 +441,7 @@ auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entit
 }
 
 auto InstanceBridge::store(std::optional<render_passes::InstanceId>& id, render_passes::Instance drawn,
-    const assets::MaterialVariant& variant, bool dynamic) -> void
+    const assets::MaterialVariant& variant, bool dynamic) -> bool
 {
     std::expected<void, render_graph::Error> stored;
     if (id)
@@ -430,6 +459,7 @@ auto InstanceBridge::store(std::optional<render_passes::InstanceId>& id, render_
 
     if (!stored)
         warnOnce(stored.error());
+    return stored.has_value();
 }
 
 auto InstanceBridge::warnOnce(const render_graph::Error& error) -> void

@@ -16,6 +16,10 @@ export namespace aegis
 struct RenderInstance
 {
     std::optional<render_passes::InstanceId> id; // None while the renderer cannot be drawn
+    // What the instance draws, which the store's Instance owns; null without one. Kept here too, as every sync compares
+    // every renderer with it and the store's arrays are spread out in memory.
+    const assets::StaticMesh* mesh{ nullptr };
+    const assets::Material* material{ nullptr };
 };
 
 /// @brief The instance an InstanceBridge keeps for an entity's animation::SkinnedMeshRenderer, like RenderInstance for a
@@ -31,8 +35,10 @@ struct SkinnedRenderInstance
 ///        entity holds the id of its instance in a RenderInstance.
 ///
 ///        Static entities are those without an aegis::DynamicTag: sync() reads only the ones that changed
-///        since the last sync, which are the new renderers, entities that became static, and those tagged with
-///        aegis::RenderDirtyTag (a recomputed global transform or a changed renderer). It reads all of them again when
+///        since the last sync, which are the new renderers, entities that became static, those tagged with
+///        aegis::RenderDirtyTag (a recomputed global transform or a changed renderer), and those whose MeshRenderer has
+///        another mesh or material than its instance draws, which it finds by comparing all of them, so writing the
+///        component is enough (docs/adr/0023-global-transforms-follow-by-comparison.md). It reads all of them again when
 ///        the registry's static version moved (connect, a cleared registry, a world that began). New static entities
 ///        are marked dirty so the TransformSystem computes their global transforms.
 ///
@@ -73,7 +79,8 @@ public:
     auto sync() -> void;
 
     /// @brief The static entities the last sync() read: all of them after the static version moved, otherwise the
-    ///        ones that changed since the sync before.
+    ///        ones that changed since the sync before, and any the store could not hold as they are (the draw batch
+    ///        limit), which every sync tries again. Comparing an unchanged renderer with its instance is no read.
     [[nodiscard]] auto staticReadCount() const noexcept -> std::size_t { return m_staticReads; }
 
 private:
@@ -86,6 +93,11 @@ private:
     auto onDynamicConstruct(entt::registry& registry, entt::entity entity) -> void;
     auto onDynamicDestroy(entt::registry& registry, entt::entity entity) -> void;
     auto setDynamic(entt::registry& registry, entt::entity entity, bool dynamic) -> void;
+    /// @brief Refreshes the static entities whose MeshRenderer was written since their instance was (isUpToDate).
+    auto refreshWrittenStatics() -> void;
+    /// @brief Whether the instance draws the mesh and material the renderer names now, or there is none and the renderer
+    ///        cannot be drawn (without a mesh or material, or with one still loading). Leaves the transform out.
+    [[nodiscard]] static auto isUpToDate(const RenderInstance& instance, const MeshRenderer& renderer) -> bool;
     /// @brief Finds the renderers without a DynamicTag under a ViewModel (m_viewModelStatics) and moves the instances of
     ///        the ones that came to the dynamic set, and of the ones that left back to the static set.
     auto updateViewModelStatics() -> void;
@@ -95,8 +107,9 @@ private:
     /// @brief Adds, updates or removes the instance of an entity's SkinnedMeshRenderer from it and its Pose entity.
     auto refreshSkinned(SkinnedRenderInstance& instance, entt::entity entity) -> void;
     /// @brief Adds or updates 'drawn' as the instance 'id' names, which it sets on an add.
+    /// @return False if the store could not hold it (warnOnce); the instance then draws what it drew before, if it exists.
     auto store(std::optional<render_passes::InstanceId>& id, render_passes::Instance drawn,
-        const assets::MaterialVariant& variant, bool dynamic) -> void;
+        const assets::MaterialVariant& variant, bool dynamic) -> bool;
     /// @brief Logs the first renderer the store could not hold as it is (the draw batch limit); later ones are silent.
     auto warnOnce(const render_graph::Error& error) -> void;
 

@@ -576,6 +576,140 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(model() == bridged.own(rig));
     }
 
+    TEST_CASE("a material or a mesh written to a static renderer is drawn from the next sync on without a tag")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto repainted = scene.create("Repainted", { 1.0f, 0.0f, 0.0f });
+        const auto reshaped = scene.create("Reshaped", { 2.0f, 0.0f, 0.0f });
+        const auto untouched = scene.create("Untouched", { 3.0f, 0.0f, 0.0f });
+        for (const auto entity : { repainted, reshaped, untouched })
+            scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        bridged.world.begin();
+        bridged.update();
+        bridged.update();
+        REQUIRE(bridged.bridge.staticReadCount() == 0);
+
+        const auto other = bridged.renderer();
+        scene.get<aegis::MeshRenderer>(repainted).material = other.material;
+        scene.get<aegis::MeshRenderer>(reshaped).mesh = other.mesh;
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 2);
+        for (const auto entity : { repainted, reshaped, untouched })
+        {
+            const auto& renderer = scene.get<aegis::MeshRenderer>(entity);
+            const auto& drawn = bridged.store.get(scene.get<aegis::RenderInstance>(entity).id.value());
+            CHECK(drawn.mesh.get() == renderer.mesh.get());
+            CHECK(drawn.material.get() == renderer.material.get());
+            CHECK(drawn.model == bridged.own(entity));
+            CHECK_FALSE(bridged.dynamic(entity));
+        }
+
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 0);
+    }
+
+    TEST_CASE("a static renderer whose mesh or material is set to none loses its instance until it is set back")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto entity = scene.create();
+        const auto original = bridged.renderer();
+        scene.add<aegis::MeshRenderer>(entity, original);
+        bridged.world.begin();
+        bridged.update();
+        REQUIRE(bridged.store.instanceCount() == 1);
+
+        for (const auto& incomplete : { aegis::MeshRenderer{ .mesh = original.mesh }, aegis::MeshRenderer{ .material = original.material } })
+        {
+            scene.get<aegis::MeshRenderer>(entity) = incomplete;
+            bridged.update();
+            CHECK(bridged.store.instanceCount() == 0);
+            CHECK_FALSE(scene.get<aegis::RenderInstance>(entity).id);
+            CHECK(bridged.bridge.staticReadCount() == 1);
+            bridged.update();
+            CHECK(bridged.bridge.staticReadCount() == 0); // Not drawable and not drawn: unchanged
+
+            scene.get<aegis::MeshRenderer>(entity) = original;
+            bridged.update();
+            CHECK(bridged.store.instanceCount() == 1);
+            CHECK(scene.get<aegis::RenderInstance>(entity).id);
+            CHECK(bridged.bridge.staticReadCount() == 1);
+            bridged.update();
+            CHECK(bridged.bridge.staticReadCount() == 0);
+        }
+    }
+
+    TEST_CASE("a static renderer set to a material that is still loading is drawn with it once it has loaded")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto entity = scene.create();
+        scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        bridged.world.begin();
+        bridged.update();
+
+        constexpr aegis::assets::AssetId pending{ 0x4d45 };
+        scene.get<aegis::MeshRenderer>(entity).material = bridged.cache.reserve<aegis::assets::Material>(pending);
+        bridged.update();
+        CHECK(bridged.store.instanceCount() == 0);
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 0);
+
+        const auto loaded = aegis::assets::Material::create(std::make_shared<const aegis::assets::MaterialTemplate>());
+        (void)bridged.cache.fill<aegis::assets::Material>(pending, loaded);
+        bridged.update();
+        REQUIRE(scene.get<aegis::RenderInstance>(entity).id);
+        CHECK(bridged.store.get(*scene.get<aegis::RenderInstance>(entity).id).material.get() == loaded.get());
+    }
+
+    TEST_CASE("a material written to a renderer with a DynamicTag or below a ViewModel is drawn and no static read")
+    {
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        const auto weapon = scene.create("Weapon", { 0.2f, -2.0f, 0.0f });
+        scene.add<aegis::ViewModel>(weapon);
+        const auto moving = scene.create("Moving", { 1.0f, 0.0f, 0.0f });
+        scene.add<aegis::DynamicTag>(moving);
+        for (const auto entity : { weapon, moving })
+            scene.add<aegis::MeshRenderer>(entity, bridged.renderer());
+        bridged.world.begin();
+        bridged.update();
+
+        const auto material = bridged.renderer().material;
+        for (const auto entity : { weapon, moving })
+            scene.get<aegis::MeshRenderer>(entity).material = material;
+        bridged.update();
+        CHECK(bridged.bridge.staticReadCount() == 0);
+        for (const auto entity : { weapon, moving })
+            CHECK(bridged.store.get(scene.get<aegis::RenderInstance>(entity).id.value()).material.get() == material.get());
+        CHECK(bridged.drawn(weapon) == bridged.held(weapon));
+        CHECK(bridged.drawn(moving) == bridged.own(moving));
+    }
+
+    TEST_CASE("a static renderer the store has no draw batch left for is drawn once one is free")
+    {
+        aegis::log::setSink([](const aegis::log::Message&) {}); // The bridge warns of the limit
+        BridgedWorld bridged;
+        auto& scene = bridged.world.registry();
+        std::vector<aegis::world::Entity> entities;
+        for (std::uint32_t i = 0; i <= InstanceStore::maxDrawBatches; ++i)
+        {
+            entities.push_back(scene.create());
+            scene.add<aegis::MeshRenderer>(entities.back(), bridged.renderer()); // Each with a template of its own
+        }
+        bridged.world.begin();
+        bridged.update();
+        aegis::log::setSink({});
+        const auto hasInstance = [&](aegis::world::Entity entity) { return scene.get<aegis::RenderInstance>(entity).id.has_value(); };
+        REQUIRE(std::ranges::count_if(entities, hasInstance) == InstanceStore::maxDrawBatches);
+
+        scene.get<aegis::MeshRenderer>(*std::ranges::find_if(entities, hasInstance)).mesh = {};
+        bridged.update();
+        bridged.update(); // The other may be compared before the batch is freed
+        CHECK(bridged.store.instanceCount() == InstanceStore::maxDrawBatches);
+    }
+
     TEST_CASE("sync hands the store the materials of the decals, each once, and no instance")
     {
         BridgedWorld bridged;
@@ -631,7 +765,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         scene.add<aegis::MeshRenderer>(entity, aegis::MeshRenderer{ .mesh = cache.reserve<aegis::assets::StaticMesh>(meshId) });
         bridge.sync();
         bridge.sync();
-        CHECK(bridge.staticReadCount() == 0); // Skipped while pending, and not read again on its own
+        CHECK(bridge.staticReadCount() == 0); // Skipped while pending
 
         // The fill readies the slot; the engine invalidates the static set when takeReadied asks for a resync. A mesh
         // needs a device, so an empty one stands in and the renderer still draws nothing.
