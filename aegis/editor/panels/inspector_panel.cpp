@@ -80,6 +80,8 @@ auto drawTypeGroups(std::span<const reflect::TypeInfo* const> types, const refle
         ImGui::PushID(type->name.c_str());
         if (ImGui::Selectable(label.c_str(), type == highlighted))
             picked = type;
+        if (!type->meta.tooltip.empty())
+            ImGui::SetItemTooltip("%s", type->meta.tooltip.c_str());
         ImGui::PopID();
     }
     return picked;
@@ -191,6 +193,8 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
     ImGui::PopStyleColor(4);
     const bool menuRequested = ImGui::IsItemClicked(ImGuiMouseButton_Right);
     const ImVec2 min = ImGui::GetItemRectMin();
+    if (!type.meta.tooltip.empty())
+        ImGui::SetItemTooltip("%s", type.meta.tooltip.c_str());
 
     // Each in a slot of its own, the same gap apart: the chevron's as wide as its open ink (the closed one is narrower,
     // centered in it), the icon's its advance (the icons' ink is centered in it), so the names line up across the
