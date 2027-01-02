@@ -14,9 +14,9 @@ import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
+import :asset_files;
 import :edits;
 import :panels;
-import :session;
 import :theme;
 import :widgets;
 

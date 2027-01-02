@@ -44,6 +44,7 @@ target_sources(
             FILES
                 actions.cppm
                 asset_editor.cppm
+                asset_files.cppm
                 control_image.cppm
                 edits.cppm
                 editor.cppm
@@ -71,6 +72,7 @@ target_sources(
         asset_editors/skeleton_editor.cpp
         asset_editors/texture_editor.cpp
         asset_editors/ui_document_editor.cpp
+        asset_files.cpp
         control_image.cpp
         create_menu.cpp
         edits.cpp

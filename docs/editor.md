@@ -96,8 +96,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
 ├─ editor_shell     implements Shell; owns the session, the viewport and the workspace; menus, bars and popups
 ├─ session          EditorSession: the context, the open scene's saves, autosaves and recovery, play, hot reload,
-│                   the recent scenes and the preferences, without ImGui; saveAssetFile and createAssetFile, the
-│                   editor's writes of asset files
+│                   the recent scenes and the preferences, without ImGui
+├─ asset_files      saveAssetFile and createAssetFile, the editor's writes of asset files
 ├─ workspace        the panels, the open asset editors and where they sit: dockspace, column and rail, drawer and
 │                   pins, full viewport
 ├─ asset_editor     AssetEditor, the window of one open asset, and the factory type that opens it

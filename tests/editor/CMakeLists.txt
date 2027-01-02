@@ -62,6 +62,22 @@ aegis_forbid_links(aegis-tests-editor FORBID vulkan-module GPUOpen::VulkanMemory
 # The editor's ImGui layer (aegis.editor): only its pure parts, no ImGui context or device.
 aegis_add_test(
     editor-ui
-    SOURCES asset_editor.test.cpp options.test.cpp texture_preview.test.cpp view_modes.test.cpp
-    LIBS aegis-editor aegis-engine aegis-reflect aegis-render-graph aegis-render-passes aegis-rhi
+    SOURCES
+        asset_editor.test.cpp
+        asset_files.test.cpp
+        options.test.cpp
+        texture_preview.test.cpp
+        view_modes.test.cpp
+    LIBS
+        aegis-editor
+        aegis-asset-library
+        aegis-assets
+        aegis-core
+        aegis-engine
+        aegis-paths
+        aegis-reflect
+        aegis-render-graph
+        aegis-render-passes
+        aegis-rhi
+        aegis-test-support
 )
