@@ -231,9 +231,10 @@ public:
     /// @brief Requests the asset references of 'component', an instance of 'type', that are IDs without a slot: what
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
     ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
-    ///        against the library's types); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
-    ///        without an environment keeps none and is drawn with defaultEnvironment(). The editor calls it after
-    ///        assigning an asset by ID.
+    ///        against the library's types); a field of a type without a loader keeps its ID without a slot and is logged,
+    ///        once per asset type and ID, however often and for whatever component it is resolved. A Sky without an
+    ///        environment keeps none and is drawn with defaultEnvironment(). The editor calls it after assigning an asset
+    ///        by ID, the canvas system for every control in every update (UiCanvasSystem).
     void resolve(const reflect::TypeInfo& type, void* component);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.
