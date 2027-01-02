@@ -157,10 +157,10 @@ passes. The world is z-up, so a camera looking along z needs an up of its own
 ### Editor scripts
 
 `aegis-test --headless --editor` (`aegis-test-editor`) plays the editor as a user does: each *editor script* of
-`device/checks/editor/scripts.cpp` clicks, drags and types on an `EditorShell` of its own, over a temporary project whose
-one scene has a camera and a cube, and checks the world, the undo history and the saved file after it. It needs no sample
-project. **A new panel or command comes with a script**: a function that returns its steps, and its call in
-`editorScripts` at the end of the file.
+`device/checks/editor/scripts.cpp` clicks, drags and types on an `EditorShell` of its own, over a temporary project of a
+few fixture files, and checks the world, the undo history and the saved files after it. It needs no sample project.
+**A new panel or command comes with a script**: a function that returns its steps, and its call in `editorScripts` at the
+end of the file.
 
 ```cpp
 // Types a number into the Inspector, and undoes it.
@@ -178,12 +178,28 @@ auto editInInspector() -> EditorScript
 }
 ```
 
-- **The steps** are `click`, `doubleClick`, `drag(from, to)`, `press(chord)`, `type(text)` and `expect(what, predicate)`
-  (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits up to 60 frames for what it needs: its item in view with
-  the mouse over it, a text field with the keyboard, its predicate true. Then it fails the script with its number, what it
-  waited for and, when it names an item, the items that window has. So a script never counts frames.
+- **The steps** are `click`, `doubleClick`, `drag(from, to)`, `hold(from, to)`, `release()`, `press(chord)`, `type(text)`,
+  `act(what, action)` and `expect(what, predicate)` (`EditorScript`, `device/checks/editor/driver.cppm`). Each waits for what
+  it needs: its item in view with the mouse over it, a text field with the keyboard, its predicate true. Once it has waited
+  both 60 frames and five seconds, it fails the script with its number, what it waited for and, when it names an item, the
+  items that window has. So a script never counts frames.
+- **`hold` is a drag that keeps the button down** until `release`, which lets it go where the mouse is: with `press`, `act`
+  and `expect` between the two, something happens during the drag.
+- **`act` does what no item does**, once: it changes, moves or breaks a file, or calls the editor's own requests,
+  `EditorDriver::openAsset(id)` and `rescan()`. An error it returns fails the script at once. What it asked for is done in
+  later frames, so an `expect` comes after it.
+- **The fixture files** are written anew for each script (`device/checks/editor/run.cpp`), with fixed asset IDs; their paths
+  in the content folder and their IDs are in the namespace `fixture` (`driver.cppm`). A script that needs a broken or moved
+  file makes it with `act`.
+  - `scenes/editor.scene`: a camera, a cube `Cube`, which falls in play, and `Hud`, a `UiCanvas` with the UI document below;
+  - `materials/red.material`: the cube's PBR material, which sets its albedo and its roughness;
+  - `models/skinned.gltf` with its sidecar: the model of `assets/skinned_gltf.h`, whose skeleton has the socket `Hat` on the
+    joint `tip`;
+  - `ui/hud.ui`: a root with the `Button` `Start`, placed by its offsets.
 - **An item is `<window>/<label>`**, never a position: the label as it shows, without the icon before it, in the window
-  with that title. An open menu or popup is `Popup` (`Popup/Empty`). An item that shows only an icon goes by its ID
+  with that title. An open menu or popup is `Popup` (`Popup/Empty`). An asset editor's window is `Asset/<its ID in hex>`,
+  which `editor::assetWindowTitle(id)` gives (`assetWindowTitle(fixture::material) + "/Roughness"`): the name stays while the
+  title it shows, `EditorDriver::title(window)`, gains its `*`. An item that shows only an icon goes by its ID
   (`Hierarchy/create`, `theme::iconButton`), and one whose label doesn't say what it is by the name the editor gives it with
   `theme::nameItem` right after drawing it: a Hierarchy row by its entity's name, an Inspector number by its row's label and
   component (`Inspector/Location/X`). Two items with one name fail the step: name one of them.
