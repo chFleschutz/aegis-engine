@@ -27,8 +27,10 @@ public:
     [[nodiscard]] auto operator*() const noexcept -> vk::CommandBuffer { return *m_commandBuffer; }
     [[nodiscard]] auto handle() const noexcept -> vk::CommandBuffer { return *m_commandBuffer; }
 
-    auto begin(bool oneTimeSubmit = false) const -> void;
-    auto end() const -> void;
+    /// @brief Starts recording. After an error nothing may be recorded into it or submitted.
+    [[nodiscard]] auto begin(bool oneTimeSubmit = false) const -> std::expected<void, Error>;
+    /// @brief Ends recording. After an error the command buffer must not be submitted.
+    [[nodiscard]] auto end() const -> std::expected<void, Error>;
 
     auto beginRendering(const RenderingCmd& desc) const -> void;
     auto endRendering() const -> void;

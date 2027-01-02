@@ -116,11 +116,13 @@ auto readTarget(rhi::Device& device, const renderer::Renderer& renderer, std::ui
     auto cmd = device.createCommandBuffer({ .name = "CanvasReadback", .pool = *pool });
     if (!cmd)
         return std::unexpected{ "failed to create a command buffer" };
-    cmd->begin(true);
+    if (!cmd->begin(true))
+        return std::unexpected{ "failed to begin the command buffer" };
     cmd->transitionImageLayout(target.view, rhi::ResourceState::colorAttachment, rhi::ResourceState::copySrc);
     const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
     cmd->copyImageToBuffer(target.image, device.get(*readback), regions);
-    cmd->end();
+    if (!cmd->end())
+        return std::unexpected{ "failed to end the command buffer" };
     auto timeline = device.graphicsQueue().submit(*cmd);
     if (!timeline || !device.graphicsQueue().wait(*timeline))
         return std::unexpected{ "failed to submit or wait for the readback" };
