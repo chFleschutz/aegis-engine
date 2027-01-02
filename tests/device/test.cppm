@@ -336,6 +336,8 @@ private:
     auto switchesMode() const -> bool; // Whether run() switches the window to fullscreen and back
     auto stepMode(std::uint32_t frame) -> std::expected<void, std::string>;
     auto stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto resizesWindow() const -> bool; // Whether run() resizes the window and back
+    auto stepResize(std::uint32_t frame) -> std::expected<void, std::string>;
 
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
@@ -371,6 +373,12 @@ private:
     bool m_modeVerified{ false };                                     // stepMode saw the window back at both
     rhi::PresentMode m_askedPresentMode{ rhi::PresentMode::Mailbox }; // The renderer's default, then stepPresentMode's
     bool m_presentModesVerified{ false };                             // stepPresentMode saw all three
+
+    std::pair<int, int> m_sizeBeforeResize;                                 // Before stepResize, in screen coordinates
+    std::pair<std::uint32_t, std::uint32_t> m_extentBeforeResize;           // The same size in pixels
+    std::uint32_t m_resizedAt{ 0 };                                         // The frame of stepResize's last resize
+    std::optional<std::pair<std::uint32_t, std::uint32_t>> m_resizedExtent; // What it resized to, once it goes back
+    bool m_resizeVerified{ false };                                         // stepResize saw the new size and the first one again
 };
 }
 

@@ -284,6 +284,12 @@ auto Harness::run() -> int
                     return 1;
                 }
             }
+            if (auto stepped = stepResize(frames); !stepped)
+            {
+                std::println("Window resize check failed: {}", stepped.error());
+                m_device->waitIdle();
+                return 1;
+            }
         }
 
         // Nothing queues uploads per frame yet; drain anyway so the path stays exercised.
@@ -314,6 +320,11 @@ auto Harness::run() -> int
     if (switchesMode() && !m_presentModesVerified)
     {
         std::println("Present mode check failed: the window closed before every mode had its turn");
+        result = 1;
+    }
+    if (resizesWindow() && !m_resizeVerified)
+    {
+        std::println("Window resize check failed: the window closed before it was back at its first size");
         result = 1;
     }
     if (m_renderer->offscreen())

@@ -45,6 +45,7 @@ target_compile_definitions(
         VULKAN_HPP_NO_SMART_HANDLE
         VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
         VULKAN_HPP_USE_STD_EXPECTED
+        VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS # Returned, not asserted on: rhi::Swapchain handles it
         VULKAN_HPP_NO_TO_STRING # Shorter module compile; rhi names the debug message type itself
     PRIVATE
         VULKAN_HPP_CXX_MODULE_EXPERIMENTAL_WARNING # The module warns that it is experimental otherwise
