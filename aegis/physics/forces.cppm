@@ -17,9 +17,10 @@ import aegis.world;
 // An entity whose Collider or RigidBody comes while the world plays gets its body at the next fixed step, as its
 // components and Transform are by then. The setters take it at once: when that step is to make a dynamic body, they
 // return true, and what they ask is kept and done in call order once the body is made, before it moves. So a script can
-// spawn a ball and throw it in the same update. What was asked goes with the entity or its Collider, and when the step
-// makes no dynamic body after all (it warns when it makes none). While the Collider's collision mesh is still loading
-// they fail. The getters return none until the body is made.
+// spawn a ball and throw it in the same update. A save game made in between keeps what was asked, so the ball flies in the
+// loaded world too. What was asked goes with the entity or its Collider, and when the step makes no dynamic body after all
+// (it warns when it makes none). While the Collider's collision mesh is still loading they fail, but what was asked before
+// stays kept. The getters return none until the body is made.
 //
 // Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
 // its entity too, setLinearVelocity also one whose character the next fixed step makes. For the others it is an entity
