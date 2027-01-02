@@ -20,6 +20,7 @@ components are registered, so a scene file or a prefab holds them and the editor
 | a mark on a surface: a bullet hole, a stain | a `Decal` | the bullet hole |
 | what the player holds | a `ViewModel` on its top entity | the weapon |
 | a surface that glows | a material's `emissiveStrength` | the glowing target |
+| one object that flashes or is marked | a `Tint` on its top entity | |
 | a surface one sees through | a material's `alphaMode` | the shield |
 
 None of them lights the scene: a flash that brightens the wall needs a `PointLight` beside it, which
@@ -140,8 +141,46 @@ starts at. The sample sets it to 2, so that the lit walls don't bloom. The tone 
 bright color towards white, so choose a more saturated `emissive` than the one you want to see: the
 target's is nearly pure red and shows orange.
 
-Materials are shared: to make one object flash, game code gives it a copy first
-(`AssetLibrary::copyMaterial`), or every object with that material flashes.
+Materials are shared: changing a parameter changes every object with that material. To change the look of one
+object, give it a `Tint`.
+
+## An object that flashes
+
+A `Tint` on an object's top entity changes the look of its meshes and of all below it, whatever materials they
+have: `color` multiplies the surface's color, and `emissive` is added to the light it gives off. A flash is an
+`emissive` that fades out:
+
+```cpp
+class HitFlash : public aegis::Script
+{
+public:
+    AEGIS_FIELD(color) aegis::math::Float3 color{ 1.0f, 0.2f, 0.1f };
+    AEGIS_FIELD(strength, .min = 0.0) float strength{ 4.0f };
+    AEGIS_FIELD(duration, .min = 0.01, .unit = "s") float duration{ 0.15f };
+    AEGIS_FIELD(left, .unit = "s", .state = true) float left{ 0.0f };
+
+    // Called by the script that hits it
+    void flash() { left = duration; }
+
+    void onUpdate(float deltaSeconds) override
+    {
+        if (left <= 0.0f)
+            return;
+        left -= deltaSeconds;
+        if (left > 0.0f)
+            entity().getOrAdd<aegis::Tint>().emissive = color * (strength * left / duration);
+        else
+            entity().remove<aegis::Tint>();
+    }
+};
+```
+
+- **`color` only darkens:** its channels go from 0 to 1, so a red one on a blue surface gives black. `emissive`
+  brightens whatever the surface's color is, and blooms like a material's.
+- **The nearest one counts.** A `Tint` on a part replaces the one of the whole object for that part and what is
+  below it; the two don't multiply.
+- **It counts for meshes and skinned meshes.** Billboards, decals and particles have a color of their own. The
+  alpha stays too: `setHidden` hides an object, a `Tint` doesn't fade it.
 
 ## Materials one sees through
 

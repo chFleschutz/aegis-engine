@@ -107,6 +107,10 @@ _Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported 
 What a world that began in Play doesn't draw: an entity with the tag `Hidden` and everything below it, its meshes with their shadows, billboards, decals, particles, point and spot lights. Only the drawing stops; physics, scripts, animation and sounds go on, and a ray still hits it. A script hides and shows an entity with `Entity::setHidden`.
 _Avoid_: invisible, disabled, inactive (the entity still runs); visible (a `UiCanvas`'s own field)
 
+**Tint**:
+What one object changes of the look its materials give it: a `Tint` on an entity multiplies the color of its meshes and of those below it, and adds an emissive to the light they give off. The nearest one at or above a renderer counts, alone. The materials, which other objects share, stay as they are; the renderer draws each instance with its `InstanceTint`, the two colors packed.
+_Avoid_: material override, color override; material instance (a copy of the material, `AssetLibrary::copyMaterial`); tint alone for the `PostProcess` field, which is the white balance's
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)

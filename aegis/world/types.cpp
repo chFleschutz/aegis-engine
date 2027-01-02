@@ -163,6 +163,17 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<Tint>(types, "Tint");
+        if (builder)
+        {
+            builder->category("Rendering")
+                .tooltip("Changes the look of the meshes of this entity and what is below it, without a material of their own. A Tint further down replaces it there")
+                .field("color", &Tint::color, { .widget = FieldWidget::Color, .tooltip = "Multiplies the surface's color. It can only darken: Emissive brightens" })
+                .field("emissive", &Tint::emissive, { .min = 0.0, .step = 0.1, .tooltip = "Red, green and blue of the light the surface gives off on top of its material's: above 1 it can bloom" });
+        }
+        check(builder);
+    }
+    {
         auto builder = registerComponent<ViewModel>(types, "ViewModel");
         if (builder)
         {

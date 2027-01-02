@@ -131,6 +131,34 @@ auto hiddenEntities(const world::Registry& registry) -> std::vector<entt::entity
     return entities;
 }
 
+// The tint of each renderer on or below an entity with a Tint, sorted by entity: the nearest Tint's. Any other renderer has
+// the neutral one.
+auto resolveTints(const world::Registry& registry) -> std::vector<std::pair<entt::entity, render_passes::InstanceTint>>
+{
+    std::vector<std::pair<entt::entity, render_passes::InstanceTint>> tints;
+    std::vector<world::Entity> stack;
+    for (auto&& [tinted, tint] : registry.view<Tint>().each())
+    {
+        const auto packed = render_passes::toInstanceTint(tint.color, tint.emissive);
+        stack.push_back(world::Entity{ tinted });
+        while (!stack.empty())
+        {
+            const auto entity = stack.back();
+            stack.pop_back();
+            if (registry.has<RenderInstance>(entity) || registry.has<SkinnedRenderInstance>(entity))
+                tints.emplace_back(entity.id(), packed);
+            // One with a Tint of its own is walked from there, so no entity is listed twice
+            for (const auto child : registry.children(entity))
+            {
+                if (!registry.has<Tint>(child))
+                    stack.push_back(child);
+            }
+        }
+    }
+    std::ranges::sort(tints, {}, &std::pair<entt::entity, render_passes::InstanceTint>::first);
+    return tints;
+}
+
 // Adds the world's decals in the order they draw in, without those of the 'hidden' entities (hiddenEntities)
 auto addDecals(std::vector<render_passes::FrameScene::Decal>& decals, world::Registry& registry, std::span<const entt::entity> hidden) -> void
 {
@@ -205,6 +233,7 @@ auto InstanceBridge::connect(world::Registry& registry) -> void
     m_dirty.clear();
     m_viewModelStatics.clear();
     m_hidden.clear();
+    m_tints.clear();
     m_registry = &registry;
 
     for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
@@ -252,6 +281,7 @@ auto InstanceBridge::disconnect() -> void
     m_dirty.clear();
     m_viewModelStatics.clear();
     m_hidden.clear();
+    m_tints.clear();
     m_registry = nullptr;
 }
 
@@ -266,6 +296,7 @@ auto InstanceBridge::sync() -> void
     m_staticReads = 0;
     updateHidden();
     updateViewModelStatics();
+    updateTints();
 
     // The tags are taken on a full read too, so none is left over for the next sync.
     for (const auto entity : m_registry->view<RenderDirtyTag>())
@@ -284,7 +315,7 @@ auto InstanceBridge::sync() -> void
             !m_registry->has<RenderInstance, MeshRenderer, GlobalTransform>(entity))
             continue;
         refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity),
-            m_registry->get<GlobalTransform>(entity), false);
+            m_registry->get<GlobalTransform>(entity), tintOf(id), false);
         ++m_staticReads;
     }
     m_dirty.clear();
@@ -296,7 +327,7 @@ auto InstanceBridge::sync() -> void
         {
             if (std::ranges::binary_search(m_viewModelStatics, entity) || isHidden(entity))
                 continue;
-            refresh(instance, renderer, transform, false);
+            refresh(instance, renderer, transform, tintOf(entity), false);
             ++m_staticReads;
         }
     }
@@ -310,14 +341,14 @@ auto InstanceBridge::sync() -> void
     for (auto&& [entity, instance, renderer, transform] : dynamics.each())
     {
         if (!isHidden(entity))
-            refresh(instance, renderer, viewModelTransform(*m_registry, world::Entity{ entity }, transform), true);
+            refresh(instance, renderer, viewModelTransform(*m_registry, world::Entity{ entity }, transform), tintOf(entity), true);
     }
     for (const auto id : m_viewModelStatics)
     {
         if (isHidden(id))
             continue;
         const world::Entity entity{ id };
-        refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity), viewModelTransform(*m_registry, entity), true);
+        refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity), viewModelTransform(*m_registry, entity), tintOf(id), true);
     }
     for (auto&& [entity, instance] : m_registry->view<SkinnedRenderInstance>().each())
     {
@@ -347,7 +378,7 @@ auto InstanceBridge::refreshWrittenStatics() -> void
         const world::Entity entity{ id };
         if (m_registry->has<DynamicTag>(entity) || std::ranges::binary_search(m_viewModelStatics, id) || isHidden(id) || !m_registry->has<GlobalTransform>(entity))
             continue;
-        refresh(instance, renderer, m_registry->get<GlobalTransform>(entity), false);
+        refresh(instance, renderer, m_registry->get<GlobalTransform>(entity), tintOf(id), false);
         ++m_staticReads;
     }
 }
@@ -391,6 +422,31 @@ auto InstanceBridge::isHidden(entt::entity entity) const -> bool
     return std::ranges::binary_search(m_hidden, entity);
 }
 
+auto InstanceBridge::updateTints() -> void
+{
+    const auto previous = std::exchange(m_tints, resolveTints(*m_registry));
+    // The static instances drawn with another tint than theirs now are read again, those that lost it included. The others
+    // are read in every sync, and a renderer without an instance takes its tint when it gets one.
+    for (const auto* entries : { &previous, &std::as_const(m_tints) })
+    {
+        for (const auto id : *entries | std::views::keys)
+        {
+            const world::Entity entity{ id };
+            if (!m_registry->valid(entity) || !m_registry->has<RenderInstance>(entity))
+                continue;
+            const auto& instance = m_registry->get<RenderInstance>(entity).id;
+            if (instance && m_store.get(*instance).tint != tintOf(id))
+                m_dirty.push_back(id);
+        }
+    }
+}
+
+auto InstanceBridge::tintOf(entt::entity entity) const -> render_passes::InstanceTint
+{
+    const auto found = std::ranges::lower_bound(m_tints, entity, {}, &std::pair<entt::entity, render_passes::InstanceTint>::first);
+    return found != m_tints.end() && found->first == entity ? found->second : render_passes::InstanceTint{};
+}
+
 auto InstanceBridge::updateViewModelStatics() -> void
 {
     std::vector<entt::entity> statics;
@@ -430,7 +486,7 @@ auto InstanceBridge::updateViewModelStatics() -> void
 }
 
 auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& renderer,
-    const GlobalTransform& transform, bool dynamic) -> void
+    const GlobalTransform& transform, render_passes::InstanceTint tint, bool dynamic) -> void
 {
     if (!renderer.mesh || !renderer.material)
     {
@@ -443,14 +499,19 @@ auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& rende
     const auto model = render_passes::detail::toModelRows(transform.matrix);
     // Most instances are the same as at the last sync: compare before copying the shared pointers. A material whose
     // variant changed has had its instances moved already (InstanceStore::syncVariants).
-    if (instance.id && isUpToDate(instance, renderer) && render_passes::detail::sameModel(m_store.get(*instance.id).model, model))
-        return;
+    if (instance.id && isUpToDate(instance, renderer))
+    {
+        const auto& drawn = m_store.get(*instance.id);
+        if (drawn.tint == tint && render_passes::detail::sameModel(drawn.model, model))
+            return;
+    }
 
     const bool stored = store(instance.id,
         render_passes::Instance{
             .model = model,
             .mesh = renderer.mesh.shared(),
             .material = renderer.material.shared(),
+            .tint = tint,
         },
         renderer.material->variant(), dynamic);
     if (stored)
@@ -494,6 +555,7 @@ auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entit
             .model = render_passes::detail::toModelRows(viewModelTransform(*m_registry, world::Entity{ entity }, m_registry->get<GlobalTransform>(poseEntity)).matrix),
             .mesh = renderer.mesh.shared(),
             .material = renderer.material.shared(),
+            .tint = tintOf(entity),
             .skeleton = pose->builtFor,
             .palette = std::move(palette),
         },

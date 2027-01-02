@@ -310,6 +310,12 @@ public:
   on meanwhile: scripts, physics, sounds, and rays still hit it. `hidden()` is what the entity was set to itself: one
   below a hidden entity answers false and isn't drawn either. A save game keeps it, and a scene file can start with it
   (the component `Hidden`). The editor shows a hidden entity until play starts.
+- **Tinting:** a `Tint` on an entity changes how its meshes and those of everything below it look, from the next frame
+  on, and nothing else that uses their materials. `color` multiplies the surface's color and can only darken;
+  `emissive` is light the surface gives off on top, and brightens. `getOrAdd<aegis::Tint>()` and write its fields;
+  `remove<aegis::Tint>()` takes it back. A `Tint` further down replaces the one above for what is below it. A save game
+  keeps it, a scene file can hold it, and the editor shows it while you edit. [`effects.md`](effects.md#an-object-that-flashes)
+  has the flash of a hit object.
 - **Keep the `Entity`, not the pointers.** An `Entity` may be a member. A pointer or reference from `get`,
   `tryGet` or `script` is for the running hook: in the next update the entity may be gone. An entity that a
   save game must find again is an `EntityRef` state field: `EntityRef{ other.get<aegis::StableId>() }`.

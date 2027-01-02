@@ -375,6 +375,31 @@ TEST_SUITE("serialize::save games")
         CHECK_FALSE(aegis::Entity{ after, entity(after, other) }.hidden());
     }
 
+    TEST_CASE("a save game keeps the tint a script gave an entity, in a scene instance too")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, propEntities);
+        World original;
+        Registry& before = original.registry();
+        const Entity plain = before.createWithId(rootId, "Plain");
+        REQUIRE(aegis::serialize::instantiate(before, types, scenes.ref(propId), plain, scenes.prepare(), movedHolder).has_value());
+        const std::uint64_t member = deriveEntityId(movedHolder, 1);
+        before.add<aegis::Tint>(entity(before, member), aegis::Tint{ .color = { 1.0f, 0.5f, 0.0f }, .emissive = { 4.0f, 0.0f, 2.0f } });
+
+        auto parsed = aegis::serialize::parseSaveGame(saveText(original, types), types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed, scenes.prepare()).has_value());
+        Registry& after = restored.registry();
+        REQUIRE(after.has<aegis::Tint>(entity(after, member)));
+        const auto& tint = after.get<aegis::Tint>(entity(after, member));
+        CHECK(tint.color == math::Float3{ 1.0f, 0.5f, 0.0f });
+        CHECK(tint.emissive == math::Float3{ 4.0f, 0.0f, 2.0f });
+        CHECK_FALSE(after.has<aegis::Tint>(entity(after, rootId)));
+    }
+
     TEST_CASE("a save game brings the game state back into the same instances, and leaves player data out")
     {
         TypeRegistry types;
