@@ -20,7 +20,7 @@ enum class ErrorCode
     InstanceLink,       // A holder's SceneInstance, which cannot be added or removed by itself (isInstanceLink)
     WrongComponent,     // Pasted fields of another component than the one pasted onto
     InvalidPath,        // A typed scene file name that is no path in the content folder
-    FileExists,         // Save As's file exists already
+    FileExists,         // The file to create (Save As, a new asset) exists already
     FileFailed,         // A file or folder could not be opened, read, created, written or replaced
     JsonFailed,         // JSON that does not parse or cannot be written (preferences, recent scenes, copied fields)
     SerializeFailed,    // Capturing or instantiating a scene, or writing its file, failed; the cause is in Error::serialize
