@@ -89,7 +89,8 @@ struct ClipFinished
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator and AnimationLayer with playOnBegin, unless its state was restored
-///   from a save game (Animator::stateSet); one added to a world whose last begin was a playing one's (a paused one's
+///   from a save game (Animator::stateSet), where a backwards one-shot whose start still waited for its clip waits again;
+///   one added to a world whose last begin was a playing one's (a paused one's
 ///   included) starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
 ///       crossFade or blendClips writes the Animator, playLayer or stopLayer the AnimationLayer, and shows from
