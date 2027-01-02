@@ -159,10 +159,15 @@ private:
 ///        AudioEngine, 'carried' stops.
 void giveMusic(world::Registry& registry, CarriedMusic&& carried);
 
+/// @brief Places the listener of 'engine' on the main camera of 'registry', as its world's last update left it; without a
+///        main camera the listener stays where it was. The Engine calls it once per frame for the world that renders
+///        (FrameContext::render), so every world's spatial sounds are heard from that world's camera.
+void placeListener(AudioEngine& engine, const world::Registry& registry);
+
 /// @brief Plays a world's sounds through the engine's AudioEngine: starts the AudioSource components that play on
 ///        begin, and those added to the playing world with playOnBegin at its next update (which reads playOnBegin
-///        then), follows the playing ones' GlobalTransform once per frame and places the listener on the world's main
-///        camera. It ends its sounds when their entity or AudioSource goes, and all of them when the world is reset or
+///        then), and follows the playing ones' GlobalTransform once per frame. It doesn't place the listener
+///        (placeListener). It ends its sounds when their entity or AudioSource goes, and all of them when the world is reset or
 ///        destroyed. A source whose clip is still pending (a load that finishes later) waits, and starts at the first
 ///        update that finds the clip ready.
 ///

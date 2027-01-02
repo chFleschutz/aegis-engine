@@ -9,7 +9,8 @@
 //   :audio_engine  AudioEngine: the device (or none, mixed by frame time), its sounds, buses, listener and stats.
 //   :audio_source  The AudioSource component and registerComponents.
 //   :audio_system  AudioSystem, and for scripts play (an entity's sound, or a clip), playAt, set and stop, and the
-//                  world's music: playMusic, stopMusic, and takeMusic and giveMusic around a reset.
+//                  world's music: playMusic, stopMusic, and takeMusic and giveMusic around a reset. placeListener, for
+//                  the world that renders.
 //
 // Implementation partitions, aegis.audio's own and not exported:
 //   :audio_system_impl  AudioSystem::Impl: an AudioSystem's state and how it plays its world's sounds and music; and
