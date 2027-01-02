@@ -74,6 +74,12 @@ struct RigidBody
     ///        save game captures the world (PhysicsSystem::onSnapshot), and the body a restored world makes starts from it
     /// @note Registered as the state fields velocity, angularSpeed, stepLocation, stepRotation and stepPoseSet
     SavedBodyMotion saved;
+    // A state field (saved in save games, not scene files): the PhysicsSystem writes it when a save game captures the world
+    // (PhysicsSystem::onSnapshot), and the body made next uses it up
+    /// @brief What scripts asked of the entity's next body before it was made (physics::setLinearVelocity, addImpulse, ...),
+    ///        the calls in order (encoded). The body does them once it is made, after it got its saved motion back. Empty
+    ///        for none.
+    std::string askedMotion;
 };
 
 /// @brief A box, by half its size along each axis
@@ -195,6 +201,10 @@ struct CharacterController
     /// @brief The character's and its inner body's state in the physics world at the last fixed step, as Jolt keeps
     ///        it (encoded), as Collider::physicsState is a body's; empty for none
     std::string physicsState;
+    // A state field too
+    /// @brief The velocities scripts asked of the character before it was made (encoded), as RigidBody::askedMotion is for
+    ///        a body; empty for none
+    std::string askedMotion;
 };
 
 /// @brief Registers RigidBody, Collider and CharacterController (see world::registerComponent), so a scene file saves

@@ -511,6 +511,7 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(body.angularDamping == 0.05f);
         CHECK(body.gravityFactor == 1.0f);
         CHECK(body.initialVelocity == math::Float3{ 0.0f }); // Came after the file was written
+        CHECK(body.askedMotion.empty());                     // So did this
         const auto& controller = registry.get<physics::CharacterController>(hero);
         CHECK(controller.radius == 0.3f);
         CHECK(controller.height == 1.8f);
@@ -520,6 +521,7 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(controller.gravityFactor == 1.0f);
         CHECK(controller.layer.empty());
         CHECK_FALSE(controller.physicsState.empty());
+        CHECK(controller.askedMotion.empty());
         for (const auto& [entity, halfExtents] : { std::pair{ crate, math::Float3{ 0.5f, 0.25f, 0.75f } }, std::pair{ box, math::Float3{ 10.0f, 10.0f, 0.5f } } })
         {
             const auto& collider = registry.get<Collider>(entity);

@@ -11,6 +11,7 @@ aegis_add_test(
         physics_system.test.cpp
         queries.test.cpp
         refused_calls.test.cpp
+        saved_calls.test.cpp
         spawned_bodies.test.cpp
         waiting_bodies.test.cpp
     LIBS

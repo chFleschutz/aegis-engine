@@ -24,7 +24,7 @@ constexpr float STEP{ world::FixedStep::DEFAULT_STEP_SEC };
 constexpr math::Float3 START{ 1.0f, 2.0f, 30.0f };
 
 // A body that keeps its velocity: no damping, no gravity.
-constexpr RigidBody FREE_BODY{ .mass = 2.0f, .linearDamping = 0.0f, .angularDamping = 0.0f, .gravityFactor = 0.0f };
+const RigidBody FREE_BODY{ .mass = 2.0f, .linearDamping = 0.0f, .angularDamping = 0.0f, .gravityFactor = 0.0f };
 
 auto near(const math::Float3& a, const math::Float3& b, float tolerance = 1.0e-4f) -> bool
 {

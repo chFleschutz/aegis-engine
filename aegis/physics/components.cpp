@@ -138,6 +138,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     savedMotionField(*body, "stepLocation", &SavedBodyMotion::location, { .unit = "m" });
     savedMotionField(*body, "stepRotation", &SavedBodyMotion::rotation);
     savedMotionField(*body, "stepPoseSet", &SavedBodyMotion::set);
+    body->field("askedMotion", &RigidBody::askedMotion, { .readOnly = true, .tooltip = "What scripts asked of the body before it was made", .advanced = true })
+        .state();
     if (auto status = body->status(); !status)
         return status;
 
@@ -184,6 +186,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     savedMotionField(*character, "stepLocation", &SavedCharacterMotion::location, { .unit = "m" });
     savedMotionField(*character, "stepPoseSet", &SavedCharacterMotion::set);
     character->field("physicsState", &CharacterController::physicsState, { .readOnly = true, .tooltip = "The character's saved physics state", .advanced = true })
+        .state()
+        .field("askedMotion", &CharacterController::askedMotion, { .readOnly = true, .tooltip = "What scripts asked of the character before it was made", .advanced = true })
         .state();
     return character->status();
 }
