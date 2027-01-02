@@ -7,8 +7,9 @@ import aegis.core;
 
 // The import cache (docs/asset-system.md, "Import cache and cooking"): what importing a source file produced, kept
 // in the project's `.aegis/cache/imported/` so a later load reads it instead of importing again. Never committed
-// and safe to delete. One folder per import result, named by its key, so identical inputs share one entry wherever
-// the file is and whichever asset it is, and switching a file back to an earlier version finds that version's entry:
+// and safe to delete. One folder per import result, named by its key, so identical inputs share one entry whichever
+// folder the file is in and whichever asset it is, and switching a file back to an earlier version finds that version's
+// entry:
 //
 //   <key>/model.json                the model entry: its key, the files it depends on, the node tree, materials,
 //                                   images, skeletons, animations and the blob of each primitive
@@ -21,8 +22,10 @@ import aegis.core;
 //   <key>/used                      empty; its write time is when the entry was last used (see evict)
 //   manifests/<source key>.json     the files the import of a source read besides the source (a glTF's buffers)
 //
-// The key is an XXH3-64 hash of the source and its dependencies, the import settings, the importer version and the
-// platform. The dependencies are known only after an import, so a model's load looks up in two steps: the source key
+// The key is an XXH3-64 hash of the source and its dependencies, the import settings, the importer version, the
+// platform and, for a model, the source file's name without its folder and extension, which names an OBJ's mesh: two
+// identical models of different names are two entries.
+// The dependencies are known only after an import, so a model's load looks up in two steps: the source key
 // (the same hash without the dependencies) names the manifest, and the dependencies' contents then give the entry's
 // key. A texture has no dependencies: its key is that of the image's encoded bytes and its TextureImport, so a model
 // and its embedded images are entries of their own, and changing an image's settings makes that texture again only.
@@ -57,6 +60,9 @@ struct ImportCacheKeyDesc
     std::uint32_t importerVersion{ 0 };
     ImportSettings settings;
     std::string_view platform{ importPlatform };
+    /// @brief The model file's stem (`cube` of `models/cube.obj`), which the import names parts by; empty, and then not
+    ///        hashed, for a texture or an audio file, whose entry holds no name.
+    std::string_view name;
     /// @brief The source file's bytes, then each dependency's in order (ModelData::dependencies); none for a file
     ///        that does not exist.
     std::vector<std::optional<std::span<const std::byte>>> files;
@@ -158,8 +164,8 @@ public:
         -> std::expected<std::filesystem::path, Error>;
 
     /// @brief The files the import of model file 'source' with 'settings' read besides it, as its manifest lists them
-    ///        (ModelData::dependencies). The manifest is named by the source alone, so it still lists them once one
-    ///        of them changed: what maps a changed `.bin` to its models (modelsReading).
+    ///        (ModelData::dependencies). The manifest is named without them, so it still lists them once one of them
+    ///        changed: what maps a changed `.bin` to its models (modelsReading).
     /// @return ErrorCode::FileNotFound if the source or its manifest does not exist (it has not been imported as it
     ///         is now, or the import failed).
     [[nodiscard]] auto dependencies(const std::filesystem::path& source, const ImportSettings& settings) const
