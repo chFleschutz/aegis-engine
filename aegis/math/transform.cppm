@@ -54,8 +54,8 @@ template<std::floating_point T>
 
 /// @brief The rotation whose forward axis is `forward` and whose up axis is as near to `up` as it can be
 /// @param forward Of any length. The zero vector gives the identity.
-/// @param up Of any length. Along `forward`, where it says nothing about the up axis, world::forward takes its place, or
-///           world::right if it is along that too.
+/// @param up Of any length. Along `forward` or zero, where it says nothing about the up axis, world::forward takes its
+///           place, or world::right if `forward` is along that.
 template<std::floating_point T>
 [[nodiscard]] auto lookRotation(Vector<T, 3> forward, Vector<T, 3> up = world::up<T>) noexcept -> Quaternion<T>
 {

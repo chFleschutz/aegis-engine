@@ -136,6 +136,12 @@ TEST_SUITE("math::lookRotation")
         }
     }
 
+    TEST_CASE("a zero up counts as one along forward")
+    {
+        CHECK(math::lookRotation(math::worldRight, Float3{}) == math::lookRotation(math::worldRight, math::worldRight));
+        CHECK(math::nearlyEqual(math::up(math::lookRotation(math::worldRight, Float3{})), math::worldForward));
+    }
+
     TEST_CASE("faces exactly along a forward that is nearly along up")
     {
         const auto up = math::normalize(Float3{ 1.0f, 2.0f, 3.0f });
