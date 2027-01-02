@@ -857,16 +857,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
   A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose manifests list it, and a moved
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
-  A source nothing loaded only updates the index; a scene file and a model's node tree are not read again (the scene loader's `AssetLoader::reloads` is off)
+  A source nothing loaded only updates the index; a loaded scene file and a loaded model's node tree are not read again
+  (the scene loader's `AssetLoader::reloads` is off)
   (placed scenes are not updated entity by entity; the editor's Save asks before it overwrites a change of the open
-  scene's file, `docs/editor.md`).
+  scene's file, `docs/editor.md`). A scene that failed is loaded again into its slot (`AssetCache::retryFailed`, #1295):
+  a scene file's when the file changes, a model file's once its model's reload has published, so a model placed after
+  its file is fixed has its nodes. An instance placed as the cube before stays the cube until it is placed again or its
+  level is loaded again.
   - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot
     (`AssetCache::requestReload`): its prepare step runs at once, its job on a worker, and `update()` publishes it at
     the safe point through the same upload budget, so saving a large glTF or a texture no longer stalls the frame. Its
     slot stays as it was, ready or failed, never Pending, so the old contents keep drawing until then; publishing gives
     it the new contents as a reload at once does (`update` hook, new object or fallback), and the device idles once per
     `update()` that publishes reloads (`setBeforeReload`, `Gpu::beforeReload`; again when a model's reload leaves
-    loaded parts to fall back after the update). A reload is a request in flight: it
+    loaded parts to fall back after the update; not for a failed scene's retry). A reload is a request in flight: it
     publishes in request order, counts toward the loads in flight, shows in the editor's "Loading N assets", and is
     dropped once nothing outside the cache holds its slot, its object or (a model's) its loaded parts. A newer reload
     of a slot supersedes one in flight, which publishes nothing once its job is done, so two quick saves publish only
@@ -876,7 +880,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     collision mesh reloads in the background on its own; a model whose slot was collected while parts of it are loaded
     is requested instead, and its upload fills them. `reload` returns what changed at once: the IDs that left the
     database (`SourceChanges::gone`), which fall back and supersede a reload in flight, and the types loaded without
-    `prepare` (scene files are not reloaded; a game's types). `AssetLibrary::takeReloaded` gives what published since,
+    `prepare` (a scene file that had failed; a game's types). `AssetLibrary::takeReloaded` gives what published since,
     apart from `takeReadied` (a reloaded slot never left Ready); the editor takes it every frame (`pollAssets`), one
     frame after the safe point that published it, so its static instances draw the old mesh object for that frame.
     `waitForAssets()` waits for the reloads too.
