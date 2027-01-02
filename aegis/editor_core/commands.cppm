@@ -285,6 +285,20 @@ auto addComponent(const EditWorld& world, UndoStack& history, std::span<const wo
 auto removeComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
     -> std::expected<void, Error>;
 
+/// @brief What a gizmo drag changes of the entities it drags (draggedTransform).
+enum class DragKind : std::uint8_t
+{
+    Move,
+    Rotate,
+    Scale,
+};
+
+/// @brief The local Transform a gizmo drag gives an entity that began it with 'start' and is now at the world matrix
+///        'world', below a parent at 'parentGlobal'. A move changes the location, a rotation the rotation and the
+///        location, a scale the scale and the location; the rest is the start's bit for bit, since the decomposition of
+///        'world' (world::toLocal) gives it back with float error, or wrong where the parent shears the entity.
+[[nodiscard]] auto draggedTransform(DragKind kind, const Transform& start, const GlobalTransform& parentGlobal, const math::Float4x4& world) -> Transform;
+
 /// @brief A drag of several entities' local Transforms (the gizmo moving the selected roots), recorded as one undo
 ///        entry when it ends. An entity of a scene instance is recorded as overrides of its holder; a Locked one is
 ///        left out.
@@ -294,6 +308,9 @@ public:
     /// @brief Begins a drag of 'entities', keeping their Transforms; those without one or Locked are left out. 'verb' (Move,
     ///        Rotate, Scale) titles the entry of several entities: "Move 3 entities".
     TransformDrag(const EditWorld& world, std::span<const world::Entity> entities, std::string verb);
+
+    /// @brief The Transform 'entity' had when the drag began; none for an entity not in the drag.
+    [[nodiscard]] auto start(StableId entity) const -> std::optional<Transform>;
 
     /// @brief Writes 'transform' to the local Transform of 'entity', one of the drag's, through its change hook.
     ///        Records nothing.
@@ -308,7 +325,7 @@ private:
     struct Start
     {
         StableId entity;
-        FieldValues values; ///< Its Transform when the drag began
+        Transform transform; ///< When the drag began
     };
 
     std::vector<Start> m_starts;

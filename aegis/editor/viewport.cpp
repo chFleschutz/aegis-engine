@@ -577,13 +577,14 @@ auto Viewport::drawGizmo(EditorContext& editor, const Rect& rect) -> bool
     for (const auto& root : m_gizmoDrag->roots)
     {
         const auto entity = registry.find(root.id);
-        if (!entity || !registry.has<Transform>(entity))
+        const auto start = m_gizmoDrag->transforms.start(root.id);
+        if (!entity || !start || !registry.has<Transform>(entity))
             continue;
         GlobalTransform parentGlobal{};
         const auto parent = registry.parent(entity);
         if (parent && registry.has<GlobalTransform>(parent))
             parentGlobal = registry.get<GlobalTransform>(parent);
-        const Transform moved = world::toLocal(parentGlobal, root.id == active ? matrix : delta * root.start);
+        const Transform moved = draggedTransform(m_gizmoDrag->kind, *start, parentGlobal, root.id == active ? matrix : delta * root.start);
         if (auto written = m_gizmoDrag->transforms.update(edits, entity, moved); !written)
             log::warn("Cannot move the entity: {}", describe(written.error()));
     }
@@ -593,7 +594,10 @@ auto Viewport::drawGizmo(EditorContext& editor, const Rect& rect) -> bool
 void Viewport::beginGizmoDrag(EditorContext& editor, const math::Float4x4& start)
 {
     auto& registry = editor.world()->registry();
-    const auto* verb = m_gizmoMode == GizmoMode::Rotate ? "Rotate" : (m_gizmoMode == GizmoMode::Scale ? "Scale" : "Move");
+    // The mode stays as it is until the drag ends (updateGizmoMode)
+    const auto [kind, verb] = m_gizmoMode == GizmoMode::Rotate  ? std::pair{ DragKind::Rotate, "Rotate" }
+                              : m_gizmoMode == GizmoMode::Scale ? std::pair{ DragKind::Scale, "Scale" }
+                                                                : std::pair{ DragKind::Move, "Move" };
     std::vector<world::Entity> entities;
     std::vector<GizmoRoot> roots;
     for (const auto root : selectedRoots(registry, editor.selection()))
@@ -604,7 +608,7 @@ void Viewport::beginGizmoDrag(EditorContext& editor, const math::Float4x4& start
         entities.push_back(root);
         roots.push_back({ .id = registry.get<StableId>(root), .start = registry.get<GlobalTransform>(root).matrix });
     }
-    m_gizmoDrag.emplace(start, std::move(roots), TransformDrag{ editor.edits(), entities, verb });
+    m_gizmoDrag.emplace(start, kind, std::move(roots), TransformDrag{ editor.edits(), entities, verb });
 }
 
 void Viewport::endGizmoDrag(EditorContext& editor)

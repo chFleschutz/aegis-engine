@@ -279,6 +279,7 @@ private:
     struct GizmoDrag
     {
         math::Float4x4 start = math::Float4x4::identity(); // The active entity's world matrix when it began
+        DragKind kind{ DragKind::Move };
         std::vector<GizmoRoot> roots;
         TransformDrag transforms; // Writes the roots' Transforms and records them as one undo entry
     };

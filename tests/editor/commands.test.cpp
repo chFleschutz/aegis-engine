@@ -28,6 +28,8 @@ using aegis::editor::createEntity;
 using aegis::editor::destroyEntities;
 using aegis::editor::destroyEntity;
 using aegis::editor::detachScript;
+using aegis::editor::draggedTransform;
+using aegis::editor::DragKind;
 using aegis::editor::duplicateEntities;
 using aegis::editor::editField;
 using aegis::editor::EditSide;
@@ -1833,5 +1835,114 @@ TEST_SUITE("editor::TransformDrag")
         CHECK(near(registry.get<Transform>(other).location, math::Float3{ 0.0f }));
         drag.end(f.edits(), f.history);
         CHECK_FALSE(f.history.canUndo());
+    }
+
+    // The Transform of a child that starts with 'local' below 'parent', after the gizmo dragged it: in each of a few steps
+    // its world matrix is 'change' of the one before, as the next frame's gizmo starts from what the last one wrote.
+    auto dragChild(Fixture & f, const Transform& parent, const Transform& local, DragKind kind, const math::Float4x4& change) -> Transform
+    {
+        auto& registry = f.registry();
+        const auto holder = registry.create("Parent");
+        const auto child = registry.create("Child");
+        REQUIRE(registry.setParent(child, holder).has_value());
+        registry.get<Transform>(holder) = parent;
+        registry.get<Transform>(child) = local;
+        const std::array entities{ child };
+
+        TransformDrag drag{ f.edits(), entities, "Drag" };
+        const auto parentGlobal = aegis::world::globalFromTransforms(registry, holder);
+        for (int step = 0; step < 3; ++step)
+        {
+            const auto start = drag.start(registry.get<StableId>(child));
+            REQUIRE(start.has_value());
+            const auto world = change * aegis::world::globalFromTransforms(registry, child).matrix;
+            REQUIRE(drag.update(f.edits(), child, draggedTransform(kind, *start, parentGlobal, world)).has_value());
+        }
+        drag.end(f.edits(), f.history);
+
+        const auto dragged = registry.get<Transform>(child);
+        CHECK(f.undo());
+        CHECK(registry.get<Transform>(child).location == local.location);
+        CHECK(registry.get<Transform>(child).rotation == local.rotation);
+        CHECK(registry.get<Transform>(child).scale == local.scale);
+        CHECK_FALSE(f.history.canUndo());
+        return dragged;
+    }
+
+    auto turned(float angle) -> math::Quat
+    {
+        return math::Quat::fromAxisAngle(math::normalize(math::Float3{ 0.3f, -0.5f, 1.0f }), angle);
+    }
+
+    TEST_CASE("a move leaves the rotation and scale of a scaled child of a rotated parent bit for bit")
+    {
+        Fixture f;
+        const Transform parent{ .location = { 1.0f, 2.0f, 3.0f }, .rotation = turned(0.7f) };
+        const Transform local{ .location = { 0.5f, 0.0f, 0.0f }, .scale = math::Float3{ 1.5f } };
+
+        const auto dragged = dragChild(f, parent, local, DragKind::Move, movedTo(math::Float3{ 1.0f, 0.0f, -2.0f }).matrix());
+
+        CHECK(dragged.rotation == local.rotation);
+        CHECK(dragged.scale == local.scale);
+        const auto moved = math::inverse(parent.rotation) * math::Float3{ 3.0f, 0.0f, -6.0f };
+        CHECK(near(dragged.location, local.location + moved));
+    }
+
+    TEST_CASE("a scale leaves the rotation of a rotated child bit for bit")
+    {
+        Fixture f;
+        const Transform parent{ .location = { 1.0f, 2.0f, 3.0f }, .rotation = turned(0.7f) };
+        const Transform local{ .rotation = turned(-1.1f), .scale = math::Float3{ 1.5f } };
+
+        // About the child, whose own location is its parent's
+        const auto change = movedTo(parent.location).matrix() * Transform{ .scale = math::Float3{ 2.0f } }.matrix() * movedTo(-parent.location).matrix();
+        const auto dragged = dragChild(f, parent, local, DragKind::Scale, change);
+
+        CHECK(dragged.rotation == local.rotation);
+        CHECK(near(dragged.scale, math::Float3{ 12.0f }));
+        CHECK(near(dragged.location, local.location));
+    }
+
+    TEST_CASE("a rotation leaves the scale of a scaled child bit for bit, and turns it around a point elsewhere")
+    {
+        Fixture f;
+        const Transform parent{ .rotation = turned(0.7f) };
+        const Transform local{ .location = { 2.0f, 0.0f, 0.0f }, .rotation = turned(0.4f), .scale = { 1.5f, 0.3f, 2.1f } };
+
+        // About the origin: another root of the selection turns around the active one
+        const auto turn = turned(0.2f);
+        const auto dragged = dragChild(f, parent, local, DragKind::Rotate, Transform{ .rotation = turn }.matrix());
+
+        CHECK(dragged.scale == local.scale);
+        const auto whole = math::inverse(parent.rotation) * turn * turn * turn * parent.rotation;
+        CHECK(near(dragged.location, whole * local.location));
+        CHECK(near(dragged.rotation * math::Float3{ 1.0f, 0.0f, 0.0f }, whole * local.rotation * math::Float3{ 1.0f, 0.0f, 0.0f }));
+        CHECK(near(dragged.rotation * math::Float3{ 0.0f, 0.0f, 1.0f }, whole * local.rotation * math::Float3{ 0.0f, 0.0f, 1.0f }));
+    }
+
+    TEST_CASE("a move keeps the rotation and scale of a child its parent shears")
+    {
+        Fixture f;
+        const Transform parent{ .scale = { 1.0f, 4.0f, 1.0f } };
+        const Transform local{ .rotation = turned(0.9f), .scale = { 1.0f, 2.0f, 3.0f } };
+
+        const auto dragged = dragChild(f, parent, local, DragKind::Move, movedTo(math::Float3{ 0.0f, 4.0f, 0.0f }).matrix());
+
+        CHECK(dragged.rotation == local.rotation);
+        CHECK(dragged.scale == local.scale);
+        CHECK(near(dragged.location, math::Float3{ 0.0f, 3.0f, 0.0f }));
+    }
+
+    TEST_CASE("has no start for an entity that is not part of the drag")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto a = registry.create("A");
+        const auto other = registry.create("Other");
+        const std::array entities{ a };
+
+        const TransformDrag drag{ f.edits(), entities, "Move" };
+        CHECK(drag.start(registry.get<StableId>(a)).has_value());
+        CHECK_FALSE(drag.start(registry.get<StableId>(other)).has_value());
     }
 }
