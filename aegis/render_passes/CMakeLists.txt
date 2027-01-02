@@ -34,6 +34,7 @@ target_sources(
                 geometry_pass.cppm
                 gpu_driven.cppm
                 gpu_types.cppm
+                ground_grid.cppm
                 ibl.cppm
                 lighting_pass.cppm
                 names.cppm
@@ -60,6 +61,7 @@ target_sources(
         forward_pass.cpp
         geometry_pass.cpp
         gpu_driven.cpp
+        ground_grid.cpp
         ibl.cpp
         lighting_pass.cpp
         pass_settings.cpp

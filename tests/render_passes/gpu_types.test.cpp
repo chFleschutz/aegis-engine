@@ -411,6 +411,22 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(DebugLines::Segment) == 40);
     }
 
+    TEST_CASE("GroundGridConstants matches ground_grid.slang")
+    {
+        CHECK(offsetof(GroundGridConstants, camera) == 0);
+        CHECK(offsetof(GroundGridConstants, depth) == 8);
+        CHECK(offsetof(GroundGridConstants, viewSize) == 12);
+        CHECK(offsetof(GroundGridConstants, minorColor) == 20);
+        CHECK(offsetof(GroundGridConstants, majorColor) == 36);
+        CHECK(offsetof(GroundGridConstants, axisXColor) == 52);
+        CHECK(offsetof(GroundGridConstants, axisYColor) == 68);
+        CHECK(offsetof(GroundGridConstants, width) == 84);
+        CHECK(offsetof(GroundGridConstants, hiddenAlpha) == 88);
+        CHECK(offsetof(GroundGridConstants, depthBias) == 92);
+        CHECK(offsetof(GroundGridConstants, encodeSrgb) == 96);
+        CHECK(sizeof(GroundGridConstants) == 104); // 100 in Slang, padded to the address's alignment
+    }
+
     TEST_CASE("TextureInspectConstants matches texture_inspect.slang")
     {
         CHECK(offsetof(TextureInspectConstants, output) == 0);

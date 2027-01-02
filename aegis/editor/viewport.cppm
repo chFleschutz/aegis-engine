@@ -58,12 +58,15 @@ public:
     void draw(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, const std::function<void()>& bar = {}, const std::function<void()>& topBar = {});
 
     /// @brief Refills 'lines' (clearing them first) with the shapes the Show menu turns on, from the editor camera and
-    ///        the world the panels show: the grid on Z = 0 around the point below the camera; the culling sphere of each
-    ///        selected entity's mesh in its own axes; the selected lights' ranges (a point light's sphere, a spot light's
-    ///        cones, a directional light's arrow), the selected cameras' frusta at the viewport's aspect and the selected
+    ///        the world the panels show: the culling sphere of each selected entity's mesh in its own axes; the
+    ///        selected lights' ranges (a point light's sphere, a spot light's cones, a directional light's arrow), the selected cameras' frusta at the viewport's aspect and the selected
     ///        decals' boxes, each with an arrow along its projection, or every light's, camera's and decal's ("for all", the
     ///        others dimmer). Empty in the game view and in UI mode.
     void drawShapes(const EditorContext& editor, render_passes::DebugLines& lines) const;
+
+    /// @brief The grid on Z = 0 and the axes in the theme's colors, visible while the Show menu turns them on; not in the
+    ///        game view or in UI mode.
+    [[nodiscard]] auto groundGrid(const EditorContext& editor) const -> render_passes::GroundGrid;
 
     /// @brief The view the world renders through: the editor camera (in the game view, the world's main camera) at the
     ///        settled panel size; none until the panel has a size.
@@ -149,6 +152,8 @@ private:
     };
 
     [[nodiscard]] auto aspect() const -> float;
+    // Whether the viewport shows a world to draw the grid and the shapes in: not in the game view or in UI mode.
+    [[nodiscard]] auto showsShapes(const EditorContext& editor) const -> bool;
     // The view renderView gives at 'extent'.
     [[nodiscard]] auto viewAt(PixelSize extent) const -> RenderView;
     // Whether snapping is in effect: the snap button's state, inverted while Ctrl is held.

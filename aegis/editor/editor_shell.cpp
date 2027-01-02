@@ -433,6 +433,7 @@ void EditorShell::onFrame(FrameContext& frame)
         m_session.savePreferencesIfChanged();
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
     m_viewport.drawShapes(m_session.context(), m_debugLines);
+    m_groundGrid = m_viewport.groundGrid(m_session.context());
     m_previewViews.endFrame(frame.engine, m_workspace.fullViewport()); // Every window is drawn, and Play and F11 have run
     reply(frame.reply);
 }
@@ -445,6 +446,7 @@ void EditorShell::onQuitRequested(FrameContext& frame, world::World& world)
 
 void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
 {
+    graph.add<render_passes::GroundGridPass>(m_groundGrid, desc, view);
     graph.add<render_passes::DebugLinePass>(m_debugLines, desc, view);
     // After the lines: the preview shows a view's texture as the frame leaves it
     m_preview.declare(graph, desc, view);

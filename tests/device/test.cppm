@@ -96,6 +96,8 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
 // --debug-lines: the size of the view it reads back.
 inline constexpr rhi::Extent2D debugLinesExtent{ 640, 480 };
+// --ground-grid: the size of the view it reads back.
+inline constexpr rhi::Extent2D groundGridExtent{ 640, 480 };
 // --inspect: the target's size, and so the main view's and its "Inspect"'s.
 inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 // --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
@@ -183,6 +185,10 @@ auto checkFlowSample(const std::filesystem::path& saves) -> std::vector<std::str
 // mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
 // behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves.
 auto runDebugLines(const Options& options) -> int;
+// checks/ground_grid.cpp: --ground-grid, the ground far from the origin in a view of its own, with a
+// render_passes::GroundGridPass its shell adds: from 10 m up the grid shows 30 to 60 m ahead, and doesn't change as the
+// camera passes that height. --screenshot saves the view.
+auto runGroundGrid(const Options& options) -> int;
 // checks/view_worlds.cpp: --view-worlds, the test scene in the view "Main" and the animation scene in "Second", a view with a
 // world of its own (RenderView::world), through the engine: each renders alone as it does beside the other, and the main
 // view's mode, the shown canvases, a third world in "Second" and the second world's end each change one view only.

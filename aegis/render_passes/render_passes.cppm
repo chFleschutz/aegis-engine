@@ -15,6 +15,7 @@ export import :forward_pass;
 export import :geometry_pass;
 export import :gpu_driven;
 export import :gpu_types;
+export import :ground_grid;
 export import :ibl;
 export import :lighting_pass;
 export import :names;

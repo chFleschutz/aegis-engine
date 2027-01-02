@@ -309,13 +309,15 @@ unless the shell renders another.
   ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Show menu** ([#940]): the tool buttons' eye opens it, lit while any entry is on; its checkboxes are kept in the
   preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on), Camera frusta (on),
-  Post-process volumes (on, [#987]) and Decal boxes (on, [#1098]), the last four each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
-  (`render_passes::DebugLinePass`, [#935], one per view, which `EditorShell::buildGraph` adds): dimmed where the scene hides
-  it and drawn under the game's canvases. `Viewport::drawShapes` refills the lines every frame, after the panels
-  drew; there are none in the game view (play) or in UI mode.
-  - *Grid:* lines on the ground (Z = 0) around the point below the camera, out to 100 spacings, every tenth one
-    brighter, with the X and Y axes through the origin in their colors. The spacing is the power of ten that keeps the
-    camera between 10 and 100 spacings from the ground (`gridSpacing`), so it reads from close up, far away and below.
+  Post-process volumes (on, [#987]) and Decal boxes (on, [#1098]), the last four each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world: dimmed where the scene hides
+  it and drawn under the game's canvases. `EditorShell::buildGraph` adds two passes per view, `render_passes::GroundGridPass`
+  for the grid and over it `render_passes::DebugLinePass` ([#935]) for the others, whose lines `Viewport::drawShapes` refills
+  every frame, after the panels drew; they draw nothing in the game view (play) or in UI mode.
+  - *Grid:* endless lines on the ground (Z = 0), every tenth one brighter, with the X and Y axes through the origin in
+    their colors. The shader (`shaders/ground_grid.slang`) computes them per pixel: the spacing is a power of ten, 1 cm or
+    more, that keeps a cell at least about 8 pixels wide, so it grows with the distance; the finest lines fade in and out as it
+    changes, and the grid fades out towards the horizon and the camera's far plane. It reads from close up, far away and
+    below.
   - *Culling bounds:* each selected entity's mesh's world bounding sphere (what culling tests), as three circles in
     its own axes, the active one's strongest; a scene instance's root without a mesh draws none, nor does a
     skinned mesh, whose culling sphere follows its joints. The brackets stay the selection mark.

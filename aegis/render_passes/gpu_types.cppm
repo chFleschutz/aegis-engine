@@ -457,6 +457,22 @@ struct DebugLineConstants
     std::uint32_t encodeSrgb;          // 1: "Final" holds encoded values, so the colors are encoded before blending
 };
 
+/// @brief ground_grid.slang (GroundGridPass)
+struct GroundGridConstants
+{
+    rhi::DeviceAddress camera;         // The view's CameraData, which gives each pixel its ray and unprojects "Depth"
+    rhi::SampledImageDescriptor depth; // The view's "Depth"
+    math::Float2 viewSize;             // "Final"'s extent in pixels
+    math::Float4 minorColor;           // GroundGrid's colors
+    math::Float4 majorColor;
+    math::Float4 axisXColor;
+    math::Float4 axisYColor;
+    float width;              // debugLineWidth
+    float hiddenAlpha;        // debugLineHiddenAlpha
+    float depthBias;          // debugLineDepthBias
+    std::uint32_t encodeSrgb; // 1: "Final" holds encoded values, so the colors are encoded before blending
+};
+
 /// @brief texture_inspect.slang (TextureInspectPass)
 struct TextureInspectConstants
 {

@@ -62,15 +62,12 @@ constexpr float bracketWidth{ 1.5f };
 constexpr float bracketSelectedAlpha{ 0.7f };
 constexpr float bracketHoverAlpha{ 0.45f };
 constexpr float bracketOutlineAlpha{ 0.6f };
-// The shapes drawShapes draws in the world. The grid reaches gridHalfLines spacings from the point below the camera,
-// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, an arrow's
+// The shapes drawShapes draws in the world. A directional light's arrow is directionalArrowLength meters long, an arrow's
 // head a cone arrowHeadShare of its length and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
 // or its far plane where that is nearer. A shape whose entity is not selected (shown "for all") keeps
 // unselectedShapeAlpha of its color's alpha, a spot light's inner cone innerConeAlpha, and a selected entity's culling
 // sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide. A
 // post-process volume's blend shell keeps blendShellAlpha of its box's alpha.
-constexpr std::uint32_t gridHalfLines{ 100 };
-constexpr std::uint32_t gridMajorEvery{ 10 };
 constexpr float directionalArrowLength{ 2.0f };
 constexpr float arrowHeadShare{ 0.15f };
 constexpr float arrowHeadAngle{ std::numbers::pi_v<float> / 8.0f };
@@ -124,7 +121,7 @@ void drawCornerBrackets(ImDrawList* drawList, ImRect box, float alpha, float wid
     }
 }
 
-// An sRGB color (a theme token, iconTint) as the linear color DebugLines draws with, its alpha times 'alpha'.
+// An sRGB color (a theme token, iconTint) as the linear color DebugLines and GroundGrid draw with, its alpha times 'alpha'.
 auto lineColor(math::Float3 srgb, float alpha) -> math::Float4
 {
     return { srgbToLinear(srgb.x), srgbToLinear(srgb.y), srgbToLinear(srgb.z), alpha };
@@ -712,7 +709,7 @@ void Viewport::drawShowMenu(EditorContext& editor)
         ImGui::PopID();
     };
     entry("Icons", preferences.showIcons, "The icons of lights, cameras, emitters, decals, billboards and audio sources; hidden ones can't be clicked");
-    entry("Grid", preferences.showGrid, "Lines on the ground (Z = 0), every tenth one brighter, and the X and Y axes; the spacing follows the camera's height");
+    entry("Grid", preferences.showGrid, "Lines on the ground (Z = 0), every tenth one brighter, and the X and Y axes; the spacing follows the distance, from 1 cm up");
     entry("Culling bounds", preferences.showBounds, "The bounding sphere of each selected mesh, which culling tests");
     entry("Light ranges", preferences.showLightRanges, "A point light's range, a spot light's cones out to its range, a directional light's direction");
     scope("lights", preferences.showLightRangesForAll, preferences.showLightRanges);
@@ -752,28 +749,29 @@ void Viewport::drawViewModeMenu(FrameContext& frame)
     ImGui::EndPopup();
 }
 
+auto Viewport::groundGrid(const EditorContext& editor) const -> render_passes::GroundGrid
+{
+    return {
+        .visible = showsShapes(editor) && editor.preferences().showGrid,
+        .minorColor = lineColor(theme::gridMinor),
+        .majorColor = lineColor(theme::gridMajor),
+        .axisXColor = lineColor(theme::axisX),
+        .axisYColor = lineColor(theme::axisY),
+    };
+}
+
+auto Viewport::showsShapes(const EditorContext& editor) const -> bool
+{
+    return !m_gameView && !m_uiMode && editor.world();
+}
+
 void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines& lines) const
 {
     lines.clear();
-    auto* world = editor.world();
-    if (m_gameView || m_uiMode || !world)
+    if (!showsShapes(editor))
         return;
+    auto* world = editor.world();
     const auto& preferences = editor.preferences();
-
-    if (preferences.showGrid)
-    {
-        // Around the point below (or above) the camera; the lines stay on the world's multiples of the spacing
-        const auto position = m_camera.position();
-        const float spacing = gridSpacing(position.z);
-        const float halfExtent = spacing * static_cast<float>(gridHalfLines);
-        const math::Float3 center{ position.x, position.y, 0.0f };
-        lines.grid(center, halfExtent, spacing, lineColor(theme::gridMinor), gridMajorEvery, lineColor(theme::gridMajor));
-        // The axes through the origin, over the grid's lines there
-        if (std::abs(center.y) <= halfExtent)
-            lines.line({ center.x - halfExtent, 0.0f, 0.0f }, { center.x + halfExtent, 0.0f, 0.0f }, lineColor(theme::axisX));
-        if (std::abs(center.x) <= halfExtent)
-            lines.line({ 0.0f, center.y - halfExtent, 0.0f }, { 0.0f, center.y + halfExtent, 0.0f }, lineColor(theme::axisY));
-    }
 
     auto& registry = world->registry();
     const auto& selection = editor.selection();
