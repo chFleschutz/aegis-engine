@@ -65,6 +65,14 @@ private:
     std::vector<Segment> m_segments;
 };
 
+/// @brief What a DebugLinePass and the buffer it creates are called in the frame graph (in a scope, after its name): each
+///        pass of one view needs names of its own. The defaults are the editor's.
+struct DebugLineNames
+{
+    std::string_view pass{ "Debug Lines" };
+    std::string_view segments{ "DebugLineSegments" };
+};
+
 /// @brief Draws a DebugLines' segments onto a main view's "Final", after its scene passes: each a screen-facing quad
 ///        debugLineWidth pixels wide, through the view's unjittered camera ("CameraData"), alpha blended. Where the
 ///        view's "Depth" hides a line, it draws at debugLineHiddenAlpha of its alpha. Add it in the view's scope (a
@@ -76,7 +84,7 @@ public:
     /// @brief 'lines' must outlive the pass; 'desc' and 'view' are those the pass is declared with, whose scene and
     ///        pipelines outlive the graph.
     DebugLinePass(render_graph::ResourceDeclarations& declarations, const DebugLines& lines, const DefaultPassesDesc& desc,
-        const ViewContext& view);
+        const ViewContext& view, const DebugLineNames& called = {});
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -84,6 +92,7 @@ public:
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
+    std::string m_name;
     const DebugLines& m_lines;
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
@@ -92,7 +101,7 @@ private:
     render_graph::ResourceId m_final;
     render_graph::ResourceId m_depth;
     render_graph::ResourceId m_cameraData;
-    render_graph::ResourceId m_segmentBuffer; // "DebugLineSegments", the frame's DebugLines::Segment entries
+    render_graph::ResourceId m_segmentBuffer; // DebugLineNames::segments, the frame's DebugLines::Segment entries
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::uint32_t m_count{ 0 }; // The segments prepare made room for
 };

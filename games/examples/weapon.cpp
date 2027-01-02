@@ -22,6 +22,7 @@ public:
     AEGIS_FIELD(flash) aegis::EntityRef flash; // The Billboard at the muzzle
     AEGIS_FIELD(range, .min = 0.0, .step = 1.0, .unit = "m") float range{ 100.0f };
     AEGIS_FIELD(autoFire, .min = 0.0, .step = 0.1, .unit = "s", .tooltip = "Between shots without a press (0: it fires only on the action)") float autoFire{ 0.0f };
+    AEGIS_FIELD(showRays, .tooltip = "Draws each shot's ray as a debug line for a second") bool showRays{ false };
     AEGIS_FIELD(shots, .state = true) std::int32_t shots{ 0 }; // How many it has fired
 
     void onCreate() override { showFlash(false); }
@@ -55,7 +56,10 @@ private:
         const auto hit = physics::raycast(world(), eye.location(), eye.forward(), { .maxDistance = range });
         if (hit)
             spawnImpact(*hit);
-        spawnTracer(hit ? hit->point : eye.location() + eye.forward() * range);
+        const auto end = hit ? hit->point : eye.location() + eye.forward() * range;
+        spawnTracer(end);
+        if (showRays)
+            aegis::debug_draw::line(world(), eye.location(), end, { .color = { 1.0f, 0.1f, 0.1f, 1.0f }, .seconds = 1.0f });
     }
 
     void spawnImpact(const physics::RayHit& hit) const

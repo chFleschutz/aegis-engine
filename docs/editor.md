@@ -228,8 +228,8 @@ unless the shell renders another.
 3. simulate     the capture again (a shortcut's key stays from the game); the reply's cameras and canvas input;
                 the worlds in the reply's updates: deferred commands, then the phases
 4. render       the shown world, and each world a view names; each view's passes, in its scope, through its camera into its target: the game's
-                scene passes, the shell's (Shell::buildGraph: world overlays such as a DebugLinePass), then the
-                game's canvases over both (a view with a world of its own: the engine's scene passes, then that
+                scene passes, the world's debug lines (aegis.debug_draw), the shell's (Shell::buildGraph: world overlays such as a
+                DebugLinePass), then the game's canvases over them all (a view with a world of its own: the engine's scene passes, then that
                 world's canvases); the UI pass then records the ready draw data onto the swapchain image
 5. present
 ```
@@ -248,7 +248,7 @@ unless the shell renders another.
 ### Worlds and play-in-editor
 
 - **Edit world:** instantiated from the open scene file. It never runs scripts. In `Edit` mode only the
-  systems that opt in run (TransformSystem, CameraSystem, AnimationSystem, ParticleSystem), so moved entities update and nothing
+  systems that opt in run (TransformSystem, CameraSystem, AnimationSystem, ParticleSystem, DebugDrawSystem), so moved entities update and nothing
   plays; an Animator shows its clip at its time, 0, the pose the game starts with, and an
   AnimationLayer adds nothing to it. Particle emitters are the exception: they play as a preview, and start over when they
   are done or one of their fields is edited.

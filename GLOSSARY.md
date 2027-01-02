@@ -285,6 +285,10 @@ _Avoid_: message, signal (entt's signals are component observers)
 Instantiating a scene or model asset from a script at run time (`Script::spawn`), at once: a new holder entity, which the script gets back, holds the instance. The instance's own scripts start the next time the scripts run. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
+**Debug draw**:
+Lines in the world that show what code computes (`aegis.debug_draw`: `line`, `box`, `sphere`, `arrow`), drawn by scripts and systems with one call each. The world's `DebugDrawSystem` holds them until their step, frame or `seconds` are over, and the engine draws them into the main views under the game's UI. They are never saved, and a Shipping build draws none. The editor's own overlays (grid, selection, shapes) are not debug draw.
+_Avoid_: gizmo (the editor's handles), debug view (shows a render target)
+
 **Scene change**:
 Replacing a world's entities with a scene file from a script (`Script::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
 _Avoid_: level load, scene switch, reload (assets are reloaded)

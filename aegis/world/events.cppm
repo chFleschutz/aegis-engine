@@ -62,6 +62,10 @@ public:
         return m_inStep ? readStep<T>() : read<T>();
     }
 
+    /// @brief Whether the world runs a fixed step now: what a free function that scripts call in every hook asks when a
+    ///        step and a frame differ for it
+    [[nodiscard]] auto inStep() const -> bool { return m_inStep; }
+
     /// @brief Makes the pending events of every type readable and drops those of the last frame, but for the ones no
     ///        fixed step has read yet (World::update)
     /// @param reachSteps Whether the pending events reach a fixed step; false for those of a pause

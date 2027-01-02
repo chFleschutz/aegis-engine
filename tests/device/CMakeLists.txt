@@ -47,6 +47,7 @@ target_sources(
         checks/scene/color_lut.cpp
         checks/scene/color_lut_neutral.cpp
         checks/scene/culling.cpp
+        checks/scene/debug_draw.cpp
         checks/scene/decals.cpp
         checks/scene/double_sided.cpp
         checks/scene/emissive.cpp
@@ -91,6 +92,7 @@ target_link_libraries(
         aegis-assets-store
         aegis-audio # --gameplay plays music through a load, --flow through scene changes; --view-worlds a sound
         aegis-core
+        aegis-debug-draw # The script of the check "debug-draw"
         aegis-editor # --editor plays its scripts on the editor's shell
         aegis-engine # --scene runs through the app
         aegis-math
@@ -104,7 +106,7 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # The script of the check "spawn", --flow's scene changes and player data
+        aegis-scripting # The scripts of the checks "spawn" and "debug-draw", --flow's scene changes and player data
         aegis-serialize # --material-file's edited copy of the file, the pending instance of the check "reset-during-load"
         aegis-test-default-font # --canvas draws text in the default font
         aegis-test-support # --reference's rule
