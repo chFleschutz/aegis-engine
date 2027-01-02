@@ -157,20 +157,17 @@ public:
     AEGIS_FIELD(color) aegis::math::Float3 color{ 1.0f, 0.2f, 0.1f };
     AEGIS_FIELD(strength, .min = 0.0) float strength{ 4.0f };
     AEGIS_FIELD(duration, .min = 0.01, .unit = "s") float duration{ 0.15f };
-    AEGIS_FIELD(left, .unit = "s", .state = true) float left{ 0.0f };
+    AEGIS_FIELD(fading, .state = true) aegis::Timer fading;
 
     // Called by the script that hits it
-    void flash() { left = duration; }
+    void flash() { fading.start(duration); }
 
     void onUpdate(float deltaSeconds) override
     {
-        if (left <= 0.0f)
-            return;
-        left -= deltaSeconds;
-        if (left > 0.0f)
-            entity().getOrAdd<aegis::Tint>().emissive = color * (strength * left / duration);
-        else
+        if (fading.tick(deltaSeconds))
             entity().remove<aegis::Tint>();
+        else if (fading.running())
+            entity().getOrAdd<aegis::Tint>().emissive = color * (strength * fading.left() / duration);
     }
 };
 ```
